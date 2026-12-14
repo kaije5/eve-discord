@@ -1,5 +1,27 @@
-# Redis
+# Redis architecture
 
-Authoritative source for streams, keys, leases, TTLs and the recovery procedure.
+Authoritative source for Redis key names, streams, TTLs and the recovery process.
 
-Status: planned, filled in Phase 2.
+Status: streams, keys and the connection are implemented in Phase 2. Delayed retries, leases and recovery are added by the following Phase 2 tasks and documented here as they land.
+
+## Keys
+Every key starts with `{key_namespace}:` (`REDIS__KEY_NAMESPACE`) so environments never collide.
+
+| Key | Type | TTL | Purpose |
+|---|---|---|---|
+| `jobs:market:orders`, `jobs:market:history`, `jobs:alerts:evaluate`, `jobs:notifications`, `jobs:auth:refresh`, `jobs:static-data`, `jobs:maintenance` | stream | none; trimmed to about `REDIS__STREAM_MAX_LEN` | One stream per `kernel::Queue`, consumer group `workers` |
+| `jobs:dead-letter` | stream | none; trimmed | Messages that cannot or must no longer run, with `queue`, `reason`, `raw` |
+| `jobs:delayed` | sorted set | none | Retries waiting for their due time (score is unix ms) |
+| `lock:{name}` | string | `REDIS__LEASE_TTL_SECS` | Ownership-aware lease; the value is the owner token |
+| `epoch` | string | none | Marks that Redis has been used; its absence at startup means Redis lost its data |
+
+## Streams
+- Publishing uses `XADD ... MAXLEN ~`. Entries carry one field, `data`, holding the JSON job envelope.
+- Consumers use `XREADGROUP` without `BLOCK` (a blocking read would stall the shared connection) and idle-poll.
+- Acknowledging runs `XACK` and `XDEL`, so a stream's length is its outstanding work. Backpressure reads it.
+- Abandoned messages are taken over with `XAUTOCLAIM` after `WORKERS__RECLAIM_IDLE_SECS`. The delivery count comes from `XPENDING`, not from the payload.
+- Pub/Sub is never used for jobs.
+
+## Failure behavior
+- Connections reconnect automatically. Errors name the failure kind and never the URL, which may hold a password.
+- AOF persistence is a production requirement ([ADR 0005](../adr/0005-redis-cache-and-jobs.md)); the Compose file arrives in Phase 7.
