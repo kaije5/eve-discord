@@ -52,8 +52,8 @@ for f in docs/adr/[0-9][0-9][0-9][0-9]-*.md; do
   done
 done
 
-# AGENTS.md headings (§20), checked once the file exists
-if [ -f AGENTS.md ] || [ "${REQUIRE_AGENTS:-0}" = 1 ]; then
+# AGENTS.md headings (§20)
+if true; then
   agents_headings=("## Project purpose" "## Architectural boundaries" "## Repository structure"
     "## Approved technology stack" "## Development commands" "## Testing requirements"
     "## Documentation requirements" "## Security constraints" "## Dependency management"
