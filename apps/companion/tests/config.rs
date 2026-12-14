@@ -333,3 +333,44 @@ fn configuration_doc_documents_every_known_key() {
         assert!(text.contains(key), "{key} missing from configuration.md");
     }
 }
+
+#[test]
+fn malformed_redis_urls_are_rejected_without_echoing_them() {
+    let key = k("REDIS", "URL");
+    for bad in [
+        "redis://SENTINEL_HOST:notaport",
+        "redis://SENTINEL_HOST:99999",
+        "redis://",
+        "redis:///0",
+        "redis://:SENTINEL_PW@",
+        "redis://:SENTINEL_PW@:6379",
+        "redis://SENTINEL host:6379",
+        "rediss://SENTINEL_HOST:-1",
+        "redis:SENTINEL_HOST",
+        "http://SENTINEL_HOST:6379",
+    ] {
+        let err = AppConfig::from_pairs(with(required(), &key, bad)).unwrap_err();
+        assert!(
+            matches!(err, ConfigError::Invalid { key: ref got, .. } if *got == key),
+            "{bad}: {err}"
+        );
+        assert!(!err.to_string().contains("SENTINEL"), "{bad}: {err}");
+        assert!(!format!("{err:?}").contains("SENTINEL"), "{bad}: {err:?}");
+    }
+}
+
+#[test]
+fn well_formed_redis_urls_are_accepted() {
+    let key = k("REDIS", "URL");
+    for good in [
+        "redis://127.0.0.1:6379",
+        "redis://redis",
+        "rediss://:s3cret@redis.example.org:6380/2",
+        "redis://user:pw@[::1]:6379/0",
+    ] {
+        assert!(
+            AppConfig::from_pairs(with(required(), &key, good)).is_ok(),
+            "{good}"
+        );
+    }
+}

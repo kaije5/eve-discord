@@ -36,7 +36,7 @@ Rules:
 | `EVE_COMPANION__DATABASE__HISTORY_RETENTION_DAYS` | days | 365 | no | Daily market history retention. |
 | `EVE_COMPANION__DATABASE__JOB_RETENTION_DAYS` | days | 14 | no | Job execution record retention. |
 | `EVE_COMPANION__DATABASE__EVENT_RETENTION_DAYS` | days | 90 | no | Alert event and notification retention. |
-| `EVE_COMPANION__REDIS__URL` | secret URL | none | yes | `redis://` or `rediss://` URL; may contain a password, never logged. |
+| `EVE_COMPANION__REDIS__URL` | secret URL | none | yes | `redis://` or `rediss://` URL with a host and an optional numeric port; validated at startup (a malformed URL fails with the key name only). May contain a password, never logged. |
 | `EVE_COMPANION__REDIS__KEY_NAMESPACE` | string | eve | no | Prefix for all keys and streams. |
 | `EVE_COMPANION__REDIS__STREAM_MAX_LEN` | integer | 10000 | no | Approximate maximum entries per job stream. |
 | `EVE_COMPANION__REDIS__RETRY_MAX_ATTEMPTS` | integer | 5 | no | Attempts for Redis operations. |

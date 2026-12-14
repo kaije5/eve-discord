@@ -138,16 +138,27 @@ async fn in_flight_request_completes_during_shutdown() {
     assert!(result.is_ok());
 }
 
+/// Notifies when dropped, so a test can tell that a handler future was cancelled.
+struct DropSignal(Arc<Notify>);
+
+impl Drop for DropSignal {
+    fn drop(&mut self) {
+        self.0.notify_one();
+    }
+}
+
 #[tokio::test]
-async fn serve_stops_after_grace_when_request_hangs() {
+async fn serve_stops_after_grace_and_cancels_hanging_request() {
     let started = Arc::new(Notify::new());
+    let dropped = Arc::new(Notify::new());
     let app = {
-        let started = started.clone();
+        let (started, dropped) = (started.clone(), dropped.clone());
         Router::new().route(
             "/hang",
             get(move || {
-                let started = started.clone();
+                let (started, dropped) = (started.clone(), dropped.clone());
                 async move {
+                    let _guard = DropSignal(dropped);
                     started.notify_one();
                     std::future::pending::<&'static str>().await
                 }
@@ -162,14 +173,25 @@ async fn serve_stops_after_grace_when_request_hangs() {
         token.clone(),
         Duration::from_millis(200),
     ));
-    let _client = tokio::spawn(raw_get(addr, "/hang"));
+    let client = tokio::spawn(raw_get(addr, "/hang"));
     started.notified().await;
     token.cancel();
-    let result = tokio::time::timeout(Duration::from_secs(1), server)
+    let result = tokio::time::timeout(Duration::from_secs(2), server)
         .await
         .unwrap()
         .unwrap();
     assert!(result.is_ok());
+
+    // The runtime is still alive here, so a handler that survived the deadline would still be
+    // running. It must have been dropped, and the client must see the connection end.
+    tokio::time::timeout(Duration::from_secs(1), dropped.notified())
+        .await
+        .expect("hanging handler was still running after the grace period");
+    let response = tokio::time::timeout(Duration::from_secs(2), client)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(response.starts_with("HTTP/1.1 503"), "{response}");
 }
 
 #[tokio::test]

@@ -15,7 +15,7 @@ See [design section 6](superpowers/specs/2026-12-14-eve-companion-mvp-design.md)
 ## Test results
 Phase 1, clean clone of the branch, 2026-12-15 (rustc 1.99.1):
 - `cargo fmt --all -- --check`: pass. `cargo clippy --workspace --all-targets --all-features -- -D warnings`: pass.
-- `cargo test --workspace --all-features`: 34 passed, 0 failed (config 20, config_env 1, http 8, logging 5).
+- `cargo test --workspace --all-features`: 36 passed, 0 failed (config 22, config_env 1, http 8, logging 5).
 - `cargo build --workspace --release --locked`: pass. `bash scripts/check-docs.sh`: pass.
 - Container: image builds with podman (about 81 MB); runs as UID 10001; `/healthz` returns `ok`; SIGTERM stops it with exit 0 in under 1 s.
 - Phase 1 review fixes: `config_env` test (non-UTF-8 environment values no longer panic or print the value) and `APP__ENVIRONMENT` now required; both written failing first.

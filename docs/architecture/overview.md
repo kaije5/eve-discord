@@ -31,7 +31,7 @@ sequenceDiagram
     Srv-->>Main: drain in-flight requests up to shutdown_timeout, exit 0
 ```
 - Handlers are installed before binding, so an early signal cancels the token instead of killing the process; `serve` then returns immediately.
-- On cancel the server stops accepting connections and waits for in-flight requests for at most `APP__SHUTDOWN_TIMEOUT_SECS`; after that remaining requests are dropped and the process still exits 0.
+- On cancel the server stops accepting connections and waits for in-flight requests for at most `APP__SHUTDOWN_TIMEOUT_SECS`; after that the handlers of remaining requests are cancelled (clients receive `503`), connections get up to one more second to flush, and the process still exits 0. A connection that is idle or holds a half-sent request is not a running handler; it is closed when the process exits.
 - Exit codes: `0` clean shutdown, `1` configuration, bind or serve failure (message on standard error, never containing secrets).
 
 ## Health

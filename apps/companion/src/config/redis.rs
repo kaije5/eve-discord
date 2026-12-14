@@ -19,19 +19,26 @@ pub struct RedisSection {
     pub lease_ttl: Duration,
 }
 
+/// Checks scheme, host and port. The returned reason never contains any part of the URL, which
+/// may embed a password.
+fn validate_url(raw: &str) -> Result<(), &'static str> {
+    const EXPECTED: &str =
+        "expected a redis:// or rediss:// URL with a host and an optional numeric port";
+    let parsed = url::Url::parse(raw).map_err(|_| EXPECTED)?;
+    let scheme_ok = matches!(parsed.scheme(), "redis" | "rediss");
+    let host_ok = parsed.host_str().is_some_and(|host| !host.is_empty());
+    if scheme_ok && host_ok {
+        Ok(())
+    } else {
+        Err(EXPECTED)
+    }
+}
+
 impl RedisSection {
     pub(super) fn load(env: &Env) -> Result<Self, ConfigError> {
         let url = env.secret("REDIS", "URL")?;
-        let scheme_ok = {
-            let raw = url.expose_secret();
-            raw.starts_with("redis://") || raw.starts_with("rediss://")
-        };
-        if !scheme_ok {
-            return Err(ConfigError::invalid(
-                Env::key("REDIS", "URL"),
-                "expected a redis:// or rediss:// URL",
-            ));
-        }
+        validate_url(url.expose_secret())
+            .map_err(|reason| ConfigError::invalid(Env::key("REDIS", "URL"), reason))?;
         Ok(Self {
             url,
             key_namespace: env
