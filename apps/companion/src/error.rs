@@ -1,0 +1,30 @@
+//! Errors from starting and running the application.
+
+use std::net::SocketAddr;
+
+use crate::config::ConfigError;
+
+/// A failure that stops the application.
+#[derive(Debug, thiserror::Error)]
+pub enum RunError {
+    /// Configuration was missing or invalid.
+    #[error(transparent)]
+    Config(#[from] ConfigError),
+    /// Logging could not be initialized.
+    #[error(transparent)]
+    Logging(#[from] observability::InitError),
+    /// The HTTP listener could not bind its address.
+    #[error("cannot bind {addr}: {source}")]
+    Bind {
+        /// The address that was requested.
+        addr: SocketAddr,
+        /// The underlying OS error.
+        source: std::io::Error,
+    },
+    /// The HTTP server failed while running.
+    #[error("http server failed: {0}")]
+    Serve(#[source] std::io::Error),
+    /// Signal handlers could not be installed.
+    #[error("cannot install signal handlers: {0}")]
+    Signals(#[source] std::io::Error),
+}
