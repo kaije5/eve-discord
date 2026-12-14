@@ -53,9 +53,18 @@ impl ManualClock {
 
     pub fn advance(&self, d: Duration) {
         let add = i64::try_from(d.as_millis()).unwrap_or(i64::MAX);
-        let _ = self.0.try_update(Ordering::SeqCst, Ordering::SeqCst, |v| {
-            Some(v.saturating_add(add))
-        });
+        let mut current = self.0.load(Ordering::SeqCst);
+        loop {
+            match self.0.compare_exchange_weak(
+                current,
+                current.saturating_add(add),
+                Ordering::SeqCst,
+                Ordering::SeqCst,
+            ) {
+                Ok(_) => break,
+                Err(actual) => current = actual,
+            }
+        }
     }
 
     pub fn set(&self, t: UnixMillis) {
