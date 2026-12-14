@@ -31,5 +31,6 @@ tracing-subscriber = { version = "0.3.24", features = ["json", "env-filter"] }
 url = { version = "2", features = ["serde"] }
 zeroize = "1.9.2"
 # dev
+serde_json = "1"
 http-body-util = "0.1"
 tower = { version = "0.5", features = ["util"] }
