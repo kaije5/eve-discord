@@ -10,7 +10,7 @@ Build: `docker build -t eve-companion:dev .` (podman works the same).
 - Runs as a non-root user (UID 10001); only `/app/data` is writable.
 - Listens on `0.0.0.0:8080` inside the container (`EVE_COMPANION__APP__BIND_ADDR` set in the image). Publish it to a host address of your choice.
 - `HEALTHCHECK` fetches `/healthz` through bash's `/dev/tcp`, so the image needs no extra packages. Podman ignores `HEALTHCHECK` in OCI format; build with `--format docker` there.
-- No secrets are baked in. Pass every `EVE_COMPANION__*` variable at run time (`docs/operations/configuration.md`).
+- No secrets are baked in. Pass every `EVE_COMPANION__*` variable at run time, including `EVE_COMPANION__APP__ENVIRONMENT` (required; set `production` for real deployments so `https` URLs are enforced) (`docs/operations/configuration.md`).
 - Graceful stop: `STOPSIGNAL SIGTERM`; the process drains for up to `APP__SHUTDOWN_TIMEOUT_SECS`. Set the container stop timeout above that value.
 - Size at the Phase 1 build: about 81 MB.
 

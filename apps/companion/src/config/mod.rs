@@ -103,7 +103,7 @@ impl AppConfig {
     pub fn load() -> Result<Self, ConfigError> {
         // A missing .env file is normal in production; other errors surface as missing keys.
         let _ = dotenvy::dotenv();
-        Self::from_pairs(std::env::vars())
+        Self::from_pairs(prefixed_environment()?)
     }
 
     /// Builds configuration from explicit key/value pairs. Keys without the
@@ -132,6 +132,23 @@ impl AppConfig {
             security,
         })
     }
+}
+
+/// Collects `EVE_COMPANION__` variables from the process environment. Variables with other
+/// names are ignored even when they are not valid UTF-8; a prefixed variable whose value is not
+/// valid UTF-8 is an error that names the key and never shows the value.
+fn prefixed_environment() -> Result<Vec<(String, String)>, ConfigError> {
+    let mut pairs = Vec::new();
+    for (key, value) in std::env::vars_os() {
+        let Some(key) = key.to_str().filter(|k| k.starts_with(PREFIX)) else {
+            continue;
+        };
+        let value = value
+            .into_string()
+            .map_err(|_| ConfigError::invalid(key, "value is not valid UTF-8"))?;
+        pairs.push((key.to_owned(), value));
+    }
+    Ok(pairs)
 }
 
 /// Validated key/value source. Empty and whitespace-only values count as absent.

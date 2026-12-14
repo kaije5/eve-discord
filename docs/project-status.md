@@ -6,7 +6,7 @@ Last updated: 2026-12-15. Update this file whenever a phase task finishes or a b
 | Phase | State |
 |---|---|
 | 0 Research and validation | Done except the live items below |
-| 1 Specifications and foundation | Implemented on branch `phase-1-foundation`; final review pending (see below). Plan: `superpowers/plans/2026-12-14-phase-1-foundation.md` |
+| 1 Specifications and foundation | Implemented on branch `phase-1-foundation`; final review done, two Important findings fixed with tests, minors deferred (see `Known defects`). Plan: `superpowers/plans/2026-12-14-phase-1-foundation.md` |
 | 2 to 8 | Not started; roadmap at the end of the Phase 1 plan |
 
 ## Decisions
@@ -15,9 +15,10 @@ See [design section 6](superpowers/specs/2026-12-14-eve-companion-mvp-design.md)
 ## Test results
 Phase 1, clean clone of the branch, 2026-12-15 (rustc 1.99.1):
 - `cargo fmt --all -- --check`: pass. `cargo clippy --workspace --all-targets --all-features -- -D warnings`: pass.
-- `cargo test --workspace --all-features`: 33 passed, 0 failed (config 20, http 8, logging 5).
+- `cargo test --workspace --all-features`: 34 passed, 0 failed (config 20, config_env 1, http 8, logging 5).
 - `cargo build --workspace --release --locked`: pass. `bash scripts/check-docs.sh`: pass.
 - Container: image builds with podman (about 81 MB); runs as UID 10001; `/healthz` returns `ok`; SIGTERM stops it with exit 0 in under 1 s.
+- Phase 1 review fixes: `config_env` test (non-UTF-8 environment values no longer panic or print the value) and `APP__ENVIRONMENT` now required; both written failing first.
 - Binary smoke test: `/healthz` ok; SIGTERM exits 0; missing configuration and an occupied port each exit 1 with a message naming the problem and no secret.
 
 ### Phase 1 not verified
@@ -42,7 +43,14 @@ Phase 1, clean clone of the branch, 2026-12-15 (rustc 1.99.1):
 None.
 
 ## Known defects
-None recorded.
+Deferred minors from the Phase 1 review (none block Phase 2):
+- A malformed `.env` is half-loaded and the error names a missing key instead of the bad line; `dotenvy::dotenv()` also searches parent directories.
+- Fatal startup errors are printed with `eprintln!` and are not in the structured logs.
+- A second SIGTERM or Ctrl-C does not force an immediate exit.
+- Default shutdown timeout (30 s) exceeds Docker's default stop timeout (10 s); the doc asks operators to raise it.
+- The image `HEALTHCHECK` hard-codes port 8080.
+- `deployment.md` says only `/app/data` is writable; the Dockerfile makes all of `/app` writable.
+- `APP__ENVIRONMENT` matching is case-sensitive (fails closed).
 
 ## Remaining validation (live)
 - Discord: the "DMs from apps" privacy setting effect, not conclusively tested ([discord-platform](research/discord-platform.md)).

@@ -18,6 +18,7 @@ fn valid_key() -> String {
 
 fn required() -> Vec<(String, String)> {
     vec![
+        (k("APP", "ENVIRONMENT"), "development".into()),
         (k("DISCORD", "APPLICATION_ID"), "123456789012345678".into()),
         (k("DISCORD", "BOT_TOKEN"), "fake-bot-token".into()),
         (k("EVE", "CLIENT_ID"), "fake-client-id".into()),

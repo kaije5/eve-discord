@@ -60,11 +60,12 @@ pub(super) fn parse_public_url(
 
 impl AppSection {
     pub(super) fn load(env: &Env) -> Result<Self, ConfigError> {
-        let environment = match env.opt("APP", "ENVIRONMENT")? {
-            None | Some("development") => Environment::Development,
-            Some("test") => Environment::Test,
-            Some("production") => Environment::Production,
-            Some(_) => {
+        // Required on purpose: a forgotten value must not silently relax the https rules.
+        let environment = match env.required("APP", "ENVIRONMENT")? {
+            "development" => Environment::Development,
+            "test" => Environment::Test,
+            "production" => Environment::Production,
+            _ => {
                 return Err(ConfigError::invalid(
                     Env::key("APP", "ENVIRONMENT"),
                     "expected development, test or production",

@@ -13,7 +13,7 @@ Rules:
 
 | Variable | Type | Default | Required | Notes |
 |---|---|---|---|---|
-| `EVE_COMPANION__APP__ENVIRONMENT` | enum | development | no | `development`, `test` or `production`. Production requires https for every public URL. |
+| `EVE_COMPANION__APP__ENVIRONMENT` | enum | none | yes | `development`, `test` or `production`. Required so a forgotten value cannot relax the rules; production requires https for every public URL. |
 | `EVE_COMPANION__APP__BIND_ADDR` | socket address | 127.0.0.1:8080 | no | Address the HTTP server binds to. |
 | `EVE_COMPANION__APP__PUBLIC_BASE_URL` | URL | none | yes | Externally reachable base URL, for example the Tailscale Funnel address. |
 | `EVE_COMPANION__APP__LOG_FORMAT` | enum | json | no | `json` or `pretty`. |
