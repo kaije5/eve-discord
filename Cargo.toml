@@ -1,0 +1,33 @@
+[workspace]
+resolver = "3"
+members = ["apps/companion", "crates/observability"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.94"
+license = "UNLICENSED"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+
+[workspace.dependencies]
+axum = "0.8.9"
+base64 = "0.22"
+dotenvy = "0.15.7"
+secrecy = "0.10.3"
+thiserror = "2.0.21"
+tokio = { version = "1.54.2", features = ["rt-multi-thread", "macros", "signal", "net", "time", "io-util", "sync"] }
+tokio-util = "0.7"
+tracing = "0.1.45"
+tracing-subscriber = { version = "0.3.24", features = ["json", "env-filter"] }
+url = { version = "2", features = ["serde"] }
+# dev
+serde_json = "1"
+http-body-util = "0.1"
+tower = { version = "0.5", features = ["util"] }

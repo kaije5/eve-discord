@@ -1,0 +1,64 @@
+# Project status
+
+Last updated: 2026-12-15. Update this file whenever a phase task finishes or a blocker appears. Do not mark unexecuted tests as passing.
+
+## Phases
+| Phase | State |
+|---|---|
+| 0 Research and validation | Done except the live items below |
+| 1 Specifications and foundation | Implemented on branch `phase-1-foundation`; final review done, two Important findings fixed with tests, minors deferred (see `Known defects`). Plan: `superpowers/plans/2026-12-14-phase-1-foundation.md` |
+| 2 to 8 | Not started; roadmap at the end of the Phase 1 plan |
+
+## Decisions
+See [design section 6](superpowers/specs/2026-12-14-eve-companion-mvp-design.md) and its section 10, and the decisions list in [technical validation](research/technical-validation.md).
+
+## Test results
+Phase 1, clean clone of the branch, 2026-12-15 (rustc 1.99.1):
+- `cargo fmt --all -- --check`: pass. `cargo clippy --workspace --all-targets --all-features -- -D warnings`: pass.
+- `cargo test --workspace --all-features`: 36 passed, 0 failed (config 22, config_env 1, http 8, logging 5).
+- `cargo build --workspace --release --locked`: pass. `bash scripts/check-docs.sh`: pass.
+- Container: image builds with podman (about 81 MB); runs as UID 10001; `/healthz` returns `ok`; SIGTERM stops it with exit 0 in under 1 s.
+- Phase 1 review fixes: `config_env` test (non-UTF-8 environment values no longer panic or print the value) and `APP__ENVIRONMENT` now required; both written failing first.
+- Binary smoke test: `/healthz` ok; SIGTERM exits 0; missing configuration and an occupied port each exit 1 with a message naming the problem and no secret.
+
+### Phase 1 not verified
+- `.github/workflows/ci.yml` was only parsed as YAML. It has not run on GitHub; `actionlint` is not installed here. `rustup toolchain install` without arguments, the `redis:7.4` service and `taiki-e/install-action` for `cargo-audit` are untested.
+- `cargo audit` has not been run locally or in CI.
+- The `HEALTHCHECK` instruction is ignored by podman in OCI format; the check command itself was run by hand inside the container.
+
+## Phase 1 acceptance (master prompt section 28)
+| Bullet | Delivered by | State |
+|---|---|---|
+| Create product documentation | Task 2 skeleton, product docs filled at acceptance | Done (short form; requirement detail grows per phase) |
+| Create architecture documentation | Task 2 skeleton; `overview.md` filled; others planned for their phases | Partly: by design, each document is filled in the phase that owns it |
+| Create ADRs | Task 4, 16 ADRs | Done |
+| Create `AGENTS.md` | Task 3 | Done |
+| Initialize Cargo workspace | Task 1 | Done |
+| Establish code-quality standards | Task 1 lints, `AGENTS.md`, CI | Done |
+| Configure CI | Task 8 | Written, not run on GitHub |
+| Implement strongly typed configuration | Task 6 | Done |
+| Establish startup and shutdown | Tasks 5 and 7 | Done |
+
+## Blockers
+None.
+
+## Known defects
+Deferred minors from the Phase 1 review (none block Phase 2):
+- A malformed `.env` is half-loaded and the error names a missing key instead of the bad line; `dotenvy::dotenv()` also searches parent directories.
+- Fatal startup errors are printed with `eprintln!` and are not in the structured logs.
+- A second SIGTERM or Ctrl-C does not force an immediate exit.
+- Default shutdown timeout (30 s) exceeds Docker's default stop timeout (10 s); the doc asks operators to raise it.
+- The image `HEALTHCHECK` hard-codes port 8080.
+- `deployment.md` says only `/app/data` is writable; the Dockerfile makes all of `/app` writable.
+- `APP__ENVIRONMENT` matching is case-sensitive (fails closed).
+
+## Remaining validation (live)
+- Discord: the "DMs from apps" privacy setting effect, not conclusively tested ([discord-platform](research/discord-platform.md)).
+- EVE SSO: PKCE with a client secret, zero-scope login, `localhost` redirect, refresh-token rotation and lifetime, access-token lifetime and issuer value, revoke format ([eve-sso](research/eve-sso.md)).
+- ESI: `If-None-Match` 304 behavior and cost, `range` and `min_volume` semantics, shared IP bucket, SDE license and `published` field, items over one order page ([eve-esi](research/eve-esi.md)).
+- Test infrastructure: `testcontainers` against podman on this host ([rust-dependencies](research/rust-dependencies.md)).
+
+## External configuration required
+- A Discord test application with a bot token (available to the owner).
+- An EVE developer application with client ID, secret and a registered callback URL (available to the owner).
+- A public HTTPS callback for EVE SSO through Tailscale Funnel. Port 443 on the host is already used by another service; Funnel allows only 443, 8443 and 10000, so the plan is port 10000. Not yet configured.

@@ -1,0 +1,29 @@
+# EVE Companion documentation
+
+Each concern has exactly one authoritative document. When behavior changes, update the document in the same change. `scripts/check-docs.sh` verifies that the tree below exists.
+
+Source specification: [master prompt](product/master-prompt.md). Approved design: [MVP design](superpowers/specs/2026-12-14-eve-companion-mvp-design.md). Current status: [project status](project-status.md).
+
+## Product
+[vision](product/vision.md), [requirements](product/requirements.md), [MVP scope](product/mvp-scope.md), [user stories](product/user-stories.md), [acceptance criteria](product/acceptance-criteria.md)
+
+## Architecture
+[overview](architecture/overview.md), [domain model](architecture/domain-model.md), [component model](architecture/component-model.md), [dependency graph](architecture/dependency-graph.md), [event model](architecture/event-model.md), [worker architecture](architecture/worker-architecture.md), [scheduling](architecture/scheduling.md), [database](architecture/database.md), [Redis](architecture/redis.md), [market data](architecture/market-data.md), [alert engine](architecture/alert-engine.md), [notification delivery](architecture/notification-delivery.md)
+
+## Integrations
+[Discord](integrations/discord.md), [EVE ESI](integrations/eve-esi.md), [EVE SSO](integrations/eve-sso.md)
+
+## Research (Phase 0)
+[Discord platform](research/discord-platform.md), [EVE ESI](research/eve-esi.md), [EVE SSO](research/eve-sso.md), [Rust dependencies](research/rust-dependencies.md), [technical validation](research/technical-validation.md)
+
+## Security
+[threat model](security/threat-model.md), [authentication](security/authentication.md), [secrets management](security/secrets-management.md), [data retention](security/data-retention.md)
+
+## Operations
+[deployment](operations/deployment.md), [configuration](operations/configuration.md), [observability](operations/observability.md), [backup and restore](operations/backup-restore.md), [troubleshooting](operations/troubleshooting.md), [disaster recovery](operations/disaster-recovery.md)
+
+## Development
+[getting started](development/getting-started.md), [testing](development/testing.md), [coding standards](development/coding-standards.md), [adding commands](development/adding-commands.md), [adding workers](development/adding-workers.md), [adding modules](development/adding-modules.md)
+
+## Decisions and plans
+[ADRs](adr/), [specs](superpowers/specs/), [plans](superpowers/plans/)

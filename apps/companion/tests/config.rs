@@ -1,0 +1,376 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::time::Duration;
+
+use base64::{engine::general_purpose::STANDARD, Engine};
+use companion::config::{AppConfig, ConfigError, Environment, KNOWN_KEYS};
+use secrecy::ExposeSecret;
+
+const P: &str = "EVE_COMPANION__";
+
+fn k(section: &str, name: &str) -> String {
+    format!("{P}{section}__{name}")
+}
+
+fn valid_key() -> String {
+    STANDARD.encode([7u8; 32])
+}
+
+fn required() -> Vec<(String, String)> {
+    vec![
+        (k("APP", "ENVIRONMENT"), "development".into()),
+        (k("DISCORD", "APPLICATION_ID"), "123456789012345678".into()),
+        (k("DISCORD", "BOT_TOKEN"), "fake-bot-token".into()),
+        (k("EVE", "CLIENT_ID"), "fake-client-id".into()),
+        (k("EVE", "CLIENT_SECRET"), "fake-client-secret".into()),
+        (
+            k("EVE", "REDIRECT_URI"),
+            "http://localhost:10000/auth/callback".into(),
+        ),
+        (k("APP", "PUBLIC_BASE_URL"), "http://localhost:10000".into()),
+        (k("SECURITY", "ENCRYPTION_KEY"), valid_key()),
+        (k("REDIS", "URL"), "redis://127.0.0.1:6379".into()),
+    ]
+}
+
+fn with(mut pairs: Vec<(String, String)>, key: &str, value: &str) -> Vec<(String, String)> {
+    pairs.retain(|(existing, _)| existing != key);
+    pairs.push((key.to_owned(), value.to_owned()));
+    pairs
+}
+
+fn without(mut pairs: Vec<(String, String)>, key: &str) -> Vec<(String, String)> {
+    pairs.retain(|(existing, _)| existing != key);
+    pairs
+}
+
+#[test]
+fn defaults_applied_with_only_required_keys() {
+    let cfg = AppConfig::from_pairs(required()).unwrap();
+    assert_eq!(cfg.app.environment, Environment::Development);
+    assert_eq!(cfg.app.bind_addr.to_string(), "127.0.0.1:8080");
+    assert_eq!(cfg.app.shutdown_timeout, Duration::from_secs(30));
+    assert_eq!(cfg.app.log_level, "info");
+    assert_eq!(cfg.market.default_region_id, 10_000_002);
+    assert_eq!(cfg.market.supported_periods_days, vec![7, 14, 30, 90]);
+    assert_eq!(cfg.market.alert_cooldown, Duration::from_secs(30 * 60));
+    assert_eq!(cfg.market.freshness_limit, Duration::from_secs(15 * 60));
+    assert_eq!(cfg.database.snapshot_retention_days, 30);
+    assert_eq!(cfg.database.history_retention_days, 365);
+    assert_eq!(cfg.database.job_retention_days, 14);
+    assert_eq!(cfg.database.event_retention_days, 90);
+    assert_eq!(cfg.security.oauth_state_ttl, Duration::from_secs(10 * 60));
+    assert_eq!(cfg.discord.application_id, 123_456_789_012_345_678);
+    assert_eq!(cfg.discord.bot_token.expose_secret(), "fake-bot-token");
+    assert_eq!(cfg.security.encryption_key.expose(), &[7u8; 32]);
+}
+
+#[test]
+fn missing_required_key_names_the_key() {
+    for (key, _) in required() {
+        let err = AppConfig::from_pairs(without(required(), &key)).unwrap_err();
+        assert_eq!(err, ConfigError::Missing { key: key.clone() }, "for {key}");
+        assert!(err.to_string().contains(&key));
+    }
+}
+
+#[test]
+fn empty_string_is_treated_as_missing() {
+    for (key, _) in required() {
+        let err = AppConfig::from_pairs(with(required(), &key, "")).unwrap_err();
+        assert_eq!(err, ConfigError::Missing { key: key.clone() }, "for {key}");
+        let err = AppConfig::from_pairs(with(required(), &key, "   ")).unwrap_err();
+        assert_eq!(
+            err,
+            ConfigError::Missing { key: key.clone() },
+            "whitespace for {key}"
+        );
+    }
+}
+
+#[test]
+fn empty_optional_key_falls_back_to_default() {
+    let cfg = AppConfig::from_pairs(with(required(), &k("APP", "BIND_ADDR"), "")).unwrap();
+    assert_eq!(cfg.app.bind_addr.to_string(), "127.0.0.1:8080");
+}
+
+#[test]
+fn surrounding_whitespace_is_trimmed() {
+    let cfg = AppConfig::from_pairs(with(required(), &k("APP", "LOG_LEVEL"), "  WARN \n")).unwrap();
+    assert_eq!(cfg.app.log_level, "warn");
+}
+
+#[test]
+fn invalid_log_level_is_rejected() {
+    let key = k("APP", "LOG_LEVEL");
+    let err = AppConfig::from_pairs(with(required(), &key, "loud")).unwrap_err();
+    assert!(matches!(err, ConfigError::Invalid { key: ref got, .. } if *got == key));
+    for ok in ["trace", "debug", "info", "warn", "error"] {
+        assert!(
+            AppConfig::from_pairs(with(required(), &key, ok)).is_ok(),
+            "{ok}"
+        );
+    }
+}
+
+#[test]
+fn production_requires_https_public_base_url() {
+    let prod = with(required(), &k("APP", "ENVIRONMENT"), "production");
+    let err = AppConfig::from_pairs(prod.clone()).unwrap_err();
+    assert!(
+        matches!(err, ConfigError::Invalid { ref key, .. } if key == &k("APP", "PUBLIC_BASE_URL"))
+    );
+    let https = with(
+        prod,
+        &k("APP", "PUBLIC_BASE_URL"),
+        "https://example.ts.net:10000",
+    );
+    let err = AppConfig::from_pairs(https.clone()).unwrap_err();
+    assert!(
+        matches!(err, ConfigError::Invalid { ref key, .. } if key == &k("EVE", "REDIRECT_URI")),
+        "redirect uri must also be https in production: {err}"
+    );
+    let ok = with(
+        https,
+        &k("EVE", "REDIRECT_URI"),
+        "https://example.ts.net:10000/auth/callback",
+    );
+    assert!(AppConfig::from_pairs(ok).is_ok());
+}
+
+#[test]
+fn development_allows_http() {
+    let cfg = AppConfig::from_pairs(required()).unwrap();
+    assert_eq!(cfg.app.public_base_url.scheme(), "http");
+}
+
+#[test]
+fn unknown_environment_is_rejected() {
+    let err =
+        AppConfig::from_pairs(with(required(), &k("APP", "ENVIRONMENT"), "staging")).unwrap_err();
+    assert!(matches!(err, ConfigError::Invalid { ref key, .. } if key == &k("APP", "ENVIRONMENT")));
+}
+
+#[test]
+fn encryption_key_must_be_32_bytes_base64() {
+    let key = k("SECURITY", "ENCRYPTION_KEY");
+    for bad in [
+        STANDARD.encode([1u8; 31]),
+        STANDARD.encode([1u8; 33]),
+        "not base64 at all!".to_owned(),
+    ] {
+        let err = AppConfig::from_pairs(with(required(), &key, &bad)).unwrap_err();
+        assert!(
+            matches!(err, ConfigError::Invalid { key: ref got, .. } if *got == key),
+            "{bad}"
+        );
+    }
+}
+
+#[test]
+fn bind_addr_must_parse() {
+    let key = k("APP", "BIND_ADDR");
+    assert!(AppConfig::from_pairs(with(required(), &key, "nonsense")).is_err());
+    let cfg = AppConfig::from_pairs(with(required(), &key, "0.0.0.0:9000")).unwrap();
+    assert_eq!(cfg.app.bind_addr.port(), 9000);
+}
+
+#[test]
+fn durations_and_counts_must_be_positive() {
+    for key in [
+        k("APP", "SHUTDOWN_TIMEOUT_SECS"),
+        k("SECURITY", "OAUTH_STATE_TTL_SECS"),
+        k("MARKET", "ALERT_COOLDOWN_SECS"),
+        k("WORKERS", "GLOBAL_CONCURRENCY"),
+        k("DATABASE", "MAX_CONNECTIONS"),
+    ] {
+        for bad in ["0", "-5", "abc"] {
+            assert!(
+                AppConfig::from_pairs(with(required(), &key, bad)).is_err(),
+                "{key}={bad}"
+            );
+        }
+    }
+}
+
+#[test]
+fn supported_periods_parse_and_validate() {
+    let key = k("MARKET", "SUPPORTED_PERIODS_DAYS");
+    let cfg = AppConfig::from_pairs(with(required(), &key, "7, 30")).unwrap();
+    assert_eq!(cfg.market.supported_periods_days, vec![7, 30]);
+    for bad in ["", "7,,30", "0", "7,x", "9999"] {
+        let result = AppConfig::from_pairs(with(required(), &key, bad));
+        if bad.is_empty() {
+            assert_eq!(
+                result.unwrap().market.supported_periods_days,
+                vec![7, 14, 30, 90]
+            );
+        } else {
+            assert!(result.is_err(), "{bad}");
+        }
+    }
+}
+
+#[test]
+fn discord_application_id_must_be_a_nonzero_u64() {
+    let key = k("DISCORD", "APPLICATION_ID");
+    for bad in ["0", "-1", "abc", "18446744073709551616"] {
+        assert!(
+            AppConfig::from_pairs(with(required(), &key, bad)).is_err(),
+            "{bad}"
+        );
+    }
+    assert!(AppConfig::from_pairs(with(required(), &key, "18446744073709551615")).is_ok());
+}
+
+#[test]
+fn compatibility_date_must_be_a_calendar_shaped_date() {
+    let key = k("EVE", "COMPATIBILITY_DATE");
+    for bad in [
+        "2026-13-01",
+        "2026-12-32",
+        "20261201",
+        "2026-1-1",
+        "yesterday",
+    ] {
+        assert!(
+            AppConfig::from_pairs(with(required(), &key, bad)).is_err(),
+            "{bad}"
+        );
+    }
+    assert!(AppConfig::from_pairs(with(required(), &key, "2026-12-01")).is_ok());
+}
+
+#[test]
+fn unknown_prefixed_key_is_rejected_but_foreign_keys_are_ignored() {
+    let typo = k("APP", "BIND_ADRR");
+    let err = AppConfig::from_pairs(with(required(), &typo, "x")).unwrap_err();
+    assert!(matches!(err, ConfigError::Invalid { ref key, .. } if *key == typo));
+    let mut pairs = required();
+    pairs.push(("PATH".into(), "/usr/bin".into()));
+    assert!(AppConfig::from_pairs(pairs).is_ok());
+}
+
+#[test]
+fn debug_output_and_errors_never_contain_secrets() {
+    let secrets = [
+        ("BOT_TOKEN", "DISCORD", "SENTINEL_BOT_TOKEN_123"),
+        ("CLIENT_SECRET", "EVE", "SENTINEL_EVE_SECRET_456"),
+    ];
+    let mut pairs = required();
+    for (name, section, value) in secrets {
+        pairs = with(pairs, &k(section, name), value);
+    }
+    pairs = with(
+        pairs,
+        &k("REDIS", "URL"),
+        "redis://:SENTINEL_REDIS_PW_789@127.0.0.1:6379",
+    );
+    let key_text = valid_key();
+    let cfg = AppConfig::from_pairs(pairs.clone()).unwrap();
+    let debug = format!("{cfg:?}");
+    for needle in [
+        "SENTINEL_BOT_TOKEN_123",
+        "SENTINEL_EVE_SECRET_456",
+        "SENTINEL_REDIS_PW_789",
+    ] {
+        assert!(!debug.contains(needle), "{needle} leaked in Debug");
+    }
+    assert!(!debug.contains(&key_text), "encryption key leaked in Debug");
+
+    // Invalid values must not be echoed in error messages either.
+    for (key, bad) in [
+        (k("SECURITY", "ENCRYPTION_KEY"), "SENTINEL_BAD_KEY_999"),
+        (k("APP", "LOG_LEVEL"), "SENTINEL_BAD_LEVEL_999"),
+        (k("REDIS", "URL"), "SENTINEL_BAD_URL_999"),
+        (k("DISCORD", "APPLICATION_ID"), "SENTINEL_BAD_ID_999"),
+    ] {
+        let err = AppConfig::from_pairs(with(pairs.clone(), &key, bad)).unwrap_err();
+        assert!(!err.to_string().contains("SENTINEL"), "{key}: {err}");
+        assert!(!format!("{err:?}").contains("SENTINEL"), "{key}: {err:?}");
+    }
+}
+
+fn env_example_pairs() -> Vec<(String, String)> {
+    let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.env.example"))
+        .unwrap();
+    text.lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .filter_map(|l| l.split_once('='))
+        .map(|(k, v)| (k.trim().to_owned(), v.trim().to_owned()))
+        .collect()
+}
+
+#[test]
+fn env_example_placeholder_key_is_rejected_and_valid_key_makes_it_load() {
+    let pairs = env_example_pairs();
+    assert!(
+        AppConfig::from_pairs(pairs.clone()).is_err(),
+        "placeholder key must not load"
+    );
+    let fixed = with(pairs, &k("SECURITY", "ENCRYPTION_KEY"), &valid_key());
+    AppConfig::from_pairs(fixed).unwrap();
+}
+
+#[test]
+fn env_example_documents_every_known_key() {
+    let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../.env.example"))
+        .unwrap();
+    for key in KNOWN_KEYS {
+        assert!(text.contains(key), "{key} missing from .env.example");
+    }
+}
+
+#[test]
+fn configuration_doc_documents_every_known_key() {
+    let text = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../docs/operations/configuration.md"
+    ))
+    .unwrap();
+    for key in KNOWN_KEYS {
+        assert!(text.contains(key), "{key} missing from configuration.md");
+    }
+}
+
+#[test]
+fn malformed_redis_urls_are_rejected_without_echoing_them() {
+    let key = k("REDIS", "URL");
+    for bad in [
+        "redis://SENTINEL_HOST:notaport",
+        "redis://SENTINEL_HOST:99999",
+        "redis://",
+        "redis:///0",
+        "redis://:SENTINEL_PW@",
+        "redis://:SENTINEL_PW@:6379",
+        "redis://SENTINEL host:6379",
+        "rediss://SENTINEL_HOST:-1",
+        "redis:SENTINEL_HOST",
+        "http://SENTINEL_HOST:6379",
+    ] {
+        let err = AppConfig::from_pairs(with(required(), &key, bad)).unwrap_err();
+        assert!(
+            matches!(err, ConfigError::Invalid { key: ref got, .. } if *got == key),
+            "{bad}: {err}"
+        );
+        assert!(!err.to_string().contains("SENTINEL"), "{bad}: {err}");
+        assert!(!format!("{err:?}").contains("SENTINEL"), "{bad}: {err:?}");
+    }
+}
+
+#[test]
+fn well_formed_redis_urls_are_accepted() {
+    let key = k("REDIS", "URL");
+    for good in [
+        "redis://127.0.0.1:6379",
+        "redis://redis",
+        "rediss://:s3cret@redis.example.org:6380/2",
+        "redis://user:pw@[::1]:6379/0",
+    ] {
+        assert!(
+            AppConfig::from_pairs(with(required(), &key, good)).is_ok(),
+            "{good}"
+        );
+    }
+}

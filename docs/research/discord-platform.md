@@ -40,6 +40,6 @@ Uninstall and block steps were run on the user's word that they were done; the e
 - `APPLICATION_DEAUTHORIZED` webhook event exists; needs a public HTTPS endpoint with Ed25519 signature validation and a 204 reply within 3 s. [webhook-events](https://docs.discord.com/developers/events/webhook-events)
 
 ## Design implications
-- Primary transport: user-install DM. A guild-install fallback is still needed for users who block the bot or uninstall. **Decision (project owner, 2026-12-14): build the guild-install fallback in the MVP alongside DMs**, not in a later phase.
+- Primary transport: user-install DM. A guild-install fallback is still needed for users who block the bot or uninstall. **Decision (project owner, 2026-12-14, supersedes the earlier one): defer the guild-install fallback; the MVP is DM-first.** Design the delivery abstraction so a fallback can be added later.
 - Treat `50278` as "app uninstalled" and `50007` as "blocked or DMs closed": stop retrying and surface it in `/eve-profile`.
 - Failed sends count toward the 10,000-invalid-requests-per-10-minutes cap, so never retry permanent failures.

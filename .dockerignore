@@ -1,0 +1,11 @@
+.git
+.github
+.superpowers
+target
+spikes
+docs
+assets
+.env
+*.db
+*.db-wal
+*.db-shm

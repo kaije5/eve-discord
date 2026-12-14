@@ -1,0 +1,8 @@
+.superpowers/
+target/
+.env
+*.db
+*.db-wal
+*.db-shm
+spikes/*/target/
+spikes/*/.env

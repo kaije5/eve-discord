@@ -1,0 +1,55 @@
+# Configuration
+
+Authoritative source for every configuration key. Status: implemented in Phase 1 (`apps/companion/src/config`).
+
+Variables are named `EVE_COMPANION__<SECTION>__<KEY>`. A `.env` file in the working directory is read first; real environment variables take precedence. Copy `.env.example` to start.
+
+Rules:
+- Loading fails at startup on a missing required key, an invalid value, or an unknown `EVE_COMPANION__` key (so typos are caught).
+- Empty and whitespace-only values count as unset.
+- Error messages name the key and never include the value.
+- Secrets are held in redacting types and never appear in logs or `Debug` output.
+- There are no insecure production defaults: required secrets have no default, and `production` rejects `http` URLs.
+
+| Variable | Type | Default | Required | Notes |
+|---|---|---|---|---|
+| `EVE_COMPANION__APP__ENVIRONMENT` | enum | none | yes | `development`, `test` or `production`. Required so a forgotten value cannot relax the rules; production requires https for every public URL. |
+| `EVE_COMPANION__APP__BIND_ADDR` | socket address | 127.0.0.1:8080 | no | Address the HTTP server binds to. |
+| `EVE_COMPANION__APP__PUBLIC_BASE_URL` | URL | none | yes | Externally reachable base URL, for example the Tailscale Funnel address. |
+| `EVE_COMPANION__APP__LOG_FORMAT` | enum | json | no | `json` or `pretty`. |
+| `EVE_COMPANION__APP__LOG_LEVEL` | string | info | no | `trace`, `debug`, `info`, `warn` or `error`. |
+| `EVE_COMPANION__APP__SHUTDOWN_TIMEOUT_SECS` | seconds | 30 | no | How long shutdown waits for in-flight requests. |
+| `EVE_COMPANION__DISCORD__APPLICATION_ID` | u64 | none | yes | Discord application ID (non-zero). |
+| `EVE_COMPANION__DISCORD__BOT_TOKEN` | secret | none | yes | Bot token. Never logged. |
+| `EVE_COMPANION__DISCORD__DEV_GUILD_ID` | u64 | unset | no | Guild for instant command registration in development. |
+| `EVE_COMPANION__EVE__CLIENT_ID` | string | none | yes | EVE developer application client ID. |
+| `EVE_COMPANION__EVE__CLIENT_SECRET` | secret | none | yes | EVE developer application client secret. Never logged. |
+| `EVE_COMPANION__EVE__REDIRECT_URI` | URL | none | yes | OAuth redirect URI registered with the EVE application. |
+| `EVE_COMPANION__EVE__ESI_BASE_URL` | URL | https://esi.evetech.net | no | ESI base URL. |
+| `EVE_COMPANION__EVE__USER_AGENT` | string | eve-companion/<version> | no | `User-Agent` for ESI. Add an app name, version and contact. |
+| `EVE_COMPANION__EVE__COMPATIBILITY_DATE` | date | 2026-12-01 | no | Sent as `X-Compatibility-Date` (`YYYY-MM-DD`). |
+| `EVE_COMPANION__EVE__REQUEST_TIMEOUT_SECS` | seconds | 30 | no | Timeout for ESI and SSO requests. |
+| `EVE_COMPANION__DATABASE__PATH` | path | data/companion.db | no | SQLite file; must be on local storage. |
+| `EVE_COMPANION__DATABASE__MAX_CONNECTIONS` | integer | 5 | no | Pool size (positive). |
+| `EVE_COMPANION__DATABASE__BUSY_TIMEOUT_MS` | milliseconds | 5000 | no | Writer wait for the database lock. |
+| `EVE_COMPANION__DATABASE__SNAPSHOT_RETENTION_DAYS` | days | 30 | no | Market snapshot retention. |
+| `EVE_COMPANION__DATABASE__HISTORY_RETENTION_DAYS` | days | 365 | no | Daily market history retention. |
+| `EVE_COMPANION__DATABASE__JOB_RETENTION_DAYS` | days | 14 | no | Job execution record retention. |
+| `EVE_COMPANION__DATABASE__EVENT_RETENTION_DAYS` | days | 90 | no | Alert event and notification retention. |
+| `EVE_COMPANION__REDIS__URL` | secret URL | none | yes | `redis://` or `rediss://` URL with a host and an optional numeric port; validated at startup (a malformed URL fails with the key name only). May contain a password, never logged. |
+| `EVE_COMPANION__REDIS__KEY_NAMESPACE` | string | eve | no | Prefix for all keys and streams. |
+| `EVE_COMPANION__REDIS__STREAM_MAX_LEN` | integer | 10000 | no | Approximate maximum entries per job stream. |
+| `EVE_COMPANION__REDIS__RETRY_MAX_ATTEMPTS` | integer | 5 | no | Attempts for Redis operations. |
+| `EVE_COMPANION__REDIS__LEASE_TTL_SECS` | seconds | 60 | no | Lease lifetime without renewal. |
+| `EVE_COMPANION__WORKERS__GLOBAL_CONCURRENCY` | integer | 16 | no | Maximum concurrently executing jobs. |
+| `EVE_COMPANION__WORKERS__EXECUTION_TIMEOUT_SECS` | seconds | 60 | no | Default job timeout. |
+| `EVE_COMPANION__WORKERS__MAX_ATTEMPTS` | integer | 5 | no | Attempts before dead-lettering. |
+| `EVE_COMPANION__WORKERS__SCHEDULER_INTERVAL_SECS` | seconds | 5 | no | How often the scheduler looks for due work. |
+| `EVE_COMPANION__MARKET__DEFAULT_REGION_ID` | integer | 10000002 | no | Region used when a command omits one (The Forge). |
+| `EVE_COMPANION__MARKET__SUPPORTED_PERIODS_DAYS` | comma list | 7,14,30,90 | no | Historical windows users may choose, 1 to 365 days each. |
+| `EVE_COMPANION__MARKET__FRESHNESS_LIMIT_SECS` | seconds | 900 | no | Older observations are stale and never trigger alerts. |
+| `EVE_COMPANION__MARKET__ALERT_COOLDOWN_SECS` | seconds | 1800 | no | Minimum time between notifications for one alert. |
+| `EVE_COMPANION__MARKET__MAX_ALERTS_PER_USER` | integer | 25 | no | Alert limit per user. |
+| `EVE_COMPANION__SECURITY__ENCRYPTION_KEY` | secret | none | yes | Base64 of exactly 32 bytes (`openssl rand -base64 32`). Keep outside the repository and SQLite. |
+| `EVE_COMPANION__SECURITY__OAUTH_STATE_TTL_SECS` | seconds | 600 | no | Lifetime of an OAuth state value. |
+| `EVE_COMPANION__SECURITY__COMMAND_RATE_LIMIT_PER_MINUTE` | integer | 30 | no | Commands per user per minute. |
