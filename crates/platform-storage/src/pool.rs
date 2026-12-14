@@ -55,6 +55,11 @@ impl Database {
             .map_err(|e| StorageError::Migrate(e.to_string()))
     }
 
+    /// Starts a transaction. Keep it short and never hold it across a network call.
+    pub async fn begin(&self) -> Result<crate::Tx<'static>, StorageError> {
+        Ok(self.pool.begin().await?)
+    }
+
     pub async fn close(&self) {
         self.pool.close().await;
     }

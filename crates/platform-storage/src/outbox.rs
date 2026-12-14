@@ -1,0 +1,170 @@
+//! Transactional outbox: producers write a row in their own transaction; the dispatcher publishes it.
+//!
+//! `claim_batch` takes no cross-call lock: exactly one dispatcher runs per deployment.
+
+use kernel::{JobEnvelope, Queue, UnixMillis};
+use sqlx::Row;
+
+use crate::{Connection, Database, StorageError};
+
+const MAX_ERROR_LEN: usize = 500;
+
+/// A pending outbox row.
+#[derive(Debug, Clone)]
+pub struct OutboxRow {
+    pub id: i64,
+    pub event_type: String,
+    pub queue: Queue,
+    pub envelope: JobEnvelope,
+    pub idempotency_key: String,
+    pub attempts: u32,
+}
+
+fn query_err(message: impl Into<String>) -> StorageError {
+    StorageError::Query(message.into())
+}
+
+/// Adds an outbox row inside the caller's transaction. A second row with the same queue and
+/// idempotency key writes nothing and returns the existing id.
+pub async fn enqueue(
+    conn: &mut Connection,
+    event_type: &str,
+    queue: Queue,
+    envelope: &JobEnvelope,
+    now: UnixMillis,
+) -> Result<i64, StorageError> {
+    if let Some(row) = sqlx::query("SELECT id FROM outbox WHERE queue = ? AND idempotency_key = ?")
+        .bind(queue.stream_suffix())
+        .bind(&envelope.idempotency_key)
+        .fetch_optional(&mut *conn)
+        .await?
+    {
+        return Ok(row.try_get(0)?);
+    }
+    let json = serde_json::to_string(envelope).map_err(|e| query_err(e.to_string()))?;
+    let result = sqlx::query(
+        "INSERT INTO outbox (event_id, event_type, queue, envelope, idempotency_key, status, available_at, created_at) \
+         VALUES (?, ?, ?, ?, ?, 'pending', ?, ?)",
+    )
+    .bind(envelope.job_id.to_string())
+    .bind(event_type)
+    .bind(queue.stream_suffix())
+    .bind(json)
+    .bind(&envelope.idempotency_key)
+    .bind(now.as_i64())
+    .bind(now.as_i64())
+    .execute(&mut *conn)
+    .await?;
+    Ok(result.last_insert_rowid())
+}
+
+/// Pending rows with `available_at <= now`, oldest first.
+pub async fn claim_batch(
+    db: &Database,
+    now: UnixMillis,
+    limit: u32,
+) -> Result<Vec<OutboxRow>, StorageError> {
+    let rows = sqlx::query(
+        "SELECT id, event_type, queue, envelope, idempotency_key, attempts FROM outbox \
+         WHERE status = 'pending' AND available_at <= ? ORDER BY id LIMIT ?",
+    )
+    .bind(now.as_i64())
+    .bind(i64::from(limit))
+    .fetch_all(db.pool())
+    .await?;
+    rows.into_iter()
+        .map(|row| {
+            let queue_name: String = row.try_get("queue")?;
+            let queue = Queue::from_suffix(&queue_name)
+                .ok_or_else(|| query_err("unknown queue in outbox row"))?;
+            let envelope_json: String = row.try_get("envelope")?;
+            let envelope = serde_json::from_str(&envelope_json)
+                .map_err(|e| query_err(format!("bad envelope: {e}")))?;
+            let attempts: i64 = row.try_get("attempts")?;
+            Ok(OutboxRow {
+                id: row.try_get("id")?,
+                event_type: row.try_get("event_type")?,
+                queue,
+                envelope,
+                idempotency_key: row.try_get("idempotency_key")?,
+                attempts: u32::try_from(attempts).unwrap_or(u32::MAX),
+            })
+        })
+        .collect()
+}
+
+pub async fn mark_published(db: &Database, id: i64, now: UnixMillis) -> Result<(), StorageError> {
+    sqlx::query(
+        "UPDATE outbox SET status = 'published', published_at = ?, last_error = NULL WHERE id = ?",
+    )
+    .bind(now.as_i64())
+    .bind(id)
+    .execute(db.pool())
+    .await?;
+    Ok(())
+}
+
+/// Records a failed publish: bumps `attempts`, delays the row to `retry_at`, and marks it
+/// `failed` once `attempts >= max_attempts`.
+pub async fn mark_attempt_failed(
+    db: &Database,
+    id: i64,
+    retry_at: UnixMillis,
+    error: &str,
+    max_attempts: u32,
+) -> Result<(), StorageError> {
+    let message: String = error.chars().take(MAX_ERROR_LEN).collect();
+    sqlx::query(
+        "UPDATE outbox SET attempts = attempts + 1, available_at = ?, last_error = ?, \
+         status = CASE WHEN attempts + 1 >= ? THEN 'failed' ELSE 'pending' END WHERE id = ?",
+    )
+    .bind(retry_at.as_i64())
+    .bind(message)
+    .bind(i64::from(max_attempts))
+    .bind(id)
+    .execute(db.pool())
+    .await?;
+    Ok(())
+}
+
+/// Puts rows published at or after `since` back to `pending` unless their job already succeeded.
+/// Used after Redis data loss; consumers tolerate the resulting duplicates.
+pub async fn reset_unfinished_published(
+    db: &Database,
+    since: UnixMillis,
+) -> Result<u64, StorageError> {
+    let result = sqlx::query(
+        "UPDATE outbox SET status = 'pending', published_at = NULL WHERE status = 'published' \
+         AND published_at >= ? AND NOT EXISTS (SELECT 1 FROM job_executions e \
+         WHERE e.idempotency_key = outbox.idempotency_key AND e.status = 'succeeded')",
+    )
+    .bind(since.as_i64())
+    .execute(db.pool())
+    .await?;
+    Ok(result.rows_affected())
+}
+
+pub async fn pending_count(db: &Database) -> Result<u64, StorageError> {
+    let n: i64 = sqlx::query("SELECT count(*) FROM outbox WHERE status = 'pending'")
+        .fetch_one(db.pool())
+        .await?
+        .try_get(0)?;
+    Ok(u64::try_from(n).unwrap_or(0))
+}
+
+/// Removes up to `batch` published rows older than `cutoff`.
+pub async fn delete_published_before(
+    db: &Database,
+    cutoff: UnixMillis,
+    batch: u32,
+) -> Result<u64, StorageError> {
+    let result = sqlx::query(
+        "DELETE FROM outbox WHERE id IN (SELECT id FROM outbox WHERE status = 'published' \
+         AND published_at < ? ORDER BY id LIMIT ?)",
+    )
+    .bind(cutoff.as_i64())
+    .bind(i64::from(batch))
+    .execute(db.pool())
+    .await?;
+    Ok(result.rows_affected())
+}
