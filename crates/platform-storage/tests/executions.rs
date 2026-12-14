@@ -1,0 +1,151 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+mod common;
+
+use kernel::UnixMillis;
+use platform_storage::executions::{self, ExecutionOutcome};
+use platform_storage::StorageError;
+use sqlx::Row;
+
+async fn status_of(t: &common::TestDb, job_id: uuid::Uuid, attempt: i64) -> (String, Option<i64>) {
+    let row = sqlx::query(
+        "SELECT status, finished_at FROM job_executions WHERE job_id = ? AND attempt = ?",
+    )
+    .bind(job_id.to_string())
+    .bind(attempt)
+    .fetch_one(t.db.pool())
+    .await
+    .unwrap();
+    (row.get(0), row.get(1))
+}
+
+#[tokio::test]
+async fn start_then_finish_succeeded_records_times() {
+    let t = common::migrated().await;
+    let env = common::envelope("k");
+    executions::start(&t.db, &env, UnixMillis(10))
+        .await
+        .unwrap();
+    executions::start(&t.db, &env, UnixMillis(10))
+        .await
+        .unwrap(); // idempotent
+    assert_eq!(status_of(&t, env.job_id, 0).await, ("running".into(), None));
+    executions::finish(
+        &t.db,
+        env.job_id,
+        0,
+        ExecutionOutcome::Succeeded,
+        UnixMillis(20),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        status_of(&t, env.job_id, 0).await,
+        ("succeeded".into(), Some(20))
+    );
+}
+
+#[tokio::test]
+async fn second_success_for_same_key_conflicts() {
+    let t = common::migrated().await;
+    let a = common::envelope("same");
+    let b = common::envelope("same");
+    for e in [&a, &b] {
+        executions::start(&t.db, e, UnixMillis(1)).await.unwrap();
+    }
+    executions::finish(
+        &t.db,
+        a.job_id,
+        0,
+        ExecutionOutcome::Succeeded,
+        UnixMillis(2),
+    )
+    .await
+    .unwrap();
+    let r = executions::finish(
+        &t.db,
+        b.job_id,
+        0,
+        ExecutionOutcome::Succeeded,
+        UnixMillis(3),
+    )
+    .await;
+    assert_eq!(r, Err(StorageError::Conflict));
+}
+
+#[tokio::test]
+async fn retry_and_failed_rows_do_not_block_a_later_success() {
+    let t = common::migrated().await;
+    let mut env = common::envelope("k");
+    executions::start(&t.db, &env, UnixMillis(1)).await.unwrap();
+    let outcome = ExecutionOutcome::Retry {
+        category: "TransientInfra".into(),
+        message: "x".repeat(900),
+    };
+    executions::finish(&t.db, env.job_id, 0, outcome, UnixMillis(2))
+        .await
+        .unwrap();
+    let msg: String = sqlx::query("SELECT error_message FROM job_executions")
+        .fetch_one(t.db.pool())
+        .await
+        .unwrap()
+        .get(0);
+    assert_eq!(msg.chars().count(), 500);
+    env.attempt = 1;
+    executions::start(&t.db, &env, UnixMillis(3)).await.unwrap();
+    executions::finish(
+        &t.db,
+        env.job_id,
+        1,
+        ExecutionOutcome::Succeeded,
+        UnixMillis(4),
+    )
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn has_succeeded_false_before_and_true_after() {
+    let t = common::migrated().await;
+    let env = common::envelope("k");
+    executions::start(&t.db, &env, UnixMillis(1)).await.unwrap();
+    assert!(!executions::has_succeeded(&t.db, "k").await.unwrap());
+    executions::finish(
+        &t.db,
+        env.job_id,
+        0,
+        ExecutionOutcome::Succeeded,
+        UnixMillis(2),
+    )
+    .await
+    .unwrap();
+    assert!(executions::has_succeeded(&t.db, "k").await.unwrap());
+}
+
+#[tokio::test]
+async fn delete_finished_before_keeps_running_rows() {
+    let t = common::migrated().await;
+    let done = common::envelope("done");
+    let running = common::envelope("running");
+    executions::start(&t.db, &done, UnixMillis(1))
+        .await
+        .unwrap();
+    executions::finish(
+        &t.db,
+        done.job_id,
+        0,
+        ExecutionOutcome::SkippedDuplicate,
+        UnixMillis(5),
+    )
+    .await
+    .unwrap();
+    executions::start(&t.db, &running, UnixMillis(1))
+        .await
+        .unwrap();
+    assert_eq!(
+        executions::delete_finished_before(&t.db, UnixMillis(100), 10)
+            .await
+            .unwrap(),
+        1
+    );
+    assert_eq!(status_of(&t, running.job_id, 0).await.0, "running");
+}

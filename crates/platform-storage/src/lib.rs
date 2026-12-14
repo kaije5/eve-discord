@@ -1,8 +1,10 @@
 //! SQLite persistence: pool, shared migrations and platform repositories.
 
 mod error;
+pub mod executions;
 pub mod outbox;
 mod pool;
+pub mod schedule;
 
 pub use error::StorageError;
 pub use pool::{Database, StorageConfig};
