@@ -1,0 +1,43 @@
+# Rust dependency research
+
+Status: Phase 0. Versions from `cargo info` on 2026-12-14, toolchain `rustc 1.99.1` (stable). Verified = looked up in the registry, **not yet compiled together** except `poise` + `serenity` (compiled in the Discord spike). Pin exact versions and commit `Cargo.lock` once the workspace exists. Set `rust-version` in the workspace to the highest MSRV below.
+
+## Selected baseline
+
+| Need | Crate | Version | MSRV | Notes |
+|---|---|---|---|---|
+| Runtime | `tokio` | 1.54.2 | 1.85 | |
+| Discord | `poise` + `serenity` | 0.7.1 + 0.12.5 | 1.82 | Compiled in spike. `install_context` and `interaction_context` attributes exist in poise. `Http::create_dm_channel` exists in serenity. Spike proved DM delivery. |
+| HTTP server | `axum` | 0.8.9 | 1.80 | |
+| HTTP client | `reqwest` | 0.13.5 | 1.85 | Use `rustls`, no OpenSSL |
+| Serialization | `serde` | 1.0.230 | 1.71 | |
+| Database | `sqlx` (sqlite, migrate, runtime-tokio) | 0.9.1 | **1.94** | Highest MSRV in the set. Spec asks for SQLx. |
+| Redis | `redis` | **1.8.5** (2.0.0-rc.6 exists) | 1.88 | Use stable 1.x. `streams` feature is default. Re-evaluate 2.0 when released. |
+| Decimal | `rust_decimal` | 1.43.0 | 1.67 | Money and prices only |
+| Errors | `thiserror` / `anyhow` | 2.0.21 / 1.0.105 | | `anyhow` only in the app binary and tests |
+| Logging | `tracing`, `tracing-subscriber` | 0.1.45, 0.3.24 | 1.71 | |
+| Metrics | `metrics`, `metrics-exporter-prometheus` | 0.25.1, 0.19.0 | 1.85 | |
+| HTTP mocks | `wiremock` | 0.6.5 | n/a | |
+| Containers in tests | `testcontainers` | 0.29.2 | 1.89 | **Risk**: this host's `docker` is podman. Needs the podman socket. Fallback: a CI service container and a local `REDIS_URL`. |
+| Property tests | `proptest` | 1.12.0 | 1.88 | |
+| JWT | `jsonwebtoken` | 12.0.0 | 1.88 | Check its crypto-backend feature choice when added. |
+| AEAD encryption | `chacha20poly1305` or `aes-gcm` | 0.11.0 / 0.11.1 | 1.85 | Pick one in the security design. |
+| Secrets in memory | `secrecy`, `zeroize` | 0.10.3, 1.9.2 | | `secrecy` wraps tokens so `Debug` never prints them |
+| Randomness | `rand` | 0.10.5 | 1.85 | Use the OS RNG for OAuth state and PKCE verifiers. Check `rand_core` version alignment with the AEAD crate. |
+| Config | `figment` (0.10.19) or `config` (0.15.27) | | | Choose in the design. `dotenvy` 0.15.7 for `.env`. |
+| IDs, time | `uuid` 1.29.3, `time` 0.3.55 | | 1.89, 1.88 | `chrono` 0.4.46 is already pulled in by poise; settle on one time crate in the design. |
+| Outbound throttle | `governor` | 0.10.4 | n/a | For Discord and ESI client-side limits |
+| Redis pool | `deadpool-redis` | 0.23.1 | n/a | Optional. `redis::aio::ConnectionManager` may suffice. |
+
+## Compatibility notes and risks
+- Highest MSRV is `sqlx` 1.94. Current stable 1.99.1 satisfies it. Pin `rust-toolchain.toml` to a stable release, not `stable`, for reproducible CI.
+- `reqwest` 0.13 and `serenity` 0.12 may pull two TLS stacks or `reqwest` majors. Check `cargo tree -d` on the first workspace build and enable `rustls` consistently.
+- `poise` 0.7.1 depends on `serenity` 0.12.5 only. Do not add a second `serenity` version.
+- `redis` 2.0 is a release candidate. Not selected.
+- `wiremock` and `testcontainers` are dev-dependencies only.
+- Nothing here is a Node, Python, or Go runtime. Spec §4.1 holds.
+
+## Open
+- Compile all selected crates together in the first scaffold task and record `cargo tree -d` output in the plan.
+- Choose AEAD crate, config crate, and time crate in the design doc.
+- Test whether `testcontainers` works against rootless podman on this host.
