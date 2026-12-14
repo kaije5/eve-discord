@@ -7,7 +7,7 @@ use platform_storage::outbox;
 async fn put(t: &common::TestDb, key: &str, now: i64) -> i64 {
     let mut tx = t.db.begin().await.unwrap();
     let id = outbox::enqueue(
-        &mut *tx,
+        &mut tx,
         "Evt",
         Queue::Maintenance,
         &common::envelope(key),
@@ -24,7 +24,7 @@ async fn enqueue_is_visible_only_after_commit() {
     let t = common::migrated().await;
     let mut tx = t.db.begin().await.unwrap();
     outbox::enqueue(
-        &mut *tx,
+        &mut tx,
         "Evt",
         Queue::Maintenance,
         &common::envelope("k"),
