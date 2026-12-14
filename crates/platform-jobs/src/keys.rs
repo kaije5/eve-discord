@@ -22,6 +22,12 @@ impl Keys {
         format!("{}:{name}", self.ns)
     }
 
+    /// Prefix shared by every stream name: `{namespace}:`.
+    #[must_use]
+    pub fn stream_prefix(&self) -> String {
+        format!("{}:", self.ns)
+    }
+
     #[must_use]
     pub fn stream(&self, queue: Queue) -> String {
         self.key(queue.stream_suffix())
