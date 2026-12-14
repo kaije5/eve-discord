@@ -6,14 +6,37 @@ Last updated: 2026-12-15. Update this file whenever a phase task finishes or a b
 | Phase | State |
 |---|---|
 | 0 Research and validation | Done except the live items below |
-| 1 Specifications and foundation | In progress, branch `phase-1-foundation`, plan `superpowers/plans/2026-12-14-phase-1-foundation.md` |
+| 1 Specifications and foundation | Implemented on branch `phase-1-foundation`; final review pending (see below). Plan: `superpowers/plans/2026-12-14-phase-1-foundation.md` |
 | 2 to 8 | Not started; roadmap at the end of the Phase 1 plan |
 
 ## Decisions
 See [design section 6](superpowers/specs/2026-12-14-eve-companion-mvp-design.md) and its section 10, and the decisions list in [technical validation](research/technical-validation.md).
 
 ## Test results
-Phase 1 task results are recorded in the execution ledger and summarized here at phase acceptance.
+Phase 1, clean clone of the branch, 2026-12-15 (rustc 1.99.1):
+- `cargo fmt --all -- --check`: pass. `cargo clippy --workspace --all-targets --all-features -- -D warnings`: pass.
+- `cargo test --workspace --all-features`: 33 passed, 0 failed (config 20, http 8, logging 5).
+- `cargo build --workspace --release --locked`: pass. `bash scripts/check-docs.sh`: pass.
+- Container: image builds with podman (about 81 MB); runs as UID 10001; `/healthz` returns `ok`; SIGTERM stops it with exit 0 in under 1 s.
+- Binary smoke test: `/healthz` ok; SIGTERM exits 0; missing configuration and an occupied port each exit 1 with a message naming the problem and no secret.
+
+### Phase 1 not verified
+- `.github/workflows/ci.yml` was only parsed as YAML. It has not run on GitHub; `actionlint` is not installed here. `rustup toolchain install` without arguments, the `redis:7.4` service and `taiki-e/install-action` for `cargo-audit` are untested.
+- `cargo audit` has not been run locally or in CI.
+- The `HEALTHCHECK` instruction is ignored by podman in OCI format; the check command itself was run by hand inside the container.
+
+## Phase 1 acceptance (master prompt section 28)
+| Bullet | Delivered by | State |
+|---|---|---|
+| Create product documentation | Task 2 skeleton, product docs filled at acceptance | Done (short form; requirement detail grows per phase) |
+| Create architecture documentation | Task 2 skeleton; `overview.md` filled; others planned for their phases | Partly: by design, each document is filled in the phase that owns it |
+| Create ADRs | Task 4, 16 ADRs | Done |
+| Create `AGENTS.md` | Task 3 | Done |
+| Initialize Cargo workspace | Task 1 | Done |
+| Establish code-quality standards | Task 1 lints, `AGENTS.md`, CI | Done |
+| Configure CI | Task 8 | Written, not run on GitHub |
+| Implement strongly typed configuration | Task 6 | Done |
+| Establish startup and shutdown | Tasks 5 and 7 | Done |
 
 ## Blockers
 None.

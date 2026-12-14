@@ -40,12 +40,12 @@
 **Interfaces:**
 - Produces: workspace members `apps/companion` (package `companion`, lib + bin) and `crates/observability` (package `observability`). Shared dependency versions in `[workspace.dependencies]`.
 
-- [ ] **Step 1: Write `rust-toolchain.toml` (channel `1.99.1`, components `rustfmt`, `clippy`) and the workspace manifest.** Workspace lints: `unsafe_code = "forbid"`, clippy `unwrap_used = "deny"`, `expect_used = "deny"` (tests may `#![allow]` them locally).
-- [ ] **Step 2: Create both crates with a placeholder `pub fn crate_name() -> &'static str` in each lib and a test asserting it.** Run: `cargo test --workspace`. Expected: 2 passed.
-- [ ] **Step 3: Run the four CI commands locally.** Expected: all exit 0.
-- [ ] **Step 4: Record `cargo tree -d` output for the Phase 1 dependency set in `docs/research/rust-dependencies.md` under "Phase 1 compile check".** Duplicates are listed with a note; no duplicate `serenity` or TLS stack is expected yet.
-- [ ] **Step 5: `.gitignore` covers `target/`, `.env`, `*.db`, `*.db-wal`, `*.db-shm`, `spikes/*/target/`, `spikes/*/.env`.** Verify `git status` shows no ignored artifacts.
-- [ ] **Step 6: Commit** `scaffold cargo workspace and quality gates`.
+- [x] **Step 1: Write `rust-toolchain.toml` (channel `1.99.1`, components `rustfmt`, `clippy`) and the workspace manifest.** Workspace lints: `unsafe_code = "forbid"`, clippy `unwrap_used = "deny"`, `expect_used = "deny"` (tests may `#![allow]` them locally).
+- [x] **Step 2: Create both crates with a placeholder `pub fn crate_name() -> &'static str` in each lib and a test asserting it.** Run: `cargo test --workspace`. Expected: 2 passed.
+- [x] **Step 3: Run the four CI commands locally.** Expected: all exit 0.
+- [x] **Step 4: Record `cargo tree -d` output for the Phase 1 dependency set in `docs/research/rust-dependencies.md` under "Phase 1 compile check".** Duplicates are listed with a note; no duplicate `serenity` or TLS stack is expected yet.
+- [x] **Step 5: `.gitignore` covers `target/`, `.env`, `*.db`, `*.db-wal`, `*.db-shm`, `spikes/*/target/`, `spikes/*/.env`.** Verify `git status` shows no ignored artifacts.
+- [x] **Step 6: Commit** `scaffold cargo workspace and quality gates`.
 
 ### Task 2: Documentation skeleton and docs check
 
@@ -56,12 +56,12 @@
 **Interfaces:**
 - Produces: `scripts/check-docs.sh` exits non-zero if any §19 file is missing, any doc lacks a `# ` title, or any `docs/adr/NNNN-*.md` lacks the headings `## Status`, `## Context`, `## Decision`, `## Alternatives`, `## Trade-offs`, `## Consequences`, `## Reconsider when`. Task 4 and CI rely on it.
 
-- [ ] **Step 1: Write `scripts/check-docs.sh` first.** Run it: Expected FAIL listing the missing files.
-- [ ] **Step 2: Create each missing doc.** Each file has a title, one sentence on what it is the single authoritative source for (§19: "one authoritative location per concern"), and `Status: planned, filled in Phase N` naming the phase from §28 that owns it. No placeholder prose beyond that.
-- [ ] **Step 3: `docs/README.md` lists every doc by area, links the research files and `docs/product/master-prompt.md`, and states the rule that behavior changes update docs in the same change.**
-- [ ] **Step 4: `docs/project-status.md` implements §33:** completed phases (Phase 0 done except listed live items), current phase, pending tasks, blockers, decisions (link design doc §6 and §10), test results, known defects, remaining validation (copy the "Live verification needed" lists from the research docs), external configuration requirements (Discord test app, EVE developer app, Tailscale Funnel port).
-- [ ] **Step 5: Run `scripts/check-docs.sh`.** Expected: exit 0, prints `docs ok`.
-- [ ] **Step 6: Commit** `add documentation skeleton and docs check`.
+- [x] **Step 1: Write `scripts/check-docs.sh` first.** Run it: Expected FAIL listing the missing files.
+- [x] **Step 2: Create each missing doc.** Each file has a title, one sentence on what it is the single authoritative source for (§19: "one authoritative location per concern"), and `Status: planned, filled in Phase N` naming the phase from §28 that owns it. No placeholder prose beyond that.
+- [x] **Step 3: `docs/README.md` lists every doc by area, links the research files and `docs/product/master-prompt.md`, and states the rule that behavior changes update docs in the same change.**
+- [x] **Step 4: `docs/project-status.md` implements §33:** completed phases (Phase 0 done except listed live items), current phase, pending tasks, blockers, decisions (link design doc §6 and §10), test results, known defects, remaining validation (copy the "Live verification needed" lists from the research docs), external configuration requirements (Discord test app, EVE developer app, Tailscale Funnel port).
+- [x] **Step 5: Run `scripts/check-docs.sh`.** Expected: exit 0, prints `docs ok`.
+- [x] **Step 6: Commit** `add documentation skeleton and docs check`.
 
 ### Task 3: AGENTS.md and repository policy files
 
@@ -72,11 +72,11 @@
 **Interfaces:**
 - Consumes: `scripts/check-docs.sh` (Task 2).
 
-- [ ] **Step 1: Extend `scripts/check-docs.sh` to require `AGENTS.md` headings** `## Project purpose`, `## Architectural boundaries`, `## Repository structure`, `## Approved technology stack`, `## Development commands`, `## Testing requirements`, `## Documentation requirements`, `## Security constraints`, `## Dependency management`, `## Database migrations`, `## Worker requirements`, `## Error handling`, `## Code review`, `## Definition of done` (the §20 list). Run: Expected FAIL.
-- [ ] **Step 2: Write `AGENTS.md`** with those sections. It must state: read the specs, the design doc and relevant ADRs before changing architecture; update docs with behavior changes; no new infrastructure without an ADR; never bypass tests or weaken acceptance criteria; the CI commands from Global Constraints; modules never depend on each other.
-- [ ] **Step 3: `SECURITY.md`** states how to report a vulnerability privately and never to put secrets in issues; `CONTRIBUTING.md` points to `AGENTS.md` and the CI commands; `CHANGELOG.md` starts with an `Unreleased` section.
-- [ ] **Step 4: Run `scripts/check-docs.sh`.** Expected: exit 0.
-- [ ] **Step 5: Commit** `add agent instructions and repository policies`.
+- [x] **Step 1: Extend `scripts/check-docs.sh` to require `AGENTS.md` headings** `## Project purpose`, `## Architectural boundaries`, `## Repository structure`, `## Approved technology stack`, `## Development commands`, `## Testing requirements`, `## Documentation requirements`, `## Security constraints`, `## Dependency management`, `## Database migrations`, `## Worker requirements`, `## Error handling`, `## Code review`, `## Definition of done` (the §20 list). Run: Expected FAIL.
+- [x] **Step 2: Write `AGENTS.md`** with those sections. It must state: read the specs, the design doc and relevant ADRs before changing architecture; update docs with behavior changes; no new infrastructure without an ADR; never bypass tests or weaken acceptance criteria; the CI commands from Global Constraints; modules never depend on each other.
+- [x] **Step 3: `SECURITY.md`** states how to report a vulnerability privately and never to put secrets in issues; `CONTRIBUTING.md` points to `AGENTS.md` and the CI commands; `CHANGELOG.md` starts with an `Unreleased` section.
+- [x] **Step 4: Run `scripts/check-docs.sh`.** Expected: exit 0.
+- [x] **Step 5: Commit** `add agent instructions and repository policies`.
 
 ### Task 4: Architecture Decision Records
 
@@ -87,10 +87,10 @@
 **Interfaces:**
 - Consumes: ADR heading rule from Task 2.
 
-- [ ] **Step 1: Confirm the check fails on a deliberately incomplete `0001`** (create it with only a title), then proceed.
-- [ ] **Step 2: Write the template and one ADR per decision in §19 of the master prompt, in that order:** Rust and Tokio; modular monolith; workspace boundaries (module-per-use-case, design §5); SQLite as source of truth; Redis for cache and jobs; Redis Streams; transactional outbox; market subscription deduplication; historical average calculation; alert threshold semantics; worker concurrency; OAuth credential retention; Discord notification delivery (DM-first, fallback deferred, error codes `50278` and `50007`); database retention; observability; deployment topology (Compose, Tailscale Funnel). Each cites the research doc or design section that justifies it and fills all seven headings; ADRs for decisions not yet implemented say so in `## Status` (`Accepted, not yet implemented`).
-- [ ] **Step 3: Run `scripts/check-docs.sh`.** Expected: exit 0.
-- [ ] **Step 4: Commit** `add architecture decision records`.
+- [x] **Step 1: Confirm the check fails on a deliberately incomplete `0001`** (create it with only a title), then proceed.
+- [x] **Step 2: Write the template and one ADR per decision in §19 of the master prompt, in that order:** Rust and Tokio; modular monolith; workspace boundaries (module-per-use-case, design §5); SQLite as source of truth; Redis for cache and jobs; Redis Streams; transactional outbox; market subscription deduplication; historical average calculation; alert threshold semantics; worker concurrency; OAuth credential retention; Discord notification delivery (DM-first, fallback deferred, error codes `50278` and `50007`); database retention; observability; deployment topology (Compose, Tailscale Funnel). Each cites the research doc or design section that justifies it and fills all seven headings; ADRs for decisions not yet implemented say so in `## Status` (`Accepted, not yet implemented`).
+- [x] **Step 3: Run `scripts/check-docs.sh`.** Expected: exit 0.
+- [x] **Step 4: Commit** `add architecture decision records`.
 
 ### Task 5: Structured logging
 
@@ -103,12 +103,12 @@
 - Produces: `pub enum LogFormat { Json, Pretty }` (in `observability`, re-used by app config), `pub fn init_tracing(level: &str, format: LogFormat) -> Result<(), InitError>`, `pub fn parse_level(level: &str) -> Result<tracing::Level, InitError>`, `InitError` (thiserror).
 - Consumed by: Task 6 (`AppSection.log_format: observability::LogFormat`) and Task 7.
 
-- [ ] **Step 1: Write failing tests:** `parse_level_accepts_standard_levels_case_insensitively`, `parse_level_rejects_unknown`, `json_format_emits_one_json_object_per_event_with_level_and_message` (capture output through a test writer with `tracing_subscriber::fmt().with_writer`, assert it parses as JSON with keys `level`, `fields.message`, `target`), `init_twice_returns_error_not_panic`.
-- [ ] **Step 2: Run:** `cargo test -p observability`. Expected: FAIL.
-- [ ] **Step 3: Implement with `tracing-subscriber` (`json` and `env-filter` features).** `init_tracing` uses `try_init` and maps failure to `InitError::AlreadyInitialized`.
-- [ ] **Step 4: Run tests.** Expected: PASS.
-- [ ] **Step 5: Document the required log context fields (job ID, correlation ID, worker type, attempt, duration, ESI endpoint category, result classification — §22) and the redaction rule in `docs/operations/observability.md`; metrics and health semantics stay "planned, Phase 7".**
-- [ ] **Step 6: Commit** `add structured logging setup`.
+- [x] **Step 1: Write failing tests:** `parse_level_accepts_standard_levels_case_insensitively`, `parse_level_rejects_unknown`, `json_format_emits_one_json_object_per_event_with_level_and_message` (capture output through a test writer with `tracing_subscriber::fmt().with_writer`, assert it parses as JSON with keys `level`, `fields.message`, `target`), `init_twice_returns_error_not_panic`.
+- [x] **Step 2: Run:** `cargo test -p observability`. Expected: FAIL.
+- [x] **Step 3: Implement with `tracing-subscriber` (`json` and `env-filter` features).** `init_tracing` uses `try_init` and maps failure to `InitError::AlreadyInitialized`.
+- [x] **Step 4: Run tests.** Expected: PASS.
+- [x] **Step 5: Document the required log context fields (job ID, correlation ID, worker type, attempt, duration, ESI endpoint category, result classification — §22) and the redaction rule in `docs/operations/observability.md`; metrics and health semantics stay "planned, Phase 7".**
+- [x] **Step 6: Commit** `add structured logging setup`.
 
 ### Task 6: Typed configuration
 
@@ -129,7 +129,7 @@
 - Spec defaults (must be exact): default region `10000002` (The Forge); supported historical periods `[7, 14, 30, 90]` days; alert cooldown 30 minutes; retention: snapshots 30 days, history 365 days, job executions 14 days, alert and notification events 90 days; shutdown timeout 30 s; OAuth state TTL 10 minutes; bind address `127.0.0.1:8080`.
 - Required, no default: `discord.application_id`, `discord.bot_token`, `eve.client_id`, `eve.client_secret`, `eve.redirect_uri`, `app.public_base_url`, `security.encryption_key`, `redis.url`.
 
-- [ ] **Step 1: Write failing tests in `apps/companion/tests/config.rs`:**
+- [x] **Step 1: Write failing tests in `apps/companion/tests/config.rs`:**
   - `defaults_applied_with_only_required_keys` asserts every spec default above.
   - `missing_required_key_names_the_key` for each required key.
   - `empty_string_is_treated_as_missing`.
@@ -139,12 +139,12 @@
   - `bind_addr_must_parse`; `durations_must_be_positive`.
   - `debug_output_never_contains_secrets` builds a config with sentinel secrets and asserts `format!("{cfg:?}")` and every `ConfigError` message contain none of them.
   - `env_example_parses`: loading `.env.example` values (copied into pairs by the test) with the placeholder secrets replaced by valid fake ones yields `Ok`.
-- [ ] **Step 2: Run:** `cargo test -p companion --test config`. Expected: FAIL (module missing).
-- [ ] **Step 3: Implement sections and loaders.** Use figment's `Env` provider for typed coercion, then post-validate (cross-field rules above). Secrets deserialize into `SecretString`; the key into a 32-byte wrapper that zeroizes on drop.
-- [ ] **Step 4: Run the same tests.** Expected: PASS.
-- [ ] **Step 5: Write `.env.example`** documenting every key with a comment and placeholder values (no real secret, key placeholder obviously invalid). Update `docs/operations/configuration.md` as the authoritative key reference (name, type, default, required, example).
-- [ ] **Step 6: Run the CI commands and `scripts/check-docs.sh`.** Expected: exit 0.
-- [ ] **Step 7: Commit** `add typed configuration with fail-fast validation`.
+- [x] **Step 2: Run:** `cargo test -p companion --test config`. Expected: FAIL (module missing).
+- [x] **Step 3: Implement sections and loaders.** Use figment's `Env` provider for typed coercion, then post-validate (cross-field rules above). Secrets deserialize into `SecretString`; the key into a 32-byte wrapper that zeroizes on drop.
+- [x] **Step 4: Run the same tests.** Expected: PASS.
+- [x] **Step 5: Write `.env.example`** documenting every key with a comment and placeholder values (no real secret, key placeholder obviously invalid). Update `docs/operations/configuration.md` as the authoritative key reference (name, type, default, required, example).
+- [x] **Step 6: Run the CI commands and `scripts/check-docs.sh`.** Expected: exit 0.
+- [x] **Step 7: Commit** `add typed configuration with fail-fast validation`.
 
 ### Task 7: Application startup, `/healthz` and graceful shutdown
 
@@ -162,19 +162,19 @@
   - `pub fn spawn_signal_listener(token: CancellationToken)` cancels the token on `SIGTERM` or Ctrl-C.
   - `main` returns `ExitCode`: `0` on clean shutdown, non-zero with a logged error on config, bind or serve failure.
 
-- [ ] **Step 1: Write failing tests in `apps/companion/tests/http.rs`:**
+- [x] **Step 1: Write failing tests in `apps/companion/tests/http.rs`:**
   - `healthz_returns_200_ok` (Tower `oneshot`).
   - `serve_returns_ok_after_token_cancelled` (bind port 0, cancel, assert `serve` completes within 2 s).
   - `in_flight_request_completes_during_shutdown` (add a test-only slow route to a router built in the test; start a request, cancel, assert the response still arrives, and `serve` returns after it).
   - `serve_stops_after_grace_when_request_hangs` (hanging route with `grace = 200ms`; assert `serve` returns within 1 s).
   - `bind_error_when_port_in_use` (bind a listener first, `bind` the same address, assert `RunError::Bind` with the address).
   - `cancel_before_serve_starts_returns_ok_immediately`.
-- [ ] **Step 2: Run:** `cargo test -p companion --test http`. Expected: FAIL.
-- [ ] **Step 3: Implement.** Use axum's `with_graceful_shutdown` and a `tokio::time::timeout` of `grace` around the drain; no real sleeps in tests beyond the bounded waits above.
-- [ ] **Step 4: Wire `main`:** load config → `init_tracing` → bind → signal listener → `serve`. Log startup (environment, bind address; never secrets) and shutdown.
-- [ ] **Step 5: Smoke test by hand:** run with the `.env.example` values copied and filled with fake secrets; `curl -s localhost:8080/healthz` prints `ok`; send `SIGTERM`; the process exits `0` within the timeout. Record the commands and result in the task report.
-- [ ] **Step 6: Run the CI commands.** Expected: exit 0.
-- [ ] **Step 7: Commit** `add http server with health endpoint and graceful shutdown`.
+- [x] **Step 2: Run:** `cargo test -p companion --test http`. Expected: FAIL.
+- [x] **Step 3: Implement.** Use axum's `with_graceful_shutdown` and a `tokio::time::timeout` of `grace` around the drain; no real sleeps in tests beyond the bounded waits above.
+- [x] **Step 4: Wire `main`:** load config → `init_tracing` → bind → signal listener → `serve`. Log startup (environment, bind address; never secrets) and shutdown.
+- [x] **Step 5: Smoke test by hand:** run with the `.env.example` values copied and filled with fake secrets; `curl -s localhost:8080/healthz` prints `ok`; send `SIGTERM`; the process exits `0` within the timeout. Record the commands and result in the task report.
+- [x] **Step 6: Run the CI commands.** Expected: exit 0.
+- [x] **Step 7: Commit** `add http server with health endpoint and graceful shutdown`.
 
 ### Task 8: CI workflows and container build
 
@@ -185,23 +185,23 @@
 **Interfaces:**
 - Consumes: the four CI commands (Global Constraints), `scripts/check-docs.sh`.
 
-- [ ] **Step 1: Write `.github/workflows/ci.yml`** triggered on `push` to `main` and on `pull_request` with `permissions: contents: read`, no secrets, jobs: `fmt`, `clippy`, `test` (with a `redis:7` service container exposed to the job, `REDIS_URL` set; unused until Phase 2), `build` (`--locked --release`), `docs` (`scripts/check-docs.sh`), `audit` (`cargo audit` via `rustsec/audit-check` or an installed `cargo-audit`), `docker` (build only, no push). Cache `~/.cargo` and `target/` keyed on `Cargo.lock`.
-- [ ] **Step 2: Write the multi-stage `Dockerfile`:** builder on `rust:1.99.1`, runtime on a pinned minimal Debian slim tag, non-root user, `HEALTHCHECK` against `/healthz`, `STOPSIGNAL SIGTERM`, no embedded secrets, exposes `8080`. Explicit image tags, no `latest`.
-- [ ] **Step 3: Validate offline:** run `actionlint` on the workflow if installed (otherwise parse it with `python3 -c 'import yaml,sys;yaml.safe_load(open(sys.argv[1]))' .github/workflows/ci.yml`), and `podman build -t eve-companion:dev .` (this host's `docker` is podman). Expected: build succeeds; `podman run --rm eve-companion:dev id -u` prints a non-zero UID.
-- [ ] **Step 4: Run the container with fake env values and check `/healthz`.** Record the result. If the build is impossible on this host, record that as "blocked: not verified" in `docs/project-status.md` instead of claiming it passed.
-- [ ] **Step 5: Fill `getting-started.md` (toolchain, commands, `.env`) and `testing.md` (test layers, how to run Redis for integration tests).**
-- [ ] **Step 6: Commit** `add ci workflow and container build`.
+- [x] **Step 1: Write `.github/workflows/ci.yml`** triggered on `push` to `main` and on `pull_request` with `permissions: contents: read`, no secrets, jobs: `fmt`, `clippy`, `test` (with a `redis:7` service container exposed to the job, `REDIS_URL` set; unused until Phase 2), `build` (`--locked --release`), `docs` (`scripts/check-docs.sh`), `audit` (`cargo audit` via `rustsec/audit-check` or an installed `cargo-audit`), `docker` (build only, no push). Cache `~/.cargo` and `target/` keyed on `Cargo.lock`.
+- [x] **Step 2: Write the multi-stage `Dockerfile`:** builder on `rust:1.99.1`, runtime on a pinned minimal Debian slim tag, non-root user, `HEALTHCHECK` against `/healthz`, `STOPSIGNAL SIGTERM`, no embedded secrets, exposes `8080`. Explicit image tags, no `latest`.
+- [x] **Step 3: Validate offline:** run `actionlint` on the workflow if installed (otherwise parse it with `python3 -c 'import yaml,sys;yaml.safe_load(open(sys.argv[1]))' .github/workflows/ci.yml`), and `podman build -t eve-companion:dev .` (this host's `docker` is podman). Expected: build succeeds; `podman run --rm eve-companion:dev id -u` prints a non-zero UID.
+- [x] **Step 4: Run the container with fake env values and check `/healthz`.** Record the result. If the build is impossible on this host, record that as "blocked: not verified" in `docs/project-status.md` instead of claiming it passed.
+- [x] **Step 5: Fill `getting-started.md` (toolchain, commands, `.env`) and `testing.md` (test layers, how to run Redis for integration tests).**
+- [x] **Step 6: Commit** `add ci workflow and container build`.
 
 ### Task 9: Phase 1 acceptance
 
 **Files:**
 - Modify: `docs/project-status.md`, `docs/superpowers/plans/2026-12-14-phase-1-foundation.md` (check off steps)
 
-- [ ] **Step 1: From a clean checkout (`git clone . /tmp/p1check`, scratchpad directory), run the four CI commands plus `scripts/check-docs.sh`.** Expected: all exit 0.
-- [ ] **Step 2: Walk the Phase 1 bullets of master prompt §28** (documentation, ADRs, `AGENTS.md`, workspace, code-quality standards, CI, typed configuration, startup and shutdown) and mark each done with the task that delivers it, or list it as a blocker.
-- [ ] **Step 3: Update `docs/project-status.md`:** Phase 1 complete or blocked, test counts from the actual run, remaining validation.
-- [ ] **Step 4: Request a code review of the whole phase (superpowers:requesting-code-review), fix findings, re-run Step 1.**
-- [ ] **Step 5: Commit** `complete phase 1 acceptance`.
+- [x] **Step 1: From a clean checkout (`git clone . /tmp/p1check`, scratchpad directory), run the four CI commands plus `scripts/check-docs.sh`.** Expected: all exit 0.
+- [x] **Step 2: Walk the Phase 1 bullets of master prompt §28** (documentation, ADRs, `AGENTS.md`, workspace, code-quality standards, CI, typed configuration, startup and shutdown) and mark each done with the task that delivers it, or list it as a blocker.
+- [x] **Step 3: Update `docs/project-status.md`:** Phase 1 complete or blocked, test counts from the actual run, remaining validation.
+- [x] **Step 4: Request a code review of the whole phase (superpowers:requesting-code-review), fix findings, re-run Step 1.**
+- [x] **Step 5: Commit** `complete phase 1 acceptance`.
 
 ---
 
