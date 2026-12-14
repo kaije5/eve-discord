@@ -41,3 +41,8 @@ Status: Phase 0. Versions from `cargo info` on 2026-12-14, toolchain `rustc 1.99
 - Compile all selected crates together in the first scaffold task and record `cargo tree -d` output in the plan.
 - Choose AEAD crate, config crate, and time crate in the design doc.
 - Test whether `testcontainers` works against rootless podman on this host.
+
+## Phase 1 compile check (2026-12-15, rustc 1.99.1)
+Workspace builds and passes the four CI commands with the Phase 1 set: axum 0.8.9, tokio 1.54.2, figment 0.10.19, secrecy 0.10.3, serde 1.0.230, thiserror 2.0.21, tracing 0.1.45, tracing-subscriber 0.3.24, url 2.5.9, base64, zeroize, tokio-util, dotenvy, tower and http-body-util (tests).
+
+`cargo tree -d --workspace`: the only duplicate is `syn` 2.0.119 and 3.0.10, both pulled in through proc-macro crates (`pear_codegen` via figment, `displaydoc` and `serde_derive` via the icu crates and serde). It affects build time only, not the binary. No duplicate TLS stack or HTTP client is present yet; re-check when `reqwest`, `serenity` and `sqlx` join the workspace.
