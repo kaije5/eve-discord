@@ -20,16 +20,13 @@ expect_used = "deny"
 axum = "0.8.9"
 base64 = "0.22"
 dotenvy = "0.15.7"
-figment = { version = "0.10.19", features = ["env"] }
 secrecy = "0.10.3"
-serde = { version = "1.0.230", features = ["derive"] }
 thiserror = "2.0.21"
 tokio = { version = "1.54.2", features = ["rt-multi-thread", "macros", "signal", "net", "time"] }
 tokio-util = "0.7"
 tracing = "0.1.45"
 tracing-subscriber = { version = "0.3.24", features = ["json", "env-filter"] }
 url = { version = "2", features = ["serde"] }
-zeroize = "1.9.2"
 # dev
 serde_json = "1"
 http-body-util = "0.1"
