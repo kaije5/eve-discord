@@ -5,8 +5,18 @@
 
 mod clock;
 mod error;
+mod event;
 mod ids;
+mod job;
+mod module;
+mod queue;
 
 pub use clock::{Clock, ManualClock, SystemClock, UnixMillis};
 pub use error::{ErrorCategory, RetryClass};
+pub use event::DomainEvent;
 pub use ids::{DiscordUserId, EveCharacterId, IdError, RegionId, TypeId};
+pub use job::{DecodeError, Job, JobEnvelope};
+pub use module::{
+    register, BoxedJobRegistration, JobContext, JobError, JobRegistrar, Module, WorkerOptions,
+};
+pub use queue::Queue;

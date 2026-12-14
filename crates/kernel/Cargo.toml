@@ -13,6 +13,10 @@ workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+futures-util.workspace = true
+tokio-util.workspace = true
+uuid.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true
+tokio.workspace = true
