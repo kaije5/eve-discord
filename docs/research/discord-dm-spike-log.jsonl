@@ -1,0 +1,23 @@
+{"at":"2026-12-14T22:00:39.076823215+00:00","count":0,"guilds":[],"scenario":"guilds"}
+{"application_id":"<id>","at":"2026-12-14T22:00:44.074770915+00:00","bot_user":"eve-master","guild_count_at_ready":0,"scenario":"startup"}
+{"at":"2026-12-14T22:02:20.840454734+00:00","meta":{"authorizing_integration_owners":"AuthorizingIntegrationOwners([UserInstall(UserId(<id>))])","context":"Some(Guild)","guild_id":"<id>"},"scenario":"optin","step":"interaction"}
+{"at":"2026-12-14T22:02:21.707463919+00:00","channel_id":"<id>","ok":true,"scenario":"immediate","step":"create_dm_channel"}
+{"at":"2026-12-14T22:02:22.272927054+00:00","message_id":"<id>","ok":true,"scenario":"immediate","step":"send_message"}
+{"at":"2026-12-14T22:02:47.630497161+00:00","meta":{"authorizing_integration_owners":"AuthorizingIntegrationOwners([UserInstall(UserId(<id>))])","context":"Some(BotDm)","guild_id":null},"minutes":1,"scenario":"later","step":"scheduled"}
+{"at":"2026-12-14T22:02:52.751874827+00:00","meta":{"authorizing_integration_owners":"AuthorizingIntegrationOwners([UserInstall(UserId(<id>))])","context":"Some(BotDm)","guild_id":null},"minutes":20,"scenario":"later","step":"scheduled"}
+{"at":"2026-12-14T22:03:48.165104853+00:00","channel_id":"<id>","ok":true,"scenario":"delayed-1m","step":"create_dm_channel"}
+{"at":"2026-12-14T22:03:48.548931058+00:00","message_id":"<id>","ok":true,"scenario":"delayed-1m","step":"send_message"}
+{"at":"2026-12-14T22:22:53.333303063+00:00","channel_id":"<id>","ok":true,"scenario":"delayed-20m","step":"create_dm_channel"}
+{"at":"2026-12-14T22:22:53.665731189+00:00","message_id":"<id>","ok":true,"scenario":"delayed-20m","step":"send_message"}
+{"at":"2026-12-14T22:29:05.816852740+00:00","count":0,"guilds":[],"scenario":"guilds"}
+{"at":"2026-12-14T22:32:03.337590603+00:00","channel_id":"<id>","ok":true,"scenario":"after-uninstall","step":"create_dm_channel"}
+{"at":"2026-12-14T22:32:03.606658549+00:00","error":{"code":50278,"message":"Cannot send messages to this user due to having no mutual guilds","status":403},"ok":false,"scenario":"after-uninstall","step":"send_message"}
+{"at":"2026-12-14T22:32:34.620656242+00:00","meta":{"authorizing_integration_owners":"AuthorizingIntegrationOwners([UserInstall(UserId(<id>))])","context":"Some(Guild)","guild_id":"<id>"},"scenario":"optin","step":"interaction"}
+{"at":"2026-12-14T22:32:35.123390994+00:00","channel_id":"<id>","ok":true,"scenario":"immediate","step":"create_dm_channel"}
+{"at":"2026-12-14T22:32:35.548994705+00:00","message_id":"<id>","ok":true,"scenario":"immediate","step":"send_message"}
+{"at":"2026-12-14T22:33:22.248165657+00:00","channel_id":"<id>","ok":true,"scenario":"after-reinstall","step":"create_dm_channel"}
+{"at":"2026-12-14T22:33:22.630133344+00:00","message_id":"<id>","ok":true,"scenario":"after-reinstall","step":"send_message"}
+{"at":"2026-12-14T22:33:50.359096114+00:00","channel_id":"<id>","ok":true,"scenario":"blocked","step":"create_dm_channel"}
+{"at":"2026-12-14T22:33:50.559723259+00:00","error":{"code":50007,"message":"Cannot send messages to this user","status":403},"ok":false,"scenario":"blocked","step":"send_message"}
+{"at":"2026-12-14T22:34:05.973121658+00:00","channel_id":"<id>","ok":true,"scenario":"dms-disabled","step":"create_dm_channel"}
+{"at":"2026-12-14T22:34:06.370916147+00:00","message_id":"<id>","ok":true,"scenario":"dms-disabled","step":"send_message"}
