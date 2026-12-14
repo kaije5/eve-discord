@@ -1,0 +1,25 @@
+# syntax=docker/dockerfile:1
+
+# Builder image tag pins the Rust toolchain (rust-toolchain.toml is not copied on purpose).
+FROM rust:1.99.1-bookworm AS builder
+WORKDIR /src
+COPY Cargo.toml Cargo.lock ./
+COPY apps ./apps
+COPY crates ./crates
+RUN cargo build --release --locked -p companion
+
+FROM debian:bookworm-slim AS runtime
+# bash is already present in the base image and is used by the health check below.
+RUN useradd --system --uid 10001 --home-dir /app --shell /usr/sbin/nologin app \
+    && mkdir -p /app/data \
+    && chown -R app:app /app
+WORKDIR /app
+COPY --from=builder /src/target/release/companion /usr/local/bin/companion
+USER 10001
+# Non-secret defaults; secrets and URLs come from the environment at run time.
+ENV EVE_COMPANION__APP__BIND_ADDR=0.0.0.0:8080
+EXPOSE 8080
+STOPSIGNAL SIGTERM
+HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
+    CMD ["bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /healthz HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q ' 200 ' <&3"]
+ENTRYPOINT ["companion"]
