@@ -33,6 +33,18 @@ pub async fn enqueue(
     envelope: &JobEnvelope,
     now: UnixMillis,
 ) -> Result<i64, StorageError> {
+    enqueue_at(conn, event_type, queue, envelope, now, now).await
+}
+
+/// As `enqueue`, with a separate earliest publication time for durable retries.
+pub async fn enqueue_at(
+    conn: &mut Connection,
+    event_type: &str,
+    queue: Queue,
+    envelope: &JobEnvelope,
+    now: UnixMillis,
+    available_at: UnixMillis,
+) -> Result<i64, StorageError> {
     let json = serde_json::to_string(envelope).map_err(|e| query_err(e.to_string()))?;
     sqlx::query(
         "INSERT INTO outbox (event_id, event_type, queue, envelope, idempotency_key, status, available_at, created_at) \
@@ -43,7 +55,7 @@ pub async fn enqueue(
     .bind(queue.stream_suffix())
     .bind(json)
     .bind(&envelope.idempotency_key)
-    .bind(now.as_i64())
+    .bind(available_at.as_i64())
     .bind(now.as_i64())
     .execute(&mut *conn)
     .await?;

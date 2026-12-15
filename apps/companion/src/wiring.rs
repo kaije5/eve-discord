@@ -182,6 +182,7 @@ pub fn alert_services(
     db: &Database,
     market: &MarketServices,
     accounts: &Arc<AccountsService>,
+    sink: Arc<dyn NotificationSink>,
     clock: Arc<dyn Clock>,
 ) -> AlertServices {
     let demand = Arc::new(DemandSync::new(
@@ -213,7 +214,15 @@ pub fn alert_services(
         },
     ));
     AlertServices {
-        module: MarketAlertsModule::new(evaluator),
+        module: MarketAlertsModule::new(
+            evaluator,
+            Arc::new(market_alerts::NotificationWorker::new(
+                db.clone(),
+                market.catalog.clone(),
+                accounts.clone(),
+                sink,
+            )),
+        ),
         service,
         demand,
     }
@@ -228,6 +237,9 @@ pub async fn prepare_market_schedules(
     services: &MarketServices,
     alerts: &AlertServices,
 ) -> Result<(), RunError> {
+    market_alerts::backfill(db, clock.now())
+        .await
+        .map_err(|e| RunError::Market(e.to_string()))?;
     // Repairs alert holds left inconsistent by a crash between an alert commit and its demand
     // call (ADR 0021), before the schedules are rebuilt from the demand.
     let skipped = alerts

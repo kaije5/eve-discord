@@ -90,6 +90,10 @@ pub fn holder_key(demand_key: &str) -> String {
 pub enum Delivery {
     /// To be sent (Phase 6 delivers these).
     Pending,
+    Sent,
+    Failed,
+    Cancelled,
+    Sending,
     SuppressedCooldown,
     SuppressedNoConsent,
     SuppressedBlocked,
@@ -100,6 +104,10 @@ impl Delivery {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Pending => "pending",
+            Self::Sent => "sent",
+            Self::Failed => "failed",
+            Self::Cancelled => "cancelled",
+            Self::Sending => "sending",
             Self::SuppressedCooldown => "suppressed_cooldown",
             Self::SuppressedNoConsent => "suppressed_no_consent",
             Self::SuppressedBlocked => "suppressed_blocked",
@@ -110,6 +118,10 @@ impl Delivery {
     pub fn parse(text: &str) -> Option<Self> {
         Some(match text {
             "pending" => Self::Pending,
+            "sent" => Self::Sent,
+            "failed" | "blocking" => Self::Failed,
+            "cancelled" => Self::Cancelled,
+            "sending" => Self::Sending,
             "suppressed_cooldown" => Self::SuppressedCooldown,
             "suppressed_no_consent" => Self::SuppressedNoConsent,
             "suppressed_blocked" => Self::SuppressedBlocked,

@@ -2,18 +2,20 @@
 
 Authoritative source for how the application uses the Discord API (research lives in research/discord-platform.md).
 
-Status: implemented (Phase 3; alert commands Phase 5). Live behavior against a real Discord application is not yet verified (see `docs/project-status.md`).
+Status: Implemented through Phase 6. Live behavior against a real Discord application is not yet verified (see `docs/project-status.md`).
 
 ## Install and interaction contexts
 Every command is installable to a guild or to a user (`Guild`, `User`) and usable in guilds, bot DMs and private channels (`Guild`, `BotDm`, `PrivateChannel`), so a user who installed the app only for themselves can use it anywhere. Replies that contain account data are ephemeral and suppress mentions (`ephemeral_reply`).
 
 ## Private messages
-`DiscordDirectSink` creates the DM channel and sends one embed with the bot token. It makes one attempt and never retries. Failures are classified in `classify_send_failure`:
+`DiscordDirectSink` creates the DM channel and sends one embed with the bot token. The worker controls application retries and Serenity handles Discord rate limits. Failures are classified in `classify_send_failure`:
 | Discord | Meaning | Class |
 |---|---|---|
 | code `50278` | app not installed for the user | permanent, `AppUninstalled` |
 | code `50007` | user blocked the app or closed DMs | permanent, `Blocked` |
 | HTTP 429 | rate limited | `RateLimited` (serenity already waits for its own buckets) |
+| HTTP 401 | application authentication failed | permanent for this notification |
+| HTTP 403, 404 | permission denied or invalid destination | permanent, mark recipient as needing attention |
 | other 4xx | rejected | permanent |
 | 5xx, network | outage | transient |
 The permanent codes decide before the status, because a repeated send would count toward Discord's invalid-request cap (10,000 per 10 minutes). Failure text carries no Discord message text, URL or id.
@@ -44,3 +46,9 @@ Every module's commands run on one client. Their data is `platform_discord::BotD
 
 ## Fallback for unsupported delivery
 Private messages can fail permanently (`50278`, `50007`). The app records "needs attention" with the reason, shows it in `/eve-profile`, never retries, and a later successful `/eve-test-notification` clears it. Guild-channel delivery is not part of the MVP.
+
+## Market DM controls
+
+Each delivered alert offers **Market details** for the latest scoped price and freshness, and **Manage alerts** for the current status and applicable commands. Repeating alerts also offer **Pause alert**. A pause applies only to the newest triggered event and becomes invalid after a pause or deletion, even after resuming.
+
+The gateway routes persistent component ids by namespace and defers the response privately. Every handler checks the shared command limit, the interacting Discord user, delivery record and alert ownership. State-changing actions check again inside the write transaction. Unknown, deleted or other users' alerts reveal no details. These controls survive a process restart and require no per-message listener.

@@ -1,4 +1,4 @@
-//! End to end for Phase 5: mocked ESI, real SQLite and Redis, the real scheduler, dispatcher and
+//! End to end for market evaluation and private delivery: mocked ESI, real SQLite and Redis, the real scheduler, dispatcher and
 //! supervisor, with the market data and market alerts modules wired as in the binary. Creating
 //! alerts starts shared collection; the market events reach the evaluator through the outbox and
 //! `jobs:alerts:evaluate`; each crossing is recorded once despite duplicate deliveries; pausing
@@ -101,7 +101,29 @@ fn release() -> ReleaseInfo {
 /// Every user has consented; the command limit never refuses.
 struct Allowed;
 
+#[derive(Default)]
+struct Inbox(std::sync::Mutex<Vec<kernel::DirectMessage>>);
+impl kernel::NotificationSink for Inbox {
+    fn send_direct(
+        &self,
+        user: DiscordUserId,
+        m: &kernel::DirectMessage,
+    ) -> BoxFuture<'_, Result<(), kernel::DeliveryFailure>> {
+        assert_eq!(user, DiscordUserId::new(1));
+        self.0.lock().unwrap().push(m.clone());
+        Box::pin(async { Ok(()) })
+    }
+}
+
 impl NotificationPolicy for Allowed {
+    fn block(
+        &self,
+        _: DiscordUserId,
+        _: kernel::DeliveryBlock,
+        _: UnixMillis,
+    ) -> BoxFuture<'_, Result<(), PortError>> {
+        panic!("unexpected permanent rejection")
+    }
     fn permission(
         &self,
         _user: DiscordUserId,
@@ -151,13 +173,13 @@ where
     F: FnMut() -> Fut,
     Fut: std::future::Future<Output = bool>,
 {
-    for _ in 0..1_000 {
-        if check().await {
-            return;
+    tokio::time::timeout(Duration::from_secs(15), async {
+        while !check().await {
+            tokio::task::yield_now().await;
         }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    panic!("timed out waiting for: {what}");
+    })
+    .await
+    .unwrap_or_else(|_| panic!("timed out waiting for: {what}"));
 }
 
 async fn scalar(db: &Database, sql: &'static str) -> i64 {
@@ -295,7 +317,17 @@ async fn alerts_drive_collection_and_record_each_crossing_once() {
 
     let mut registry = Registry::new();
     market_module.register_jobs(&mut registry);
-    MarketAlertsModule::new(evaluator.clone()).register_jobs(&mut registry);
+    let inbox = Arc::new(Inbox::default());
+    MarketAlertsModule::new(
+        evaluator.clone(),
+        Arc::new(market_alerts::NotificationWorker::new(
+            db.clone(),
+            Arc::new(CatalogSearch::new(db.clone())),
+            Arc::new(Allowed),
+            inbox.clone(),
+        )),
+    )
+    .register_jobs(&mut registry);
     let jitter = Arc::new(FixedJitter(1.0));
     let supervisor = Supervisor::new(
         db.clone(),
@@ -373,12 +405,7 @@ async fn alerts_drive_collection_and_record_each_crossing_once() {
             == 2
     })
     .await;
-    // Let every queued evaluation (creates, snapshot, baseline) finish, then deliver duplicates.
-    for _ in 0..30 {
-        scheduler.tick().await.unwrap();
-        dispatcher.tick().await.unwrap();
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
+    // Replay the evaluation after both durable crossings exist.
     for _ in 0..3 {
         evaluator
             .evaluate_market(market(), &ctx(clock.clone()))
@@ -399,6 +426,33 @@ async fn alerts_drive_collection_and_record_each_crossing_once() {
         ]
     );
 
+    wait_until("both notifications sent", || async {
+        dispatcher.tick().await.unwrap();
+        scalar(
+            &db,
+            "SELECT COUNT(*) FROM market_alerts_notifications WHERE state='sent'",
+        )
+        .await
+            == 2
+    })
+    .await;
+    let messages = inbox.0.lock().unwrap().clone();
+    assert_eq!(messages.len(), 2);
+    assert_ne!(messages[0].nonce, messages[1].nonce);
+    assert!(messages.iter().all(|m| m.body.contains("3.88 ISK")));
+    assert!(messages.iter().any(|m| m.body.contains("4.75 ISK")));
+    let pause = &messages
+        .iter()
+        .find(|m| m.body.contains("Jita IV"))
+        .unwrap()
+        .actions[0]
+        .id;
+    assert_eq!(
+        alerts
+            .notification_action(DiscordUserId::new(2), pause)
+            .await,
+        Err(AlertError::NotFound)
+    );
     // Listing shows live data; another user sees nothing and cannot change anything.
     let list = alerts.list(owner).await.unwrap();
     assert_eq!(list.len(), 2);
@@ -412,7 +466,7 @@ async fn alerts_drive_collection_and_record_each_crossing_once() {
     );
 
     // Pausing both releases the market: collection stops and no further requests are made.
-    alerts.pause(owner, price_alert).await.unwrap();
+    alerts.notification_action(owner, pause).await.unwrap();
     assert_eq!(scalar(&db, "SELECT COUNT(*) FROM scheduled_jobs").await, 2);
     alerts.pause(owner, average_alert).await.unwrap();
     assert_eq!(scalar(&db, "SELECT COUNT(*) FROM scheduled_jobs").await, 0);
@@ -421,7 +475,7 @@ async fn alerts_drive_collection_and_record_each_crossing_once() {
     for _ in 0..20 {
         scheduler.tick().await.unwrap();
         dispatcher.tick().await.unwrap();
-        tokio::time::sleep(Duration::from_millis(10)).await;
+        tokio::task::yield_now().await;
     }
     assert_eq!(server.received_requests().await.unwrap().len(), before);
 

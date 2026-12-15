@@ -55,6 +55,8 @@ pub fn notification(
         lines.push(LOCATION_BUY_NOTE.into());
     }
     kernel::DirectMessage {
+        nonce: None,
+        actions: Vec::new(),
         title: format!("Market alert — {}", label(item)),
         body: lines.join("\n"),
     }
@@ -211,13 +213,17 @@ fn status_text(status: Status, phase: Phase) -> String {
 fn delivery_text(delivery: Delivery) -> &'static str {
     match delivery {
         Delivery::Pending => "queued for delivery",
+        Delivery::Sent => "sent",
+        Delivery::Failed => "delivery failed",
+        Delivery::Cancelled => "cancelled",
+        Delivery::Sending => "delivery in progress or unconfirmed",
         Delivery::SuppressedCooldown => "not sent (cooldown)",
         Delivery::SuppressedNoConsent => "not sent (notifications off)",
         Delivery::SuppressedBlocked => "not sent (delivery blocked)",
     }
 }
 
-fn entry(s: &AlertSummary, now: UnixMillis) -> String {
+pub(super) fn entry(s: &AlertSummary, now: UnixMillis) -> String {
     let a = &s.alert;
     let scope = scope_text(a.spec.scope, &s.region_name, s.location_name.as_deref());
     let mut parts = vec![format!(

@@ -36,6 +36,14 @@ pub trait OneTimeStore: Send + Sync {
 pub struct DirectMessage {
     pub title: String,
     pub body: String,
+    pub nonce: Option<String>,
+    pub actions: Vec<MessageAction>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MessageAction {
+    pub id: String,
+    pub label: String,
 }
 
 /// Why a direct message was not delivered.
@@ -93,8 +101,22 @@ pub enum NotificationPermission {
     Blocked,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeliveryBlock {
+    Uninstalled,
+    Blocked,
+    Other,
+}
+
 /// Answers [`NotificationPermission`] for a user. Implemented by the accounts module.
 pub trait NotificationPolicy: Send + Sync {
+    /// Record a permanent recipient failure, without overwriting a newer explicit test.
+    fn block(
+        &self,
+        user: DiscordUserId,
+        reason: DeliveryBlock,
+        at: crate::UnixMillis,
+    ) -> BoxFuture<'_, Result<(), PortError>>;
     fn permission(
         &self,
         user: DiscordUserId,

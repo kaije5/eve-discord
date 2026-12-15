@@ -28,7 +28,8 @@ pub use module::{
 };
 pub use money::{Isk, MoneyError};
 pub use ports::{
-    ActiveAlertCount, CommandAdmission, DeliveryFailure, DirectMessage, NotificationPermission,
-    NotificationPolicy, NotificationSink, OneTimeStore, PortError,
+    ActiveAlertCount, CommandAdmission, DeliveryBlock, DeliveryFailure, DirectMessage,
+    MessageAction, NotificationPermission, NotificationPolicy, NotificationSink, OneTimeStore,
+    PortError,
 };
 pub use queue::Queue;

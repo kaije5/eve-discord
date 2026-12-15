@@ -85,7 +85,10 @@ impl DiscordGateway for SerenityGateway {
         Box::pin(async move {
             let mut commands = accounts::commands();
             commands.extend(market_alerts::commands());
-            let data = BotData::new().with(services.accounts).with(services.alerts);
+            let data = BotData::new()
+                .with(services.accounts)
+                .with_actions("market", services.alerts.clone())
+                .with(services.alerts);
             let service = DiscordService::connect(
                 &self.token,
                 self.application_id,

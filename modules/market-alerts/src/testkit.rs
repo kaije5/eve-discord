@@ -246,6 +246,18 @@ impl CatalogLookup for FakeCatalog {
 pub struct FakePolicy(pub Mutex<HashMap<u64, NotificationPermission>>);
 
 impl NotificationPolicy for FakePolicy {
+    fn block(
+        &self,
+        user: DiscordUserId,
+        _: kernel::DeliveryBlock,
+        _: UnixMillis,
+    ) -> BoxFuture<'_, Result<(), PortError>> {
+        self.0
+            .lock()
+            .unwrap()
+            .insert(user.get(), NotificationPermission::Blocked);
+        Box::pin(async { Ok(()) })
+    }
     fn permission(
         &self,
         user: DiscordUserId,

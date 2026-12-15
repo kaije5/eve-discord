@@ -31,3 +31,7 @@ Producers call `platform_storage::outbox::enqueue` inside the transaction that w
 | `MarketBaselineUpdated { region_id, type_id, utc_day }` | market-data history collector | per market and UTC day | market-alerts evaluation |
 | `EvaluateMarketAlerts { region_id, type_id }` | market-alerts create and resume, with the alert change | `alert-created:<id>`, `alert-resumed:<id>:<version>` | market-alerts evaluation |
 All three only trigger an evaluation of the market's current data, so duplicates and reordering are harmless ([alert engine](alert-engine.md)).
+
+## Notification jobs
+
+`SendNotification { event_id, attempt }` version 1 runs on `jobs:notifications`. The idempotency key is `market-dm:<event_id>:<attempt>`. The original evaluation correlation id follows each retry. Only the worker reads the recipient and market details from SQLite. See [notification delivery](notification-delivery.md).

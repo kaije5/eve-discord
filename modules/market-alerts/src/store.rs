@@ -1,6 +1,7 @@
 //! SQLite adapter for alerts and alert events. Every function takes the caller's connection or
 //! transaction, so the service decides what commits together.
 
+pub(crate) mod notifications;
 use std::str::FromStr;
 
 use kernel::{DiscordUserId, Isk, MarketId, PriceSide, RegionId, Scope, TypeId, UnixMillis};
@@ -383,16 +384,16 @@ pub(crate) async fn write_evaluation(
     Ok(done.rows_affected() == 1)
 }
 
-/// Records an event. A repeated `event_key` writes nothing and returns `false`.
+/// Return the new event id, or None for a repeated crossing.
 pub(crate) async fn insert_event(
     conn: &mut Connection,
     event_key: &str,
     event: &AlertEvent,
-) -> Result<bool, AlertError> {
-    let done = sqlx::query(
+) -> Result<Option<i64>, AlertError> {
+    let id = sqlx::query_scalar(
         "INSERT INTO market_alerts_events (event_key, alert_id, owner_id, outcome, price,
              baseline, deviation, observed_at, delivery, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (event_key) DO NOTHING",
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (event_key) DO NOTHING RETURNING event_id",
     )
     .bind(event_key)
     .bind(event.alert.0)
@@ -408,9 +409,9 @@ pub(crate) async fn insert_event(
     .bind(event.observed_at.as_i64())
     .bind(event.delivery.as_str())
     .bind(event.created_at.as_i64())
-    .execute(&mut *conn)
+    .fetch_optional(&mut *conn)
     .await?;
-    Ok(done.rows_affected() == 1)
+    Ok(id)
 }
 
 /// The newest triggered event of an alert: when it fired and what happened to its notification.
@@ -419,7 +420,7 @@ pub(crate) async fn last_trigger(
     id: AlertId,
 ) -> Result<Option<(UnixMillis, Delivery)>, AlertError> {
     let row: Option<(i64, String)> = sqlx::query_as(
-        "SELECT created_at, delivery FROM market_alerts_events
+        "SELECT e.created_at, COALESCE(n.state,e.delivery) FROM market_alerts_events e LEFT JOIN market_alerts_notifications n USING(event_id)
          WHERE alert_id = ? AND outcome = 'triggered' ORDER BY event_id DESC LIMIT 1",
     )
     .bind(id.0)
