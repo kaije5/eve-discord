@@ -1,8 +1,9 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// In-process job counters. Prometheus export arrives in Phase 7.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct JobMetrics {
+    duration: observability::Histogram,
     started: AtomicU64,
     succeeded: AtomicU64,
     retried: AtomicU64,
@@ -23,7 +24,28 @@ pub struct MetricsSnapshot {
     pub max_in_flight: u64,
 }
 
+impl Default for JobMetrics {
+    fn default() -> Self {
+        Self {
+            duration: observability::Histogram::standard(),
+            started: AtomicU64::default(),
+            succeeded: AtomicU64::default(),
+            retried: AtomicU64::default(),
+            dead_lettered: AtomicU64::default(),
+            skipped_duplicate: AtomicU64::default(),
+            in_flight: AtomicU64::default(),
+            max_in_flight: AtomicU64::default(),
+        }
+    }
+}
+
 impl JobMetrics {
+    /// Run time of every handler run, whatever its result.
+    #[must_use]
+    pub fn duration(&self) -> &observability::Histogram {
+        &self.duration
+    }
+
     #[must_use]
     pub fn snapshot(&self) -> MetricsSnapshot {
         let get = |a: &AtomicU64| a.load(Ordering::Relaxed);

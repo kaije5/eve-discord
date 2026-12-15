@@ -21,8 +21,8 @@ use url::Url;
 pub use config::SsoConfig;
 pub use error::SsoError;
 pub use esi::{
-    EsiClient, EsiConfig, EsiError, EsiOrder, EsiResponse, HistoryDay, HistoryResult, OrderRange,
-    OrdersFetch, OrdersResult, Permit, RateBudget,
+    EsiClient, EsiConfig, EsiError, EsiOrder, EsiOutcome, EsiResponse, EsiStats, HistoryDay,
+    HistoryResult, OrderRange, OrdersFetch, OrdersResult, Permit, RateBudget,
 };
 pub use pkce::{challenge_for, random_state, Pkce};
 pub use sde::{

@@ -73,3 +73,13 @@ async fn ping_fails_before_migration_and_passes_after() {
     db.migrate().await.unwrap();
     db.ping().await.unwrap();
 }
+
+#[tokio::test]
+async fn begin_records_write_lock_wait() {
+    let dir = TempDir::new().unwrap();
+    let db = Database::connect(&common::config(&dir)).await.unwrap();
+    db.migrate().await.unwrap();
+    assert_eq!(db.write_wait().count(), 0);
+    db.begin().await.unwrap().commit().await.unwrap();
+    assert_eq!(db.write_wait().count(), 1);
+}

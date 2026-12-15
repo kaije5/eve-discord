@@ -42,7 +42,16 @@ enum Outcome {
     Skipped,
 }
 
+/// Crossings this process has recorded, for metrics.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EvaluationCounts {
+    pub triggered: u64,
+    pub suppressed: u64,
+}
+
 pub struct Evaluator {
+    triggered: std::sync::atomic::AtomicU64,
+    suppressed: std::sync::atomic::AtomicU64,
     db: Database,
     view: Arc<dyn MarketView>,
     policy: Arc<dyn NotificationPolicy>,
@@ -60,11 +69,22 @@ impl Evaluator {
         clock: Arc<dyn Clock>,
     ) -> Self {
         Self {
+            triggered: std::sync::atomic::AtomicU64::default(),
+            suppressed: std::sync::atomic::AtomicU64::default(),
             db,
             view,
             policy,
             demand,
             clock,
+        }
+    }
+
+    #[must_use]
+    pub fn counts(&self) -> EvaluationCounts {
+        use std::sync::atomic::Ordering::Relaxed;
+        EvaluationCounts {
+            triggered: self.triggered.load(Relaxed),
+            suppressed: self.suppressed.load(Relaxed),
         }
     }
 
@@ -111,8 +131,16 @@ impl Evaluator {
                 .evaluate_alert(alert, price, baseline, ctx.correlation_id)
                 .await?;
             match outcome {
-                Outcome::Triggered => report.triggered += 1,
-                Outcome::Suppressed => report.suppressed += 1,
+                Outcome::Triggered => {
+                    report.triggered += 1;
+                    self.triggered
+                        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                }
+                Outcome::Suppressed => {
+                    report.suppressed += 1;
+                    self.suppressed
+                        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                }
                 Outcome::Unchanged => {}
                 Outcome::Skipped => report.skipped += 1,
             }

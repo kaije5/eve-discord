@@ -31,3 +31,32 @@ fn labelled_series_share_one_header_and_escape_values() {
     assert!(text.contains("jobs_failed_total{outcome=\"retry\"} 2\n"));
     assert!(text.contains("jobs_failed_total{outcome=\"a\\\"b\\\\c\\nd\"} 1\n"));
 }
+
+#[test]
+fn histogram_renders_cumulative_buckets_sum_and_count() {
+    use observability::Histogram;
+    use std::time::Duration;
+
+    let h = Histogram::new(&[0.1, 1.0]);
+    h.observe(Duration::from_millis(50));
+    h.observe(Duration::from_millis(500));
+    h.observe(Duration::from_secs(5));
+    let mut out = PromText::new();
+    out.histogram("job_duration_seconds", "Job run time.", &h);
+    let text = out.finish();
+    assert!(text.contains("# TYPE job_duration_seconds histogram\n"));
+    assert!(
+        text.contains("job_duration_seconds_bucket{le=\"0.1\"} 1\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains("job_duration_seconds_bucket{le=\"1\"} 2\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains("job_duration_seconds_bucket{le=\"+Inf\"} 3\n"),
+        "{text}"
+    );
+    assert!(text.contains("job_duration_seconds_count 3\n"));
+    assert!(text.contains("job_duration_seconds_sum 5.55"), "{text}");
+}

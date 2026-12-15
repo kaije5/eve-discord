@@ -4,7 +4,7 @@ mod common;
 use std::sync::Arc;
 use std::time::Duration;
 
-use common::harness::{wait_until, Echo, Harness, START};
+use common::harness::{captured_logs, wait_until, Echo, Harness, START};
 use kernel::{JobEnvelope, Queue, UnixMillis};
 use platform_jobs::{Dispatcher, FixedJitter, Streams};
 use platform_storage::executions::{self, ExecutionOutcome};
@@ -55,6 +55,25 @@ async fn tick_publishes_pending_rows_and_marks_them_published() {
     );
     assert_eq!(h.depth().await, 2);
     assert_eq!(outbox::pending_count(&h.db).await.unwrap(), 0);
+    h.t.cleanup().await;
+}
+
+#[tokio::test]
+async fn publishing_logs_the_enqueue_with_correlation_fields() {
+    let logs = captured_logs();
+    let h = Harness::new(|_| {}).await;
+    let (_, env) = enqueue(&h, "a").await;
+    dispatcher(&h).tick().await.unwrap();
+    let events = logs.events_for(env.job_id);
+    let event = events
+        .iter()
+        .find(|e| e["fields"]["message"] == "job enqueued")
+        .unwrap_or_else(|| panic!("no enqueue event\n{}", logs.text()));
+    assert_eq!(
+        event["fields"]["correlation_id"],
+        env.correlation_id.to_string()
+    );
+    assert_eq!(event["fields"]["worker_type"], env.job_type);
     h.t.cleanup().await;
 }
 

@@ -39,6 +39,18 @@ impl PromText {
         }
     }
 
+    pub fn histogram(&mut self, name: &str, help: &str, h: &crate::Histogram) {
+        self.header(name, help, "histogram");
+        let (buckets, sum) = h.cumulative();
+        let count = buckets.last().map_or(0, |(_, c)| *c);
+        for (bound, cumulative) in buckets {
+            let le = bound.map_or_else(|| "+Inf".to_owned(), |b| b.to_string());
+            let _ = writeln!(self.0, "{name}_bucket{{le=\"{le}\"}} {cumulative}");
+        }
+        let _ = writeln!(self.0, "{name}_sum {sum}");
+        let _ = writeln!(self.0, "{name}_count {count}");
+    }
+
     #[must_use]
     pub fn finish(self) -> String {
         self.0

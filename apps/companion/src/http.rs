@@ -208,39 +208,3 @@ pub fn ops_router(ops: Ops) -> Router {
             }),
         )
 }
-
-/// Renders the job counters in Prometheus text.
-#[must_use]
-pub fn render_job_metrics(m: &platform_jobs::MetricsSnapshot) -> String {
-    let mut out = observability::PromText::new();
-    out.counter(
-        "jobs_queued_total",
-        "Jobs this process started running.",
-        m.started,
-    );
-    out.counter(
-        "jobs_completed_total",
-        "Jobs that finished successfully.",
-        m.succeeded,
-    );
-    out.counter_labelled(
-        "jobs_failed_total",
-        "Job attempts that failed, by what happened next.",
-        &[
-            (&[("outcome", "retry")], m.retried),
-            (&[("outcome", "dead_letter")], m.dead_lettered),
-        ],
-    );
-    out.counter(
-        "jobs_duplicate_total",
-        "Jobs skipped because they already finished.",
-        m.skipped_duplicate,
-    );
-    out.gauge("workers_active", "Jobs running now.", m.in_flight);
-    out.gauge(
-        "workers_active_max",
-        "Most jobs running at once.",
-        m.max_in_flight,
-    );
-    out.finish()
-}

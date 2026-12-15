@@ -300,3 +300,174 @@ async fn shutdown_stops_the_discord_service() {
         "the gateway was told to stop"
     );
 }
+
+async fn get_path(addr: std::net::SocketAddr, path: &str) -> String {
+    let mut stream = TcpStream::connect(addr).await.unwrap();
+    let req = format!("GET {path} HTTP/1.1\r\nHost: t\r\nConnection: close\r\n\r\n");
+    stream.write_all(req.as_bytes()).await.unwrap();
+    let mut out = String::new();
+    stream.read_to_string(&mut out).await.unwrap();
+    out
+}
+
+#[tokio::test]
+async fn readyz_and_metrics_expose_the_full_inventory() {
+    let dir = TempDir::new().unwrap();
+    let db = dir.path().join("c.db");
+    let cfg = config(&redis_url(), db.to_str().unwrap());
+    let shutdown = CancellationToken::new();
+    let running = runtime::start_with(&cfg, shutdown.clone(), idle().0)
+        .await
+        .unwrap();
+    let ready = get_path(running.http_addr(), "/readyz").await;
+    assert!(ready.starts_with("HTTP/1.1 200"), "{ready}");
+    let metrics = get_path(running.http_addr(), "/metrics").await;
+    assert!(metrics.starts_with("HTTP/1.1 200"), "{metrics}");
+    for name in [
+        "jobs_queued_total",
+        "jobs_completed_total",
+        "jobs_failed_total",
+        "job_duration_seconds_bucket",
+        "job_queue_depth",
+        "workers_active",
+        "esi_requests_total",
+        "esi_rate_limited_total",
+        "market_data_age_seconds",
+        "cache_hits_total",
+        "alerts_triggered_total",
+        "notifications_sent_total",
+        "notifications_failed_total",
+        "outbox_pending",
+        "sqlite_write_duration_seconds_bucket",
+    ] {
+        assert!(metrics.contains(name), "missing {name}\n{metrics}");
+    }
+    for forbidden in [
+        "redis://",
+        "http://",
+        "https://",
+        "fake-secret",
+        "fake-bot-token",
+    ] {
+        assert!(
+            !metrics.contains(forbidden),
+            "{forbidden} leaked\n{metrics}"
+        );
+    }
+    // Repeated scrapes keep working.
+    let again = get_path(running.http_addr(), "/metrics").await;
+    assert!(again.starts_with("HTTP/1.1 200"));
+    shutdown.cancel();
+    tokio::time::timeout(Duration::from_secs(10), running.wait())
+        .await
+        .unwrap()
+        .unwrap();
+}
+
+#[tokio::test]
+async fn callback_path_colliding_with_an_operational_route_fails_start() {
+    let dir = TempDir::new().unwrap();
+    let db = dir.path().join("c.db");
+    let cfg = config_with_redirect(
+        &redis_url(),
+        db.to_str().unwrap(),
+        "http://localhost:10000/metrics",
+    );
+    let err = runtime::start_with(&cfg, CancellationToken::new(), idle().0)
+        .await
+        .err()
+        .expect("must fail");
+    assert!(err.to_string().contains("/metrics"), "{err}");
+}
+
+/// A TCP forwarder in front of Redis that can be cut and restored, to simulate an outage.
+struct RedisProxy {
+    addr: std::net::SocketAddr,
+    cut: Arc<AtomicBool>,
+}
+
+impl RedisProxy {
+    async fn start(target: String) -> Self {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let cut = Arc::new(AtomicBool::new(false));
+        let flag = cut.clone();
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut client, _)) = listener.accept().await else {
+                    return;
+                };
+                if flag.load(Ordering::SeqCst) {
+                    drop(client); // refuse while cut
+                    continue;
+                }
+                let target = target.clone();
+                let flag = flag.clone();
+                tokio::spawn(async move {
+                    let Ok(mut upstream) = TcpStream::connect(&target).await else {
+                        return;
+                    };
+                    tokio::select! {
+                        _ = tokio::io::copy_bidirectional(&mut client, &mut upstream) => {}
+                        () = async { while !flag.load(Ordering::SeqCst) {
+                            tokio::time::sleep(Duration::from_millis(10)).await;
+                        } } => {}
+                    }
+                });
+            }
+        });
+        Self { addr, cut }
+    }
+}
+
+#[tokio::test]
+async fn redis_outage_makes_readyz_fail_but_metrics_and_healthz_stay_responsive() {
+    let target = redis_url().trim_start_matches("redis://").to_owned();
+    let proxy = RedisProxy::start(target).await;
+    let dir = TempDir::new().unwrap();
+    let db = dir.path().join("c.db");
+    let cfg = config(&format!("redis://{}", proxy.addr), db.to_str().unwrap());
+    let shutdown = CancellationToken::new();
+    let running = runtime::start_with(&cfg, shutdown.clone(), idle().0)
+        .await
+        .unwrap();
+    let addr = running.http_addr();
+    assert!(get_path(addr, "/readyz").await.starts_with("HTTP/1.1 200"));
+
+    proxy.cut.store(true, Ordering::SeqCst);
+    let started = std::time::Instant::now();
+    // The proxy drops open connections on its next poll; readiness must turn 503 promptly.
+    let mut down = get_path(addr, "/readyz").await;
+    for _ in 0..40 {
+        if down.starts_with("HTTP/1.1 503") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        down = get_path(addr, "/readyz").await;
+    }
+    assert!(down.starts_with("HTTP/1.1 503"), "{down}");
+    assert!(down.contains("redis") && !down.contains("sqlite"), "{down}");
+    assert!(!down.contains("127.0.0.1"), "address leaked: {down}");
+    let metrics = get_path(addr, "/metrics").await;
+    assert!(metrics.starts_with("HTTP/1.1 200"), "{metrics}");
+    assert!(metrics.contains("outbox_pending"));
+    assert!(get_path(addr, "/healthz").await.starts_with("HTTP/1.1 200"));
+    assert!(
+        started.elapsed() < Duration::from_secs(8),
+        "scrapes took {:?}",
+        started.elapsed()
+    );
+
+    proxy.cut.store(false, Ordering::SeqCst);
+    let mut recovered = false;
+    for _ in 0..50 {
+        if get_path(addr, "/readyz").await.starts_with("HTTP/1.1 200") {
+            recovered = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(recovered, "readyz did not recover without a restart");
+    shutdown.cancel();
+    let _ = tokio::time::timeout(Duration::from_secs(10), running.wait()).await;
+}

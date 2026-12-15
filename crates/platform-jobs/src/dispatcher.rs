@@ -80,6 +80,14 @@ impl Dispatcher {
                 Ok(_) => {
                     outbox::mark_published(&self.db, row.id, self.clock.now()).await?;
                     report.published += 1;
+                    tracing::info!(
+                        job_id = %row.envelope.job_id,
+                        correlation_id = %row.envelope.correlation_id,
+                        worker_type = %row.envelope.job_type,
+                        queue = ?row.queue,
+                        attempt = row.envelope.attempt,
+                        "job enqueued"
+                    );
                 }
                 Err(JobsError::Codec(message)) => {
                     // The row can never publish; stop retrying it.

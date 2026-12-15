@@ -92,6 +92,7 @@ pub struct MarketServices {
     pub subscriptions: Arc<SubscriptionService>,
     pub reader: Arc<MarketReader>,
     pub catalog: Arc<CatalogSearch>,
+    pub esi_stats: Arc<platform_eve::EsiStats>,
 }
 
 /// Builds the market data module. Collectors publish `MarketSnapshotUpdated` and
@@ -117,6 +118,7 @@ pub fn market_services(
         )
         .map_err(|e| market_err(&e))?,
     );
+    let esi_stats = esi.stats();
     let sde_base = Url::parse(SDE_BASE).map_err(|e| market_err(&e))?;
     let sde = SdeClient::new(SdeConfig {
         base_url: sde_base,
@@ -167,6 +169,7 @@ pub fn market_services(
         subscriptions,
         reader,
         catalog: Arc::new(CatalogSearch::new(db.clone())),
+        esi_stats,
     })
 }
 
@@ -175,6 +178,8 @@ pub struct AlertServices {
     pub module: MarketAlertsModule,
     pub service: Arc<AlertService>,
     pub demand: Arc<DemandSync>,
+    pub evaluator: Arc<Evaluator>,
+    pub delivery: Arc<market_alerts::NotificationWorker>,
 }
 
 pub fn alert_services(
@@ -213,18 +218,18 @@ pub fn alert_services(
             default_region: RegionId::new(config.market.default_region_id),
         },
     ));
+    let delivery = Arc::new(market_alerts::NotificationWorker::new(
+        db.clone(),
+        market.catalog.clone(),
+        accounts.clone(),
+        sink,
+    ));
     AlertServices {
-        module: MarketAlertsModule::new(
-            evaluator,
-            Arc::new(market_alerts::NotificationWorker::new(
-                db.clone(),
-                market.catalog.clone(),
-                accounts.clone(),
-                sink,
-            )),
-        ),
+        module: MarketAlertsModule::new(evaluator.clone(), delivery.clone()),
         service,
         demand,
+        evaluator,
+        delivery,
     }
 }
 

@@ -18,6 +18,7 @@ pub struct StorageConfig {
 #[derive(Debug, Clone)]
 pub struct Database {
     pool: SqlitePool,
+    write_wait: std::sync::Arc<observability::Histogram>,
 }
 
 impl Database {
@@ -39,7 +40,10 @@ impl Database {
             .connect_with(options)
             .await
             .map_err(|e| StorageError::Open(e.to_string()))?;
-        Ok(Database { pool })
+        Ok(Database {
+            pool,
+            write_wait: std::sync::Arc::new(observability::Histogram::standard()),
+        })
     }
 
     #[must_use]
@@ -59,7 +63,17 @@ impl Database {
     /// `SQLITE_BUSY_SNAPSHOT` after a concurrent writer commits. Keep it short and never hold it
     /// across a network call.
     pub async fn begin(&self) -> Result<crate::Tx<'static>, StorageError> {
-        Ok(self.pool.begin_with("BEGIN IMMEDIATE").await?)
+        let started = std::time::Instant::now();
+        let tx = self.pool.begin_with("BEGIN IMMEDIATE").await;
+        self.write_wait.observe(started.elapsed());
+        Ok(tx?)
+    }
+
+    /// How long write transactions waited for the write lock (connection checkout plus
+    /// `BEGIN IMMEDIATE`), the contention signal behind `sqlite_write_duration_seconds`.
+    #[must_use]
+    pub fn write_wait(&self) -> &observability::Histogram {
+        &self.write_wait
     }
 
     /// Readiness check: the database answers and the migration history is present.

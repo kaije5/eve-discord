@@ -4,6 +4,7 @@ pub mod config;
 pub mod discord;
 pub mod error;
 pub mod http;
+pub mod metrics;
 pub mod runtime;
 pub mod shutdown;
 pub mod wiring;

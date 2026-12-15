@@ -24,7 +24,7 @@ pub use history::{
 };
 pub use jobs::{FetchMarketHistory, FetchMarketOrders, MarketDataModule, SyncStaticData};
 pub use orders::{CollectOutcome, EsiOrdersSource, OrdersCollector, OrdersOutcome, OrdersSource};
-pub use reader::MarketReader;
+pub use reader::{DataAge, MarketReader};
 pub use sde_source::SdeCatalogSource;
 pub use sqlite::read::StoredSnapshot;
 pub use subscriptions::{

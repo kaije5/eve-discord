@@ -1,6 +1,6 @@
 #![allow(dead_code, clippy::unwrap_used, clippy::expect_used)]
 use std::future::Future;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use kernel::{Job, JobEnvelope, ManualClock, Queue, UnixMillis};
@@ -155,4 +155,58 @@ impl Harness {
         }
         self.t.cleanup().await;
     }
+}
+
+#[derive(Clone, Default)]
+pub struct LogCapture(pub Arc<Mutex<Vec<u8>>>);
+
+impl std::io::Write for LogCapture {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(buf);
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for LogCapture {
+    type Writer = LogCapture;
+    fn make_writer(&'a self) -> Self::Writer {
+        self.clone()
+    }
+}
+
+impl LogCapture {
+    pub fn text(&self) -> String {
+        String::from_utf8(self.0.lock().unwrap().clone()).unwrap()
+    }
+
+    /// JSON log events of this test binary that belong to `job_id`.
+    pub fn events_for(&self, job_id: uuid::Uuid) -> Vec<serde_json::Value> {
+        self.text()
+            .lines()
+            .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+            .filter(|e| e["fields"]["job_id"] == job_id.to_string())
+            .collect()
+    }
+}
+
+/// Installs one process-wide JSON subscriber on first use and returns its buffer. A global
+/// subscriber keeps every callsite enabled however the test threads interleave; tests pick
+/// their own events out of the shared buffer by job id.
+pub fn captured_logs() -> LogCapture {
+    static LOGS: std::sync::OnceLock<LogCapture> = std::sync::OnceLock::new();
+    LOGS.get_or_init(|| {
+        let capture = LogCapture::default();
+        let subscriber = observability::subscriber_with_writer(
+            "info",
+            observability::LogFormat::Json,
+            capture.clone(),
+        )
+        .unwrap();
+        let _ = tracing::subscriber::set_global_default(subscriber);
+        capture
+    })
+    .clone()
 }

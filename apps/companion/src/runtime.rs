@@ -176,9 +176,25 @@ pub async fn start_with(
         clock.clone(),
         jitter.clone(),
     );
-    let scheduler = Scheduler::new(db.clone(), redis.clone(), keys, jobs_cfg, clock, jitter);
+    let scheduler = Scheduler::new(
+        db.clone(),
+        redis.clone(),
+        keys.clone(),
+        jobs_cfg,
+        clock,
+        jitter,
+    );
 
-    let job_metrics = supervisor.metrics();
+    let sources = crate::metrics::MetricSources {
+        jobs: supervisor.metrics(),
+        esi: market.esi_stats.clone(),
+        db: db.clone(),
+        redis: redis.clone(),
+        keys: keys.clone(),
+        reader: market.reader.clone(),
+        evaluator: alerts.evaluator.clone(),
+        delivery: alerts.delivery.clone(),
+    };
     let ops = http::Ops::new(std::time::Duration::from_secs(2))
         .probe("sqlite", {
             let db = db.clone();
@@ -195,8 +211,8 @@ pub async fn start_with(
             }
         })
         .metrics(move || {
-            let snapshot = job_metrics.snapshot();
-            async move { http::render_job_metrics(&snapshot) }
+            let sources = sources.clone();
+            async move { sources.render().await }
         });
     let router = http::router_with(callback_routes.merge(http::ops_router(ops)));
 

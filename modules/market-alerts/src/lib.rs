@@ -27,7 +27,7 @@ pub use domain::{
     deviation_percent, Alert, Direction, EvalState, Evaluation, InvalidAlert, Phase, Threshold,
 };
 pub use error::AlertError;
-pub use evaluate::{EvaluationReport, Evaluator};
+pub use evaluate::{EvaluationCounts, EvaluationReport, Evaluator};
 pub use jobs::{EvaluateMarketAlerts, MarketAlertsModule};
 pub use model::{AlertEvent, AlertId, AlertSpec, Delivery, Status, StoredAlert, HOLDER_PREFIX};
 pub use service::{
