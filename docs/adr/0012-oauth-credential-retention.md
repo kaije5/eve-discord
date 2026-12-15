@@ -1,7 +1,7 @@
 # ADR 0012: OAuth credential retention
 
 ## Status
-Accepted, not yet implemented
+Accepted and implemented in Phase 3: login keeps no access or refresh token, and the encryption key stays unused. Retention is reconsidered when a feature needs scopes.
 
 ## Context
 The MVP needs identity only; public market data needs no token (master prompt 11.6, 16; `docs/research/eve-sso.md`).

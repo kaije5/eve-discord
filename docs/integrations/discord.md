@@ -2,7 +2,7 @@
 
 Authoritative source for how the application uses the Discord API (research lives in research/discord-platform.md).
 
-Status: delivery and command contexts implemented (Phase 3); commands and the gateway service follow in the same phase.
+Status: implemented (Phase 3). Live behavior against a real Discord application is not yet verified (see `docs/project-status.md`).
 
 ## Install and interaction contexts
 Every command is installable to a guild or to a user (`Guild`, `User`) and usable in guilds, bot DMs and private channels (`Guild`, `BotDm`, `PrivateChannel`), so a user who installed the app only for themselves can use it anywhere. Replies that contain account data are ephemeral and suppress mentions (`ephemeral_reply`).
@@ -28,3 +28,9 @@ The permanent codes decide before the status, because a repeated send would coun
 | `/eve-help` | Lists the commands (derived from the command list) and how to start. |
 
 Buttons are checked against the user who pressed them. A press by someone else is refused privately. Every command is limited to `SECURITY__COMMAND_RATE_LIMIT_PER_MINUTE` calls per user per minute.
+
+## Gateway and registration
+At start-up `DiscordService` registers the commands over REST first (globally, or in `DISCORD__DEV_GUILD_ID` when set; guild registration appears at once, global registration can take up to an hour), then connects the gateway. A refused token stops the app. Shutdown closes the shards. Command errors reach the user as an ephemeral, actionable message that exposes no internals.
+
+## Fallback for unsupported delivery
+Private messages can fail permanently (`50278`, `50007`). The app records "needs attention" with the reason, shows it in `/eve-profile`, never retries, and a later successful `/eve-test-notification` clears it. Guild-channel delivery is not part of the MVP.
