@@ -47,15 +47,19 @@ fn market(region_id: u32, type_id: u32) -> MarketId {
 const EVALUATION_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// The market alerts module: consumes both market events and its own evaluation job on
-/// `jobs:alerts:evaluate`.
+/// `jobs:alerts:evaluate` and delivers approved crossings on `jobs:notifications`.
 pub struct MarketAlertsModule {
     evaluator: Arc<Evaluator>,
+    delivery: Arc<crate::NotificationWorker>,
 }
 
 impl MarketAlertsModule {
     #[must_use]
-    pub fn new(evaluator: Arc<Evaluator>) -> Self {
-        Self { evaluator }
+    pub fn new(evaluator: Arc<Evaluator>, delivery: Arc<crate::NotificationWorker>) -> Self {
+        Self {
+            evaluator,
+            delivery,
+        }
     }
 }
 
@@ -73,6 +77,23 @@ impl Module for MarketAlertsModule {
     }
 
     fn register_jobs(&self, registrar: &mut dyn JobRegistrar) {
+        let delivery = self.delivery.clone();
+        let limits = WorkerOptions {
+            timeout: Some(Duration::from_millis(
+                crate::delivery::WORKER_TIMEOUT_MS as u64,
+            )),
+            max_attempts: Some(4),
+            concurrency: 2,
+        };
+        register::<crate::SendNotification, _, _>(registrar, limits, move |ctx, job| {
+            let worker = delivery.clone();
+            async move {
+                worker
+                    .run(&ctx, job)
+                    .await
+                    .map_err(crate::AlertError::into_job_error)
+            }
+        });
         let evaluator = Arc::clone(&self.evaluator);
         register::<MarketSnapshotUpdated, _, _>(registrar, options(), move |ctx, job| {
             let evaluator = Arc::clone(&evaluator);

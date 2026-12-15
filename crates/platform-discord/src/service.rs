@@ -91,16 +91,13 @@ impl DiscordService {
     /// anything else starts, then prepares the gateway client. Does not connect to the gateway yet.
     /// The client keeps its own HTTP client (and rate-limit buckets); the delivery sink uses another
     /// from [`bot_http`], which is fine at this volume.
-    pub async fn connect<D>(
+    pub async fn connect(
         token: &SecretString,
         application_id: u64,
-        commands: Vec<poise::Command<D, CommandError>>,
+        commands: Vec<poise::Command<crate::BotData, CommandError>>,
         dev_guild: Option<u64>,
-        data: D,
-    ) -> Result<DiscordService, DiscordError>
-    where
-        D: Send + Sync + 'static,
-    {
+        data: crate::BotData,
+    ) -> Result<DiscordService, DiscordError> {
         install_tls_provider();
         let http = bot_http(token, application_id)?;
         let registered = match registration_target(dev_guild) {
@@ -119,6 +116,34 @@ impl DiscordService {
         let framework = poise::Framework::builder()
             .options(poise::FrameworkOptions {
                 commands,
+                event_handler: |framework, event| {
+                    Box::pin(async move {
+                        let data = framework.user_data;
+                        let ctx = framework.serenity_context;
+                        if let serenity::FullEvent::InteractionCreate {
+                            interaction: serenity::Interaction::Component(button),
+                        } = event
+                        {
+                            let id = &button.data.custom_id;
+                            if let Some(handler) = id
+                                .split_once(':')
+                                .and_then(|(prefix, _)| data.actions.get(prefix))
+                            {
+                                if button.defer_ephemeral(ctx).await.is_ok() {
+                                    let user = kernel::DiscordUserId::new(button.user.id.get());
+                                    let text = handler.handle(user, id).await;
+                                    let reply = serenity::EditInteractionResponse::new()
+                                        .allowed_mentions(serenity::CreateAllowedMentions::new())
+                                        .content(text.chars().take(1000).collect::<String>());
+                                    if button.edit_response(ctx, reply).await.is_err() {
+                                        tracing::warn!("could not reply to a notification action");
+                                    }
+                                }
+                            }
+                        }
+                        Ok(())
+                    })
+                },
                 on_error: |error| Box::pin(on_error(error)),
                 ..Default::default()
             })

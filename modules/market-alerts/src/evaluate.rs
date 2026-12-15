@@ -107,7 +107,9 @@ impl Evaluator {
                 },
             };
             let id = alert.id;
-            let outcome = self.evaluate_alert(alert, price, baseline).await?;
+            let outcome = self
+                .evaluate_alert(alert, price, baseline, ctx.correlation_id)
+                .await?;
             match outcome {
                 Outcome::Triggered => report.triggered += 1,
                 Outcome::Suppressed => report.suppressed += 1,
@@ -127,6 +129,7 @@ impl Evaluator {
         mut alert: StoredAlert,
         mut price: PriceObservation,
         mut baseline: Option<BaselineView>,
+        correlation: uuid::Uuid,
     ) -> Result<Outcome, AlertError> {
         for _ in 0..MAX_ATTEMPTS {
             // Stale or missing data never triggers and never re-arms (master prompt 9.6).
@@ -207,7 +210,10 @@ impl Evaluator {
                 };
                 // The version this write produced is unique per alert, so is the key.
                 let key = event_key(alert.id, alert.version + 1);
-                store::insert_event(&mut tx, &key, &event).await?;
+                let inserted = store::insert_event(&mut tx, &key, &event).await?;
+                if let Some(id) = inserted.filter(|_| delivery == Delivery::Pending) {
+                    crate::store::notifications::queue(&mut tx, id, correlation, now).await?;
+                }
             }
             tx.commit().await.map_err(StorageError::from)?;
             if state.completed {

@@ -253,12 +253,13 @@ impl AccountStore for SqliteAccountStore {
             ensure_user(&mut tx, user, now).await?;
             sqlx::query(
                 "UPDATE accounts_users SET delivery_state = ?, delivery_code = ?, delivery_checked_at = ? \
-                 WHERE discord_user_id = ?",
+                 WHERE discord_user_id = ? AND (delivery_checked_at IS NULL OR delivery_checked_at <= ?)",
             )
             .bind(state)
             .bind(code)
             .bind(now.as_i64())
             .bind(user)
+            .bind(now.as_i64())
             .execute(&mut *tx)
             .await
             .map_err(sql_err)?;

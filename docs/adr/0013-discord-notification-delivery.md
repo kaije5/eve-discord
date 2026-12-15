@@ -1,7 +1,7 @@
 # ADR 0013: Discord notification delivery
 
 ## Status
-Accepted, not yet implemented
+Accepted, implemented in Phase 6
 
 ## Context
 Live testing (`docs/research/discord-platform.md`) showed a user-installed app can DM its user with no mutual server, after the interaction token expires. Uninstall returns 403 code `50278`; block returns 403 code `50007`.

@@ -5,6 +5,7 @@
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
+mod delivery;
 mod demand;
 mod discord;
 pub mod domain;
@@ -19,6 +20,7 @@ mod testkit;
 #[cfg(test)]
 mod tests;
 
+pub use delivery::{NotificationMetrics, NotificationWorker, SendNotification};
 pub use demand::DemandSync;
 pub use discord::{commands, notification, Error as CommandError};
 pub use domain::{
@@ -31,3 +33,4 @@ pub use model::{AlertEvent, AlertId, AlertSpec, Delivery, Status, StoredAlert, H
 pub use service::{
     format_isk, AlertCounter, AlertPorts, AlertService, AlertSettings, AlertSummary,
 };
+pub use store::notifications::backfill;

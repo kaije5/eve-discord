@@ -36,3 +36,9 @@ Whether `testcontainers` works against podman on this host is unverified (`docs/
 - `crates/platform-jobs/tests`: streams, retry policy, delayed set, leases, supervisor, dispatcher, scheduler, and `acceptance.rs` (failure injection: duplicate publish, Redis data loss, killed connections, killed workers, poison messages, stale leases).
 - `apps/companion/tests/runtime.rs`: startup, migrations, `/healthz`, dependency failures, shutdown.
 - Tests use `ManualClock`. A few polls use a bounded `wait_until` with 10 ms steps because the code under test runs in other tasks; one handler-timeout test uses a real 100 ms timeout.
+
+## Phase 6 notification checks
+
+With the isolated Redis instance above, run `cargo test --workspace --all-features --locked --test alerts_e2e`. This sends both alert types to an in-memory Discord sink through the real outbox, Redis Streams and supervisor. It exercises button authorization and verifies that pausing releases collection demand. Run `cargo test --workspace --all-features --locked notification_` for the targeted persistence, account state, timeout, formatting and adapter tests.
+
+Live verification is opt-in. Use a test application, test account and a private installation. Confirm consent, create a repeating alert that already holds and verify the DM arrives after the command has ended. Check scoped prices, timestamps and each button, including after a restart. Confirm the old pause button cannot affect a resumed alert. Repeat with a one-time alert and confirm Pause is absent. Block or uninstall the app, trigger another alert and verify one permanent failure, the profile warning and suppression of later events. Restore access and run a successful test. Verify only new crossings send messages.

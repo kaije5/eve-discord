@@ -11,7 +11,7 @@ Last updated: 2026-12-15 (Phase 6). Update this file whenever a phase task finis
 | 3 Discord and EVE auth | Implemented on branch `chore/continue-next-step`, awaiting review. Live verification is blocked on the owner (see `Phase 3 not verified`). Plan: `superpowers/plans/2026-12-15-phase-3-discord-and-eve-auth.md` |
 | 4 Market intelligence | Merged in PR #4. Plan: `superpowers/plans/2026-12-15-phase-4-market-intelligence.md` |
 | 5 Alert engine | Merged in PR #5. Live Discord verification is blocked with Phase 3 (see `Phase 5 not verified`). Plan: `superpowers/plans/2026-12-15-phase-5-alert-engine.md` |
-| 6 Notifications | In progress. [Plan](superpowers/plans/2026-12-15-phase-6-notifications.md). Market DM formatting only. Delivery and actions remain pending. |
+| 6 Notifications | Implemented on `chore/continue-next-task`. [Plan](superpowers/plans/2026-12-15-phase-6-notifications.md). Live Discord validation remains open. |
 | 7 to 8 | Not started; roadmap at the end of the Phase 1 plan |
 
 ## Phase 3 not verified
@@ -24,6 +24,14 @@ Verified live: the real EVE metadata document parses and yields an authorization
 See [design section 6](superpowers/specs/2026-12-14-eve-companion-mvp-design.md) and its section 10, and the decisions list in [technical validation](research/technical-validation.md).
 
 ## Test results
+Phase 6, 2026-12-15 (Redis 7.4, isolated local container)
+- Locked workspace tests with all features passed (519 passed, 0 failed, 6 opt-in live tests ignored). Formatting, strict workspace Clippy, locked release build and documentation checks passed.
+- The end-to-end test uses mocked ESI and a recording Discord sink with SQLite, Redis, the scheduler, dispatcher and supervisor. Two alerts share collection and deliver distinct messages once. A second user cannot pause the alert, and the owner's pause releases demand.
+- Regression tests cover atomic rollback, Phase 5 backfill, concurrent and stale jobs, consent changes, account repair, timeouts, retry deadlines and correlation, nonce enforcement, completed alerts and expired buttons.
+
+### Phase 6 not verified
+No live Discord credentials were configured. Real DM receipt, interactive buttons, block and uninstall responses and recovery are still unverified. See the [live checklist](development/testing.md#phase-6-notification-checks) and [delivery failure windows](architecture/notification-delivery.md#failure-windows). Guild delivery remains deferred by the approved design.
+
 Phase 6 task 1, 2026-12-15 (Redis 7.4):
 - Three new formatter tests failed first on the missing function, then passed. Workspace tests with all features and the lockfile passed (503 passed, 6 live tests ignored). Formatting, strict workspace Clippy, locked release build and documentation checks passed. No live Discord messages were sent.
 
@@ -85,7 +93,7 @@ Phase 5, 2026-12-15 (rustc 1.99.1, Redis 7.4 in a local podman container, `REDIS
 
 ### Phase 5 not verified
 - The six alert commands have not run against Discord (same blocker as Phase 3): registration, autocomplete, option choices, embed length with real data and the ephemeral replies are tested only through pure functions and the command list.
-- Notifications are not sent: events with delivery `pending` wait for Phase 6, which adds the delivery job and its outbox row in the evaluation transaction.
+- Phase 6 now queues and delivers eligible events, including pending crossings from Phase 5.
 - Hysteresis is implemented and stored per alert (default 0) but no command sets it.
 - `/eve-delete-alert` deletes without a confirmation dialog (master prompt 8.8 lists confirmations as optional); deletion is a soft delete and keeps the event history.
 - Station autocomplete is not narrowed to the chosen region (poise autocomplete cannot read other options); a mismatch is rejected on create. Player-structure ids are accepted without verification (no authenticated structure lookup in the MVP).

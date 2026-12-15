@@ -243,42 +243,83 @@ impl AlertService {
         drop(conn);
         let mut out = Vec::with_capacity(details.len());
         for (alert, last_trigger) in details {
-            let spec = &alert.spec;
-            let item_name = self
-                .catalog
-                .item_name(spec.market.type_id)
-                .await?
-                .unwrap_or_else(|| format!("item {}", spec.market.type_id.get()));
-            let region_name = self
-                .catalog
-                .region_name(spec.market.region)
-                .await?
-                .unwrap_or_else(|| format!("region {}", spec.market.region.get()));
-            let location_name = match spec.scope {
-                Scope::Location(id) => self.catalog.station(id).await?.map(|s| s.name),
-                _ => None,
-            };
-            let price = self.view.price(spec.market, spec.scope, spec.side).await?;
-            let baseline = match spec.threshold.window_days() {
-                Some(days) => self.view.baseline(spec.market, days).await?,
-                None => None,
-            };
-            let deviation = match (price.price, baseline) {
-                (Some(p), Some(b)) => deviation_percent(p, b.average),
-                _ => None,
-            };
-            out.push(AlertSummary {
-                alert,
-                item_name,
-                region_name,
-                location_name,
-                price,
-                baseline,
-                deviation,
-                last_trigger,
-            });
+            out.push(self.describe(alert, last_trigger).await?);
         }
         Ok(out)
+    }
+
+    pub(crate) async fn summary(
+        &self,
+        user: DiscordUserId,
+        id: AlertId,
+    ) -> Result<AlertSummary, AlertError> {
+        let mut conn = self.db.pool().acquire().await?;
+        let alert = store::get(&mut conn, id)
+            .await?
+            .filter(|a| a.owner == user && a.status != Status::Deleted)
+            .ok_or(AlertError::NotFound)?;
+        let last = store::last_trigger(&mut conn, id).await?;
+        drop(conn);
+        self.describe(alert, last).await
+    }
+
+    async fn describe(
+        &self,
+        alert: StoredAlert,
+        last_trigger: Option<(UnixMillis, Delivery)>,
+    ) -> Result<AlertSummary, AlertError> {
+        let spec = &alert.spec;
+        let item_name = self
+            .catalog
+            .item_name(spec.market.type_id)
+            .await?
+            .unwrap_or_else(|| format!("item {}", spec.market.type_id.get()));
+        let region_name = self
+            .catalog
+            .region_name(spec.market.region)
+            .await?
+            .unwrap_or_else(|| format!("region {}", spec.market.region.get()));
+        let location_name = match spec.scope {
+            Scope::Location(id) => self.catalog.station(id).await?.map(|s| s.name),
+            _ => None,
+        };
+        let price = self.view.price(spec.market, spec.scope, spec.side).await?;
+        let baseline = match spec.threshold.window_days() {
+            Some(days) => self.view.baseline(spec.market, days).await?,
+            None => None,
+        };
+        let deviation = match (price.price, baseline) {
+            (Some(p), Some(b)) => deviation_percent(p, b.average),
+            _ => None,
+        };
+        Ok(AlertSummary {
+            alert,
+            item_name,
+            region_name,
+            location_name,
+            price,
+            baseline,
+            deviation,
+            last_trigger,
+        })
+    }
+
+    pub(crate) async fn sent_alert(
+        &self,
+        user: DiscordUserId,
+        event: i64,
+    ) -> Result<AlertId, AlertError> {
+        store::notifications::sent_alert(&self.db, user, event).await
+    }
+
+    pub(crate) async fn pause_from_notification(
+        &self,
+        user: DiscordUserId,
+        id: AlertId,
+        event: i64,
+    ) -> Result<(), AlertError> {
+        self.change(user, id, &[Status::Active], Status::Paused, Some(event))
+            .await
     }
 
     async fn change(
@@ -287,9 +328,13 @@ impl AlertService {
         id: AlertId,
         from: &[Status],
         to: Status,
+        source_event: Option<i64>,
     ) -> Result<(), AlertError> {
         let now = self.clock.now();
         let mut tx = self.db.begin().await?;
+        if let Some(event) = source_event {
+            store::notifications::validate_pause(&mut tx, id, event).await?;
+        }
         let before = store::transition(&mut tx, owner, id, from, to, now).await?;
         match before {
             None => return Err(AlertError::NotFound),
@@ -303,6 +348,9 @@ impl AlertService {
             }
             Some(_) => {}
         }
+        if matches!(to, Status::Paused | Status::Deleted) {
+            store::notifications::cancel(&mut tx, id).await?;
+        }
         if to == Status::Active {
             if let Some(alert) = store::get(&mut tx, id).await? {
                 let key = format!("alert-resumed:{}:{}", id.0, alert.version);
@@ -315,13 +363,13 @@ impl AlertService {
 
     /// Stops evaluating an active alert and releases its market.
     pub async fn pause(&self, owner: DiscordUserId, id: AlertId) -> Result<(), AlertError> {
-        self.change(owner, id, &[Status::Active], Status::Paused)
+        self.change(owner, id, &[Status::Active], Status::Paused, None)
             .await
     }
 
     /// Re-activates a paused alert: it is re-armed and evaluated now.
     pub async fn resume(&self, owner: DiscordUserId, id: AlertId) -> Result<(), AlertError> {
-        self.change(owner, id, &[Status::Paused], Status::Active)
+        self.change(owner, id, &[Status::Paused], Status::Active, None)
             .await
     }
 
@@ -332,6 +380,7 @@ impl AlertService {
             id,
             &[Status::Active, Status::Paused, Status::Completed],
             Status::Deleted,
+            None,
         )
         .await
     }

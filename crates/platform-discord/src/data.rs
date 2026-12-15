@@ -6,9 +6,19 @@ use std::any::{Any, TypeId};
 use std::collections::HashMap;
 use std::sync::Arc;
 
-/// Services by type. Each module's commands fetch their own service with [`BotData::get`].
+/// A module handles its own component ids and verifies ownership on each interaction.
+pub trait ActionHandler: Send + Sync {
+    fn handle<'a>(
+        &'a self,
+        user: kernel::DiscordUserId,
+        id: &'a str,
+    ) -> futures_util::future::BoxFuture<'a, String>;
+}
+
+/// Services by type and persistent component handlers by namespace.
 #[derive(Default)]
 pub struct BotData {
+    pub(crate) actions: HashMap<&'static str, Arc<dyn ActionHandler>>,
     services: HashMap<TypeId, Arc<dyn Any + Send + Sync>>,
 }
 
@@ -16,6 +26,12 @@ impl BotData {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    #[must_use]
+    pub fn with_actions(mut self, prefix: &'static str, handler: Arc<dyn ActionHandler>) -> Self {
+        self.actions.insert(prefix, handler);
+        self
     }
 
     /// Adds `service`, replacing any earlier one of the same type.

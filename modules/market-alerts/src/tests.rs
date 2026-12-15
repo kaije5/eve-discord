@@ -691,3 +691,576 @@ async fn other_markets_are_not_touched() {
     assert_eq!(report, crate::EvaluationReport::default());
     let _ = UnixMillis(0);
 }
+
+async fn firing() -> Rig {
+    let r = rig().await;
+    r.service
+        .create(user(1), price_spec(100, Direction::Above, true))
+        .await
+        .unwrap();
+    r.view.set_price(PriceSide::Sell, Some(150), START, true);
+    evaluate(&r).await;
+    r
+}
+
+#[tokio::test]
+async fn notification_outbox_is_atomic_and_unique() {
+    let r = firing().await;
+    evaluate(&r).await;
+    assert_eq!(
+        count(
+            &r,
+            "SELECT COUNT(*) FROM outbox WHERE queue='jobs:notifications'"
+        )
+        .await,
+        1
+    );
+    assert_eq!(
+        count(
+            &r,
+            "SELECT COUNT(*) FROM market_alerts_notifications WHERE state='pending'"
+        )
+        .await,
+        1
+    );
+    let r = rig().await;
+    r.service
+        .create(user(1), price_spec(100, Direction::Above, false))
+        .await
+        .unwrap();
+    r.view.set_price(PriceSide::Sell, Some(150), START, true);
+    sqlx::query("CREATE TRIGGER reject_dm BEFORE INSERT ON outbox WHEN NEW.queue='jobs:notifications' BEGIN SELECT RAISE(ABORT,'reject'); END").execute(r.t.db.pool()).await.unwrap();
+    assert!(r
+        .evaluator
+        .evaluate_market(market(), &ctx(r.clock.clone()))
+        .await
+        .is_err());
+    assert!(events(&r).await.is_empty());
+    assert_eq!(r.service.active_count(user(1)).await.unwrap(), 1);
+}
+
+#[derive(Default)]
+struct Inbox {
+    calls: std::sync::Mutex<Vec<kernel::DirectMessage>>,
+    error: Option<kernel::DeliveryFailure>,
+}
+impl kernel::NotificationSink for Inbox {
+    fn send_direct(
+        &self,
+        user: kernel::DiscordUserId,
+        message: &kernel::DirectMessage,
+    ) -> futures_util::future::BoxFuture<'_, Result<(), kernel::DeliveryFailure>> {
+        assert_eq!(user.get(), 1);
+        self.calls.lock().unwrap().push(message.clone());
+        Box::pin(async { self.error.clone().map_or(Ok(()), Err) })
+    }
+}
+fn worker(r: &Rig, sink: Arc<Inbox>) -> crate::NotificationWorker {
+    crate::NotificationWorker::new(
+        r.t.db.clone(),
+        Arc::new(crate::testkit::FakeCatalog),
+        r.policy.clone(),
+        sink,
+    )
+}
+fn dm(attempt: u32) -> crate::SendNotification {
+    crate::SendNotification {
+        event_id: 1,
+        attempt,
+    }
+}
+
+#[tokio::test]
+async fn notification_concurrent_replay_and_authorized_actions() {
+    let r = firing().await;
+    let sink = Arc::new(Inbox::default());
+    let w = worker(&r, sink.clone());
+    let c = ctx(r.clock.clone());
+    let (a, b) = tokio::join!(w.run(&c, dm(1)), w.run(&c, dm(1)));
+    a.unwrap();
+    b.unwrap();
+    let messages = sink.calls.lock().unwrap().clone();
+    assert_eq!(messages.len(), 1);
+    assert_eq!(messages[0].nonce.as_deref(), Some("eve:1"));
+    assert_eq!(messages[0].actions.len(), 3);
+    assert_eq!(
+        r.service.list(user(1)).await.unwrap()[0]
+            .last_trigger
+            .unwrap()
+            .1,
+        crate::Delivery::Sent
+    );
+    for action in &messages[0].actions {
+        assert_eq!(
+            r.service.notification_action(user(2), &action.id).await,
+            Err(AlertError::NotFound)
+        );
+    }
+    assert!(r
+        .service
+        .notification_action(user(1), "market:info:1")
+        .await
+        .unwrap()
+        .contains("Tritanium"));
+    assert!(r
+        .service
+        .notification_action(user(1), "market:manage:1")
+        .await
+        .unwrap()
+        .contains("/eve-list-alerts"));
+    assert!(r
+        .service
+        .notification_action(user(1), "market:pause:bad")
+        .await
+        .is_err());
+    r.service
+        .notification_action(user(1), "market:pause:1")
+        .await
+        .unwrap();
+    assert_eq!(status(&r, AlertId(1)).await, "paused");
+    assert!(r
+        .service
+        .notification_action(user(1), "market:pause:1")
+        .await
+        .is_err());
+}
+
+#[tokio::test]
+async fn notification_rechecks_consent_and_handles_permanent_failures() {
+    for failure in [
+        kernel::DeliveryFailure::Blocked,
+        kernel::DeliveryFailure::AppUninstalled,
+    ] {
+        let r = firing().await;
+        let sink = Arc::new(Inbox {
+            error: Some(failure),
+            ..Default::default()
+        });
+        let w = worker(&r, sink.clone());
+        for _ in 0..2 {
+            w.run(&ctx(r.clock.clone()), dm(1)).await.unwrap();
+        }
+        assert_eq!(sink.calls.lock().unwrap().len(), 1);
+        assert_eq!(
+            r.service.permission(user(1)).await.unwrap(),
+            NotificationPermission::Blocked
+        );
+        assert_eq!(
+            count(
+                &r,
+                "SELECT COUNT(*) FROM market_alerts_notifications WHERE state='failed'"
+            )
+            .await,
+            1
+        );
+    }
+    for p in [
+        NotificationPermission::NoConsent,
+        NotificationPermission::Blocked,
+    ] {
+        let r = firing().await;
+        r.policy.0.lock().unwrap().insert(1, p);
+        let sink = Arc::new(Inbox::default());
+        let w = worker(&r, sink.clone());
+        w.run(&ctx(r.clock.clone()), dm(1)).await.unwrap();
+        r.policy.0.lock().unwrap().clear();
+        w.run(&ctx(r.clock.clone()), dm(1)).await.unwrap();
+        assert!(sink.calls.lock().unwrap().is_empty());
+    }
+}
+
+#[tokio::test]
+async fn notification_rate_limit_is_durable_and_bounded() {
+    let r = firing().await;
+    let sink = Arc::new(Inbox {
+        error: Some(kernel::DeliveryFailure::RateLimited {
+            retry_after: Some(Duration::from_secs(90)),
+        }),
+        ..Default::default()
+    });
+    for n in 1..=4 {
+        let w = worker(&r, sink.clone());
+        w.run(&ctx(r.clock.clone()), dm(n)).await.unwrap();
+        let early = w.run(&ctx(r.clock.clone()), dm(n + 1)).await;
+        if n < 4 {
+            early.unwrap();
+        } else {
+            assert!(matches!(early, Err(AlertError::Validation(_))));
+        }
+        assert_eq!(sink.calls.lock().unwrap().len(), n as usize);
+        r.clock.advance(Duration::from_secs(90));
+    }
+    assert_eq!(
+        count(
+            &r,
+            "SELECT COUNT(*) FROM market_alerts_notifications WHERE state='failed' AND attempts=4"
+        )
+        .await,
+        1
+    );
+    assert_eq!(
+        count(
+            &r,
+            "SELECT COUNT(*) FROM outbox WHERE queue='jobs:notifications'"
+        )
+        .await,
+        4
+    );
+    assert_eq!(count(&r,"SELECT MIN(available_at) FROM outbox WHERE queue='jobs:notifications' AND idempotency_key LIKE '%:2'").await,START+90_000);
+}
+
+#[tokio::test]
+async fn notification_backfill_and_one_time_action() {
+    let r = rig().await;
+    r.service
+        .create(user(1), price_spec(100, Direction::Above, false))
+        .await
+        .unwrap();
+    r.service
+        .create(user(2), price_spec(100, Direction::Above, true))
+        .await
+        .unwrap();
+    r.policy
+        .0
+        .lock()
+        .unwrap()
+        .insert(2, NotificationPermission::NoConsent);
+    r.view.set_price(PriceSide::Sell, Some(150), START, true);
+    evaluate(&r).await;
+    sqlx::query("DELETE FROM market_alerts_notifications")
+        .execute(r.t.db.pool())
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM outbox WHERE queue='jobs:notifications'")
+        .execute(r.t.db.pool())
+        .await
+        .unwrap();
+    for _ in 0..2 {
+        crate::backfill(&r.t.db, UnixMillis(START)).await.unwrap();
+    }
+    assert_eq!(
+        count(
+            &r,
+            "SELECT COUNT(*) FROM outbox WHERE queue='jobs:notifications'"
+        )
+        .await,
+        1
+    );
+    let sink = Arc::new(Inbox::default());
+    worker(&r, sink.clone())
+        .run(&ctx(r.clock.clone()), dm(1))
+        .await
+        .unwrap();
+    assert_eq!(sink.calls.lock().unwrap()[0].actions.len(), 2);
+    assert!(r
+        .service
+        .notification_action(user(1), "market:pause:1")
+        .await
+        .is_err());
+    r.service.delete(user(1), AlertId(1)).await.unwrap();
+    assert!(r
+        .service
+        .notification_action(user(1), "market:info:1")
+        .await
+        .is_err());
+}
+
+#[tokio::test]
+async fn notification_transient_retry_survives_restart_and_pause_invalidates_button() {
+    let r = firing().await;
+    let sink = Arc::new(Inbox {
+        error: Some(kernel::DeliveryFailure::Transient("offline".into())),
+        ..Default::default()
+    });
+    worker(&r, sink.clone())
+        .run(&ctx(r.clock.clone()), dm(1))
+        .await
+        .unwrap();
+    r.clock.advance(Duration::from_secs(60));
+    let good = Arc::new(Inbox::default());
+    worker(&r, good.clone())
+        .run(&ctx(r.clock.clone()), dm(2))
+        .await
+        .unwrap();
+    assert_eq!(
+        good.calls.lock().unwrap()[0].nonce,
+        sink.calls.lock().unwrap()[0].nonce
+    );
+    r.service.pause(user(1), AlertId(1)).await.unwrap();
+    r.service.resume(user(1), AlertId(1)).await.unwrap();
+    assert!(r
+        .service
+        .notification_action(user(1), "market:pause:1")
+        .await
+        .is_err());
+    assert_eq!(status(&r, AlertId(1)).await, "active");
+}
+
+#[tokio::test]
+async fn notification_backfill_skips_deleted_and_paused_alerts() {
+    let r = firing().await;
+    sqlx::query("DELETE FROM market_alerts_notifications")
+        .execute(r.t.db.pool())
+        .await
+        .unwrap();
+    r.service.pause(user(1), AlertId(1)).await.unwrap();
+    crate::backfill(&r.t.db, UnixMillis(START)).await.unwrap();
+    let sink = Arc::new(Inbox::default());
+    worker(&r, sink.clone())
+        .run(&ctx(r.clock.clone()), dm(1))
+        .await
+        .unwrap();
+    assert!(sink.calls.lock().unwrap().is_empty());
+    assert_eq!(
+        count(
+            &r,
+            "SELECT COUNT(*) FROM market_alerts_notifications WHERE state='cancelled'"
+        )
+        .await,
+        1
+    );
+}
+
+#[tokio::test]
+async fn notification_replay_after_unknown_outcome_does_not_resend() {
+    let r = firing().await;
+    sqlx::query("UPDATE market_alerts_notifications SET state='sending',attempts=1")
+        .execute(r.t.db.pool())
+        .await
+        .unwrap();
+    r.clock.advance(Duration::from_secs(120));
+    let sink = Arc::new(Inbox::default());
+    worker(&r, sink.clone())
+        .run(&ctx(r.clock.clone()), dm(1))
+        .await
+        .unwrap();
+    assert!(sink.calls.lock().unwrap().is_empty());
+    assert_eq!(count(&r,"SELECT COUNT(*) FROM market_alerts_notifications WHERE state='failed' AND last_error='unconfirmed'").await,1);
+}
+
+#[tokio::test]
+async fn notification_block_repair_never_resends_and_does_not_leak_errors() {
+    let r = firing().await;
+    sqlx::query(
+        "UPDATE market_alerts_notifications SET state='blocking',attempts=1,last_error='50007'",
+    )
+    .execute(r.t.db.pool())
+    .await
+    .unwrap();
+    let sink = Arc::new(Inbox::default());
+    worker(&r, sink.clone())
+        .run(&ctx(r.clock.clone()), dm(1))
+        .await
+        .unwrap();
+    assert!(sink.calls.lock().unwrap().is_empty());
+    assert_eq!(
+        r.service.permission(user(1)).await.unwrap(),
+        NotificationPermission::Blocked
+    );
+    let r = firing().await;
+    let sink = Arc::new(Inbox {
+        error: Some(kernel::DeliveryFailure::Permanent(
+            "sensitive upstream message".into(),
+        )),
+        ..Default::default()
+    });
+    worker(&r, sink)
+        .run(&ctx(r.clock.clone()), dm(1))
+        .await
+        .unwrap();
+    assert_eq!(count(&r,"SELECT COUNT(*) FROM market_alerts_notifications WHERE state='failed' AND last_error='unknown'").await,1);
+    assert_eq!(
+        r.service.permission(user(1)).await.unwrap(),
+        NotificationPermission::Allowed
+    );
+}
+
+struct HangingSink;
+impl kernel::NotificationSink for HangingSink {
+    fn send_direct(
+        &self,
+        _: kernel::DiscordUserId,
+        _: &kernel::DirectMessage,
+    ) -> futures_util::future::BoxFuture<'_, Result<(), kernel::DeliveryFailure>> {
+        Box::pin(std::future::pending())
+    }
+}
+
+#[tokio::test]
+async fn notification_timeout_retries_and_records_metrics() {
+    let r = firing().await;
+    let mut w = crate::NotificationWorker::new(
+        r.t.db.clone(),
+        Arc::new(crate::testkit::FakeCatalog),
+        r.policy.clone(),
+        Arc::new(HangingSink),
+    );
+    w.send_timeout = Duration::ZERO;
+    w.run(&ctx(r.clock.clone()), dm(1)).await.unwrap();
+    assert_eq!(w.metrics().retried, 1);
+    assert_eq!(count(&r,"SELECT COUNT(*) FROM market_alerts_notifications WHERE state='pending' AND attempts=1 AND last_error='timeout'").await,1);
+}
+
+#[tokio::test]
+async fn notification_manage_shows_current_alert_and_valid_commands() {
+    let r = firing().await;
+    let w = worker(&r, Arc::new(Inbox::default()));
+    w.run(&ctx(r.clock.clone()), dm(1)).await.unwrap();
+    assert_eq!(w.metrics().sent, 1);
+    r.service.pause(user(1), AlertId(1)).await.unwrap();
+    let text = r
+        .service
+        .notification_action(user(1), "market:manage:1")
+        .await
+        .unwrap();
+    assert!(
+        text.contains("paused")
+            && text.contains("/eve-resume-alert")
+            && !text.contains("/eve-pause-alert")
+    );
+}
+
+#[tokio::test]
+async fn notification_retry_keeps_creation_time_and_correlation() {
+    let r = firing().await;
+    let c = ctx(r.clock.clone());
+    let sink = Arc::new(Inbox {
+        error: Some(kernel::DeliveryFailure::Transient("offline".into())),
+        ..Default::default()
+    });
+    worker(&r, sink).run(&c, dm(1)).await.unwrap();
+    let (created, due, envelope): (i64, i64, String) = sqlx::query_as(
+        "SELECT created_at,available_at,envelope FROM outbox WHERE idempotency_key='market-dm:1:2'",
+    )
+    .fetch_one(r.t.db.pool())
+    .await
+    .unwrap();
+    assert_eq!((created, due), (START, START + 2000));
+    let env: kernel::JobEnvelope = serde_json::from_str(&envelope).unwrap();
+    assert_eq!(env.correlation_id, c.correlation_id);
+    assert_eq!(env.scheduled_for, UnixMillis(due));
+    assert_eq!(env.decode::<crate::SendNotification>().unwrap().attempt, 2);
+}
+
+#[tokio::test]
+async fn notification_rejects_mismatched_event_owner() {
+    let r = firing().await;
+    sqlx::query("UPDATE market_alerts_events SET owner_id=2")
+        .execute(r.t.db.pool())
+        .await
+        .unwrap();
+    let sink = Arc::new(Inbox::default());
+    let w = worker(&r, sink.clone());
+    assert_eq!(
+        w.run(&ctx(r.clock.clone()), dm(1)).await,
+        Err(AlertError::NotFound)
+    );
+    assert!(sink.calls.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn notification_result_save_retries_before_giving_up() {
+    let calls = std::sync::atomic::AtomicUsize::new(0);
+    let value = crate::delivery::retry_save(|| async {
+        if calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) < 2 {
+            Err(AlertError::Storage("busy".into()))
+        } else {
+            Ok("sent")
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        (value, calls.load(std::sync::atomic::Ordering::SeqCst)),
+        ("sent", 3)
+    );
+    let calls = std::sync::atomic::AtomicUsize::new(0);
+    let failed: Result<(), _> = crate::delivery::retry_save(|| async {
+        calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Err(AlertError::Storage("busy".into()))
+    })
+    .await;
+    assert!(failed.is_err());
+    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 3);
+}
+
+#[tokio::test]
+async fn notification_unsaved_result_is_an_error_and_never_resent() {
+    let r = firing().await;
+    // Ignore every save of the result, as if the database kept failing.
+    sqlx::query(
+        "CREATE TRIGGER fail_save BEFORE UPDATE ON market_alerts_notifications
+         WHEN NEW.state='blocking' BEGIN SELECT RAISE(IGNORE); END",
+    )
+    .execute(r.t.db.pool())
+    .await
+    .unwrap();
+    let sink = Arc::new(Inbox {
+        error: Some(kernel::DeliveryFailure::Blocked),
+        ..Default::default()
+    });
+    assert!(worker(&r, sink.clone())
+        .run(&ctx(r.clock.clone()), dm(1))
+        .await
+        .is_err());
+    assert_eq!(sink.calls.lock().unwrap().len(), 1);
+    assert_eq!(
+        count(
+            &r,
+            "SELECT COUNT(*) FROM market_alerts_notifications WHERE state='sending'"
+        )
+        .await,
+        1
+    );
+}
+
+#[derive(Default)]
+struct StampPolicy(std::sync::Mutex<Vec<i64>>);
+impl kernel::NotificationPolicy for StampPolicy {
+    fn block(
+        &self,
+        _: kernel::DiscordUserId,
+        _: kernel::DeliveryBlock,
+        at: UnixMillis,
+    ) -> futures_util::future::BoxFuture<'_, Result<(), kernel::PortError>> {
+        self.0.lock().unwrap().push(at.0);
+        Box::pin(async { Ok(()) })
+    }
+    fn permission(
+        &self,
+        _: kernel::DiscordUserId,
+    ) -> futures_util::future::BoxFuture<
+        '_,
+        Result<kernel::NotificationPermission, kernel::PortError>,
+    > {
+        Box::pin(async { Ok(kernel::NotificationPermission::Allowed) })
+    }
+}
+
+struct SlowRejection(Arc<kernel::ManualClock>);
+impl kernel::NotificationSink for SlowRejection {
+    fn send_direct(
+        &self,
+        _: kernel::DiscordUserId,
+        _: &kernel::DirectMessage,
+    ) -> futures_util::future::BoxFuture<'_, Result<(), kernel::DeliveryFailure>> {
+        // The rejection arrives long after the request started.
+        self.0.advance(Duration::from_secs(30));
+        Box::pin(async { Err(kernel::DeliveryFailure::Blocked) })
+    }
+}
+
+#[tokio::test]
+async fn notification_block_is_stamped_with_request_start_not_completion() {
+    let r = firing().await;
+    let policy = Arc::new(StampPolicy::default());
+    let w = crate::NotificationWorker::new(
+        r.t.db.clone(),
+        Arc::new(crate::testkit::FakeCatalog),
+        policy.clone(),
+        Arc::new(SlowRejection(r.clock.clone())),
+    );
+    let started = kernel::Clock::now(r.clock.as_ref()).0;
+    w.run(&ctx(r.clock.clone()), dm(1)).await.unwrap();
+    assert_eq!(*policy.0.lock().unwrap(), vec![started]);
+}

@@ -9,7 +9,7 @@ mod delivery;
 mod service;
 
 pub use contexts::{apply_contexts, ephemeral_reply};
-pub use data::{BotData, MissingService};
+pub use data::{ActionHandler, BotData, MissingService};
 pub use delivery::{classify_send_failure, failure_from_error, DiscordDirectSink};
 pub use service::{
     bot_http, registration_target, CommandError, DiscordError, DiscordService, Registration,

@@ -8,3 +8,7 @@ Follow master prompt sections 11 and 17, the approved design sections 6 and 10 a
 4. Classify Discord failures and schedule bounded retries only for temporary failures and rate limits. Stop on 50278 and 50007, update account eligibility through a kernel port and test explicit recovery, profile and list visibility and suppression while blocked.
 5. Add authorized pause, management and market detail actions. Test forged, stale and cross-user interactions and completed one-time alerts.
 6. Exercise the full path with real Redis and SQLite and mocked external services. Run workspace checks, document operational limits and record opt-in live Discord evidence separately.
+
+## Progress on 2026-12-15
+
+All six implementation tasks are in place. The [delivery policy](../../architecture/notification-delivery.md) describes the retry and crash behavior. [Project status](../../project-status.md) records verification and the outstanding opt-in live checks.

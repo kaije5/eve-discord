@@ -2,7 +2,7 @@
 
 Authoritative source for alert states, threshold semantics, cooldown, hysteresis, evaluation ordering and alert events.
 
-Status: implemented in Phase 5 (`modules/market-alerts`). Notification delivery of recorded events is Phase 6.
+Status: implemented in Phase 5 (`modules/market-alerts`). See [notification delivery](notification-delivery.md) for Phase 6.
 
 ## Alerts
 An alert belongs to a Discord user (not to a character) and watches one shared market (`region_id + type_id`) in one scope (`region`, `npc-stations` or one `location`) on one side (`sell`: lowest sell order, `buy`: highest buy order; see [market data](market-data.md)).
@@ -58,7 +58,7 @@ Workers may run in parallel (concurrency 4 per job type, timeout 60 s). The vers
 `market_alerts_events` holds one row per crossing: outcome (`triggered` or `cooldown`), the price, baseline and deviation used, the observation time and a delivery decision made when the event is recorded:
 | Delivery | When |
 |---|---|
-| `pending` | triggered, the user consented, no permanent delivery failure. Phase 6 sends these. |
+| `pending` | triggered, the user consented, no permanent delivery failure. The same transaction queues [delivery](notification-delivery.md). |
 | `suppressed_cooldown` | the crossing fell inside the cooldown |
 | `suppressed_no_consent` | the user never confirmed `/eve-test-notification` |
 | `suppressed_blocked` | the user is in "needs attention" (`50278`, `50007`) |

@@ -271,6 +271,7 @@ impl AccountsService {
             .await
             .map_err(store_err)?;
         let message = DirectMessage {
+            nonce: None, actions: Vec::new(),
             title: "EVE Companion test message".into(),
             body: "Private notifications from EVE Companion are working. You will get alert messages here.".into(),
         };
@@ -318,6 +319,25 @@ impl AccountsService {
 }
 
 impl NotificationPolicy for AccountsService {
+    fn block(
+        &self,
+        user: DiscordUserId,
+        reason: kernel::DeliveryBlock,
+        at: UnixMillis,
+    ) -> BoxFuture<'_, Result<(), PortError>> {
+        let code = match reason {
+            kernel::DeliveryBlock::Uninstalled => DeliveryFailureCode::AppUninstalled,
+            kernel::DeliveryBlock::Blocked => DeliveryFailureCode::Blocked,
+            kernel::DeliveryBlock::Other => DeliveryFailureCode::Other,
+        };
+        Box::pin(async move {
+            self.store
+                .record_delivery(user, DeliveryState::NeedsAttention(code), at)
+                .await
+                .map_err(store_err)
+                .map_err(|e| PortError::new(e.category(), e.to_string()))
+        })
+    }
     fn permission(
         &self,
         user: DiscordUserId,
@@ -383,6 +403,31 @@ mod tests {
         assert_eq!(h.store.characters(u(42)).await.unwrap().len(), 1);
     }
 
+    #[tokio::test]
+    async fn notification_block_replay_cannot_override_newer_test() {
+        let h = harness().await;
+        h.store.record_consent(u(7), UnixMillis(1)).await.unwrap();
+        h.svc
+            .block(u(7), kernel::DeliveryBlock::Uninstalled, UnixMillis(2))
+            .await
+            .unwrap();
+        assert_eq!(
+            h.svc.notification_permission(u(7)).await.unwrap(),
+            NotificationPermission::Blocked
+        );
+        h.store
+            .record_delivery(u(7), DeliveryState::Ok, UnixMillis(3))
+            .await
+            .unwrap();
+        h.svc
+            .block(u(7), kernel::DeliveryBlock::Uninstalled, UnixMillis(2))
+            .await
+            .unwrap();
+        assert_eq!(
+            h.svc.notification_permission(u(7)).await.unwrap(),
+            NotificationPermission::Allowed
+        );
+    }
     #[tokio::test]
     async fn notification_permission_needs_consent_and_no_permanent_failure() {
         let h = harness().await;

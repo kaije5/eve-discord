@@ -25,9 +25,10 @@ pub fn classify_send_failure(
         (Some(APP_UNINSTALLED), _) => DeliveryFailure::AppUninstalled,
         (Some(BLOCKED), _) => DeliveryFailure::Blocked,
         (_, Some(429)) => DeliveryFailure::RateLimited { retry_after },
-        (_, Some(status)) if (400..500).contains(&status) => {
-            DeliveryFailure::Permanent(format!("discord rejected the request ({status})"))
-        }
+        (_, Some(401)) => DeliveryFailure::Permanent("authentication".into()),
+        (_, Some(403)) => DeliveryFailure::Permanent("permission_denied".into()),
+        (_, Some(404)) => DeliveryFailure::Permanent("invalid_destination".into()),
+        (_, Some(400..=499)) => DeliveryFailure::Permanent("unknown".into()),
         (_, Some(status)) => DeliveryFailure::Transient(format!("discord error ({status})")),
         (_, None) => DeliveryFailure::Transient("discord request failed".into()),
     }
@@ -55,13 +56,31 @@ impl DiscordDirectSink {
     }
 }
 
+fn request(message: &DirectMessage) -> serenity::CreateMessage {
+    let embed = serenity::CreateEmbed::new()
+        .title(&message.title)
+        .description(&message.body);
+    let mut request = serenity::CreateMessage::new()
+        .embed(embed)
+        .allowed_mentions(serenity::CreateAllowedMentions::new());
+    if let Some(nonce) = &message.nonce {
+        request = request
+            .nonce(serenity::Nonce::String(nonce.clone()))
+            .enforce_nonce(true);
+    }
+    for action in &message.actions {
+        request = request.button(serenity::CreateButton::new(&action.id).label(&action.label));
+    }
+    request
+}
+
 impl NotificationSink for DiscordDirectSink {
     fn send_direct(
         &self,
         user: DiscordUserId,
         message: &DirectMessage,
     ) -> BoxFuture<'_, Result<(), DeliveryFailure>> {
-        let (title, body) = (message.title.clone(), message.body.clone());
+        let request = request(message);
         Box::pin(async move {
             let user = serenity::UserId::new(user.get());
             // Creating the DM channel succeeds even when sending will not, so it proves nothing.
@@ -69,10 +88,9 @@ impl NotificationSink for DiscordDirectSink {
                 .create_dm_channel(&*self.http)
                 .await
                 .map_err(|e| failure_from_error(&e))?;
-            let embed = serenity::CreateEmbed::new().title(title).description(body);
             channel
                 .id
-                .send_message(&*self.http, serenity::CreateMessage::new().embed(embed))
+                .send_message(&*self.http, request)
                 .await
                 .map_err(|e| failure_from_error(&e))?;
             Ok(())
@@ -86,6 +104,39 @@ mod tests {
     use poise::serenity_prelude as serenity;
     use std::time::Duration;
 
+    #[test]
+    fn notification_classifies_permanent_http_responses() {
+        for (status, reason) in [
+            (401, "authentication"),
+            (403, "permission_denied"),
+            (404, "invalid_destination"),
+            (400, "unknown"),
+        ] {
+            assert_eq!(
+                classify_send_failure(Some(status), None, None),
+                DeliveryFailure::Permanent(reason.into())
+            );
+        }
+    }
+    #[test]
+    fn notification_request_has_nonce_and_buttons() {
+        let m = DirectMessage {
+            title: "x".into(),
+            body: "y".into(),
+            nonce: Some("eve:1".into()),
+            actions: vec![kernel::MessageAction {
+                id: "market:pause:1".into(),
+                label: "Pause".into(),
+            }],
+        };
+        let json = serde_json::to_value(request(&m)).unwrap();
+        assert_eq!(json["nonce"], "eve:1");
+        assert_eq!(json["enforce_nonce"], true);
+        assert_eq!(
+            json["components"][0]["components"][0]["custom_id"],
+            "market:pause:1"
+        );
+    }
     #[test]
     fn code_50278_is_app_uninstalled() {
         assert_eq!(

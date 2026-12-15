@@ -134,7 +134,14 @@ pub async fn start_with(
     let accounts =
         wiring::accounts_service(config, &db, &redis, &keys, gateway.sink(), clock.clone())?;
     let market = wiring::market_services(config, &db, clock.clone())?;
-    let alerts = wiring::alert_services(config, &db, &market, &accounts, clock.clone());
+    let alerts = wiring::alert_services(
+        config,
+        &db,
+        &market,
+        &accounts,
+        gateway.sink(),
+        clock.clone(),
+    );
     wiring::prepare_market_schedules(config, &db, clock.as_ref(), &market, &alerts).await?;
 
     // Logs in and registers the commands now, so a bad Discord token stops start-up here.
