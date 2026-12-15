@@ -12,6 +12,9 @@ pub struct StoredSnapshot {
     pub locations: Vec<LocationBest>,
 }
 
+/// `(location_id, best_sell, sell_volume, best_buy, buy_volume)` as stored.
+type LocationRow = (i64, Option<i64>, i64, Option<i64>, i64);
+
 fn isk(value: Option<i64>) -> Option<Isk> {
     value.map(Isk::from_hundredths)
 }
@@ -33,7 +36,7 @@ pub(crate) async fn snapshot(
     let Some((observed_at, fetched_at)) = head else {
         return Ok(None);
     };
-    let rows: Vec<(i64, Option<i64>, i64, Option<i64>, i64)> = sqlx::query_as(
+    let rows: Vec<LocationRow> = sqlx::query_as(
         "SELECT location_id, best_sell, sell_volume, best_buy, buy_volume
          FROM market_data_snapshot_locations WHERE subscription_id = ? ORDER BY location_id",
     )
