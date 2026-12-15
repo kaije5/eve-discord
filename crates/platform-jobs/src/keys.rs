@@ -48,6 +48,12 @@ impl Keys {
         self.key(&format!("lock:{name}"))
     }
 
+    /// A short-lived value read once, such as OAuth login state: `{namespace}:tmp:{key}`.
+    #[must_use]
+    pub fn ephemeral(&self, key: &str) -> String {
+        self.key(&format!("tmp:{key}"))
+    }
+
     /// Set when Redis is first used; its absence at startup means Redis lost its data.
     #[must_use]
     pub fn epoch(&self) -> String {

@@ -13,8 +13,9 @@ use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
 use crate::config::AppConfig;
+use crate::discord::{DiscordGateway, SerenityGateway};
 use crate::error::RunError;
-use crate::http;
+use crate::{http, wiring};
 
 /// The modules enabled in this build. A new use case is added here and nowhere else.
 #[must_use]
@@ -85,8 +86,18 @@ impl Running {
 }
 
 /// Connects the dependencies and spawns the services. Fails fast, naming the dependency, when
-/// SQLite or Redis cannot be used. Everything stops when `shutdown` is cancelled.
+/// SQLite, Redis or Discord cannot be used. Everything stops when `shutdown` is cancelled.
 pub async fn start(config: &AppConfig, shutdown: CancellationToken) -> Result<Running, RunError> {
+    let gateway = SerenityGateway::new(&config.discord)?;
+    start_with(config, shutdown, Arc::new(gateway)).await
+}
+
+/// [`start`] with the Discord side supplied by the caller, so tests do not reach the network.
+pub async fn start_with(
+    config: &AppConfig,
+    shutdown: CancellationToken,
+    gateway: Arc<dyn DiscordGateway>,
+) -> Result<Running, RunError> {
     let db = Database::connect(&storage_config(config)).await?;
     db.migrate().await?;
 
@@ -120,6 +131,15 @@ pub async fn start(config: &AppConfig, shutdown: CancellationToken) -> Result<Ru
         );
     }
 
+    let accounts =
+        wiring::accounts_service(config, &db, &redis, &keys, gateway.sink(), clock.clone())?;
+    // Logs in and registers the commands now, so a bad Discord token stops start-up here.
+    let discord = gateway.connect(accounts.clone()).await?;
+    let router = http::router_with(::accounts::callback_router(
+        accounts,
+        &wiring::callback_path(config),
+    ));
+
     let mut registry = Registry::new();
     for module in modules() {
         module.register_jobs(&mut registry);
@@ -151,10 +171,14 @@ pub async fn start(config: &AppConfig, shutdown: CancellationToken) -> Result<Ru
         let dispatcher_task = tokio::spawn(dispatcher.run(tail.clone()));
         let scheduler_task = tokio::spawn(scheduler.run(tail.clone()));
 
-        // Either front service ending, for any reason, stops the other one too.
-        let (http_result, supervisor_result) = tokio::join!(
-            cancel_when_done(&shutdown, http::serve(listener, shutdown.clone(), grace)),
+        // Any front service ending, for any reason, stops the others too.
+        let (http_result, supervisor_result, discord_result) = tokio::join!(
+            cancel_when_done(
+                &shutdown,
+                http::serve_router(listener, router, shutdown.clone(), grace)
+            ),
             cancel_when_done(&shutdown, supervisor.run(shutdown.clone(), grace)),
+            cancel_when_done(&shutdown, discord.run(shutdown.clone())),
         );
         tail.cancel();
         let dispatcher_result = dispatcher_task.await;
@@ -163,6 +187,7 @@ pub async fn start(config: &AppConfig, shutdown: CancellationToken) -> Result<Ru
 
         http_result?;
         supervisor_result?;
+        discord_result?;
         dispatcher_result.map_err(|e| RunError::Task(e.to_string()))??;
         scheduler_result.map_err(|e| RunError::Task(e.to_string()))??;
         Ok(())

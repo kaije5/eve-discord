@@ -9,6 +9,7 @@ mod event;
 mod ids;
 mod job;
 mod module;
+mod ports;
 mod queue;
 
 pub use clock::{Clock, ManualClock, SystemClock, UnixMillis};
@@ -18,5 +19,8 @@ pub use ids::{DiscordUserId, EveCharacterId, IdError, RegionId, TypeId};
 pub use job::{DecodeError, Job, JobEnvelope};
 pub use module::{
     register, BoxedJobRegistration, JobContext, JobError, JobRegistrar, Module, WorkerOptions,
+};
+pub use ports::{
+    ActiveAlertCount, DeliveryFailure, DirectMessage, NotificationSink, OneTimeStore, PortError,
 };
 pub use queue::Queue;

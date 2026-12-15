@@ -68,3 +68,6 @@ Source: [license](https://developers.eveonline.com/license-agreement). Must be s
 4. Is the refresh token rotated on use?
 5. Access-token lifetime, and the actual `iss` value in issued tokens.
 6. Revoke request and response format.
+
+## Phase 3 live status
+Live (2026-12-15): the real metadata document at `https://login.eveonline.com/.well-known/oauth-authorization-server` parses, and the authorization endpoint accepts being built into a URL with `code_challenge_method=S256` and no scope (test `live_sso.rs`, which only builds the URL; it does not log in). Every other item of the live checklist is still open and recorded in `docs/project-status.md`; none counts as verified.

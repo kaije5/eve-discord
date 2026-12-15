@@ -25,6 +25,7 @@ Rules:
 | `EVE_COMPANION__EVE__CLIENT_ID` | string | none | yes | EVE developer application client ID. |
 | `EVE_COMPANION__EVE__CLIENT_SECRET` | secret | none | yes | EVE developer application client secret. Never logged. |
 | `EVE_COMPANION__EVE__REDIRECT_URI` | URL | none | yes | OAuth redirect URI registered with the EVE application. |
+| `EVE_COMPANION__EVE__SCOPES` | space-separated list | empty | no | EVE scopes requested at login. Empty means identity only (no ESI access, no token kept). At most 20; letters, digits, `.`, `_`, `-`. If EVE rejects a login without scopes, use `publicData`. |
 | `EVE_COMPANION__EVE__ESI_BASE_URL` | URL | https://esi.evetech.net | no | ESI base URL. |
 | `EVE_COMPANION__EVE__USER_AGENT` | string | eve-companion/<version> | no | `User-Agent` for ESI. Add an app name, version and contact. |
 | `EVE_COMPANION__EVE__COMPATIBILITY_DATE` | date | 2026-12-01 | no | Sent as `X-Compatibility-Date` (`YYYY-MM-DD`). |

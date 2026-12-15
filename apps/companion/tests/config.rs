@@ -423,3 +423,55 @@ fn lease_ttl_must_not_exceed_reclaim_idle() {
     let ok = with(required(), &k("REDIS", "LEASE_TTL_SECS"), "120");
     AppConfig::from_pairs(ok).unwrap();
 }
+
+#[test]
+fn scopes_default_to_empty() {
+    let cfg = AppConfig::from_pairs(required()).unwrap();
+    assert!(cfg.eve.scopes.is_empty());
+}
+
+#[test]
+fn scopes_are_split_on_whitespace() {
+    let pairs = with(
+        required(),
+        &k("EVE", "SCOPES"),
+        "  publicData   esi-wallet.read_character_wallet.v1 ",
+    );
+    let cfg = AppConfig::from_pairs(pairs).unwrap();
+    assert_eq!(
+        cfg.eve.scopes,
+        vec!["publicData", "esi-wallet.read_character_wallet.v1"]
+    );
+}
+
+#[test]
+fn invalid_scope_is_rejected_naming_the_key_but_not_the_value() {
+    let key = k("EVE", "SCOPES");
+    let err = AppConfig::from_pairs(with(required(), &key, "publicData bad;scope")).unwrap_err();
+    let shown = err.to_string();
+    assert!(shown.contains(&key), "{shown}");
+    assert!(!shown.contains("bad;scope"), "{shown}");
+}
+
+#[test]
+fn more_than_20_scopes_is_rejected() {
+    let key = k("EVE", "SCOPES");
+    let many = (0..21)
+        .map(|i| format!("scope{i}"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let err = AppConfig::from_pairs(with(required(), &key, &many)).unwrap_err();
+    assert!(err.to_string().contains(&key));
+    let twenty = (0..20)
+        .map(|i| format!("scope{i}"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert_eq!(
+        AppConfig::from_pairs(with(required(), &key, &twenty))
+            .unwrap()
+            .eve
+            .scopes
+            .len(),
+        20
+    );
+}

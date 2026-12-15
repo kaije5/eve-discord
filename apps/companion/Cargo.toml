@@ -17,11 +17,15 @@ name = "companion"
 path = "src/main.rs"
 
 [dependencies]
+accounts = { path = "../../modules/accounts" }
 axum.workspace = true
 base64.workspace = true
 dotenvy.workspace = true
+futures-util.workspace = true
 kernel = { path = "../../crates/kernel" }
 observability = { path = "../../crates/observability" }
+platform-discord = { path = "../../crates/platform-discord" }
+platform-eve = { path = "../../crates/platform-eve" }
 platform-jobs = { path = "../../crates/platform-jobs" }
 platform-storage = { path = "../../crates/platform-storage" }
 secrecy.workspace = true

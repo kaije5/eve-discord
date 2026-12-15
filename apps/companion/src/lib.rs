@@ -1,10 +1,12 @@
 //! EVE Companion application: composition root, configuration and HTTP server.
 
 pub mod config;
+pub mod discord;
 pub mod error;
 pub mod http;
 pub mod runtime;
 pub mod shutdown;
+pub mod wiring;
 
 use tokio_util::sync::CancellationToken;
 

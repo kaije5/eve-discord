@@ -1,6 +1,6 @@
 # Project status
 
-Last updated: 2026-12-15 (Phase 2). Update this file whenever a phase task finishes or a blocker appears. Do not mark unexecuted tests as passing.
+Last updated: 2026-12-15 (Phase 3). Update this file whenever a phase task finishes or a blocker appears. Do not mark unexecuted tests as passing.
 
 ## Phases
 | Phase | State |
@@ -8,7 +8,14 @@ Last updated: 2026-12-15 (Phase 2). Update this file whenever a phase task finis
 | 0 Research and validation | Done except the live items below |
 | 1 Specifications and foundation | Implemented on branch `phase-1-foundation`; final review done, two Important findings fixed with tests, minors deferred (see `Known defects`). Plan: `superpowers/plans/2026-12-14-phase-1-foundation.md` |
 | 2 Persistence and workers | Implemented on branch `chore/continue-planned-work`; awaiting whole-branch review. Plan: `superpowers/plans/2026-12-15-phase-2-persistence-and-workers.md` |
-| 3 to 8 | Not started; roadmap at the end of the Phase 1 plan |
+| 3 Discord and EVE auth | Implemented on branch `chore/continue-next-step`, awaiting review. Live verification is blocked on the owner (see `Phase 3 not verified`). Plan: `superpowers/plans/2026-12-15-phase-3-discord-and-eve-auth.md` |
+| 4 to 8 | Not started; roadmap at the end of the Phase 1 plan |
+
+## Phase 3 not verified
+Task 12 needs the owner's EVE developer application (callback `https://hacktop.halfmoon-justitia.ts.net:10000/auth/callback` unless changed), a Discord test application and bot token, and Tailscale Funnel on port 10000. None of them was available, so the following are **not verified live** and are classified incomplete, not passed:
+- EVE: PKCE S256 together with a client secret; zero-scope login (fallback `EVE__SCOPES=publicData`); refresh token present and discarded; real `iss`, `aud`, `exp` and token lifetime; JWKS `alg` (HS256 metadata conflict); `http://localhost` redirect; revoke format.
+- Discord: global command registration; user-install in a DM and in a guild without the bot; `/eve-login` end to end; `/eve-profile`; test DM delivered, also with "DMs from apps" off; uninstall gives `50278`; block gives `50007`; reinstall then test clears needs attention; another user's button press denied; `/eve-logout` removes the link; container run with a real token and `/healthz`.
+Verified live: the real EVE metadata document parses and yields an authorization URL with PKCE S256 and no scope (`LIVE_EVE=1 cargo test -p platform-eve --test live_sso -- --ignored`, passed 2026-12-15). Opt-in live tests: `crates/platform-eve/tests/live_sso.rs`, `modules/accounts/tests/live_discord.rs` (`LIVE_DISCORD=1`, not run).
 
 ## Decisions
 See [design section 6](superpowers/specs/2026-12-14-eve-companion-mvp-design.md) and its section 10, and the decisions list in [technical validation](research/technical-validation.md).
@@ -46,6 +53,10 @@ Phase 2, 2026-12-15 (rustc 1.99.1, Redis 7.4 in a local podman container, `REDIS
 - `.github/workflows/ci.yml` was only parsed as YAML. It has not run on GitHub; `actionlint` is not installed here. `rustup toolchain install` without arguments, the `redis:7.4` service and `taiki-e/install-action` for `cargo-audit` are untested.
 - `cargo audit` has not been run locally or in CI.
 - The `HEALTHCHECK` instruction is ignored by podman in OCI format; the check command itself was run by hand inside the container.
+
+Phase 3, 2026-12-15 (rustc 1.99.1, Redis 7.4 in a local podman container, `REDIS_URL` set):
+- `cargo fmt --all -- --check`: pass. `cargo clippy --workspace --all-targets --all-features -- -D warnings`: pass. `bash scripts/check-docs.sh`: pass. `cargo build --workspace --release --locked`: pass. The container image builds with podman (it copies `modules/`); it was not run against Discord.
+- `cargo test --workspace --all-features`: 332 passed, 0 failed, plus 2 live tests ignored by design. Phase 3 areas: kernel 18; platform-jobs ephemeral 5 (Redis); platform-eve 43 (metadata 12, token 31); platform-discord 15; accounts 67 (unit 66, callback end-to-end 1); companion config 30, http 9, runtime 8.
 
 ## Phase 1 acceptance (master prompt section 28)
 | Bullet | Delivered by | State |

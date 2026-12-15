@@ -1,0 +1,369 @@
+//! What the commands say. Pure functions from data to plain text, so the wording is testable
+//! without Discord. Nothing here prints a credential, an OAuth value or an internal id.
+
+use std::time::Duration;
+
+use url::Url;
+
+use crate::discord::custom_id::Action;
+use crate::{DeliveryFailureCode, DeliveryState, Profile, TestOutcome};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ButtonSpec {
+    pub action: Action,
+    pub label: &'static str,
+    pub danger: bool,
+}
+
+/// A reply: an embed title, its lines and optional buttons.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReplyText {
+    pub title: String,
+    pub lines: Vec<String>,
+    pub buttons: Vec<ButtonSpec>,
+}
+
+fn reply(title: &str, lines: Vec<String>) -> ReplyText {
+    ReplyText {
+        title: title.into(),
+        lines,
+        buttons: Vec::new(),
+    }
+}
+
+fn discord_date(at: kernel::UnixMillis) -> String {
+    format!("<t:{}:D>", at.as_i64().div_euclid(1000))
+}
+
+pub fn login_reply(url: &Url, ttl: Duration, scopes: &[String]) -> ReplyText {
+    let minutes = (ttl.as_secs() / 60).max(1);
+    let access = if scopes.is_empty() {
+        "You only share your character name and ID. No other access is requested.".to_owned()
+    } else {
+        format!(
+            "Besides your character name and ID, this login asks EVE for: {}. The app discards the access it receives and does not store it.",
+            scopes.join(", ")
+        )
+    };
+    reply(
+        "Link your EVE character",
+        vec![
+            format!("Open this link and log in with the character you want to link:\n{url}"),
+            format!("Only you can see this link, and it works for {minutes} minutes. If it expires, run /eve-login again."),
+            access,
+        ],
+    )
+}
+
+pub fn logout_confirmation() -> ReplyText {
+    ReplyText {
+        title: "Unlink your EVE character?".into(),
+        lines: vec![
+            "This removes the link between your Discord account and your EVE character.".into(),
+            "Your market alerts and notification settings are kept.".into(),
+        ],
+        buttons: vec![
+            ButtonSpec {
+                action: Action::ConfirmLogout,
+                label: "Unlink",
+                danger: true,
+            },
+            ButtonSpec {
+                action: Action::CancelLogout,
+                label: "Cancel",
+                danger: false,
+            },
+        ],
+    }
+}
+
+pub fn logout_result(unlinked: u32) -> ReplyText {
+    if unlinked == 0 {
+        return reply(
+            "Nothing to unlink",
+            vec!["You have no linked EVE character. Run /eve-login to link one.".into()],
+        );
+    }
+    reply(
+        "EVE character unlinked",
+        vec![format!(
+            "Unlinked {unlinked} character(s). Your alerts were not touched. Run /eve-login to link a character again."
+        )],
+    )
+}
+
+pub fn profile_reply(profile: &Profile) -> ReplyText {
+    let mut lines = vec![format!("Discord account: <@{}>", profile.user.get())];
+    match &profile.character {
+        Some(character) => {
+            lines.push(format!("Linked character: {}", character.name));
+            lines.push(format!("Character ID: {}", character.character_id.get()));
+            lines.push(format!(
+                "Login: connected on {}",
+                discord_date(character.linked_at)
+            ));
+        }
+        None => lines.push("Login: no EVE character linked. Run /eve-login to link one.".into()),
+    }
+    lines.push(match profile.delivery {
+        DeliveryState::Unknown => {
+            "Notifications: not tested yet. Run /eve-test-notification to turn them on.".into()
+        }
+        DeliveryState::Ok => "Notifications: working. Alerts arrive as private messages.".into(),
+        DeliveryState::NeedsAttention(code) => format!(
+            "Notifications: need attention. {} Run /eve-test-notification after fixing it.",
+            match code {
+                DeliveryFailureCode::AppUninstalled => "The app was uninstalled.",
+                DeliveryFailureCode::Blocked =>
+                    "Messages are blocked or direct messages are closed.",
+                DeliveryFailureCode::Other => "A message could not be delivered.",
+            }
+        ),
+    });
+    lines.push(format!("Active alerts: {}", profile.active_alerts));
+    if let Some(since) = profile.member_since {
+        lines.push(format!("Account created: {}", discord_date(since)));
+    }
+    reply("Your EVE Companion profile", lines)
+}
+
+pub fn test_confirmation() -> ReplyText {
+    ReplyText {
+        title: "Turn on private notifications?".into(),
+        lines: vec![
+            "EVE Companion will send you one private message now to check that delivery works.".into(),
+            "By continuing you agree to receive your alert notifications as private messages. You can stop them by blocking the app.".into(),
+        ],
+        buttons: vec![
+            ButtonSpec { action: Action::ConfirmTest, label: "Send test message", danger: false },
+            ButtonSpec { action: Action::CancelTest, label: "Cancel", danger: false },
+        ],
+    }
+}
+
+pub fn test_result(outcome: TestOutcome) -> ReplyText {
+    match outcome {
+        TestOutcome::Delivered => reply(
+            "Test message sent",
+            vec!["Your test message was sent and is on its way to your direct messages. Notifications are on.".into()],
+        ),
+        TestOutcome::NeedsAttention(DeliveryFailureCode::AppUninstalled) => reply(
+            "Could not send the test message",
+            vec![
+                "The app is not installed on your account any more. Install it again from the app's profile, then run /eve-test-notification.".into(),
+            ],
+        ),
+        TestOutcome::NeedsAttention(DeliveryFailureCode::Blocked) => reply(
+            "Could not send the test message",
+            vec![
+                "Discord refused the message. Unblock the app, and allow direct messages from apps in your privacy settings, then run /eve-test-notification again.".into(),
+            ],
+        ),
+        TestOutcome::NeedsAttention(DeliveryFailureCode::Other) => reply(
+            "Could not send the test message",
+            vec!["Discord refused the message. Check that you can receive direct messages from apps, then run /eve-test-notification again.".into()],
+        ),
+        TestOutcome::TransientFailure => reply(
+            "Could not send the test message",
+            vec!["Discord had a temporary problem. Please try again in a minute.".into()],
+        ),
+    }
+}
+
+pub fn help_reply(commands: &[(String, String)]) -> ReplyText {
+    let mut lines = vec![
+        "Getting started: run /eve-login to link your character, then /eve-test-notification to turn on private notifications.".into(),
+    ];
+    lines.extend(
+        commands
+            .iter()
+            .map(|(name, description)| format!("/{name}: {description}")),
+    );
+    reply("EVE Companion help", lines)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::discord::custom_id::Action;
+    use crate::{DeliveryFailureCode, DeliveryState, LinkedCharacter, Profile, TestOutcome};
+    use kernel::{DiscordUserId, EveCharacterId, UnixMillis};
+    use std::time::Duration;
+
+    fn profile(delivery: DeliveryState) -> Profile {
+        Profile {
+            user: DiscordUserId::new(42),
+            character: Some(LinkedCharacter {
+                character_id: EveCharacterId::new(2_112_625_428),
+                name: "Test Pilot".into(),
+                is_primary: true,
+                linked_at: UnixMillis(1_700_000_000_000),
+            }),
+            delivery,
+            consent_at: Some(UnixMillis(1_700_000_100_000)),
+            active_alerts: 3,
+            member_since: Some(UnixMillis(1_699_000_000_000)),
+        }
+    }
+
+    fn text(r: &ReplyText) -> String {
+        format!("{}\n{}", r.title, r.lines.join("\n"))
+    }
+
+    #[test]
+    fn profile_render_never_includes_credential_words() {
+        for delivery in [
+            DeliveryState::Unknown,
+            DeliveryState::Ok,
+            DeliveryState::NeedsAttention(DeliveryFailureCode::Blocked),
+        ] {
+            let shown = text(&profile_reply(&profile(delivery))).to_lowercase();
+            for word in ["token", "secret", "verifier", "state", "password", "key"] {
+                assert!(!shown.contains(word), "{word} in {shown}");
+            }
+        }
+    }
+
+    #[test]
+    fn profile_shows_identity_character_alerts_and_dates() {
+        let shown = text(&profile_reply(&profile(DeliveryState::Ok)));
+        for expected in [
+            "<@42>",
+            "Test Pilot",
+            "2112625428",
+            "Active alerts: 3",
+            "<t:1699000000:D>",
+        ] {
+            assert!(shown.contains(expected), "{expected} missing in {shown}");
+        }
+    }
+
+    #[test]
+    fn profile_of_an_unlinked_user_says_how_to_link() {
+        let mut p = profile(DeliveryState::Unknown);
+        p.character = None;
+        p.consent_at = None;
+        p.member_since = None;
+        let shown = text(&profile_reply(&p));
+        assert!(shown.contains("/eve-login"));
+        assert!(shown.contains("/eve-test-notification"));
+    }
+
+    #[test]
+    fn profile_shows_needs_attention_with_the_reason_and_how_to_clear_it() {
+        for (code, phrase) in [
+            (DeliveryFailureCode::AppUninstalled, "uninstalled"),
+            (DeliveryFailureCode::Blocked, "blocked"),
+            (DeliveryFailureCode::Other, "could not"),
+        ] {
+            let shown = text(&profile_reply(&profile(DeliveryState::NeedsAttention(
+                code,
+            ))));
+            assert!(shown.to_lowercase().contains(phrase), "{phrase} in {shown}");
+            assert!(shown.contains("/eve-test-notification"), "{shown}");
+        }
+    }
+
+    #[test]
+    fn login_render_says_link_is_private_and_expires_in_minutes() {
+        let url = url::Url::parse("https://login.example.test/authorize?x=1").unwrap();
+        let r = login_reply(&url, Duration::from_secs(600), &[]);
+        let shown = text(&r);
+        assert!(shown.contains("https://login.example.test/authorize?x=1"));
+        assert!(shown.contains("10 minutes"));
+        assert!(shown.to_lowercase().contains("only you"));
+        assert!(r.buttons.is_empty());
+        assert!(shown.contains("No other access is requested"), "{shown}");
+    }
+
+    #[test]
+    fn login_render_names_every_requested_scope_and_makes_no_blanket_claim() {
+        let url = url::Url::parse("https://login.example.test/authorize?x=1").unwrap();
+        let scopes = vec![
+            "esi-wallet.read_character_wallet.v1".to_owned(),
+            "publicData".to_owned(),
+        ];
+        let shown = text(&login_reply(&url, Duration::from_secs(600), &scopes));
+        assert!(
+            shown.contains("esi-wallet.read_character_wallet.v1"),
+            "{shown}"
+        );
+        assert!(shown.contains("publicData"), "{shown}");
+        assert!(!shown.contains("No other access"), "{shown}");
+    }
+
+    #[test]
+    fn logout_confirmation_has_confirm_and_cancel_buttons_and_keeps_alerts() {
+        let r = logout_confirmation();
+        let actions: Vec<_> = r.buttons.iter().map(|b| b.action).collect();
+        assert_eq!(actions, vec![Action::ConfirmLogout, Action::CancelLogout]);
+        assert!(text(&r).to_lowercase().contains("alerts"));
+        assert!(r.buttons[0].danger);
+    }
+
+    #[test]
+    fn logout_result_handles_zero_and_many() {
+        assert!(text(&logout_result(0)).contains("no linked"));
+        assert!(text(&logout_result(2)).contains("2"));
+    }
+
+    #[test]
+    fn test_confirmation_explains_what_happens() {
+        let r = test_confirmation();
+        let shown = text(&r).to_lowercase();
+        assert!(shown.contains("private message"));
+        assert!(shown.contains("notifications"));
+        let actions: Vec<_> = r.buttons.iter().map(|b| b.action).collect();
+        assert_eq!(actions, vec![Action::ConfirmTest, Action::CancelTest]);
+    }
+
+    #[test]
+    fn test_notification_render_explains_blocked_and_uninstalled_fixes() {
+        let uninstalled = text(&test_result(TestOutcome::NeedsAttention(
+            DeliveryFailureCode::AppUninstalled,
+        )));
+        assert!(uninstalled.to_lowercase().contains("install"));
+        let blocked = text(&test_result(TestOutcome::NeedsAttention(
+            DeliveryFailureCode::Blocked,
+        )));
+        assert!(blocked.to_lowercase().contains("unblock"));
+        assert!(blocked.to_lowercase().contains("direct messages"));
+        assert!(text(&test_result(TestOutcome::Delivered)).contains("on its way"));
+        assert!(text(&test_result(TestOutcome::TransientFailure))
+            .to_lowercase()
+            .contains("try again"));
+    }
+
+    #[test]
+    fn help_lists_every_command_in_commands() {
+        let entries: Vec<(String, String)> = crate::discord::commands()
+            .iter()
+            .map(|c| {
+                (
+                    c.name.to_string(),
+                    c.description.as_deref().unwrap_or_default().to_owned(),
+                )
+            })
+            .collect();
+        assert_eq!(entries.len(), 5);
+        let shown = text(&help_reply(&entries));
+        for (name, description) in &entries {
+            assert!(shown.contains(&format!("/{name}")), "{name}");
+            assert!(shown.contains(description.as_str()), "{description}");
+        }
+    }
+
+    #[test]
+    fn every_reply_fits_a_discord_embed() {
+        let entries = vec![("eve-help".to_owned(), "x".repeat(100)); 5];
+        for r in [
+            help_reply(&entries),
+            profile_reply(&profile(DeliveryState::Ok)),
+            logout_confirmation(),
+            test_confirmation(),
+        ] {
+            assert!(r.title.chars().count() <= 256);
+            assert!(r.lines.join("\n").chars().count() <= 4000);
+        }
+    }
+}

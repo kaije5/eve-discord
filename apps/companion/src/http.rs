@@ -18,7 +18,14 @@ use crate::error::RunError;
 /// The application router. `/healthz` is liveness only: it reports that the process is serving
 /// HTTP and deliberately checks no dependency (Redis, SQLite, Discord, ESI).
 pub fn router() -> Router {
-    Router::new().route("/healthz", get(|| async { "ok" }))
+    router_with(Router::new())
+}
+
+/// [`router`] plus the routes a module adds (such as the OAuth callback).
+pub fn router_with(extra: Router) -> Router {
+    Router::new()
+        .route("/healthz", get(|| async { "ok" }))
+        .merge(extra)
 }
 
 /// Binds the HTTP listener.

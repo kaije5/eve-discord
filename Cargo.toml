@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
-members = ["apps/companion", "crates/kernel", "crates/observability", "crates/platform-jobs", "crates/platform-storage"]
+members = ["apps/companion", "crates/kernel", "crates/observability", "crates/platform-discord", "crates/platform-eve", "crates/platform-jobs", "crates/platform-storage", "modules/accounts"]
+exclude = ["vendor"]
 
 [workspace.package]
 version = "0.1.0"
@@ -20,10 +21,16 @@ expect_used = "deny"
 axum = "0.8.9"
 base64 = "0.22"
 dotenvy = "0.15.7"
+jsonwebtoken = { version = "12.0.0", default-features = false, features = ["aws_lc_rs"] }
 futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
+poise = "0.7.1"
+serenity = { version = "0.12.5", default-features = false, features = ["collector"] }
 rand = "0.10.5"
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "json", "form"] }
 redis = { version = "1.8.5", default-features = false, features = ["tokio-comp", "connection-manager", "streams", "script"] }
 secrecy = "0.10.3"
+sha2 = "0.11"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sqlx = { version = "0.9.1", default-features = false, features = ["sqlite", "runtime-tokio", "migrate", "macros"] }
@@ -35,7 +42,16 @@ tracing-subscriber = { version = "0.3.24", features = ["json", "env-filter"] }
 url = { version = "2", features = ["serde"] }
 uuid = { version = "1.29.3", features = ["v4", "serde"] }
 # dev
+wiremock = "0.6.5"
 proptest = "1.12.0"
 tempfile = "3"
 http-body-util = "0.1"
 tower = { version = "0.5", features = ["util"] }
+
+# serenity 0.12.5 pins tokio-tungstenite 0.21, which pulls rustls 0.22 (RUSTSEC-2026-0346,
+# -0349 and five rustls-webpki advisories, no patched 0.22 release). The vendored copy is
+# serenity 0.12.5 with tokio-tungstenite 0.30 and the minimal gateway changes that needs.
+# See docs/adr/0019-vendored-serenity.md. Remove when serenity releases a version on a
+# supported tokio-tungstenite.
+[patch.crates-io]
+serenity = { path = "vendor/serenity" }

@@ -2,7 +2,7 @@
 
 Authoritative source for crate dependency rules and the current graph.
 
-Status: updated in Phase 2. Rules: modules depend on `kernel` and platform crates, never on each other; `kernel` depends on no platform crate; only `platform-storage` imports `sqlx` and only `platform-jobs` imports `redis`.
+Status: updated for Phase 3 ([ADR 0018](../adr/0018-phase-3-adapters-and-ports.md)). Rules: modules depend on `kernel` and platform crates, never on each other; `kernel` depends on no platform crate; `redis` only in `platform-jobs`; `sqlx` only in `platform-storage` and a module's `sqlite` adapter folder; `poise` and `serenity` only in `platform-discord` and a module's `discord` adapter folder; `reqwest` only in `platform-eve` (and through serenity in `platform-discord`). A module's domain and application code import none of them.
 
 ```mermaid
 graph TD
@@ -13,5 +13,14 @@ graph TD
     platform-jobs --> kernel
     platform-jobs --> platform-storage
     platform-storage --> kernel
+    companion --> platform-eve
+    companion --> platform-discord
+    companion --> accounts[modules/accounts]
+    accounts --> kernel
+    accounts --> platform-storage
+    accounts --> platform-eve
+    accounts --> platform-discord
+    platform-eve --> kernel
+    platform-discord --> kernel
 ```
-Modules (`modules/*`, from Phase 3) will depend on `kernel` and the platform crates only.
+Modules (`modules/*`) depend on `kernel` and the platform crates only. The Phase 3 crates are planned; they appear in the graph before they exist.

@@ -3,6 +3,7 @@
 mod config;
 mod delayed;
 mod dispatcher;
+mod ephemeral;
 mod error;
 mod keys;
 mod lease;
@@ -17,6 +18,7 @@ mod supervisor;
 pub use config::JobsConfig;
 pub use delayed::DelayedSet;
 pub use dispatcher::{Dispatcher, TickReport};
+pub use ephemeral::RedisOneTimeStore;
 pub use error::JobsError;
 pub use keys::Keys;
 pub use lease::{Lease, Leases};

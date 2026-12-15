@@ -1,0 +1,89 @@
+//! The Discord side of start-up, behind a trait so tests never reach the network.
+
+use std::sync::Arc;
+
+use accounts::{AccountsService, BotData};
+use futures_util::future::BoxFuture;
+use kernel::NotificationSink;
+use platform_discord::{bot_http, DiscordDirectSink, DiscordService};
+use secrecy::{ExposeSecret, SecretString};
+use tokio_util::sync::CancellationToken;
+
+use crate::config::DiscordSection;
+use crate::error::RunError;
+
+/// A connected Discord client, ready to run.
+pub trait DiscordRunner: Send {
+    /// Runs until `shutdown` is cancelled or the connection fails.
+    fn run(
+        self: Box<Self>,
+        shutdown: CancellationToken,
+    ) -> BoxFuture<'static, Result<(), RunError>>;
+}
+
+/// How the app reaches Discord.
+pub trait DiscordGateway: Send + Sync {
+    /// Sends private messages. Makes no network call until used.
+    fn sink(&self) -> Arc<dyn NotificationSink>;
+    /// Logs in and registers the commands. Fails when the token or application id is refused, so
+    /// a bad credential stops the app at start-up.
+    fn connect(
+        &self,
+        accounts: Arc<AccountsService>,
+    ) -> BoxFuture<'_, Result<Box<dyn DiscordRunner>, RunError>>;
+}
+
+/// The real gateway over Serenity.
+pub struct SerenityGateway {
+    token: SecretString,
+    application_id: u64,
+    dev_guild: Option<u64>,
+    sink: Arc<DiscordDirectSink>,
+}
+
+impl SerenityGateway {
+    pub fn new(config: &DiscordSection) -> Result<Self, RunError> {
+        let token = SecretString::from(config.bot_token.expose_secret().to_owned());
+        let http = bot_http(&token, config.application_id)?;
+        Ok(Self {
+            token,
+            application_id: config.application_id,
+            dev_guild: config.dev_guild_id,
+            sink: Arc::new(DiscordDirectSink::new(http)),
+        })
+    }
+}
+
+struct SerenityRunner(DiscordService);
+
+impl DiscordRunner for SerenityRunner {
+    fn run(
+        self: Box<Self>,
+        shutdown: CancellationToken,
+    ) -> BoxFuture<'static, Result<(), RunError>> {
+        Box::pin(async move { Ok(self.0.run(shutdown).await?) })
+    }
+}
+
+impl DiscordGateway for SerenityGateway {
+    fn sink(&self) -> Arc<dyn NotificationSink> {
+        self.sink.clone()
+    }
+
+    fn connect(
+        &self,
+        accounts: Arc<AccountsService>,
+    ) -> BoxFuture<'_, Result<Box<dyn DiscordRunner>, RunError>> {
+        Box::pin(async move {
+            let service = DiscordService::connect(
+                &self.token,
+                self.application_id,
+                accounts::commands(),
+                self.dev_guild,
+                BotData { accounts },
+            )
+            .await?;
+            Ok(Box::new(SerenityRunner(service)) as Box<dyn DiscordRunner>)
+        })
+    }
+}
