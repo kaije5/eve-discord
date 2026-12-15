@@ -376,3 +376,93 @@ async fn errors_and_debug_never_contain_secret_code_or_token() {
     let shown = format!("{ok:?}");
     assert!(!shown.contains(&id.2) && !shown.contains("refresh-token"));
 }
+
+// ---- final review: JWKS failures and slow EVE ----
+
+async fn jwks_failure(template: ResponseTemplate) -> SsoError {
+    let server = MockServer::start().await;
+    mount_metadata(&server, metadata_json(&server.uri())).await;
+    let key = TestKey::new("k1");
+    Mock::given(method("GET"))
+        .and(path("/oauth/jwks"))
+        .respond_with(template)
+        .mount(&server)
+        .await;
+    mount_token(&server, &key.sign(&valid_claims(&server))).await;
+    exchange(&server).await.unwrap_err()
+}
+
+fn assert_no_upstream_text(err: &SsoError) {
+    let shown = format!("{err} {err:?} {}", err.user_message());
+    assert!(!shown.contains("SECRET-BODY"), "leaked: {shown}");
+}
+
+#[tokio::test]
+async fn jwks_5xx_is_transient_without_body_text() {
+    let err = jwks_failure(ResponseTemplate::new(503).set_body_string("SECRET-BODY")).await;
+    assert!(matches!(err, SsoError::Transport(_)), "{err:?}");
+    assert_eq!(err.category(), ErrorCategory::TransientInfra);
+    assert_no_upstream_text(&err);
+}
+
+#[tokio::test]
+async fn jwks_404_is_a_jwks_failure() {
+    let err = jwks_failure(ResponseTemplate::new(404).set_body_string("SECRET-BODY")).await;
+    assert!(matches!(err, SsoError::Jwks(_)), "{err:?}");
+    assert_no_upstream_text(&err);
+}
+
+#[tokio::test]
+async fn jwks_invalid_json_is_a_jwks_failure_without_body_text() {
+    let err =
+        jwks_failure(ResponseTemplate::new(200).set_body_string("SECRET-BODY {not json")).await;
+    assert!(matches!(err, SsoError::Jwks(_)), "{err:?}");
+    assert_no_upstream_text(&err);
+}
+
+#[tokio::test]
+async fn jwks_oversized_body_is_a_jwks_failure() {
+    let big = "x".repeat(2 * 1024 * 1024);
+    let err = jwks_failure(ResponseTemplate::new(200).set_body_string(big)).await;
+    assert!(matches!(err, SsoError::Jwks(_)), "{err:?}");
+}
+
+#[tokio::test]
+async fn slow_token_endpoint_times_out_as_transient() {
+    let server = MockServer::start().await;
+    mount_metadata(&server, metadata_json(&server.uri())).await;
+    Mock::given(method("POST"))
+        .and(path("/v2/oauth/token"))
+        .respond_with(ResponseTemplate::new(200).set_delay(Duration::from_secs(3)))
+        .mount(&server)
+        .await;
+    let mut cfg = config(&server, &[]);
+    cfg.timeout = Duration::from_millis(200);
+    let dyn_clock: std::sync::Arc<dyn kernel::Clock> = clock();
+    let sso = platform_eve::SsoClient::new(cfg, dyn_clock).unwrap();
+    let err = sso.exchange_code("c", &verifier()).await.unwrap_err();
+    assert!(matches!(err, SsoError::Transport(_)), "{err:?}");
+    assert_eq!(err.category(), ErrorCategory::TransientInfra);
+}
+
+#[tokio::test]
+async fn slow_jwks_endpoint_times_out_as_transient() {
+    let server = MockServer::start().await;
+    mount_metadata(&server, metadata_json(&server.uri())).await;
+    let key = TestKey::new("k1");
+    Mock::given(method("GET"))
+        .and(path("/oauth/jwks"))
+        .respond_with(ResponseTemplate::new(200).set_delay(Duration::from_secs(3)))
+        .mount(&server)
+        .await;
+    mount_token(&server, &key.sign(&valid_claims(&server))).await;
+    let mut cfg = config(&server, &[]);
+    cfg.timeout = Duration::from_millis(200);
+    let dyn_clock: std::sync::Arc<dyn kernel::Clock> = clock();
+    let sso = platform_eve::SsoClient::new(cfg, dyn_clock).unwrap();
+    let err = sso.exchange_code("c", &verifier()).await.unwrap_err();
+    assert!(
+        matches!(err, SsoError::Jwks(_) | SsoError::Transport(_)),
+        "{err:?}"
+    );
+}

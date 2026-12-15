@@ -250,7 +250,7 @@ mod tests {
         assert!(body.contains("&lt;script&gt;x&lt;/script&gt;"));
         assert!(!body.contains("<script>"));
         assert!(
-            body.contains("42"),
+            body.contains("is now linked to Discord account 42."),
             "page names the Discord account being linked"
         );
         assert_eq!(
