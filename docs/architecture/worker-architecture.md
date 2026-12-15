@@ -29,6 +29,7 @@ A message is copied to `jobs:dead-letter` with a reason and acknowledged in one 
 
 ## Supervision and failure
 - A handler runs in its own task. A panic is logged at error level and handled as a permanent failure (dead-lettered); a timeout or shutdown aborts the task.
+- The lease is renewed beside the handler. When Redis reports the lease gone, the handler task is aborted and the attempt ends as a transient failure; the retry is idempotent by key. A write a handler already sent cannot be recalled, so handlers still need their own idempotency (the key is in `JobContext`).
 - A failed lease release is logged and never hides the job's outcome; the lease expires on its own.
 - A worker that dies leaves its message pending; after `WORKERS__RECLAIM_IDLE_SECS` another consumer takes it over.
 - Two deliveries of one idempotency key never run together (lease) and never run after a success (unique `succeeded` row in `job_executions`).

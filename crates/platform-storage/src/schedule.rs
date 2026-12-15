@@ -22,7 +22,7 @@ pub struct ScheduleSpec {
 }
 
 /// A stored schedule row.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ScheduledJob {
     pub schedule_key: String,
     pub queue: Queue,
@@ -97,14 +97,30 @@ pub async fn due(
     now: UnixMillis,
     limit: u32,
 ) -> Result<Vec<ScheduledJob>, StorageError> {
-    let rows = sqlx::query(
+    due_in(conn, now, limit, &Queue::ALL).await
+}
+
+/// Like [`due`], restricted to schedules for `queues`, so held-back queues cannot fill the limit.
+pub async fn due_in(
+    conn: &mut Connection,
+    now: UnixMillis,
+    limit: u32,
+    queues: &[Queue],
+) -> Result<Vec<ScheduledJob>, StorageError> {
+    if queues.is_empty() {
+        return Ok(Vec::new());
+    }
+    let marks = vec!["?"; queues.len()].join(", ");
+    let sql = format!(
         "SELECT schedule_key, queue, job_type, schema_version, payload, interval_ms, next_run_at \
-         FROM scheduled_jobs WHERE enabled = 1 AND next_run_at <= ? ORDER BY next_run_at, schedule_key LIMIT ?",
-    )
-    .bind(now.as_i64())
-    .bind(i64::from(limit))
-    .fetch_all(&mut *conn)
-    .await?;
+         FROM scheduled_jobs WHERE enabled = 1 AND next_run_at <= ? AND queue IN ({marks}) \
+         ORDER BY next_run_at, schedule_key LIMIT ?"
+    );
+    let mut query = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(now.as_i64());
+    for queue in queues {
+        query = query.bind(queue.stream_suffix());
+    }
+    let rows = query.bind(i64::from(limit)).fetch_all(&mut *conn).await?;
     let mut out = Vec::with_capacity(rows.len());
     for row in rows {
         let key: String = row.try_get("schedule_key")?;
@@ -144,6 +160,21 @@ fn decode_row(row: &sqlx::sqlite::SqliteRow) -> Result<ScheduledJob, StorageErro
             .map(Duration::from_millis),
         next_run_at: UnixMillis(row.try_get("next_run_at")?),
     })
+}
+
+/// The enabled schedule stored under `key` right now, read inside the caller's transaction.
+pub async fn get_enabled(
+    conn: &mut Connection,
+    key: &str,
+) -> Result<Option<ScheduledJob>, StorageError> {
+    let row = sqlx::query(
+        "SELECT schedule_key, queue, job_type, schema_version, payload, interval_ms, next_run_at \
+         FROM scheduled_jobs WHERE schedule_key = ? AND enabled = 1",
+    )
+    .bind(key)
+    .fetch_optional(&mut *conn)
+    .await?;
+    row.map(|row| decode_row(&row)).transpose()
 }
 
 /// Sets the next run time. Runs in the caller's transaction.

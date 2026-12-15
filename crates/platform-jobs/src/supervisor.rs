@@ -24,8 +24,8 @@ use crate::{
 const IDLE_POLL: Duration = Duration::from_millis(50);
 const READ_BATCH: usize = 16;
 const CONSUMER_NAME: &str = "worker";
-/// Deliveries held back because their job type is at its concurrency limit. Reading pauses
-/// above this, so a saturated type cannot make the consumer hoard messages.
+/// Deliveries held in memory because their job type is at its concurrency limit. Beyond this
+/// they are let go (they stay pending in Redis), so one backlog cannot hoard memory.
 const MAX_DEFERRED: usize = 64;
 const PROMOTE_BATCH: u32 = 100;
 
@@ -214,14 +214,7 @@ impl Inner {
         cursors: &mut HashMap<Queue, String>,
     ) -> Result<usize, JobsError> {
         let now = self.clock.now();
-        DelayedSet::promote_due(
-            &self.redis,
-            &self.keys,
-            now,
-            PROMOTE_BATCH,
-            self.cfg.stream_max_len,
-        )
-        .await?;
+        DelayedSet::promote_due(&self.redis, &self.keys, now, PROMOTE_BATCH).await?;
 
         let mut spawned = 0;
         // Deliveries that waited for a per-type slot go first. They hold no global permit while
@@ -232,11 +225,9 @@ impl Inner {
                 Err(back) => deferred.push_back(back),
             }
         }
-        let mut budget = if deferred.len() >= MAX_DEFERRED {
-            0
-        } else {
-            self.global.available_permits()
-        };
+        // Read a full batch even when no slot is free: what cannot start waits in `deferred`
+        // (bounded), and entries of other job types behind a backlog get their turn.
+        let mut budget = self.global.available_permits().max(READ_BATCH);
         for &queue in &self.registry.queues {
             if budget == 0 {
                 break;
@@ -270,7 +261,13 @@ impl Inner {
                         budget = budget.saturating_sub(1);
                         spawned += 1;
                     }
-                    Err(back) => deferred.push_back(back),
+                    Err(back) if deferred.len() < MAX_DEFERRED => deferred.push_back(back),
+                    Err(back) => {
+                        // Too many are waiting for a full job type. Stop holding this one: it
+                        // stays pending in Redis and is reclaimed after `reclaim_idle`. Reading
+                        // goes on, so other job types are never starved by one backlog.
+                        self.unmark_active(&back);
+                    }
                 }
             }
         }
@@ -519,8 +516,9 @@ impl Inner {
         Streams::ack(&self.redis, &self.keys, delivery.queue, &delivery.entry_id).await
     }
 
-    /// Renews the lease every `every` until dropped.
-    async fn renew_loop(&self, lease: &crate::Lease, every: Duration) -> std::convert::Infallible {
+    /// Renews the lease every `every`. Returns only when the lease is gone (expired or taken
+    /// over), because the handler must not go on without it.
+    async fn renew_loop(&self, lease: &crate::Lease, every: Duration) {
         let mut ticker = tokio::time::interval(every);
         ticker.tick().await; // The first tick is immediate.
         loop {
@@ -530,7 +528,7 @@ impl Inner {
                 .await
             {
                 Ok(true) => {}
-                Ok(false) => tracing::warn!("job lease lost while the handler was running"),
+                Ok(false) => return,
                 Err(error) => tracing::warn!(%error, "could not renew job lease"),
             }
         }
@@ -550,7 +548,10 @@ impl Inner {
         let guarded = async {
             tokio::select! {
                 result = handler => result,
-                never = renew => match never {},
+                () = renew => {
+                    tracing::warn!("job lease lost while the handler was running; stopping it");
+                    Err(JobError::new(ErrorCategory::TransientInfra, "job lease lost"))
+                }
             }
         };
         match tokio::time::timeout(timeout, guarded).await {

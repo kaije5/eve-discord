@@ -231,3 +231,30 @@ async fn claim_batch_fails_an_undecodable_row_and_still_returns_the_good_ones() 
         1
     );
 }
+
+#[tokio::test]
+async fn claim_batch_in_only_returns_rows_of_the_given_queues() {
+    let t = common::migrated().await;
+    for key in ["m1", "m2", "m3"] {
+        put(&t, key, 1).await;
+    }
+    let mut tx = t.db.begin().await.unwrap();
+    let note = outbox::enqueue(
+        &mut tx,
+        "Evt",
+        Queue::Notifications,
+        &common::envelope("n1"),
+        UnixMillis(1),
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let rows = outbox::claim_batch_in(&t.db, UnixMillis(10), 3, &[Queue::Notifications])
+        .await
+        .unwrap();
+    assert_eq!(rows.iter().map(|r| r.id).collect::<Vec<_>>(), vec![note]);
+    assert!(outbox::claim_batch_in(&t.db, UnixMillis(10), 3, &[])
+        .await
+        .unwrap()
+        .is_empty());
+}

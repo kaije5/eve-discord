@@ -152,7 +152,7 @@ async fn duplicate_outbox_publish_yields_one_business_effect() {
     let env = echo("twice");
     enqueue(&h, &env).await;
     // The first publish happened but the row was never marked (dispatcher crash).
-    Streams::publish(&h.t.pool, &h.t.keys, Queue::Maintenance, &env, 1_000)
+    Streams::publish(&h.t.pool, &h.t.keys, Queue::Maintenance, &env)
         .await
         .unwrap();
     dispatcher(&h).tick().await.unwrap();

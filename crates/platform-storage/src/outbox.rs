@@ -56,20 +56,36 @@ pub async fn enqueue(
     Ok(id)
 }
 
-/// Pending rows with `available_at <= now`, oldest first.
+/// Pending rows with `available_at <= now`, oldest first, for every queue.
 pub async fn claim_batch(
     db: &Database,
     now: UnixMillis,
     limit: u32,
 ) -> Result<Vec<OutboxRow>, StorageError> {
-    let rows = sqlx::query(
+    claim_batch_in(db, now, limit, &Queue::ALL).await
+}
+
+/// Like [`claim_batch`], restricted to rows for `queues`. A caller that holds back full queues
+/// leaves them out, so their rows cannot fill the batch and hide the rows behind them.
+pub async fn claim_batch_in(
+    db: &Database,
+    now: UnixMillis,
+    limit: u32,
+    queues: &[Queue],
+) -> Result<Vec<OutboxRow>, StorageError> {
+    if queues.is_empty() {
+        return Ok(Vec::new());
+    }
+    let marks = vec!["?"; queues.len()].join(", ");
+    let sql = format!(
         "SELECT id, event_type, queue, envelope, idempotency_key, attempts FROM outbox \
-         WHERE status = 'pending' AND available_at <= ? ORDER BY id LIMIT ?",
-    )
-    .bind(now.as_i64())
-    .bind(i64::from(limit))
-    .fetch_all(db.pool())
-    .await?;
+         WHERE status = 'pending' AND available_at <= ? AND queue IN ({marks}) ORDER BY id LIMIT ?"
+    );
+    let mut query = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(now.as_i64());
+    for queue in queues {
+        query = query.bind(queue.stream_suffix());
+    }
+    let rows = query.bind(i64::from(limit)).fetch_all(db.pool()).await?;
     let mut out = Vec::with_capacity(rows.len());
     for row in rows {
         let id: i64 = row.try_get("id")?;

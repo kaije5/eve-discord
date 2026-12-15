@@ -729,3 +729,100 @@ async fn held_back_and_running_entries_are_not_redelivered_to_the_same_process()
     assert_eq!(g.started.load(Ordering::SeqCst), 3);
     h.stop().await;
 }
+
+#[tokio::test]
+async fn a_handler_that_lost_its_lease_is_stopped() {
+    let mut h = Harness::new(|cfg| {
+        cfg.lease_ttl = Duration::from_millis(150);
+        cfg.reclaim_idle = Duration::from_secs(30);
+    })
+    .await;
+    let started = Arc::new(AtomicUsize::new(0));
+    let finished = Arc::new(AtomicUsize::new(0));
+    let mut registry = Registry::new();
+    {
+        let (started, finished) = (started.clone(), finished.clone());
+        register::<Echo, _, _>(&mut registry, WorkerOptions::default(), move |_c, _j| {
+            let (started, finished) = (started.clone(), finished.clone());
+            async move {
+                started.fetch_add(1, Ordering::SeqCst);
+                tokio::time::sleep(Duration::from_secs(3)).await;
+                finished.fetch_add(1, Ordering::SeqCst);
+                Ok(())
+            }
+        });
+    }
+    h.start(registry, GRACE);
+    h.publish(1, "lost-lease").await;
+    wait_until("handler started", || async {
+        started.load(Ordering::SeqCst) == 1
+    })
+    .await;
+    // Redis loses the lease while the handler runs.
+    let mut conn = h.t.pool.connection();
+    let _: i64 = redis::cmd("DEL")
+        .arg(h.t.keys.lease("job:lost-lease"))
+        .query_async(&mut conn)
+        .await
+        .unwrap();
+    wait_until("stopped as transient failure", || async {
+        h.metrics.snapshot().retried == 1
+    })
+    .await;
+    assert_eq!(
+        finished.load(Ordering::SeqCst),
+        0,
+        "the old handler must not run on"
+    );
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn a_backlog_of_one_type_does_not_stop_other_types_from_being_read() {
+    let mut h = Harness::new(|cfg| cfg.global_concurrency = 4).await;
+    let (g, gate) = (gauge(), Arc::new(Semaphore::new(0)));
+    let mut registry = gated_registry(
+        g.clone(),
+        gate.clone(),
+        WorkerOptions {
+            concurrency: 1,
+            ..WorkerOptions::default()
+        },
+    );
+    let other_ran = Arc::new(AtomicUsize::new(0));
+    let counter = other_ran.clone();
+    register::<Other, _, _>(&mut registry, WorkerOptions::default(), move |_c, _j| {
+        let counter = counter.clone();
+        async move {
+            counter.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+    });
+    h.start(registry, GRACE);
+    for i in 0..100 {
+        h.publish(i, &format!("backlog{i}")).await;
+    }
+    wait_until("backlog is being held", || async {
+        g.started.load(Ordering::SeqCst) == 1 && h.depth().await == 100
+    })
+    .await;
+    let env = kernel::JobEnvelope::new(
+        &Other,
+        "behind-the-backlog",
+        uuid::Uuid::new_v4(),
+        UnixMillis(common::harness::START),
+        UnixMillis(common::harness::START),
+    )
+    .unwrap();
+    h.publish_envelope(&env).await;
+    wait_until("other type ran behind a 100-job backlog", || async {
+        other_ran.load(Ordering::SeqCst) == 1
+    })
+    .await;
+    gate.add_permits(1_000);
+    wait_until("backlog drained", || async {
+        g.started.load(Ordering::SeqCst) == 100 && h.depth().await == 0
+    })
+    .await;
+    h.stop().await;
+}

@@ -423,15 +423,3 @@ fn lease_ttl_must_not_exceed_reclaim_idle() {
     let ok = with(required(), &k("REDIS", "LEASE_TTL_SECS"), "120");
     AppConfig::from_pairs(ok).unwrap();
 }
-
-#[test]
-fn backpressure_limit_must_not_exceed_stream_max_len() {
-    let pairs = with(required(), &k("WORKERS", "BACKPRESSURE_LIMIT"), "20000");
-    let err = AppConfig::from_pairs(pairs).unwrap_err();
-    assert!(
-        matches!(err, ConfigError::Invalid { ref key, .. } if key == &k("WORKERS", "BACKPRESSURE_LIMIT")),
-        "{err}"
-    );
-    let ok = with(required(), &k("WORKERS", "BACKPRESSURE_LIMIT"), "10000");
-    AppConfig::from_pairs(ok).unwrap();
-}

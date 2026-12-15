@@ -31,7 +31,7 @@ async fn promote_due_moves_only_due_members_to_their_stream() {
     )
     .await
     .unwrap();
-    let n = DelayedSet::promote_due(&t.pool, &t.keys, UnixMillis(150), 100, 1_000)
+    let n = DelayedSet::promote_due(&t.pool, &t.keys, UnixMillis(150), 100)
         .await
         .unwrap();
     assert_eq!(n, 1);
@@ -71,8 +71,8 @@ async fn promote_due_is_atomic_under_two_concurrent_callers() {
         .unwrap();
     }
     let (a, b) = tokio::join!(
-        DelayedSet::promote_due(&t.pool, &t.keys, UnixMillis(10), 100, 1_000),
-        DelayedSet::promote_due(&t.pool, &t.keys, UnixMillis(10), 100, 1_000),
+        DelayedSet::promote_due(&t.pool, &t.keys, UnixMillis(10), 100),
+        DelayedSet::promote_due(&t.pool, &t.keys, UnixMillis(10), 100),
     );
     assert_eq!(a.unwrap() + b.unwrap(), 20);
     assert_eq!(
@@ -99,7 +99,7 @@ async fn promote_due_respects_limit() {
         .unwrap();
     }
     assert_eq!(
-        DelayedSet::promote_due(&t.pool, &t.keys, UnixMillis(10), 2, 1_000)
+        DelayedSet::promote_due(&t.pool, &t.keys, UnixMillis(10), 2)
             .await
             .unwrap(),
         2
@@ -121,14 +121,14 @@ async fn member_survives_until_promoted() {
     .await
     .unwrap();
     assert_eq!(
-        DelayedSet::promote_due(&t.pool, &t.keys, UnixMillis(499), 10, 1_000)
+        DelayedSet::promote_due(&t.pool, &t.keys, UnixMillis(499), 10)
             .await
             .unwrap(),
         0
     );
     assert_eq!(DelayedSet::len(&t.pool, &t.keys).await.unwrap(), 1);
     assert_eq!(
-        DelayedSet::promote_due(&t.pool, &t.keys, UnixMillis(500), 10, 1_000)
+        DelayedSet::promote_due(&t.pool, &t.keys, UnixMillis(500), 10)
             .await
             .unwrap(),
         1

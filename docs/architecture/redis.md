@@ -9,8 +9,8 @@ Every key starts with `{key_namespace}:` (`REDIS__KEY_NAMESPACE`) so environment
 
 | Key | Type | TTL | Purpose |
 |---|---|---|---|
-| `jobs:market:orders`, `jobs:market:history`, `jobs:alerts:evaluate`, `jobs:notifications`, `jobs:auth:refresh`, `jobs:static-data`, `jobs:maintenance` | stream | none; trimmed to about `REDIS__STREAM_MAX_LEN` | One stream per `kernel::Queue`, consumer group `workers` |
-| `jobs:dead-letter` | stream | none; trimmed | Messages that cannot or must no longer run, with `queue`, `reason`, `raw` |
+| `jobs:market:orders`, `jobs:market:history`, `jobs:alerts:evaluate`, `jobs:notifications`, `jobs:auth:refresh`, `jobs:static-data`, `jobs:maintenance` | stream | none; never trimmed (an entry is deleted when acknowledged; the dispatcher and scheduler stop adding work at `WORKERS__BACKPRESSURE_LIMIT`) | One stream per `kernel::Queue`, consumer group `workers` |
+| `jobs:dead-letter` | stream | none; trimmed to about `REDIS__STREAM_MAX_LEN` | Messages that cannot or must no longer run, with `queue`, `reason`, `raw` |
 | `jobs:delayed` | sorted set | none | Retries waiting for their due time (score is unix ms) |
 | `lock:{name}` | string | `REDIS__LEASE_TTL_SECS` | Ownership-aware lease; the value is the owner token |
 | `epoch` | string | none | Marks that Redis has been used; its absence, at startup or while the dispatcher runs, means Redis lost its data. The dispatcher resets unfinished outbox rows first and sets the marker after; the supervisor recreates the consumer groups when it sees `NOGROUP` |

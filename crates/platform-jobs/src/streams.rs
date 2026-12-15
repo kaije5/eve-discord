@@ -92,24 +92,21 @@ impl Streams {
         keys: &Keys,
         queue: Queue,
         envelope: &JobEnvelope,
-        max_len: u64,
     ) -> Result<String, JobsError> {
         let json = serde_json::to_string(envelope).map_err(|e| JobsError::Codec(e.to_string()))?;
-        Self::publish_raw(pool, &keys.stream(queue), &json, max_len).await
+        Self::publish_raw(pool, &keys.stream(queue), &json).await
     }
 
     pub(crate) async fn publish_raw(
         pool: &RedisPool,
         stream: &str,
         json: &str,
-        max_len: u64,
     ) -> Result<String, JobsError> {
         let mut conn = pool.connection();
+        // No MAXLEN: trimming would delete jobs nobody has finished. Capacity is enforced
+        // before publishing (backpressure), and acknowledged entries are deleted.
         Ok(redis::cmd("XADD")
             .arg(stream)
-            .arg("MAXLEN")
-            .arg("~")
-            .arg(max_len)
             .arg("*")
             .arg(FIELD)
             .arg(json)

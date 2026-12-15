@@ -200,3 +200,51 @@ async fn unreadable_stream_depth_does_not_stop_the_schedule() {
     assert_eq!(scheduler(&h).tick().await.unwrap(), 1);
     h.t.cleanup().await;
 }
+
+#[tokio::test]
+async fn a_full_queue_does_not_starve_schedules_for_other_queues() {
+    let h = Harness::new(|cfg| cfg.backpressure_limit = 1).await;
+    h.publish(1, "filler").await;
+    for i in 0..101 {
+        schedule::upsert(
+            &h.db,
+            &spec(&format!("held{i:03}"), -1_000, Some(60)),
+            h.clock.now(),
+        )
+        .await
+        .unwrap();
+    }
+    let mut free = spec("free", 0, Some(60));
+    free.queue = Queue::Notifications;
+    schedule::upsert(&h.db, &free, h.clock.now()).await.unwrap();
+    assert_eq!(scheduler(&h).tick().await.unwrap(), 1);
+    let rows = outbox::claim_batch(&h.db, h.clock.now(), 10).await.unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].queue, Queue::Notifications);
+    h.t.cleanup().await;
+}
+
+#[tokio::test]
+async fn a_schedule_replaced_after_it_was_read_is_not_fired_from_stale_data() {
+    let h = Harness::new(|_| {}).await;
+    schedule::upsert(&h.db, &spec("once", 0, None), h.clock.now())
+        .await
+        .unwrap();
+    let s = scheduler(&h);
+    let planned = s.plan().await.unwrap();
+    assert_eq!(planned.len(), 1);
+    // A caller replaces the one-shot schedule between the read and the write.
+    let mut replacement = spec("once", 5_000, None);
+    replacement.payload = serde_json::json!({"replaced": true});
+    schedule::upsert(&h.db, &replacement, h.clock.now())
+        .await
+        .unwrap();
+    assert_eq!(s.commit(planned).await.unwrap(), 0);
+    assert_eq!(outbox::pending_count(&h.db).await.unwrap(), 0);
+    assert_eq!(
+        rows_at(&h, i64::MAX).await.len(),
+        1,
+        "the new schedule must survive"
+    );
+    h.t.cleanup().await;
+}

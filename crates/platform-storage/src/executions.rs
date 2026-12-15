@@ -36,8 +36,9 @@ impl ExecutionOutcome {
 /// Error category written on rows closed by [`abandon_running_before`].
 const ABANDONED: &str = "Abandoned";
 
-/// Records the start of an attempt. The same `(job_id, attempt)` twice is a no-op, except that
-/// a row closed as abandoned (its worker died) is reopened when the message runs again.
+/// Records the start of an attempt. The same `(job_id, attempt)` while it is `running` or after
+/// it `succeeded` is a no-op. Any other closed row (retry, failed, abandoned, dead-lettered) is
+/// reopened: the same envelope and attempt run again after a Redis loss or a worker crash.
 pub async fn start(
     db: &Database,
     envelope: &JobEnvelope,
@@ -49,7 +50,7 @@ pub async fn start(
          VALUES (?, ?, ?, ?, ?, 'running', ?) \
          ON CONFLICT (job_id, attempt) DO UPDATE SET status = 'running', started_at = excluded.started_at, \
          finished_at = NULL, error_category = NULL, error_message = NULL \
-         WHERE job_executions.status = 'failed' AND job_executions.error_category = 'Abandoned'",
+         WHERE job_executions.status <> 'succeeded' AND job_executions.status <> 'running'",
     )
     .bind(envelope.job_id.to_string())
     .bind(i64::from(envelope.attempt))

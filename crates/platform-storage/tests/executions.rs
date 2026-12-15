@@ -225,3 +225,29 @@ async fn abandon_running_closes_old_running_rows_and_a_new_start_reopens_them() 
     .unwrap();
     assert!(executions::has_succeeded(&t.db, "orphan").await.unwrap());
 }
+
+#[tokio::test]
+async fn a_replayed_attempt_after_retry_records_its_success() {
+    let t = common::migrated().await;
+    let env = common::envelope("replay");
+    executions::start(&t.db, &env, UnixMillis(1)).await.unwrap();
+    let retry = ExecutionOutcome::Retry {
+        category: "TransientInfra".into(),
+        message: "boom".into(),
+    };
+    executions::finish(&t.db, env.job_id, 0, retry, UnixMillis(2))
+        .await
+        .unwrap();
+    // Redis lost its data: the same envelope and attempt are published and run again.
+    executions::start(&t.db, &env, UnixMillis(3)).await.unwrap();
+    executions::finish(
+        &t.db,
+        env.job_id,
+        0,
+        ExecutionOutcome::Succeeded,
+        UnixMillis(4),
+    )
+    .await
+    .unwrap();
+    assert!(executions::has_succeeded(&t.db, "replay").await.unwrap());
+}

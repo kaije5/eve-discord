@@ -130,3 +130,23 @@ async fn due_disables_an_undecodable_row_and_still_returns_the_good_ones() {
         "a poison schedule must be disabled, not retried every tick"
     );
 }
+
+#[tokio::test]
+async fn due_in_only_returns_rows_of_the_given_queues() {
+    let t = common::migrated().await;
+    schedule::upsert(&t.db, &spec("maint", 1, None), UnixMillis(1))
+        .await
+        .unwrap();
+    let mut other = spec("note", 1, None);
+    other.queue = Queue::Notifications;
+    schedule::upsert(&t.db, &other, UnixMillis(1))
+        .await
+        .unwrap();
+    let mut tx = t.db.begin().await.unwrap();
+    let rows = schedule::due_in(&mut tx, UnixMillis(100), 100, &[Queue::Notifications])
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].schedule_key, "note");
+}

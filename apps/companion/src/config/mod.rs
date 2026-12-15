@@ -135,13 +135,6 @@ impl AppConfig {
                 "must not exceed WORKERS RECLAIM_IDLE_SECS",
             ));
         }
-        if workers.backpressure_limit > redis.stream_max_len {
-            // The stream is trimmed at its maximum length; a larger limit would never trigger.
-            return Err(ConfigError::invalid(
-                Env::key("WORKERS", "BACKPRESSURE_LIMIT"),
-                "must not exceed REDIS STREAM_MAX_LEN",
-            ));
-        }
         Ok(Self {
             app,
             discord,

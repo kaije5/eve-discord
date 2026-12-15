@@ -34,9 +34,7 @@ fn empty_namespace_is_rejected() {
 async fn publish_then_read_delivers_envelope_to_exactly_one_consumer() {
     let t = ready().await;
     let env = common::envelope("k1");
-    Streams::publish(&t.pool, &t.keys, Q, &env, t.cfg.stream_max_len)
-        .await
-        .unwrap();
+    Streams::publish(&t.pool, &t.keys, Q, &env).await.unwrap();
     let a = Streams::read(&t.pool, &t.keys, Q, "c1", 10).await.unwrap();
     let b = Streams::read(&t.pool, &t.keys, Q, "c2", 10).await.unwrap();
     assert_eq!(a.len(), 1);
@@ -50,7 +48,7 @@ async fn publish_then_read_delivers_envelope_to_exactly_one_consumer() {
 #[tokio::test]
 async fn ack_removes_entry_from_pending() {
     let t = ready().await;
-    Streams::publish(&t.pool, &t.keys, Q, &common::envelope("k"), 100)
+    Streams::publish(&t.pool, &t.keys, Q, &common::envelope("k"))
         .await
         .unwrap();
     let d = Streams::read(&t.pool, &t.keys, Q, "c1", 10).await.unwrap();
@@ -69,7 +67,7 @@ async fn ack_removes_entry_from_pending() {
 #[tokio::test]
 async fn unacked_delivery_is_reclaimed_by_another_consumer() {
     let t = ready().await;
-    Streams::publish(&t.pool, &t.keys, Q, &common::envelope("k"), 100)
+    Streams::publish(&t.pool, &t.keys, Q, &common::envelope("k"))
         .await
         .unwrap();
     let first = Streams::read(&t.pool, &t.keys, Q, "dead", 10)
@@ -87,7 +85,7 @@ async fn unacked_delivery_is_reclaimed_by_another_consumer() {
 #[tokio::test]
 async fn dead_letter_acks_and_records_reason() {
     let t = ready().await;
-    Streams::publish(&t.pool, &t.keys, Q, &common::envelope("k"), 100)
+    Streams::publish(&t.pool, &t.keys, Q, &common::envelope("k"))
         .await
         .unwrap();
     let d = Streams::read(&t.pool, &t.keys, Q, "c1", 10).await.unwrap();
@@ -117,19 +115,6 @@ async fn dead_letter_acks_and_records_reason() {
 }
 
 #[tokio::test]
-async fn publish_trims_stream_to_approximate_max_len() {
-    let t = ready().await;
-    for i in 0..1_000 {
-        Streams::publish(&t.pool, &t.keys, Q, &common::envelope(&format!("k{i}")), 10)
-            .await
-            .unwrap();
-    }
-    let depth = Streams::depth(&t.pool, &t.keys, Q).await.unwrap();
-    assert!(depth < 300, "depth {depth}");
-    t.cleanup().await;
-}
-
-#[tokio::test]
 async fn ensure_groups_is_idempotent() {
     let t = ready().await;
     Streams::ensure_groups(&t.pool, &t.keys).await.unwrap();
@@ -149,7 +134,7 @@ async fn connect_error_does_not_contain_password() {
 async fn reclaim_resumes_from_the_returned_cursor() {
     let t = ready().await;
     for key in ["a", "b", "c"] {
-        Streams::publish(&t.pool, &t.keys, Q, &common::envelope(key), 100)
+        Streams::publish(&t.pool, &t.keys, Q, &common::envelope(key))
             .await
             .unwrap();
     }
@@ -177,7 +162,7 @@ async fn reclaim_resumes_from_the_returned_cursor() {
 async fn delivery_counts_come_back_for_every_entry_in_one_batch() {
     let t = ready().await;
     for key in ["a", "b", "c"] {
-        Streams::publish(&t.pool, &t.keys, Q, &common::envelope(key), 100)
+        Streams::publish(&t.pool, &t.keys, Q, &common::envelope(key))
             .await
             .unwrap();
     }
@@ -189,5 +174,17 @@ async fn delivery_counts_come_back_for_every_entry_in_one_batch() {
         .unwrap();
     assert_eq!(again.len(), 3);
     assert!(again.iter().all(|d| d.delivery_count == 2));
+    t.cleanup().await;
+}
+
+#[tokio::test]
+async fn publishing_never_trims_unfinished_entries() {
+    let t = ready().await;
+    for i in 0..250 {
+        Streams::publish(&t.pool, &t.keys, Q, &common::envelope(&format!("k{i}")))
+            .await
+            .unwrap();
+    }
+    assert_eq!(Streams::depth(&t.pool, &t.keys, Q).await.unwrap(), 250);
     t.cleanup().await;
 }

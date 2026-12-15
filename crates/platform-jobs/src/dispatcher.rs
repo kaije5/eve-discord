@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use kernel::{Clock, RetryClass};
+use kernel::{Clock, Queue, RetryClass};
 use platform_storage::{outbox, Database};
 use tokio_util::sync::CancellationToken;
 
@@ -51,8 +51,18 @@ impl Dispatcher {
     /// Publishes one batch. A Redis error stops the batch: remaining rows stay pending.
     pub async fn tick(&self) -> Result<TickReport, JobsError> {
         let now = self.clock.now();
-        let rows = outbox::claim_batch(&self.db, now, self.cfg.outbox_batch).await?;
         let mut report = TickReport::default();
+        // Full queues are left out of the claim: their rows would otherwise fill every batch
+        // and hide the rows for queues that have room. An unreadable depth counts as open;
+        // the publish below then fails and backs the row off.
+        let mut open: Vec<Queue> = Vec::with_capacity(Queue::ALL.len());
+        for queue in Queue::ALL {
+            match Streams::depth(&self.redis, &self.keys, queue).await {
+                Ok(depth) if depth >= self.cfg.backpressure_limit => report.held_back += 1,
+                _ => open.push(queue),
+            }
+        }
+        let rows = outbox::claim_batch_in(&self.db, now, self.cfg.outbox_batch, &open).await?;
         for row in rows {
             let depth = Streams::depth(&self.redis, &self.keys, row.queue).await;
             if depth
@@ -63,16 +73,7 @@ impl Dispatcher {
                 continue;
             }
             let published = match depth {
-                Ok(_) => {
-                    Streams::publish(
-                        &self.redis,
-                        &self.keys,
-                        row.queue,
-                        &row.envelope,
-                        self.cfg.stream_max_len,
-                    )
-                    .await
-                }
+                Ok(_) => Streams::publish(&self.redis, &self.keys, row.queue, &row.envelope).await,
                 Err(e) => Err(e),
             };
             match published {
@@ -117,6 +118,10 @@ impl Dispatcher {
     pub async fn run(self, shutdown: CancellationToken) -> Result<(), JobsError> {
         let mut in_outage = false;
         loop {
+            // Never start another batch once shutdown is requested, however long the backlog.
+            if shutdown.is_cancelled() {
+                return Ok(());
+            }
             // A missing epoch marker means Redis lost its data, now or while we ran.
             match self.reconcile_after_redis_loss().await {
                 Ok(0) => {}

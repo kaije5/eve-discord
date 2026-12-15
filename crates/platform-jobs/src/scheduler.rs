@@ -51,46 +51,54 @@ impl Scheduler {
     /// Creates jobs for every due, enabled schedule whose queue is not overloaded.
     /// Returns how many jobs were created.
     pub async fn tick(&self) -> Result<u32, JobsError> {
-        let now = self.clock.now();
+        let planned = self.plan().await?;
+        self.commit(planned).await
+    }
 
+    /// Step one: the due schedules of queues that have room. Redis is read here, before any
+    /// SQLite write transaction exists. Queues that are full are left out of the query itself,
+    /// so their schedules cannot fill the batch and hide the ones behind them.
+    pub async fn plan(&self) -> Result<Vec<ScheduledJob>, JobsError> {
+        let now = self.clock.now();
+        let mut open: Vec<Queue> = Vec::with_capacity(Queue::ALL.len());
+        for queue in Queue::ALL {
+            // Backpressure is a soft guard. When the depth cannot be read the queue counts as
+            // open: jobs only enter SQLite here, and the dispatcher applies its own limit.
+            match Streams::depth(&self.redis, &self.keys, queue).await {
+                Ok(depth) if depth >= self.cfg.backpressure_limit => {}
+                Ok(_) => open.push(queue),
+                Err(error) => {
+                    tracing::warn!(%error, ?queue, "queue depth unreadable; scheduling anyway");
+                    open.push(queue);
+                }
+            }
+        }
         let mut read = self.db.begin().await?;
-        let due = schedule::due(&mut read, now, DUE_BATCH).await;
+        let due = schedule::due_in(&mut read, now, DUE_BATCH, &open).await;
         read.rollback()
             .await
             .map_err(platform_storage::StorageError::from)?;
-        let due = due?;
-        if due.is_empty() {
+        Ok(due?)
+    }
+
+    /// Step two: one SQLite transaction that enqueues the jobs and advances the schedules. Each
+    /// schedule is read again inside it; one that was changed, disabled or removed since
+    /// `plan` is skipped, so a stale tick never fires old data or deletes a replacement.
+    pub async fn commit(&self, planned: Vec<ScheduledJob>) -> Result<u32, JobsError> {
+        if planned.is_empty() {
             return Ok(0);
         }
-
-        // Backpressure is checked before the write transaction opens.
-        let mut admitted = Vec::with_capacity(due.len());
-        let mut overloaded: Vec<Queue> = Vec::new();
-        for job in due {
-            if overloaded.contains(&job.queue) {
-                continue;
-            }
-            // Backpressure is a soft guard. When the depth cannot be read the job is still
-            // admitted: it only enters SQLite, and the dispatcher applies its own limit.
-            match Streams::depth(&self.redis, &self.keys, job.queue).await {
-                Ok(depth) if depth >= self.cfg.backpressure_limit => {
-                    overloaded.push(job.queue);
-                    continue;
-                }
-                Ok(_) => {}
-                Err(error) => {
-                    tracing::warn!(%error, queue = ?job.queue, "queue depth unreadable; scheduling anyway");
-                }
-            }
-            admitted.push(job);
-        }
-        if admitted.is_empty() {
-            return Ok(0);
-        }
-
+        let now = self.clock.now();
         let mut tx = self.db.begin().await?;
         let mut created = 0;
-        for job in &admitted {
+        for job in &planned {
+            if schedule::get_enabled(&mut tx, &job.schedule_key)
+                .await?
+                .as_ref()
+                != Some(job)
+            {
+                continue;
+            }
             let envelope = self.envelope(job, now);
             outbox::enqueue(&mut tx, "ScheduledJobDue", job.queue, &envelope, now).await?;
             match job.interval {

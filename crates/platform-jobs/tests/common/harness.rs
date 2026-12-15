@@ -109,15 +109,9 @@ impl Harness {
 
     pub async fn publish_envelope(&self, env: &JobEnvelope) {
         let queue = Queue::Maintenance;
-        Streams::publish(
-            &self.t.pool,
-            &self.t.keys,
-            queue,
-            env,
-            self.t.cfg.stream_max_len,
-        )
-        .await
-        .unwrap();
+        Streams::publish(&self.t.pool, &self.t.keys, queue, env)
+            .await
+            .unwrap();
     }
 
     pub async fn depth(&self) -> u64 {

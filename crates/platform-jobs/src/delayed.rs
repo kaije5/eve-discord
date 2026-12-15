@@ -14,7 +14,7 @@ for _, member in ipairs(due) do
   local split = string.find(member, '\n', 1, true)
   local queue = string.sub(member, 1, split - 1)
   local json = string.sub(member, split + 1)
-  redis.call('XADD', ARGV[4] .. queue, 'MAXLEN', '~', ARGV[3], '*', 'data', json)
+  redis.call('XADD', ARGV[3] .. queue, '*', 'data', json)
   redis.call('ZREM', KEYS[1], member)
 end
 return #due
@@ -42,20 +42,19 @@ impl DelayedSet {
         Ok(())
     }
 
-    /// Moves up to `limit` due members into their streams; returns how many moved.
+    /// Moves up to `limit` due members into their streams; returns how many moved. Streams are
+    /// never trimmed: an entry leaves a stream only when it is acknowledged.
     pub async fn promote_due(
         pool: &RedisPool,
         keys: &Keys,
         now: UnixMillis,
         limit: u32,
-        max_len: u64,
     ) -> Result<u64, JobsError> {
         let mut conn = pool.connection();
         let moved: u64 = Script::new(PROMOTE)
             .key(keys.delayed())
             .arg(now.as_i64())
             .arg(limit)
-            .arg(max_len)
             .arg(keys.stream_prefix())
             .invoke_async(&mut conn)
             .await?;

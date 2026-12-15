@@ -142,7 +142,7 @@ async fn crash_between_publish_and_mark_causes_duplicate_publish_not_loss() {
     let h = Harness::new(|_| {}).await;
     let (_, env) = enqueue(&h, "dup").await;
     // The crashed dispatcher published but never marked the row.
-    Streams::publish(&h.t.pool, &h.t.keys, Queue::Maintenance, &env, 1_000)
+    Streams::publish(&h.t.pool, &h.t.keys, Queue::Maintenance, &env)
         .await
         .unwrap();
     dispatcher(&h).tick().await.unwrap();
@@ -160,7 +160,6 @@ async fn backpressure_leaves_rows_pending_when_stream_is_deep() {
             &h.t.keys,
             Queue::Maintenance,
             &envelope(&format!("x{i}")),
-            1_000,
         )
         .await
         .unwrap();
@@ -244,6 +243,62 @@ async fn reconcile_does_not_set_epoch_when_reset_fails() {
     assert_eq!(
         exists, 0,
         "the marker must only be set after the reset succeeded"
+    );
+    h.t.cleanup().await;
+}
+
+#[tokio::test]
+async fn a_full_queue_does_not_hold_back_rows_for_other_queues() {
+    let h = Harness::new(|cfg| {
+        cfg.backpressure_limit = 1;
+        cfg.outbox_batch = 2;
+    })
+    .await;
+    Streams::publish(
+        &h.t.pool,
+        &h.t.keys,
+        Queue::Maintenance,
+        &envelope("filler"),
+    )
+    .await
+    .unwrap();
+    // More held rows than one batch, then a row for an empty queue.
+    for key in ["held1", "held2", "held3"] {
+        enqueue(&h, key).await;
+    }
+    let mut tx = h.db.begin().await.unwrap();
+    outbox::enqueue(
+        &mut tx,
+        "Evt",
+        Queue::Notifications,
+        &envelope("free"),
+        UnixMillis(START),
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let report = dispatcher(&h).tick().await.unwrap();
+    assert_eq!(
+        report.published, 1,
+        "the row for the empty queue must go out"
+    );
+    assert_eq!(outbox::pending_count(&h.db).await.unwrap(), 3);
+    h.t.cleanup().await;
+}
+
+#[tokio::test]
+async fn run_stops_between_batches_once_shutdown_is_requested() {
+    let h = Harness::new(|cfg| cfg.outbox_batch = 1).await;
+    for i in 0..5 {
+        enqueue(&h, &format!("k{i}")).await;
+    }
+    let token = tokio_util::sync::CancellationToken::new();
+    token.cancel();
+    dispatcher(&h).run(token).await.unwrap();
+    assert_eq!(
+        outbox::pending_count(&h.db).await.unwrap(),
+        5,
+        "no batch may start after shutdown"
     );
     h.t.cleanup().await;
 }
