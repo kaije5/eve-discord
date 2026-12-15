@@ -1,7 +1,7 @@
 # ADR 0018: Phase 3 adapters and ports
 
 ## Status
-Accepted, not yet implemented
+Accepted and implemented in Phase 3.
 
 ## Context
 Phase 3 adds Discord, EVE SSO and the first module (`accounts`). The Phase 2 rule "only `platform-storage` imports `sqlx`" leaves a module no way to own its tables. The design ([section 5.1](../superpowers/specs/2026-12-14-eve-companion-mvp-design.md)) says a module declares its commands through `platform-discord` types, but `kernel` cannot depend on Poise. Login state needs a Redis value that is read once, and only `platform-jobs` imports `redis`.

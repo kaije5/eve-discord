@@ -57,6 +57,14 @@ pub struct DiscordService {
     client: serenity::Client,
 }
 
+/// Selects the process-wide TLS crypto provider (aws-lc-rs, the same one `platform-eve` uses).
+/// The gateway's rustls finds both `ring` and `aws-lc-rs` in the build and refuses to guess, so
+/// the first TLS handshake would panic without this. Safe to call more than once.
+pub fn install_tls_provider() {
+    // `Err` means a provider is already installed, which is what we want.
+    let _already_installed = rustls::crypto::aws_lc_rs::default_provider().install_default();
+}
+
 /// The error type every command returns.
 pub type CommandError = Box<dyn std::error::Error + Send + Sync>;
 
@@ -93,6 +101,7 @@ impl DiscordService {
     where
         D: Send + Sync + 'static,
     {
+        install_tls_provider();
         let http = bot_http(token, application_id)?;
         let registered = match registration_target(dev_guild) {
             Registration::Global => poise::builtins::register_globally(&http, &commands).await,
@@ -145,6 +154,13 @@ impl DiscordService {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn installing_the_tls_provider_twice_leaves_one_default() {
+        install_tls_provider();
+        install_tls_provider();
+        assert!(rustls::crypto::CryptoProvider::get_default().is_some());
+    }
 
     #[test]
     fn registration_is_global_unless_a_dev_guild_is_set() {

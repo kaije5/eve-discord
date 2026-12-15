@@ -13,6 +13,7 @@ workspace = true
 futures-util.workspace = true
 kernel = { path = "../kernel" }
 poise.workspace = true
+rustls.workspace = true
 secrecy.workspace = true
 serenity.workspace = true
 thiserror.workspace = true

@@ -7,6 +7,7 @@ COPY Cargo.toml Cargo.lock ./
 COPY apps ./apps
 COPY crates ./crates
 COPY modules ./modules
+COPY vendor ./vendor
 COPY migrations ./migrations
 RUN cargo build --release --locked -p companion
 

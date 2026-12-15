@@ -56,7 +56,7 @@ Phase 2, 2026-12-15 (rustc 1.99.1, Redis 7.4 in a local podman container, `REDIS
 
 Phase 3, 2026-12-15 (rustc 1.99.1, Redis 7.4 in a local podman container, `REDIS_URL` set):
 - `cargo fmt --all -- --check`: pass. `cargo clippy --workspace --all-targets --all-features -- -D warnings`: pass. `bash scripts/check-docs.sh`: pass. `cargo build --workspace --release --locked`: pass. The container image builds with podman (it copies `modules/`); it was not run against Discord.
-- `cargo test --workspace --all-features`: 321 passed, 0 failed, plus 2 live tests ignored by design. Phase 3 areas: kernel 18; platform-jobs ephemeral 5 (Redis); platform-eve 43 (metadata 12, token 31); platform-discord 15; accounts 67 (unit 66, callback end-to-end 1); companion config 30, http 9, runtime 8.
+- `cargo test --workspace --all-features`: 332 passed, 0 failed, plus 2 live tests ignored by design. Phase 3 areas: kernel 18; platform-jobs ephemeral 5 (Redis); platform-eve 43 (metadata 12, token 31); platform-discord 15; accounts 67 (unit 66, callback end-to-end 1); companion config 30, http 9, runtime 8.
 
 ## Phase 1 acceptance (master prompt section 28)
 | Bullet | Delivered by | State |
