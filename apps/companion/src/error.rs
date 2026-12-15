@@ -33,6 +33,12 @@ pub enum RunError {
     /// A job service was misconfigured or failed.
     #[error("job system failed: {0}")]
     Jobs(#[from] platform_jobs::JobsError),
+    /// Discord login or the gateway failed.
+    #[error(transparent)]
+    Discord(#[from] platform_discord::DiscordError),
+    /// The EVE SSO client could not be built.
+    #[error("cannot set up EVE login: {0}")]
+    Sso(#[from] platform_eve::SsoError),
     /// A service task panicked or was cancelled unexpectedly.
     #[error("a service task failed: {0}")]
     Task(String),

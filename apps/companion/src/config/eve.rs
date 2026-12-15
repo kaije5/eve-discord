@@ -15,6 +15,8 @@ pub struct EveSection {
     pub client_secret: SecretString,
     /// OAuth redirect URI registered with the EVE application.
     pub redirect_uri: Url,
+    /// Scopes requested at login. Empty means identity only (no ESI access).
+    pub scopes: Vec<String>,
     /// ESI base URL.
     pub esi_base_url: Url,
     /// `User-Agent` sent on ESI requests; add contact details in deployment.
@@ -39,6 +41,31 @@ fn is_calendar_shaped(date: &str) -> bool {
     digits_ok && (1..=12).contains(&month) && (1..=31).contains(&day)
 }
 
+const MAX_SCOPES: usize = 20;
+
+fn parse_scopes(raw: Option<&str>) -> Result<Vec<String>, ConfigError> {
+    let key = Env::key("EVE", "SCOPES");
+    let scopes: Vec<String> = raw
+        .unwrap_or_default()
+        .split_whitespace()
+        .map(str::to_owned)
+        .collect();
+    if scopes.len() > MAX_SCOPES {
+        return Err(ConfigError::invalid(key, "expected at most 20 scopes"));
+    }
+    let valid = |s: &String| {
+        s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+    };
+    if !scopes.iter().all(valid) {
+        return Err(ConfigError::invalid(
+            key,
+            "scopes may contain only letters, digits, '.', '_' and '-'",
+        ));
+    }
+    Ok(scopes)
+}
+
 impl EveSection {
     pub(super) fn load(env: &Env, environment: Environment) -> Result<Self, ConfigError> {
         let client_id = env.required("EVE", "CLIENT_ID")?.to_owned();
@@ -48,6 +75,7 @@ impl EveSection {
             env.required("EVE", "REDIRECT_URI")?,
             environment,
         )?;
+        let scopes = parse_scopes(env.opt("EVE", "SCOPES")?)?;
         let esi_base_url = parse_public_url(
             Env::key("EVE", "ESI_BASE_URL"),
             env.opt("EVE", "ESI_BASE_URL")?
@@ -73,6 +101,7 @@ impl EveSection {
             client_id,
             client_secret,
             redirect_uri,
+            scopes,
             esi_base_url,
             user_agent,
             compatibility_date,

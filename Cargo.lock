@@ -438,12 +438,16 @@ dependencies = [
 name = "companion"
 version = "0.1.0"
 dependencies = [
+ "accounts",
  "axum",
  "base64 0.22.1",
  "dotenvy",
+ "futures-util",
  "http-body-util",
  "kernel",
  "observability",
+ "platform-discord",
+ "platform-eve",
  "platform-jobs",
  "platform-storage",
  "secrecy 0.10.3",
