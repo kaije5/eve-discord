@@ -1,6 +1,6 @@
 # Project status
 
-Last updated: 2026-12-15 (Phase 5). Update this file whenever a phase task finishes or a blocker appears. Do not mark unexecuted tests as passing.
+Last updated: 2026-12-15 (Phase 6). Update this file whenever a phase task finishes or a blocker appears. Do not mark unexecuted tests as passing.
 
 ## Phases
 | Phase | State |
@@ -10,8 +10,9 @@ Last updated: 2026-12-15 (Phase 5). Update this file whenever a phase task finis
 | 2 Persistence and workers | Implemented on branch `chore/continue-planned-work`; awaiting whole-branch review. Plan: `superpowers/plans/2026-12-15-phase-2-persistence-and-workers.md` |
 | 3 Discord and EVE auth | Implemented on branch `chore/continue-next-step`, awaiting review. Live verification is blocked on the owner (see `Phase 3 not verified`). Plan: `superpowers/plans/2026-12-15-phase-3-discord-and-eve-auth.md` |
 | 4 Market intelligence | Merged in PR #4. Plan: `superpowers/plans/2026-12-15-phase-4-market-intelligence.md` |
-| 5 Alert engine | Implemented on branch `chore/plan-next-work`, awaiting review. Live Discord verification is blocked with Phase 3 (see `Phase 5 not verified`). Plan: `superpowers/plans/2026-12-15-phase-5-alert-engine.md` |
-| 6 to 8 | Not started; roadmap at the end of the Phase 1 plan |
+| 5 Alert engine | Merged in PR #5. Live Discord verification is blocked with Phase 3 (see `Phase 5 not verified`). Plan: `superpowers/plans/2026-12-15-phase-5-alert-engine.md` |
+| 6 Notifications | In progress. [Plan](superpowers/plans/2026-12-15-phase-6-notifications.md). Market DM formatting only. Delivery and actions remain pending. |
+| 7 to 8 | Not started; roadmap at the end of the Phase 1 plan |
 
 ## Phase 3 not verified
 Task 12 needs the owner's EVE developer application (callback `https://hacktop.halfmoon-justitia.ts.net:10000/auth/callback` unless changed), a Discord test application and bot token, and Tailscale Funnel on port 10000. None of them was available, so the following are **not verified live** and are classified incomplete, not passed:
@@ -23,6 +24,9 @@ Verified live: the real EVE metadata document parses and yields an authorization
 See [design section 6](superpowers/specs/2026-12-14-eve-companion-mvp-design.md) and its section 10, and the decisions list in [technical validation](research/technical-validation.md).
 
 ## Test results
+Phase 6 task 1, 2026-12-15 (Redis 7.4):
+- Three new formatter tests failed first on the missing function, then passed. Workspace tests with all features and the lockfile passed (503 passed, 6 live tests ignored). Formatting, strict workspace Clippy, locked release build and documentation checks passed. No live Discord messages were sent.
+
 Phase 1, clean clone of the branch, 2026-12-15 (rustc 1.99.1):
 - `cargo fmt --all -- --check`: pass. `cargo clippy --workspace --all-targets --all-features -- -D warnings`: pass.
 - `cargo test --workspace --all-features`: 36 passed, 0 failed (config 22, config_env 1, http 8, logging 5).

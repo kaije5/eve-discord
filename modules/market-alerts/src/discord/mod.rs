@@ -5,3 +5,4 @@ mod input;
 mod render;
 
 pub use commands::{commands, Error};
+pub use render::notification;

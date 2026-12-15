@@ -20,7 +20,7 @@ mod testkit;
 mod tests;
 
 pub use demand::DemandSync;
-pub use discord::{commands, Error as CommandError};
+pub use discord::{commands, notification, Error as CommandError};
 pub use domain::{
     deviation_percent, Alert, Direction, EvalState, Evaluation, InvalidAlert, Phase, Threshold,
 };
