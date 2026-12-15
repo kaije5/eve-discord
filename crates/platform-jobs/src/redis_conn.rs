@@ -22,6 +22,17 @@ impl RedisPool {
         Ok(RedisPool(manager))
     }
 
+    /// Readiness check: one `PING` round trip. The pool's response timeout bounds it.
+    pub async fn ping(&self) -> Result<(), JobsError> {
+        let mut conn = self.connection();
+        let reply: String = redis::cmd("PING").query_async(&mut conn).await?;
+        if reply == "PONG" {
+            Ok(())
+        } else {
+            Err(JobsError::Config("unexpected PING reply".into()))
+        }
+    }
+
     /// A handle for issuing commands.
     #[must_use]
     pub fn connection(&self) -> ConnectionManager {

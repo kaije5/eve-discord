@@ -62,6 +62,17 @@ impl Database {
         Ok(self.pool.begin_with("BEGIN IMMEDIATE").await?)
     }
 
+    /// Readiness check: the database answers and the migration history is present.
+    pub async fn ping(&self) -> Result<(), StorageError> {
+        let applied: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM _sqlx_migrations")
+            .fetch_one(&self.pool)
+            .await?;
+        if applied == 0 {
+            return Err(StorageError::Migrate("no migrations applied".into()));
+        }
+        Ok(())
+    }
+
     pub async fn close(&self) {
         self.pool.close().await;
     }

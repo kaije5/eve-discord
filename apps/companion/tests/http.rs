@@ -238,3 +238,86 @@ async fn router_with_adds_routes_and_keeps_healthz() {
         assert_eq!(&body[..], expected.as_bytes());
     }
 }
+
+mod ops {
+    use super::*;
+    use companion::http::{ops_router, Ops};
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    async fn get(app: Router, path: &str) -> (u16, String) {
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri(path)
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let status = response.status().as_u16();
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        (status, String::from_utf8(body.to_vec()).unwrap())
+    }
+
+    fn toggled(flag: Arc<AtomicBool>) -> Ops {
+        Ops::new(Duration::from_millis(200))
+            .probe("sqlite", move || {
+                let flag = flag.clone();
+                async move { flag.load(Ordering::SeqCst) }
+            })
+            .probe("redis", || async { true })
+            .metrics(|| async { "jobs_completed_total 1\n".to_owned() })
+    }
+
+    #[tokio::test]
+    async fn readyz_reports_failure_then_recovers_without_restart() {
+        let up = Arc::new(AtomicBool::new(false));
+        let app = ops_router(toggled(up.clone()));
+        let (status, body) = get(app.clone(), "/readyz").await;
+        assert_eq!(status, 503);
+        assert!(body.contains("sqlite"), "{body}");
+        assert!(!body.contains("redis"), "{body}");
+        up.store(true, Ordering::SeqCst);
+        let (status, body) = get(app.clone(), "/readyz").await;
+        assert_eq!((status, body.as_str()), (200, "ready"));
+        // Liveness never depends on dependencies.
+        up.store(false, Ordering::SeqCst);
+        let (status, _) = get(router_with(app), "/healthz").await;
+        assert_eq!(status, 200);
+    }
+
+    #[tokio::test]
+    async fn a_hanging_probe_times_out_as_not_ready() {
+        let ops = Ops::new(Duration::from_millis(50))
+            .probe("redis", || async {
+                std::future::pending::<()>().await;
+                true
+            })
+            .metrics(|| async { String::new() });
+        let (status, body) = get(ops_router(ops), "/readyz").await;
+        assert_eq!(status, 503);
+        assert!(body.contains("redis"));
+    }
+
+    #[tokio::test]
+    async fn metrics_serves_prometheus_text() {
+        let app = ops_router(toggled(Arc::new(AtomicBool::new(true))));
+        let response = app
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri("/metrics")
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 200);
+        let ct = response.headers()["content-type"]
+            .to_str()
+            .unwrap()
+            .to_owned();
+        assert!(ct.starts_with("text/plain; version=0.0.4"), "{ct}");
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        assert_eq!(&body[..], b"jobs_completed_total 1\n");
+    }
+}

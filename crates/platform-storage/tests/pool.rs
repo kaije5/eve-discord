@@ -64,3 +64,12 @@ async fn transactions_begin_immediate_so_read_then_write_survives_a_concurrent_w
     tx.commit().await.unwrap();
     other.await.unwrap().unwrap();
 }
+
+#[tokio::test]
+async fn ping_fails_before_migration_and_passes_after() {
+    let dir = TempDir::new().unwrap();
+    let db = Database::connect(&common::config(&dir)).await.unwrap();
+    assert!(db.ping().await.is_err());
+    db.migrate().await.unwrap();
+    db.ping().await.unwrap();
+}

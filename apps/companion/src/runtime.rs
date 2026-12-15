@@ -151,10 +151,13 @@ pub async fn start_with(
             alerts: alerts.service.clone(),
         })
         .await?;
-    let router = http::router_with(::accounts::callback_router(
-        accounts,
-        &wiring::callback_path(config),
-    ));
+    let callback = wiring::callback_path(config);
+    if http::RESERVED_PATHS.contains(&callback.as_str()) {
+        return Err(RunError::Task(format!(
+            "EVE redirect path {callback} collides with an operational route"
+        )));
+    }
+    let callback_routes = ::accounts::callback_router(accounts, &callback);
 
     let mut registry = Registry::new();
     market.module.register_jobs(&mut registry);
@@ -173,7 +176,29 @@ pub async fn start_with(
         clock.clone(),
         jitter.clone(),
     );
-    let scheduler = Scheduler::new(db.clone(), redis, keys, jobs_cfg, clock, jitter);
+    let scheduler = Scheduler::new(db.clone(), redis.clone(), keys, jobs_cfg, clock, jitter);
+
+    let job_metrics = supervisor.metrics();
+    let ops = http::Ops::new(std::time::Duration::from_secs(2))
+        .probe("sqlite", {
+            let db = db.clone();
+            move || {
+                let db = db.clone();
+                async move { db.ping().await.is_ok() }
+            }
+        })
+        .probe("redis", {
+            let redis = redis.clone();
+            move || {
+                let redis = redis.clone();
+                async move { redis.ping().await.is_ok() }
+            }
+        })
+        .metrics(move || {
+            let snapshot = job_metrics.snapshot();
+            async move { http::render_job_metrics(&snapshot) }
+        });
+    let router = http::router_with(callback_routes.merge(http::ops_router(ops)));
 
     let listener = http::bind(config.app.bind_addr).await?;
     let http_addr = listener.local_addr().map_err(|source| RunError::Bind {
