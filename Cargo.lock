@@ -271,14 +271,19 @@ dependencies = [
  "base64",
  "dotenvy",
  "http-body-util",
+ "kernel",
  "observability",
+ "platform-jobs",
+ "platform-storage",
  "secrecy",
+ "tempfile",
  "thiserror",
  "tokio",
  "tokio-util",
  "tower",
  "tracing",
  "url",
+ "uuid",
 ]
 
 [[package]]

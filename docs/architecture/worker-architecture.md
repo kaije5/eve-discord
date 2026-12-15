@@ -2,4 +2,34 @@
 
 Authoritative source for worker lifecycle, concurrency limits, retries and supervision.
 
-Status: planned, filled in Phase 2.
+Status: implemented in Phase 2 (`crates/platform-jobs`). Module job handlers arrive with their phases.
+
+## Services and workers
+Long-running services: the **supervisor** (reads queues, reclaims abandoned messages, promotes due retries), the **dispatcher** (publishes outbox rows to Redis) and the **scheduler** (turns due schedules into outbox rows). Workers are short-lived: the supervisor spawns **one task per delivery**, never one per user or alert.
+
+A worker handles a delivery in this order: decode, find the handler, check the schema, check the redelivery limit, skip when the idempotency key already succeeded, take the per-type permit, take the lease `job:{idempotency_key}`, run the handler under its timeout (renewing the lease), record the result, acknowledge, release the lease. See [ADR 0011](../adr/0011-worker-concurrency.md).
+
+## Typed jobs
+A job is a `kernel::Job` (type name, schema version range, queue) carried in a `JobEnvelope` (job id, type, schema version, timestamps, attempt, correlation id, idempotency key, payload). Handlers are registered by modules through `kernel::register`. Newer envelope fields are ignored by older consumers; a `schema_version` outside the handler's range is dead-lettered.
+
+## Limits
+| Limit | Source |
+|---|---|
+| Jobs running at once, all types | `WORKERS__GLOBAL_CONCURRENCY` (permits are taken before more messages are read) |
+| Jobs of one type | `WorkerOptions.concurrency` |
+| Timeout | `WorkerOptions.timeout`, else `WORKERS__EXECUTION_TIMEOUT_SECS` |
+| Attempts | `WorkerOptions.max_attempts`, else `WORKERS__MAX_ATTEMPTS` |
+| Outstanding entries per stream | `WORKERS__BACKPRESSURE_LIMIT` (scheduler and dispatcher hold back) |
+
+## Retry classification
+`kernel::ErrorCategory::retry_class` decides: `TransientInfra` and `StaleData` retry; `RateLimited` retries after the hinted delay (capped); everything else is permanent. A timeout counts as `TransientInfra`. Delays are `base * 2^(attempt-1)` capped at `RETRY_MAX_SECS`, scaled by 0.5 to 1.0 jitter, and wait in the Redis sorted set `jobs:delayed`, never in a sleeping task.
+
+## Dead letters
+A message is copied to `jobs:dead-letter` with a reason and then acknowledged. Reasons: `invalid_envelope`, `unknown_job_type`, `unsupported_schema`, `redelivery_limit` (more than twice the maximum attempts of redeliveries, which catches a crash loop), `permanent_failure`, `attempts_exhausted`. Each dead letter is logged at error level with job id, type, correlation id and category, never the payload.
+
+## Supervision and failure
+- A worker that dies leaves its message pending; after `WORKERS__RECLAIM_IDLE_SECS` another consumer takes it over.
+- Two deliveries of one idempotency key never run together (lease) and never run after a success (unique `succeeded` row in `job_executions`).
+- Redis errors never end a service: it logs once per outage and keeps polling.
+- Shutdown stops intake, waits for running jobs up to the grace period, then aborts them; their messages stay pending and are reclaimed after restart.
+- Metrics are in-process counters (`JobMetrics`); Prometheus export is Phase 7.

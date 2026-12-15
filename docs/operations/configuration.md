@@ -45,6 +45,12 @@ Rules:
 | `EVE_COMPANION__WORKERS__EXECUTION_TIMEOUT_SECS` | seconds | 60 | no | Default job timeout. |
 | `EVE_COMPANION__WORKERS__MAX_ATTEMPTS` | integer | 5 | no | Attempts before dead-lettering. |
 | `EVE_COMPANION__WORKERS__SCHEDULER_INTERVAL_SECS` | seconds | 5 | no | How often the scheduler looks for due work. |
+| `EVE_COMPANION__WORKERS__RETRY_BASE_SECS` | seconds | 5 | no | First retry delay; doubles per attempt. Must not exceed `RETRY_MAX_SECS`. |
+| `EVE_COMPANION__WORKERS__RETRY_MAX_SECS` | seconds | 600 | no | Upper bound for any retry delay. |
+| `EVE_COMPANION__WORKERS__RECLAIM_IDLE_SECS` | seconds | 120 | no | A pending message idle this long is reclaimed. Must be greater than `EXECUTION_TIMEOUT_SECS`. |
+| `EVE_COMPANION__WORKERS__OUTBOX_BATCH_SIZE` | integer | 100 | no | Outbox rows published per dispatcher pass. |
+| `EVE_COMPANION__WORKERS__OUTBOX_POLL_INTERVAL_MS` | milliseconds | 500 | no | How often the dispatcher looks for pending outbox rows. |
+| `EVE_COMPANION__WORKERS__BACKPRESSURE_LIMIT` | integer | 5000 | no | Outstanding entries per stream at which the scheduler and dispatcher hold back new work. |
 | `EVE_COMPANION__MARKET__DEFAULT_REGION_ID` | integer | 10000002 | no | Region used when a command omits one (The Forge). |
 | `EVE_COMPANION__MARKET__SUPPORTED_PERIODS_DAYS` | comma list | 7,14,30,90 | no | Historical windows users may choose, 1 to 365 days each. |
 | `EVE_COMPANION__MARKET__FRESHNESS_LIMIT_SECS` | seconds | 900 | no | Older observations are stale and never trigger alerts. |
