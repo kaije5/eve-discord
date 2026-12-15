@@ -1,0 +1,510 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+mod common;
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use common::harness::{wait_until, Echo, Harness};
+use kernel::{register, ErrorCategory, JobError, Queue, UnixMillis, WorkerOptions};
+use platform_jobs::{DelayedSet, Registry, Streams};
+use platform_storage::executions;
+use tokio::sync::Semaphore;
+
+const GRACE: Duration = Duration::from_secs(2);
+
+fn counting_registry(count: Arc<AtomicUsize>, options: WorkerOptions) -> Registry {
+    let mut registry = Registry::new();
+    register::<Echo, _, _>(&mut registry, options, move |_ctx, _job| {
+        let count = count.clone();
+        async move {
+            count.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+    });
+    registry
+}
+
+fn failing_registry(
+    count: Arc<AtomicUsize>,
+    category: ErrorCategory,
+    fail_times: usize,
+    attempts_seen: Arc<Mutex<Vec<u32>>>,
+    options: WorkerOptions,
+) -> Registry {
+    let mut registry = Registry::new();
+    register::<Echo, _, _>(&mut registry, options, move |ctx, _job| {
+        let count = count.clone();
+        let attempts_seen = attempts_seen.clone();
+        async move {
+            attempts_seen.lock().unwrap().push(ctx.attempt);
+            let n = count.fetch_add(1, Ordering::SeqCst);
+            if n < fail_times {
+                Err(JobError::new(category, "boom"))
+            } else {
+                Ok(())
+            }
+        }
+    });
+    registry
+}
+
+#[tokio::test]
+async fn successful_job_runs_once_and_records_succeeded() {
+    let mut h = Harness::new(|_| {}).await;
+    let count = Arc::new(AtomicUsize::new(0));
+    h.start(
+        counting_registry(count.clone(), WorkerOptions::default()),
+        GRACE,
+    );
+    h.publish(1, "k1").await;
+    wait_until("job succeeded", || async {
+        executions::has_succeeded(&h.db, "k1").await.unwrap()
+    })
+    .await;
+    wait_until("acked", || async { h.depth().await == 0 }).await;
+    assert_eq!(count.load(Ordering::SeqCst), 1);
+    assert_eq!(h.metrics.snapshot().succeeded, 1);
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn duplicate_delivery_of_succeeded_key_is_skipped_without_running_handler() {
+    let mut h = Harness::new(|_| {}).await;
+    let count = Arc::new(AtomicUsize::new(0));
+    h.start(
+        counting_registry(count.clone(), WorkerOptions::default()),
+        GRACE,
+    );
+    h.publish(1, "dup").await;
+    wait_until("first success", || async {
+        executions::has_succeeded(&h.db, "dup").await.unwrap()
+    })
+    .await;
+    h.publish(1, "dup").await;
+    wait_until("duplicate acked", || async {
+        h.metrics.snapshot().skipped_duplicate == 1 && h.depth().await == 0
+    })
+    .await;
+    assert_eq!(count.load(Ordering::SeqCst), 1);
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn concurrent_duplicates_run_handler_once() {
+    let mut h = Harness::new(|_| {}).await;
+    let count = Arc::new(AtomicUsize::new(0));
+    let gate = Arc::new(Semaphore::new(0));
+    let mut registry = Registry::new();
+    {
+        let (count, gate) = (count.clone(), gate.clone());
+        register::<Echo, _, _>(
+            &mut registry,
+            WorkerOptions::default(),
+            move |_ctx, _job| {
+                let (count, gate) = (count.clone(), gate.clone());
+                async move {
+                    count.fetch_add(1, Ordering::SeqCst);
+                    let _permit = gate.acquire().await.unwrap();
+                    Ok(())
+                }
+            },
+        );
+    }
+    h.start(registry, GRACE);
+    h.publish(1, "same").await;
+    h.publish(2, "same").await;
+    wait_until("handler started", || async {
+        count.load(Ordering::SeqCst) == 1
+    })
+    .await;
+    gate.add_permits(10);
+    wait_until("both acked", || async { h.depth().await == 0 }).await;
+    assert_eq!(count.load(Ordering::SeqCst), 1);
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn transient_error_schedules_retry_with_attempt_plus_one_and_acks() {
+    let mut h = Harness::new(|_| {}).await;
+    let count = Arc::new(AtomicUsize::new(0));
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    h.start(
+        failing_registry(
+            count.clone(),
+            ErrorCategory::TransientInfra,
+            1,
+            seen.clone(),
+            WorkerOptions::default(),
+        ),
+        GRACE,
+    );
+    h.publish(1, "retry").await;
+    wait_until("retry scheduled", || async {
+        DelayedSet::len(&h.t.pool, &h.t.keys).await.unwrap() == 1
+    })
+    .await;
+    wait_until("acked", || async { h.depth().await == 0 }).await;
+    assert_eq!(h.metrics.snapshot().retried, 1);
+    h.clock.advance(Duration::from_secs(60));
+    wait_until("second attempt succeeded", || async {
+        executions::has_succeeded(&h.db, "retry").await.unwrap()
+    })
+    .await;
+    assert_eq!(*seen.lock().unwrap(), vec![0, 1]);
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn permanent_error_dead_letters_immediately() {
+    let mut h = Harness::new(|_| {}).await;
+    let count = Arc::new(AtomicUsize::new(0));
+    h.start(
+        failing_registry(
+            count.clone(),
+            ErrorCategory::PermanentInfra,
+            99,
+            Arc::default(),
+            WorkerOptions::default(),
+        ),
+        GRACE,
+    );
+    h.publish(1, "perm").await;
+    wait_until("dead lettered", || async {
+        h.dead_letters().await.len() == 1
+    })
+    .await;
+    assert!(h.dead_letters().await[0].contains("permanent_failure"));
+    wait_until("acked", || async { h.depth().await == 0 }).await;
+    assert_eq!(count.load(Ordering::SeqCst), 1);
+    assert_eq!(h.metrics.snapshot().dead_lettered, 1);
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn exhausted_attempts_dead_letter_with_reason() {
+    let mut h = Harness::new(|_| {}).await;
+    let count = Arc::new(AtomicUsize::new(0));
+    let options = WorkerOptions {
+        max_attempts: Some(2),
+        ..WorkerOptions::default()
+    };
+    h.start(
+        failing_registry(
+            count.clone(),
+            ErrorCategory::TransientInfra,
+            99,
+            Arc::default(),
+            options,
+        ),
+        GRACE,
+    );
+    h.publish(1, "exhaust").await;
+    wait_until("retry scheduled", || async {
+        DelayedSet::len(&h.t.pool, &h.t.keys).await.unwrap() == 1
+    })
+    .await;
+    h.clock.advance(Duration::from_secs(60));
+    wait_until("dead lettered", || async {
+        h.dead_letters().await.len() == 1
+    })
+    .await;
+    assert!(h.dead_letters().await[0].contains("attempts_exhausted"));
+    assert_eq!(count.load(Ordering::SeqCst), 2);
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn handler_timeout_is_retried_as_transient() {
+    let mut h = Harness::new(|_| {}).await;
+    let mut registry = Registry::new();
+    let options = WorkerOptions {
+        timeout: Some(Duration::from_millis(100)),
+        ..WorkerOptions::default()
+    };
+    register::<Echo, _, _>(&mut registry, options, |_ctx, _job| async {
+        std::future::pending::<()>().await;
+        Ok(())
+    });
+    h.start(registry, GRACE);
+    h.publish(1, "slow").await;
+    wait_until("timeout retried", || async {
+        h.metrics.snapshot().retried == 1
+    })
+    .await;
+    assert_eq!(DelayedSet::len(&h.t.pool, &h.t.keys).await.unwrap(), 1);
+    h.stop().await;
+}
+
+async fn raw_xadd(h: &Harness, raw: &str) {
+    let mut conn = h.t.pool.connection();
+    let _: String = redis::cmd("XADD")
+        .arg(h.t.keys.stream(Queue::Maintenance))
+        .arg("*")
+        .arg("data")
+        .arg(raw)
+        .query_async(&mut conn)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn invalid_json_is_dead_lettered_once_with_reason_invalid_envelope() {
+    let mut h = Harness::new(|_| {}).await;
+    let count = Arc::new(AtomicUsize::new(0));
+    h.start(
+        counting_registry(count.clone(), WorkerOptions::default()),
+        GRACE,
+    );
+    raw_xadd(&h, "{not json").await;
+    wait_until("dead lettered", || async {
+        h.dead_letters().await.len() == 1
+    })
+    .await;
+    wait_until("acked", || async { h.depth().await == 0 }).await;
+    assert!(h.dead_letters().await[0].contains("invalid_envelope"));
+    // A good job still flows after the poison message.
+    h.publish(1, "after").await;
+    wait_until("later job runs", || async {
+        count.load(Ordering::SeqCst) == 1
+    })
+    .await;
+    assert_eq!(h.dead_letters().await.len(), 1);
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn unknown_job_type_is_dead_lettered() {
+    let mut h = Harness::new(|_| {}).await;
+    h.start(
+        counting_registry(Arc::default(), WorkerOptions::default()),
+        GRACE,
+    );
+    let mut env = h.publish(1, "unknown").await;
+    // The published copy is valid; publish a second one with a different type.
+    env.job_id = uuid::Uuid::new_v4();
+    env.job_type = "Nope".into();
+    env.idempotency_key = "unknown-2".into();
+    h.publish_envelope(&env).await;
+    wait_until("dead lettered", || async {
+        h.dead_letters().await.len() == 1
+    })
+    .await;
+    assert!(h.dead_letters().await[0].contains("unknown_job_type"));
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn newer_schema_version_is_dead_lettered_as_unsupported_schema() {
+    let mut h = Harness::new(|_| {}).await;
+    let count = Arc::new(AtomicUsize::new(0));
+    h.start(
+        counting_registry(count.clone(), WorkerOptions::default()),
+        GRACE,
+    );
+    let mut env = h.publish(1, "ignored").await;
+    wait_until("first ran", || async { count.load(Ordering::SeqCst) == 1 }).await;
+    env.job_id = uuid::Uuid::new_v4();
+    env.schema_version = 9;
+    env.idempotency_key = "future".into();
+    h.publish_envelope(&env).await;
+    wait_until("dead lettered", || async {
+        h.dead_letters().await.len() == 1
+    })
+    .await;
+    assert!(h.dead_letters().await[0].contains("unsupported_schema"));
+    assert_eq!(count.load(Ordering::SeqCst), 1);
+    h.stop().await;
+}
+
+struct Gauge {
+    current: AtomicUsize,
+    max: AtomicUsize,
+    started: AtomicUsize,
+}
+
+fn gated_registry(gauge: Arc<Gauge>, gate: Arc<Semaphore>, options: WorkerOptions) -> Registry {
+    let mut registry = Registry::new();
+    register::<Echo, _, _>(&mut registry, options, move |_ctx, _job| {
+        let (gauge, gate) = (gauge.clone(), gate.clone());
+        async move {
+            let now = gauge.current.fetch_add(1, Ordering::SeqCst) + 1;
+            gauge.max.fetch_max(now, Ordering::SeqCst);
+            gauge.started.fetch_add(1, Ordering::SeqCst);
+            let _permit = gate.acquire().await.unwrap();
+            gauge.current.fetch_sub(1, Ordering::SeqCst);
+            Ok(())
+        }
+    });
+    registry
+}
+
+fn gauge() -> Arc<Gauge> {
+    Arc::new(Gauge {
+        current: AtomicUsize::new(0),
+        max: AtomicUsize::new(0),
+        started: AtomicUsize::new(0),
+    })
+}
+
+#[tokio::test]
+async fn global_concurrency_is_never_exceeded() {
+    let mut h = Harness::new(|cfg| cfg.global_concurrency = 2).await;
+    let (g, gate) = (gauge(), Arc::new(Semaphore::new(0)));
+    h.start(
+        gated_registry(
+            g.clone(),
+            gate.clone(),
+            WorkerOptions {
+                concurrency: 10,
+                ..WorkerOptions::default()
+            },
+        ),
+        GRACE,
+    );
+    for i in 0..10 {
+        h.publish(i, &format!("k{i}")).await;
+    }
+    wait_until("two running", || async {
+        g.started.load(Ordering::SeqCst) == 2
+    })
+    .await;
+    gate.add_permits(100);
+    wait_until("all done", || async {
+        g.started.load(Ordering::SeqCst) == 10 && h.depth().await == 0
+    })
+    .await;
+    assert_eq!(g.max.load(Ordering::SeqCst), 2);
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn per_type_concurrency_is_never_exceeded() {
+    let mut h = Harness::new(|cfg| cfg.global_concurrency = 8).await;
+    let (g, gate) = (gauge(), Arc::new(Semaphore::new(0)));
+    h.start(
+        gated_registry(
+            g.clone(),
+            gate.clone(),
+            WorkerOptions {
+                concurrency: 1,
+                ..WorkerOptions::default()
+            },
+        ),
+        GRACE,
+    );
+    for i in 0..5 {
+        h.publish(i, &format!("k{i}")).await;
+    }
+    wait_until("one running", || async {
+        g.started.load(Ordering::SeqCst) == 1
+    })
+    .await;
+    gate.add_permits(100);
+    wait_until("all done", || async {
+        g.started.load(Ordering::SeqCst) == 5 && h.depth().await == 0
+    })
+    .await;
+    assert_eq!(g.max.load(Ordering::SeqCst), 1);
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn unacked_message_from_dead_consumer_is_reclaimed_and_runs() {
+    let mut h = Harness::new(|_| {}).await;
+    let count = Arc::new(AtomicUsize::new(0));
+    h.publish(1, "orphan").await;
+    let taken = Streams::read(
+        &h.t.pool,
+        &h.t.keys,
+        Queue::Maintenance,
+        "dead-consumer",
+        10,
+    )
+    .await
+    .unwrap();
+    assert_eq!(taken.len(), 1);
+    h.start(
+        counting_registry(count.clone(), WorkerOptions::default()),
+        GRACE,
+    );
+    wait_until("orphan processed", || async {
+        executions::has_succeeded(&h.db, "orphan").await.unwrap()
+    })
+    .await;
+    wait_until("acked", || async { h.depth().await == 0 }).await;
+    assert_eq!(count.load(Ordering::SeqCst), 1);
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn crash_looping_message_is_dead_lettered_by_redelivery_limit() {
+    let mut h = Harness::new(|_| {}).await;
+    let count = Arc::new(AtomicUsize::new(0));
+    h.publish(1, "crashy").await;
+    Streams::read(&h.t.pool, &h.t.keys, Queue::Maintenance, "x", 10)
+        .await
+        .unwrap();
+    for _ in 0..8 {
+        Streams::reclaim(
+            &h.t.pool,
+            &h.t.keys,
+            Queue::Maintenance,
+            "x",
+            Duration::ZERO,
+            10,
+        )
+        .await
+        .unwrap();
+    }
+    h.start(
+        counting_registry(count.clone(), WorkerOptions::default()),
+        GRACE,
+    );
+    wait_until("dead lettered", || async {
+        h.dead_letters().await.len() == 1
+    })
+    .await;
+    assert!(h.dead_letters().await[0].contains("redelivery_limit"));
+    assert_eq!(count.load(Ordering::SeqCst), 0);
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn shutdown_stops_reading_and_leaves_inflight_unacked_when_grace_expires() {
+    let mut h = Harness::new(|_| {}).await;
+    let (g, gate) = (gauge(), Arc::new(Semaphore::new(0)));
+    h.start(
+        gated_registry(g.clone(), gate, WorkerOptions::default()),
+        Duration::from_millis(100),
+    );
+    h.publish(1, "stuck").await;
+    wait_until("handler started", || async {
+        g.started.load(Ordering::SeqCst) == 1
+    })
+    .await;
+    h.shutdown.cancel();
+    let handle = h.handle.take().unwrap();
+    tokio::time::timeout(Duration::from_secs(5), handle)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert_eq!(h.depth().await, 1);
+    assert!(!executions::has_succeeded(&h.db, "stuck").await.unwrap());
+    h.t.cleanup().await;
+}
+
+#[test]
+fn duplicate_registration_is_an_error() {
+    let mut registry = Registry::new();
+    for _ in 0..2 {
+        register::<Echo, _, _>(
+            &mut registry,
+            WorkerOptions::default(),
+            |_ctx, _job| async { Ok(()) },
+        );
+    }
+    assert!(registry.finish().is_err());
+    let _ = UnixMillis(0);
+}

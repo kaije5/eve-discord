@@ -1,0 +1,155 @@
+#![allow(dead_code, clippy::unwrap_used, clippy::expect_used)]
+use std::future::Future;
+use std::sync::Arc;
+use std::time::Duration;
+
+use kernel::{Job, JobEnvelope, ManualClock, Queue, UnixMillis};
+use platform_jobs::{FixedJitter, JobMetrics, Registry, Streams, Supervisor};
+use platform_storage::{Database, StorageConfig};
+use serde::{Deserialize, Serialize};
+use tempfile::TempDir;
+use tokio::task::JoinHandle;
+use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
+
+use super::{test_redis, TestRedis};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Echo {
+    pub n: u32,
+}
+
+impl Job for Echo {
+    const JOB_TYPE: &'static str = "Echo";
+    const SCHEMA_VERSION: u16 = 1;
+    const QUEUE: Queue = Queue::Maintenance;
+}
+
+pub const START: i64 = 1_000_000;
+
+pub struct Harness {
+    pub db: Database,
+    pub t: TestRedis,
+    pub clock: Arc<ManualClock>,
+    pub shutdown: CancellationToken,
+    pub metrics: Arc<JobMetrics>,
+    pub handle: Option<JoinHandle<Result<(), platform_jobs::JobsError>>>,
+    _dir: TempDir,
+}
+
+pub async fn wait_until<F, Fut>(what: &str, mut check: F)
+where
+    F: FnMut() -> Fut,
+    Fut: Future<Output = bool>,
+{
+    for _ in 0..500 {
+        if check().await {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("timed out waiting for: {what}");
+}
+
+impl Harness {
+    /// Database and Redis only; call `start` to run the supervisor.
+    pub async fn new(tweak: impl FnOnce(&mut platform_jobs::JobsConfig)) -> Harness {
+        let dir = TempDir::new().unwrap();
+        let db = Database::connect(&StorageConfig {
+            path: dir.path().join("t.db"),
+            max_connections: 4,
+            busy_timeout: Duration::from_secs(5),
+        })
+        .await
+        .unwrap();
+        db.migrate().await.unwrap();
+        let mut t = test_redis().await;
+        t.cfg.reclaim_idle = Duration::from_millis(300);
+        tweak(&mut t.cfg);
+        Streams::ensure_groups(&t.pool, &t.keys).await.unwrap();
+        Harness {
+            db,
+            t,
+            clock: Arc::new(ManualClock::new(UnixMillis(START))),
+            shutdown: CancellationToken::new(),
+            metrics: Arc::new(JobMetrics::default()),
+            handle: None,
+            _dir: dir,
+        }
+    }
+
+    pub fn start(&mut self, registry: Registry, grace: Duration) {
+        let ready = registry.finish().unwrap();
+        let sup = Supervisor::new(
+            self.db.clone(),
+            self.t.pool.clone(),
+            self.t.keys.clone(),
+            self.t.cfg.clone(),
+            ready,
+            self.clock.clone(),
+            Arc::new(FixedJitter(1.0)),
+        );
+        self.metrics = sup.metrics();
+        let token = self.shutdown.clone();
+        self.handle = Some(tokio::spawn(async move { sup.run(token, grace).await }));
+    }
+
+    pub async fn publish(&self, n: u32, key: &str) -> JobEnvelope {
+        let env = JobEnvelope::new(
+            &Echo { n },
+            key,
+            Uuid::new_v4(),
+            UnixMillis(START),
+            UnixMillis(START),
+        )
+        .unwrap();
+        self.publish_envelope(&env).await;
+        env
+    }
+
+    pub async fn publish_envelope(&self, env: &JobEnvelope) {
+        let queue = Queue::Maintenance;
+        Streams::publish(
+            &self.t.pool,
+            &self.t.keys,
+            queue,
+            env,
+            self.t.cfg.stream_max_len,
+        )
+        .await
+        .unwrap();
+    }
+
+    pub async fn depth(&self) -> u64 {
+        Streams::depth(&self.t.pool, &self.t.keys, Queue::Maintenance)
+            .await
+            .unwrap()
+    }
+
+    pub async fn dead_letters(&self) -> Vec<String> {
+        let mut conn = self.t.pool.connection();
+        let v: redis::Value = redis::cmd("XRANGE")
+            .arg(self.t.keys.dead_letter())
+            .arg("-")
+            .arg("+")
+            .query_async(&mut conn)
+            .await
+            .unwrap();
+        match v {
+            redis::Value::Array(entries) => entries.iter().map(|e| format!("{e:?}")).collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    pub async fn stop(mut self) {
+        self.shutdown.cancel();
+        if let Some(handle) = self.handle.take() {
+            tokio::time::timeout(Duration::from_secs(10), handle)
+                .await
+                .unwrap()
+                .unwrap()
+                .unwrap();
+        }
+        self.t.cleanup().await;
+    }
+}
