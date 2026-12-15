@@ -53,6 +53,16 @@ pub fn jobs_config(config: &AppConfig) -> JobsConfig {
     }
 }
 
+/// Runs `service`, then cancels `token` however the service ended, so its siblings stop.
+async fn cancel_when_done<T>(
+    token: &CancellationToken,
+    service: impl std::future::Future<Output = T>,
+) -> T {
+    let result = service.await;
+    token.cancel();
+    result
+}
+
 /// Handle to the running services.
 pub struct Running {
     http_addr: SocketAddr,
@@ -141,9 +151,10 @@ pub async fn start(config: &AppConfig, shutdown: CancellationToken) -> Result<Ru
         let dispatcher_task = tokio::spawn(dispatcher.run(tail.clone()));
         let scheduler_task = tokio::spawn(scheduler.run(tail.clone()));
 
+        // Either front service ending, for any reason, stops the other one too.
         let (http_result, supervisor_result) = tokio::join!(
-            http::serve(listener, shutdown.clone(), grace),
-            supervisor.run(shutdown.clone(), grace),
+            cancel_when_done(&shutdown, http::serve(listener, shutdown.clone(), grace)),
+            cancel_when_done(&shutdown, supervisor.run(shutdown.clone(), grace)),
         );
         tail.cancel();
         let dispatcher_result = dispatcher_task.await;
@@ -161,4 +172,21 @@ pub async fn start(config: &AppConfig, shutdown: CancellationToken) -> Result<Ru
         http_addr,
         coordinator,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_service_that_ends_cancels_its_siblings() {
+        let token = CancellationToken::new();
+        let result: Result<(), &str> =
+            cancel_when_done(&token, async { Err("service failed") }).await;
+        assert_eq!(result, Err("service failed"));
+        assert!(
+            token.is_cancelled(),
+            "sibling services must be told to stop"
+        );
+    }
 }

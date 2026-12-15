@@ -40,7 +40,7 @@ Rules:
 | `EVE_COMPANION__REDIS__KEY_NAMESPACE` | string | eve | no | Prefix for all keys and streams. |
 | `EVE_COMPANION__REDIS__STREAM_MAX_LEN` | integer | 10000 | no | Approximate maximum entries per job stream. |
 | `EVE_COMPANION__REDIS__RETRY_MAX_ATTEMPTS` | integer | 5 | no | Attempts for Redis operations. |
-| `EVE_COMPANION__REDIS__LEASE_TTL_SECS` | seconds | 60 | no | Lease lifetime without renewal. |
+| `EVE_COMPANION__REDIS__LEASE_TTL_SECS` | seconds | 60 | no | Lease lifetime without renewal. Must not exceed `WORKERS__RECLAIM_IDLE_SECS`. |
 | `EVE_COMPANION__WORKERS__GLOBAL_CONCURRENCY` | integer | 16 | no | Maximum concurrently executing jobs. |
 | `EVE_COMPANION__WORKERS__EXECUTION_TIMEOUT_SECS` | seconds | 60 | no | Default job timeout. |
 | `EVE_COMPANION__WORKERS__MAX_ATTEMPTS` | integer | 5 | no | Attempts before dead-lettering. |
@@ -50,7 +50,7 @@ Rules:
 | `EVE_COMPANION__WORKERS__RECLAIM_IDLE_SECS` | seconds | 120 | no | A pending message idle this long is reclaimed. Must be greater than `EXECUTION_TIMEOUT_SECS`. |
 | `EVE_COMPANION__WORKERS__OUTBOX_BATCH_SIZE` | integer | 100 | no | Outbox rows published per dispatcher pass. |
 | `EVE_COMPANION__WORKERS__OUTBOX_POLL_INTERVAL_MS` | milliseconds | 500 | no | How often the dispatcher looks for pending outbox rows. |
-| `EVE_COMPANION__WORKERS__BACKPRESSURE_LIMIT` | integer | 5000 | no | Outstanding entries per stream at which the scheduler and dispatcher hold back new work. |
+| `EVE_COMPANION__WORKERS__BACKPRESSURE_LIMIT` | integer | 5000 | no | Outstanding entries per stream at which the scheduler and dispatcher hold back new work. Must not exceed `REDIS__STREAM_MAX_LEN`. |
 | `EVE_COMPANION__MARKET__DEFAULT_REGION_ID` | integer | 10000002 | no | Region used when a command omits one (The Forge). |
 | `EVE_COMPANION__MARKET__SUPPORTED_PERIODS_DAYS` | comma list | 7,14,30,90 | no | Historical windows users may choose, 1 to 365 days each. |
 | `EVE_COMPANION__MARKET__FRESHNESS_LIMIT_SECS` | seconds | 900 | no | Older observations are stale and never trigger alerts. |

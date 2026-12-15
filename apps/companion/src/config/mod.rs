@@ -127,6 +127,21 @@ impl AppConfig {
         let workers = WorkersSection::load(&env)?;
         let market = MarketSection::load(&env)?;
         let security = SecuritySection::load(&env)?;
+        if redis.lease_ttl > workers.reclaim_idle {
+            // A lease that outlives the reclaim delay would turn every reclaim after a crash into
+            // a bounce that still counts toward the redelivery limit.
+            return Err(ConfigError::invalid(
+                Env::key("REDIS", "LEASE_TTL_SECS"),
+                "must not exceed WORKERS RECLAIM_IDLE_SECS",
+            ));
+        }
+        if workers.backpressure_limit > redis.stream_max_len {
+            // The stream is trimmed at its maximum length; a larger limit would never trigger.
+            return Err(ConfigError::invalid(
+                Env::key("WORKERS", "BACKPRESSURE_LIMIT"),
+                "must not exceed REDIS STREAM_MAX_LEN",
+            ));
+        }
         Ok(Self {
             app,
             discord,

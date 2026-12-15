@@ -19,7 +19,7 @@ Every key starts with `{key_namespace}:` (`REDIS__KEY_NAMESPACE`) so environment
 - Publishing uses `XADD ... MAXLEN ~`. Entries carry one field, `data`, holding the JSON job envelope.
 - Consumers use `XREADGROUP` without `BLOCK` (a blocking read would stall the shared connection) and idle-poll.
 - Acknowledging runs `XACK` and `XDEL`, so a stream's length is its outstanding work. Backpressure reads it.
-- Abandoned messages are taken over with `XAUTOCLAIM` after `WORKERS__RECLAIM_IDLE_SECS`. The delivery count comes from `XPENDING`, not from the payload.
+- Abandoned messages are taken over with `XAUTOCLAIM` after `WORKERS__RECLAIM_IDLE_SECS`. The delivery count comes from `XPENDING` (one pipelined call per batch), not from the payload. The scan resumes from the cursor of the previous pass. One consumer name, `worker`, is used for every run, so restarts add no consumers. Entries this process already holds (running or waiting for a slot) are skipped when a reclaim pass returns them.
 - Pub/Sub is never used for jobs.
 
 ## Failure behavior
