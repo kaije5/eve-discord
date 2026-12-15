@@ -229,11 +229,21 @@ async fn reconcile_skips_rows_whose_job_already_succeeded() {
 #[tokio::test]
 async fn reconcile_does_not_set_epoch_when_reset_fails() {
     let h = Harness::new(|_| {}).await;
-    sqlx::query("DROP TABLE outbox").execute(h.db.pool()).await.unwrap();
+    sqlx::query("DROP TABLE outbox")
+        .execute(h.db.pool())
+        .await
+        .unwrap();
     let d = dispatcher(&h);
     assert!(d.reconcile_after_redis_loss().await.is_err());
     let mut conn = h.t.pool.connection();
-    let exists: i64 = redis::cmd("EXISTS").arg(h.t.keys.epoch()).query_async(&mut conn).await.unwrap();
-    assert_eq!(exists, 0, "the marker must only be set after the reset succeeded");
+    let exists: i64 = redis::cmd("EXISTS")
+        .arg(h.t.keys.epoch())
+        .query_async(&mut conn)
+        .await
+        .unwrap();
+    assert_eq!(
+        exists, 0,
+        "the marker must only be set after the reset succeeded"
+    );
     h.t.cleanup().await;
 }

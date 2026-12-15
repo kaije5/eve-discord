@@ -24,7 +24,8 @@ Phase 1, clean clone of the branch, 2026-12-15 (rustc 1.99.1):
 
 Phase 2, 2026-12-15 (rustc 1.99.1, Redis 7.4 in a local podman container, `REDIS_URL` set):
 - `cargo fmt --all -- --check`: pass. `cargo clippy --workspace --all-targets --all-features -- -D warnings`: pass.
-- `cargo test --workspace --all-features`: 148 passed, 0 failed. By area: kernel 16; observability 5; platform-storage 23 (migrate 4, pool 2, outbox 8, executions 5, schedule 4); platform-jobs 66 (streams 9, retry 6, delayed 4, lease 6, supervisor 16, dispatcher 8, scheduler 9, acceptance 8); companion 38 (config 25, config_env 1, http 8, runtime 4). The acceptance and supervisor suites were run repeatedly and stayed green.
+- `cargo test --workspace --all-features`: 154 passed, 0 failed. By area: kernel 16; observability 5; platform-storage 25 (migrate 4, pool 3, outbox 8, executions 6, schedule 4); platform-jobs 70 (streams 9, retry 6, delayed 4, lease 6, supervisor 18, dispatcher 9, scheduler 9, acceptance 9); companion 38 (config 25, config_env 1, http 8, runtime 4). The acceptance and supervisor suites were run repeatedly and stayed green.
+- Whole-branch review fixes (each written failing first): a redelivery can no longer overwrite a `succeeded` execution row; storage transactions use `BEGIN IMMEDIATE`; the Redis epoch marker is set only after the outbox reset; Redis data loss while running recreates the stream groups and republishes unfinished rows without a restart; a job type at its concurrency limit no longer holds a global slot, so other types keep running; lease renewal runs beside the handler instead of inside its poll loop.
 - `cargo build --workspace --release --locked`: pass. `bash scripts/check-docs.sh`: pass.
 - `cargo tree -d --workspace`: duplicates are `syn` 2 and 3, `hashbrown` 0.16 and 0.17, and two `futures-*` crates. No duplicate TLS or HTTP stack (`reqwest` and `serenity` are not yet in the workspace).
 
@@ -34,6 +35,9 @@ Phase 2, 2026-12-15 (rustc 1.99.1, Redis 7.4 in a local podman container, `REDIS
 - Redis AOF persistence and a real Redis restart were not exercised. Connection loss was simulated by killing the client connection and by making `XADD` fail with `WRONGTYPE`.
 - `testcontainers` against podman is still untried; tests use `REDIS_URL`.
 - The dispatcher and scheduler assume a single running instance; there is no leader election.
+- The lease-renewal fix (renewal no longer stalls the handler) has no failing-first test: reproducing it needs a stalled Redis, and pausing the shared test server would disturb parallel tests.
+- Deliveries held back by a saturated job type wait in memory and stay pending; after `reclaim_idle` they can be delivered a second time. The lease keeps that safe.
+- Known limits from the final review, not fixed: no unique index on `outbox(queue, idempotency_key)`; one undecodable outbox or schedule row fails its whole batch; `XAUTOCLAIM` always starts at `0-0`; the dead-letter `XADD` and the ack are two steps; a Redis outage fails the scheduler tick.
 
 ### Phase 1 not verified
 - `.github/workflows/ci.yml` was only parsed as YAML. It has not run on GitHub; `actionlint` is not installed here. `rustup toolchain install` without arguments, the `redis:7.4` service and `taiki-e/install-action` for `cargo-audit` are untested.

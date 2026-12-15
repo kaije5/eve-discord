@@ -4,14 +4,14 @@
 //! Delivery is at-least-once. A job whose idempotency key already succeeded is never rerun,
 //! and a lease keyed by the idempotency key stops two workers running the same job at once.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
 
 use kernel::{Clock, ErrorCategory, JobContext, JobEnvelope, JobError};
 use platform_storage::executions::{self, ExecutionOutcome};
 use platform_storage::{Database, StorageError};
-use tokio::sync::Semaphore;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -24,6 +24,9 @@ use crate::{
 
 const IDLE_POLL: Duration = Duration::from_millis(50);
 const READ_BATCH: usize = 16;
+/// Deliveries held back because their job type is at its concurrency limit. Reading pauses
+/// above this, so a saturated type cannot make the consumer hoard messages.
+const MAX_DEFERRED: usize = 64;
 const PROMOTE_BATCH: u32 = 100;
 
 struct Inner {
@@ -105,6 +108,7 @@ impl Supervisor {
         let mut last_reclaim: Option<tokio::time::Instant> = None;
         let mut tasks: JoinSet<()> = JoinSet::new();
         let mut in_outage = false;
+        let mut deferred: VecDeque<Delivery> = VecDeque::new();
 
         while !shutdown.is_cancelled() {
             while tasks.try_join_next().is_some() {}
@@ -112,7 +116,10 @@ impl Supervisor {
             if reclaim_due {
                 last_reclaim = Some(tokio::time::Instant::now());
             }
-            match inner.tick(&consumer, reclaim_due, &mut tasks).await {
+            match inner
+                .tick(&consumer, reclaim_due, &mut tasks, &mut deferred)
+                .await
+            {
                 Ok(spawned) => {
                     if in_outage {
                         tracing::info!("redis available again; job consumers resumed");
@@ -120,6 +127,13 @@ impl Supervisor {
                     }
                     if spawned > 0 {
                         continue;
+                    }
+                }
+                Err(JobsError::NoGroup) => {
+                    // Redis lost its data while running: recreate the groups and carry on.
+                    tracing::warn!("redis lost its stream groups; recreating them");
+                    if let Err(error) = Streams::ensure_groups(&inner.redis, &inner.keys).await {
+                        tracing::warn!(%error, "could not recreate stream groups; will keep retrying");
                     }
                 }
                 Err(error) => {
@@ -154,6 +168,7 @@ impl Inner {
         consumer: &str,
         reclaim: bool,
         tasks: &mut JoinSet<()>,
+        deferred: &mut VecDeque<Delivery>,
     ) -> Result<usize, JobsError> {
         let now = self.clock.now();
         DelayedSet::promote_due(
@@ -165,8 +180,20 @@ impl Inner {
         )
         .await?;
 
-        let mut budget = self.global.available_permits();
         let mut spawned = 0;
+        // Deliveries that waited for a per-type slot go first. They hold no global permit while
+        // they wait, so other job types keep running.
+        for delivery in std::mem::take(deferred) {
+            match self.try_spawn(delivery, tasks) {
+                Ok(()) => spawned += 1,
+                Err(back) => deferred.push_back(back),
+            }
+        }
+        let mut budget = if deferred.len() >= MAX_DEFERRED {
+            0
+        } else {
+            self.global.available_permits()
+        };
         for &queue in &self.registry.queues {
             if budget == 0 {
                 break;
@@ -191,22 +218,46 @@ impl Inner {
                     .extend(Streams::read(&self.redis, &self.keys, queue, consumer, room).await?);
             }
             for delivery in deliveries {
-                // The budget came from available permits and only this loop takes them.
-                let Ok(permit) = Arc::clone(&self.global).try_acquire_owned() else {
-                    break; // Left pending; reclaimed later.
-                };
-                budget = budget.saturating_sub(1);
-                spawned += 1;
-                let inner = Arc::clone(self);
-                tasks.spawn(async move {
-                    let _permit = permit;
-                    if let Err(error) = inner.process(&delivery).await {
-                        tracing::warn!(%error, entry = %delivery.entry_id, "job processing failed; message stays pending");
+                match self.try_spawn(delivery, tasks) {
+                    Ok(()) => {
+                        budget = budget.saturating_sub(1);
+                        spawned += 1;
                     }
-                });
+                    Err(back) => deferred.push_back(back),
+                }
             }
         }
         Ok(spawned)
+    }
+
+    /// Starts a task for `delivery` when a per-type slot and a global slot are both free.
+    /// Otherwise hands the delivery back; it stays pending and is retried on the next pass.
+    fn try_spawn(
+        self: &Arc<Self>,
+        delivery: Delivery,
+        tasks: &mut JoinSet<()>,
+    ) -> Result<(), Delivery> {
+        let type_permit = match serde_json::from_str::<JobEnvelope>(&delivery.raw)
+            .ok()
+            .and_then(|env| self.per_type.get(env.job_type.as_str()).cloned())
+        {
+            Some(sem) => match sem.try_acquire_owned() {
+                Ok(permit) => Some(permit),
+                Err(_) => return Err(delivery),
+            },
+            None => None,
+        };
+        let Ok(global) = Arc::clone(&self.global).try_acquire_owned() else {
+            return Err(delivery);
+        };
+        let inner = Arc::clone(self);
+        tasks.spawn(async move {
+            let _global = global;
+            if let Err(error) = inner.process(&delivery, type_permit).await {
+                tracing::warn!(%error, entry = %delivery.entry_id, "job processing failed; message stays pending");
+            }
+        });
+        Ok(())
     }
 
     async fn dead_letter(
@@ -250,7 +301,11 @@ impl Inner {
         Ok(())
     }
 
-    async fn process(&self, delivery: &Delivery) -> Result<(), JobsError> {
+    async fn process(
+        &self,
+        delivery: &Delivery,
+        type_permit: Option<OwnedSemaphorePermit>,
+    ) -> Result<(), JobsError> {
         let Ok(envelope) = serde_json::from_str::<JobEnvelope>(&delivery.raw) else {
             return self
                 .dead_letter(
@@ -281,6 +336,10 @@ impl Inner {
                 )
                 .await;
         }
+        // An already-succeeded key is a duplicate however often it was redelivered.
+        if executions::has_succeeded(&self.db, &envelope.idempotency_key).await? {
+            return self.skip_duplicate(delivery, &envelope).await;
+        }
         let max_attempts = registration
             .options
             .max_attempts
@@ -295,20 +354,8 @@ impl Inner {
                 )
                 .await;
         }
-        if executions::has_succeeded(&self.db, &envelope.idempotency_key).await? {
-            return self.skip_duplicate(delivery, &envelope).await;
-        }
 
-        // Per-type permit first, then the lease, so a waiting job does not hold the lease.
-        let type_permit = match self.per_type.get(envelope.job_type.as_str()) {
-            Some(sem) => Some(
-                Arc::clone(sem)
-                    .acquire_owned()
-                    .await
-                    .map_err(|_| JobsError::Config("job type semaphore closed".into()))?,
-            ),
-            None => None,
-        };
+        // The per-type permit came with the task, so a waiting job never holds the lease.
         let lease_name = format!("job:{}", envelope.idempotency_key);
         let Some(lease) =
             Leases::acquire(&self.redis, &self.keys, &lease_name, self.cfg.lease_ttl).await?
@@ -375,6 +422,23 @@ impl Inner {
         Streams::ack(&self.redis, &self.keys, delivery.queue, &delivery.entry_id).await
     }
 
+    /// Renews the lease every `every` until dropped.
+    async fn renew_loop(&self, lease: &crate::Lease, every: Duration) -> std::convert::Infallible {
+        let mut ticker = tokio::time::interval(every);
+        ticker.tick().await; // The first tick is immediate.
+        loop {
+            ticker.tick().await;
+            match lease
+                .renew(&self.redis, &self.keys, self.cfg.lease_ttl)
+                .await
+            {
+                Ok(true) => {}
+                Ok(false) => tracing::warn!("job lease lost while the handler was running"),
+                Err(error) => tracing::warn!(%error, "could not renew job lease"),
+            }
+        }
+    }
+
     /// Runs the handler under the timeout, renewing the lease while it runs.
     async fn run_with_heartbeat(
         &self,
@@ -383,21 +447,13 @@ impl Inner {
         handler: impl std::future::Future<Output = Result<(), JobError>>,
     ) -> Result<(), JobError> {
         let heartbeat = (self.cfg.lease_ttl / 3).max(Duration::from_millis(10));
+        // The renewal loop is its own future inside `select!`: a slow Redis call delays the
+        // next renewal, never the handler.
+        let renew = self.renew_loop(lease, heartbeat);
         let guarded = async {
-            tokio::pin!(handler);
-            let mut ticker = tokio::time::interval(heartbeat);
-            ticker.tick().await; // The first tick is immediate.
-            loop {
-                tokio::select! {
-                    result = &mut handler => return result,
-                    _ = ticker.tick() => {
-                        match lease.renew(&self.redis, &self.keys, self.cfg.lease_ttl).await {
-                            Ok(true) => {}
-                            Ok(false) => tracing::warn!("job lease lost while the handler was running"),
-                            Err(error) => tracing::warn!(%error, "could not renew job lease"),
-                        }
-                    }
-                }
+            tokio::select! {
+                result = handler => result,
+                never = renew => match never {},
             }
         };
         match tokio::time::timeout(timeout, guarded).await {

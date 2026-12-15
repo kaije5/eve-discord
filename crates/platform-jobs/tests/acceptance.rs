@@ -433,3 +433,46 @@ async fn workers_terminate_after_each_job() {
     assert!(m.max_in_flight <= 4);
     h.stop().await;
 }
+
+#[tokio::test]
+async fn redis_data_loss_while_running_recovers_without_a_restart() {
+    let mut h = Harness::new(|_| {}).await;
+    effects_table(&h.db).await;
+    let d = dispatcher(&h);
+    d.reconcile_after_redis_loss().await.unwrap();
+    h.start(
+        effect_registry(h.db.clone(), WorkerOptions::default()),
+        GRACE,
+    );
+    let service = tokio::spawn(d.run(h.shutdown.clone()));
+    enqueue(&h, &echo("before-loss")).await;
+    wait_until("first job ran", || async {
+        effects(&h.db, "before-loss").await == 1
+    })
+    .await;
+
+    // Redis loses everything while the services run. Nobody calls ensure_groups or reconcile.
+    let mut conn = h.t.pool.connection();
+    let pattern = format!("{}:*", h.t.cfg.key_namespace);
+    let doomed: Vec<String> = redis::cmd("KEYS")
+        .arg(pattern)
+        .query_async(&mut conn)
+        .await
+        .unwrap();
+    let _: i64 = redis::cmd("DEL")
+        .arg(doomed)
+        .query_async(&mut conn)
+        .await
+        .unwrap();
+
+    enqueue(&h, &echo("after-loss")).await;
+    wait_until("job after the loss ran", || async {
+        effects(&h.db, "after-loss").await == 1
+    })
+    .await;
+    assert_eq!(effects(&h.db, "before-loss").await, 1);
+    let shutdown = h.shutdown.clone();
+    shutdown.cancel();
+    service.await.unwrap().unwrap();
+    h.stop().await;
+}

@@ -7,7 +7,7 @@ Status: implemented in Phase 2 (`crates/platform-jobs`). Module job handlers arr
 ## Services and workers
 Long-running services: the **supervisor** (reads queues, reclaims abandoned messages, promotes due retries), the **dispatcher** (publishes outbox rows to Redis) and the **scheduler** (turns due schedules into outbox rows). Workers are short-lived: the supervisor spawns **one task per delivery**, never one per user or alert.
 
-A worker handles a delivery in this order: decode, find the handler, check the schema, check the redelivery limit, skip when the idempotency key already succeeded, take the per-type permit, take the lease `job:{idempotency_key}`, run the handler under its timeout (renewing the lease), record the result, acknowledge, release the lease. See [ADR 0011](../adr/0011-worker-concurrency.md).
+A worker handles a delivery in this order: decode, find the handler, check the schema, skip when the idempotency key already succeeded, check the redelivery limit, take the lease (the per-type permit is taken before the task starts, and a delivery whose type is full waits without holding a global slot) `job:{idempotency_key}`, run the handler under its timeout (renewing the lease), record the result, acknowledge, release the lease. See [ADR 0011](../adr/0011-worker-concurrency.md).
 
 ## Typed jobs
 A job is a `kernel::Job` (type name, schema version range, queue) carried in a `JobEnvelope` (job id, type, schema version, timestamps, attempt, correlation id, idempotency key, payload). Handlers are registered by modules through `kernel::register`. Newer envelope fields are ignored by older consumers; a `schema_version` outside the handler's range is dead-lettered.

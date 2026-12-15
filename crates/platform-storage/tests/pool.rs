@@ -40,14 +40,27 @@ const INSERT_SCHEDULE: &str = "INSERT INTO scheduled_jobs (schedule_key, queue, 
 async fn transactions_begin_immediate_so_read_then_write_survives_a_concurrent_writer() {
     let t = common::migrated().await;
     let mut tx = t.db.begin().await.unwrap();
-    let _: (i64,) = sqlx::query_as("SELECT count(*) FROM outbox").fetch_one(&mut *tx).await.unwrap();
+    let _: (i64,) = sqlx::query_as("SELECT count(*) FROM outbox")
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
     let other_db = t.db.clone();
     let other = tokio::spawn(async move {
-        sqlx::query(INSERT_SCHEDULE).bind("other").execute(other_db.pool()).await.map(|_| ())
+        sqlx::query(INSERT_SCHEDULE)
+            .bind("other")
+            .execute(other_db.pool())
+            .await
+            .map(|_| ())
     });
     tokio::time::sleep(std::time::Duration::from_millis(150)).await;
-    let result = sqlx::query(INSERT_SCHEDULE).bind("mine").execute(&mut *tx).await;
-    assert!(result.is_ok(), "read-then-write in a transaction failed: {result:?}");
+    let result = sqlx::query(INSERT_SCHEDULE)
+        .bind("mine")
+        .execute(&mut *tx)
+        .await;
+    assert!(
+        result.is_ok(),
+        "read-then-write in a transaction failed: {result:?}"
+    );
     tx.commit().await.unwrap();
     other.await.unwrap().unwrap();
 }

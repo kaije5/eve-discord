@@ -13,7 +13,7 @@ Every key starts with `{key_namespace}:` (`REDIS__KEY_NAMESPACE`) so environment
 | `jobs:dead-letter` | stream | none; trimmed | Messages that cannot or must no longer run, with `queue`, `reason`, `raw` |
 | `jobs:delayed` | sorted set | none | Retries waiting for their due time (score is unix ms) |
 | `lock:{name}` | string | `REDIS__LEASE_TTL_SECS` | Ownership-aware lease; the value is the owner token |
-| `epoch` | string | none | Marks that Redis has been used; its absence at startup means Redis lost its data |
+| `epoch` | string | none | Marks that Redis has been used; its absence, at startup or while the dispatcher runs, means Redis lost its data. The dispatcher resets unfinished outbox rows first and sets the marker after; the supervisor recreates the consumer groups when it sees `NOGROUP` |
 
 ## Streams
 - Publishing uses `XADD ... MAXLEN ~`. Entries carry one field, `data`, holding the JSON job envelope.

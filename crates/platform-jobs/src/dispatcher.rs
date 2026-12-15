@@ -117,6 +117,15 @@ impl Dispatcher {
     pub async fn run(self, shutdown: CancellationToken) -> Result<(), JobsError> {
         let mut in_outage = false;
         loop {
+            // A missing epoch marker means Redis lost its data, now or while we ran.
+            match self.reconcile_after_redis_loss().await {
+                Ok(0) => {}
+                Ok(rows) => tracing::warn!(
+                    rows,
+                    "redis lost its data; republishing unfinished outbox rows"
+                ),
+                Err(error) => tracing::warn!(%error, "redis loss reconcile failed; will retry"),
+            }
             match self.tick().await {
                 Ok(report) => {
                     if in_outage {

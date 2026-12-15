@@ -7,6 +7,9 @@ use thiserror::Error;
 pub enum JobsError {
     #[error("redis error: {0}")]
     Redis(String),
+    /// The stream or its consumer group is gone: Redis lost its data while running.
+    #[error("redis consumer group missing")]
+    NoGroup,
     #[error("job codec error: {0}")]
     Codec(String),
     #[error(transparent)]
@@ -19,7 +22,7 @@ impl JobsError {
     #[must_use]
     pub fn category(&self) -> ErrorCategory {
         match self {
-            Self::Redis(_) => ErrorCategory::TransientInfra,
+            Self::Redis(_) | Self::NoGroup => ErrorCategory::TransientInfra,
             Self::Storage(e) => e.category(),
             Self::Codec(_) => ErrorCategory::UpstreamProtocol,
             Self::Config(_) => ErrorCategory::Configuration,
@@ -29,6 +32,9 @@ impl JobsError {
 
 impl From<redis::RedisError> for JobsError {
     fn from(error: redis::RedisError) -> Self {
+        if error.code() == Some("NOGROUP") {
+            return Self::NoGroup;
+        }
         // Only the error kind: the full text may echo connection details.
         Self::Redis(format!("{:?}", error.kind()))
     }

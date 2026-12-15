@@ -91,6 +91,31 @@ async fn duplicate_delivery_of_succeeded_key_is_skipped_without_running_handler(
 }
 
 #[tokio::test]
+async fn redelivering_the_same_envelope_never_erases_the_recorded_success() {
+    let mut h = Harness::new(|_| {}).await;
+    let count = Arc::new(AtomicUsize::new(0));
+    h.start(
+        counting_registry(count.clone(), WorkerOptions::default()),
+        GRACE,
+    );
+    let env = h.publish(1, "tri").await;
+    wait_until("first success", || async {
+        executions::has_succeeded(&h.db, "tri").await.unwrap()
+    })
+    .await;
+    for round in 1..=2u64 {
+        h.publish_envelope(&env).await;
+        wait_until("redelivery skipped", || async {
+            h.metrics.snapshot().skipped_duplicate == round && h.depth().await == 0
+        })
+        .await;
+        assert!(executions::has_succeeded(&h.db, "tri").await.unwrap());
+    }
+    assert_eq!(count.load(Ordering::SeqCst), 1, "handler must run once");
+    h.stop().await;
+}
+
+#[tokio::test]
 async fn concurrent_duplicates_run_handler_once() {
     let mut h = Harness::new(|_| {}).await;
     let count = Arc::new(AtomicUsize::new(0));
@@ -406,6 +431,66 @@ async fn per_type_concurrency_is_never_exceeded() {
     })
     .await;
     assert_eq!(g.max.load(Ordering::SeqCst), 1);
+    h.stop().await;
+}
+
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+struct Other;
+
+impl kernel::Job for Other {
+    const JOB_TYPE: &'static str = "Other";
+    const SCHEMA_VERSION: u16 = 1;
+    const QUEUE: Queue = Queue::Maintenance;
+}
+
+#[tokio::test]
+async fn a_saturated_job_type_does_not_starve_other_types() {
+    let mut h = Harness::new(|cfg| cfg.global_concurrency = 2).await;
+    let (g, gate) = (gauge(), Arc::new(Semaphore::new(0)));
+    let mut registry = gated_registry(
+        g.clone(),
+        gate.clone(),
+        WorkerOptions {
+            concurrency: 1,
+            ..WorkerOptions::default()
+        },
+    );
+    let other_ran = Arc::new(AtomicUsize::new(0));
+    let counter = other_ran.clone();
+    register::<Other, _, _>(&mut registry, WorkerOptions::default(), move |_c, _j| {
+        let counter = counter.clone();
+        async move {
+            counter.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+    });
+    h.start(registry, GRACE);
+    for i in 0..4 {
+        h.publish(i, &format!("echo{i}")).await;
+    }
+    wait_until("one echo running", || async {
+        g.started.load(Ordering::SeqCst) == 1
+    })
+    .await;
+    let env = kernel::JobEnvelope::new(
+        &Other,
+        "other",
+        uuid::Uuid::new_v4(),
+        UnixMillis(common::harness::START),
+        UnixMillis(common::harness::START),
+    )
+    .unwrap();
+    h.publish_envelope(&env).await;
+    // The gate is still shut: only a free global slot lets `Other` run.
+    wait_until("other type ran while echo is saturated", || async {
+        other_ran.load(Ordering::SeqCst) == 1
+    })
+    .await;
+    gate.add_permits(100);
+    wait_until("all echoes done", || async {
+        g.started.load(Ordering::SeqCst) == 4
+    })
+    .await;
     h.stop().await;
 }
 
