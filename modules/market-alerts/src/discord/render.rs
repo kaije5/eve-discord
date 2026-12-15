@@ -9,6 +9,57 @@ use crate::{format_isk, AlertId, AlertSummary};
 /// Maximum entries per page. Long entries may fill the description sooner.
 pub const PAGE_SIZE: usize = 8;
 
+/// Bound each catalog label separately. A Unicode scalar takes at most two UTF-16 units.
+fn label(name: &str) -> String {
+    let mut chars = name.chars();
+    let mut result: String = chars.by_ref().take(110).collect();
+    if chars.next().is_some() {
+        result.push('…');
+    }
+    result
+}
+
+/// Render the original crossing, even if the market has changed since evaluation.
+#[must_use]
+pub fn notification(
+    event: &crate::AlertEvent,
+    spec: &AlertSpec,
+    item: &str,
+    region: &str,
+    location: Option<&str>,
+) -> kernel::DirectMessage {
+    let scope = scope_text(spec.scope, &label(region), location.map(label).as_deref());
+    let observed = event.observed_at.as_i64().div_euclid(1000);
+    let mut lines = vec![
+        format!("Alert #{} · {scope}", event.alert.0),
+        format!(
+            "Observed {} price: **{}**",
+            side(spec.side),
+            format_isk(event.price)
+        ),
+        format!("Threshold: {}", threshold_text(&spec.threshold, spec.side)),
+    ];
+    if let Some(days) = spec.threshold.window_days() {
+        if let Some(average) = event.baseline {
+            lines.push(format!(
+                "{days}-day regional average: {}",
+                format_isk(average)
+            ));
+        }
+        if let Some(deviation) = event.deviation {
+            lines.push(format!("Deviation: {:+}%", deviation.normalize()));
+        }
+    }
+    lines.push(format!("Observed <t:{observed}:F> (<t:{observed}:R>)"));
+    if location_buy(spec.scope, spec.side) {
+        lines.push(LOCATION_BUY_NOTE.into());
+    }
+    kernel::DirectMessage {
+        title: format!("Market alert — {}", label(item)),
+        body: lines.join("\n"),
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Reply {
     pub title: String,
@@ -470,5 +521,100 @@ mod tests {
         s.alert.spec.side = PriceSide::Buy;
         let list = list_page(&[s], 1, NotificationPermission::Allowed, UnixMillis(0));
         assert!(list.lines[0].contains("Buy price counts only orders placed"));
+    }
+    fn crossing() -> crate::AlertEvent {
+        crate::AlertEvent {
+            alert: AlertId(42),
+            owner: DiscordUserId::new(1),
+            triggered: true,
+            price: Isk::from_hundredths(120_001),
+            baseline: None,
+            deviation: None,
+            observed_at: UnixMillis(1700000000999),
+            created_at: UnixMillis(1700000010000),
+            delivery: Delivery::Pending,
+        }
+    }
+
+    #[test]
+    fn notification_absolute_uses_observation_and_location_buy_warning() {
+        let rule = spec(
+            Threshold::Absolute {
+                amount: Isk::from_hundredths(130_000),
+                direction: Direction::Below,
+            },
+            PriceSide::Buy,
+            Scope::Location(60003760),
+        );
+        let dm = notification(
+            &crossing(),
+            &rule,
+            "Tritanium",
+            "The Forge",
+            Some("Jita IV"),
+        );
+        assert!(dm.title.contains("Tritanium"));
+        for part in [
+            "#42",
+            "Jita IV (The Forge)",
+            "buy price at or below 1,300.00 ISK",
+            "1,200.01 ISK",
+            "<t:1700000000:F>",
+            "<t:1700000000:R>",
+            LOCATION_BUY_NOTE,
+        ] {
+            assert!(dm.body.contains(part), "{part} missing in {}", dm.body);
+        }
+        assert!(!dm.body.contains("average"));
+    }
+
+    #[test]
+    fn notification_percentage_shows_signed_deviation_and_regional_baseline() {
+        let rule = spec(
+            Threshold::Percentage {
+                amount: Decimal::from(15),
+                direction: Direction::Above,
+                days: 7,
+            },
+            PriceSide::Sell,
+            Scope::NpcStations,
+        );
+        let mut event = crossing();
+        event.baseline = Some(Isk::from_hundredths(100_000));
+        event.deviation = Some(Decimal::new(20001, 3));
+        let dm = notification(&event, &rule, "Tritanium", "The Forge", None);
+        for part in [
+            "NPC stations in The Forge",
+            "sell price at least 15% above",
+            "7-day regional average",
+            "1,000.00 ISK",
+            "+20.001%",
+        ] {
+            assert!(dm.body.contains(part), "{part} missing in {}", dm.body);
+        }
+        assert!(!dm.body.contains(LOCATION_BUY_NOTE));
+    }
+    #[test]
+    fn notification_limits_long_unicode_catalog_names_without_losing_rule() {
+        let rule = spec(
+            Threshold::Percentage {
+                amount: Decimal::from(5),
+                direction: Direction::Below,
+                days: 7,
+            },
+            PriceSide::Buy,
+            Scope::Region,
+        );
+        let mut event = crossing();
+        event.price = Isk::from_hundredths(120_000);
+        event.baseline = Some(Isk::from_hundredths(150_000));
+        event.deviation = Some(Decimal::from(-20));
+        let long = "🚀".repeat(5000);
+        let dm = notification(&event, &rule, &long, &long, None);
+        assert!(dm.title.encode_utf16().count() <= 256);
+        assert!(dm.body.encode_utf16().count() <= 4096);
+        assert!(dm.body.contains("all orders in"));
+        assert!(dm.body.contains("-20%"));
+        assert!(dm.body.contains("5% below"));
     }
 }
