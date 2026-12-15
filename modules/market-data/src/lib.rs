@@ -9,11 +9,18 @@ pub mod catalog;
 pub mod domain;
 mod error;
 mod jobs;
+mod reader;
 mod sde_source;
 mod sqlite;
+mod subscriptions;
 #[cfg(test)]
 mod testkit;
 
 pub use error::MarketError;
-pub use jobs::{MarketDataModule, SyncStaticData};
+pub use jobs::{FetchMarketHistory, FetchMarketOrders, MarketDataModule, SyncStaticData};
+pub use reader::MarketReader;
 pub use sde_source::SdeCatalogSource;
+pub use sqlite::read::StoredSnapshot;
+pub use subscriptions::{
+    DemandPort, MarketSettings, ReconcileReport, SubscriptionId, SubscriptionService,
+};

@@ -41,3 +41,13 @@ Migration `0004`: the SDE catalog. Only published types are stored.
 | `market_data_regions` | `region_id`, `name`, `name_lower`. |
 | `market_data_stations` | NPC stations: `station_id`, composed `name`, `name_lower`, `region_id`. |
 The import replaces all four in one transaction. The SQL lives in the market-data module's `sqlite` adapter.
+
+Migration `0005`: collection state, all keyed by `market_data_subscriptions.id`.
+| Table | Purpose |
+|---|---|
+| `market_data_subscriptions` | One row per `region_id + type_id`; `demand` counts interested callers (never below 0). Collection runs while demand is above zero. |
+| `market_data_snapshots` | The latest complete order snapshot: `observed_at` (ESI `Last-Modified`), `fetched_at`, `etag`, `expires_at`, `order_count`. |
+| `market_data_snapshot_locations` | Best sell and best buy (integer hundredths) and volumes per `location_id` for that snapshot. Region and NPC-station prices are derived from these rows. |
+| `market_data_history` | Daily rows: `day` (days since epoch, UTC), `average`, `volume`, `order_count`. |
+| `market_data_history_state` | `etag`, `expires_at`, `fetched_at` of the last history fetch. |
+| `market_data_baselines` | Volume-weighted average per window (`window_days`), with `days_used` and `total_volume`. |

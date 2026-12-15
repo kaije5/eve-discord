@@ -3,7 +3,9 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use kernel::{register, Job, JobError, JobRegistrar, Module, Queue, WorkerOptions};
+use kernel::{
+    register, Job, JobError, JobRegistrar, MarketId, Module, Queue, RegionId, TypeId, WorkerOptions,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::catalog::CatalogImporter;
@@ -17,6 +19,56 @@ impl Job for SyncStaticData {
     const SCHEMA_VERSION: u16 = 1;
     const QUEUE: Queue = Queue::StaticData;
 }
+
+macro_rules! market_job {
+    ($(#[$m:meta])* $name:ident, $job_type:literal, $queue:expr) => {
+        $(#[$m])*
+        #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+        pub struct $name {
+            pub subscription_id: i64,
+            pub region_id: u32,
+            pub type_id: u32,
+        }
+
+        impl $name {
+            #[must_use]
+            pub fn new(subscription_id: i64, market: MarketId) -> Self {
+                Self {
+                    subscription_id,
+                    region_id: market.region.get(),
+                    type_id: market.type_id.get(),
+                }
+            }
+
+            #[must_use]
+            pub fn market(&self) -> MarketId {
+                MarketId {
+                    region: RegionId::new(self.region_id),
+                    type_id: TypeId::new(self.type_id),
+                }
+            }
+        }
+
+        impl Job for $name {
+            const JOB_TYPE: &'static str = $job_type;
+            const SCHEMA_VERSION: u16 = 1;
+            const QUEUE: Queue = $queue;
+        }
+    };
+}
+
+market_job!(
+    /// Fetches the order book of one market and stores a snapshot.
+    FetchMarketOrders,
+    "FetchMarketOrders",
+    Queue::MarketOrders
+);
+market_job!(
+    /// Fetches daily history of one market and recomputes its baselines.
+    FetchMarketHistory,
+    "FetchMarketHistory",
+    Queue::MarketHistory
+);
 
 /// The market data module: catalog, subscriptions and collection jobs.
 pub struct MarketDataModule {
