@@ -165,18 +165,33 @@ pub async fn mark_attempt_failed(
     Ok(())
 }
 
-/// Puts rows published at or after `since` back to `pending` unless their job already succeeded.
-/// Used after Redis data loss; consumers tolerate the resulting duplicates.
-pub async fn reset_unfinished_published(
-    db: &Database,
-    since: UnixMillis,
-) -> Result<u64, StorageError> {
+/// Puts published rows back to `pending` when their job has not reached a final state, at most
+/// `batch` per call, whatever their age. Call it until it returns 0. Used after Redis data loss;
+/// consumers tolerate the resulting duplicates.
+///
+/// A job is final when an execution row for its idempotency key is `succeeded`, `dead_lettered`
+/// or `failed` for a reason other than `Abandoned` (a worker that died). Everything else (never
+/// started, running, waiting for a retry, abandoned) is unfinished. A job waiting for a retry
+/// resumes at the next attempt number and its stored due time, so attempt limits and backoff
+/// survive the loss. Rows reset by an interrupted run are no longer `published`, so a repeated
+/// run continues with the rest.
+pub async fn recover_unfinished(db: &Database, batch: u32) -> Result<u64, StorageError> {
     let result = sqlx::query(
-        "UPDATE outbox SET status = 'pending', published_at = NULL WHERE status = 'published' \
-         AND published_at >= ? AND NOT EXISTS (SELECT 1 FROM job_executions e \
-         WHERE e.idempotency_key = outbox.idempotency_key AND e.status = 'succeeded')",
+        "UPDATE outbox SET status = 'pending', published_at = NULL, \
+           available_at = COALESCE((SELECT e.retry_at FROM job_executions e \
+             WHERE e.idempotency_key = outbox.idempotency_key AND e.status = 'retry' \
+             ORDER BY e.attempt DESC LIMIT 1), available_at), \
+           envelope = json_set(envelope, '$.attempt', COALESCE((SELECT e.attempt + 1 \
+             FROM job_executions e WHERE e.idempotency_key = outbox.idempotency_key \
+             AND e.status = 'retry' ORDER BY e.attempt DESC LIMIT 1), \
+             json_extract(envelope, '$.attempt'))) \
+         WHERE id IN (SELECT o.id FROM outbox o WHERE o.status = 'published' \
+           AND NOT EXISTS (SELECT 1 FROM job_executions e \
+             WHERE e.idempotency_key = o.idempotency_key AND (e.status IN ('succeeded', 'dead_lettered') \
+               OR (e.status = 'failed' AND COALESCE(e.error_category, '') <> 'Abandoned'))) \
+           ORDER BY o.id LIMIT ?)",
     )
-    .bind(since.as_i64())
+    .bind(i64::from(batch))
     .execute(db.pool())
     .await?;
     Ok(result.rows_affected())

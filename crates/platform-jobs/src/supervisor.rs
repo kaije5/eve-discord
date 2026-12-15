@@ -717,6 +717,7 @@ impl Inner {
                             ExecutionOutcome::Retry {
                                 category,
                                 message: error.message,
+                                retry_at: now.plus(delay),
                             },
                             now,
                         )

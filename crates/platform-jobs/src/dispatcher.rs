@@ -28,6 +28,9 @@ pub struct Dispatcher {
     jitter: Arc<dyn Jitter>,
 }
 
+/// Rows recovered per statement after a Redis loss.
+const RECOVERY_BATCH: u32 = 500;
+
 impl Dispatcher {
     #[must_use]
     pub fn new(
@@ -163,8 +166,9 @@ impl Dispatcher {
         }
     }
 
-    /// Run once at startup. When Redis has no epoch marker it lost its data (or is new), so rows
-    /// published in the retention window whose job never succeeded are published again.
+    /// Run once at startup. When Redis has no epoch marker it lost its data (or is new), so every
+    /// published row whose job has not reached a final state is published again (see
+    /// [`outbox::recover_unfinished`]).
     /// Returns how many rows were reset.
     pub async fn reconcile_after_redis_loss(&self) -> Result<u64, JobsError> {
         let mut conn = self.redis.connection();
@@ -177,10 +181,16 @@ impl Dispatcher {
         if present > 0 {
             return Ok(0);
         }
-        let now = self.clock.now();
-        let window = i64::try_from(self.cfg.job_retention.as_millis()).unwrap_or(i64::MAX);
-        let since = kernel::UnixMillis(now.as_i64().saturating_sub(window));
-        let reset = outbox::reset_unfinished_published(&self.db, since).await?;
+        // Bounded batches, regardless of age: the durable execution records decide what is
+        // unfinished, not the retention window.
+        let mut reset = 0;
+        loop {
+            let n = outbox::recover_unfinished(&self.db, RECOVERY_BATCH).await?;
+            reset += n;
+            if n < u64::from(RECOVERY_BATCH) {
+                break;
+            }
+        }
         let _: Option<String> = redis::cmd("SET")
             .arg(self.keys.epoch())
             .arg("1")

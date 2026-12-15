@@ -245,6 +245,41 @@ async fn reconcile_skips_rows_whose_job_already_succeeded() {
 }
 
 #[tokio::test]
+async fn reconcile_recovers_old_unfinished_rows_but_not_dead_lettered_ones() {
+    let h = Harness::new(|_| {}).await;
+    // Published 40 days ago, far outside the 14-day detail window.
+    let long_ago = UnixMillis(START - 40 * 86_400_000);
+    let (old_id, _) = enqueue(&h, "old-unfinished").await;
+    let (dead_id, dead_env) = enqueue(&h, "old-dead").await;
+    for id in [old_id, dead_id] {
+        outbox::mark_published(&h.db, id, long_ago).await.unwrap();
+    }
+    executions::start(&h.db, &dead_env, long_ago).await.unwrap();
+    executions::finish(
+        &h.db,
+        dead_env.job_id,
+        0,
+        ExecutionOutcome::DeadLettered {
+            category: "PermanentInfra".into(),
+            message: "x".into(),
+        },
+        long_ago,
+    )
+    .await
+    .unwrap();
+    let d = dispatcher(&h);
+    assert_eq!(d.reconcile_after_redis_loss().await.unwrap(), 1);
+    let pending = outbox::claim_batch(&h.db, UnixMillis(START), 10)
+        .await
+        .unwrap();
+    assert_eq!(pending.len(), 1);
+    assert_eq!(pending[0].idempotency_key, "old-unfinished");
+    // A second start after the marker is set changes nothing.
+    assert_eq!(d.reconcile_after_redis_loss().await.unwrap(), 0);
+    h.t.cleanup().await;
+}
+
+#[tokio::test]
 async fn reconcile_does_not_set_epoch_when_reset_fails() {
     let h = Harness::new(|_| {}).await;
     sqlx::query("DROP TABLE outbox")

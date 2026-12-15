@@ -13,9 +13,20 @@ const MAX_MESSAGE_LEN: usize = 500;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ExecutionOutcome {
     Succeeded,
-    Retry { category: String, message: String },
-    Failed { category: String, message: String },
-    DeadLettered { category: String, message: String },
+    /// `retry_at` is when the next attempt is due.
+    Retry {
+        category: String,
+        message: String,
+        retry_at: UnixMillis,
+    },
+    Failed {
+        category: String,
+        message: String,
+    },
+    DeadLettered {
+        category: String,
+        message: String,
+    },
     SkippedDuplicate,
 }
 
@@ -24,7 +35,9 @@ impl ExecutionOutcome {
         match self {
             Self::Succeeded => ("succeeded", None, None),
             Self::SkippedDuplicate => ("skipped_duplicate", None, None),
-            Self::Retry { category, message } => ("retry", Some(category), Some(message)),
+            Self::Retry {
+                category, message, ..
+            } => ("retry", Some(category), Some(message)),
             Self::Failed { category, message } => ("failed", Some(category), Some(message)),
             Self::DeadLettered { category, message } => {
                 ("dead_lettered", Some(category), Some(message))
@@ -49,7 +62,7 @@ pub async fn start(
          (job_id, attempt, job_type, idempotency_key, correlation_id, status, started_at) \
          VALUES (?, ?, ?, ?, ?, 'running', ?) \
          ON CONFLICT (job_id, attempt) DO UPDATE SET status = 'running', started_at = excluded.started_at, \
-         finished_at = NULL, error_category = NULL, error_message = NULL \
+         finished_at = NULL, error_category = NULL, error_message = NULL, retry_at = NULL \
          WHERE job_executions.status <> 'succeeded' AND job_executions.status <> 'running'",
     )
     .bind(envelope.job_id.to_string())
@@ -75,14 +88,19 @@ pub async fn finish(
 ) -> Result<(), StorageError> {
     let (status, category, message) = outcome.parts();
     let message: Option<String> = message.map(|m| m.chars().take(MAX_MESSAGE_LEN).collect());
+    let retry_at = match &outcome {
+        ExecutionOutcome::Retry { retry_at, .. } => Some(retry_at.as_i64()),
+        _ => None,
+    };
     sqlx::query(
-        "UPDATE job_executions SET status = ?, finished_at = ?, error_category = ?, error_message = ? \
-         WHERE job_id = ? AND attempt = ? AND status = 'running'",
+        "UPDATE job_executions SET status = ?, finished_at = ?, error_category = ?, error_message = ?, \
+         retry_at = ? WHERE job_id = ? AND attempt = ? AND status = 'running'",
     )
     .bind(status)
     .bind(now.as_i64())
     .bind(category)
     .bind(message)
+    .bind(retry_at)
     .bind(job_id.to_string())
     .bind(i64::from(attempt))
     .execute(db.pool())
