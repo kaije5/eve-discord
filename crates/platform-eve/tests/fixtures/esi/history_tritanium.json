@@ -1,0 +1,42 @@
+[
+ {
+  "average": 4.21,
+  "date": "2025-11-01",
+  "highest": 4.23,
+  "lowest": 4.12,
+  "order_count": 2887,
+  "volume": 3860353011
+ },
+ {
+  "average": 4.23,
+  "date": "2025-11-02",
+  "highest": 4.25,
+  "lowest": 4.12,
+  "order_count": 3231,
+  "volume": 4526724678
+ },
+ {
+  "average": 4.19,
+  "date": "2025-11-03",
+  "highest": 4.23,
+  "lowest": 4.1,
+  "order_count": 1859,
+  "volume": 5927847452
+ },
+ {
+  "average": 4.2,
+  "date": "2025-11-04",
+  "highest": 4.22,
+  "lowest": 4.14,
+  "order_count": 1703,
+  "volume": 4022619007
+ },
+ {
+  "average": 4.19,
+  "date": "2025-11-05",
+  "highest": 4.23,
+  "lowest": 4.08,
+  "order_count": 1606,
+  "volume": 3217413556
+ }
+]

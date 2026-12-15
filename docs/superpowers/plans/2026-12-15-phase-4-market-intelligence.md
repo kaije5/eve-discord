@@ -6,13 +6,13 @@
 
 **Architecture:** `platform-eve` gains the ESI client and the SDE reader (it already owns the SSO HTTP stack). `kernel` gains `Isk`. A new reusable module `modules/market-data` (owner decision: separate from alerts so other modules can reuse it) holds catalog, subscriptions, snapshots, history and workers with pure domain code (price rules, baseline) separated from the SQLite adapter and the job handlers. Collection is keyed by subscription; scope filtering happens locally on a compact per-location aggregate stored per snapshot, so one fetch serves every scope (ADR 0008). Other modules (Phase 5 alerts) reach it only through `kernel` ports (Task 1). Subscriptions create rows in the existing `scheduled_jobs` table (ADR 0017), so Redis loss changes nothing.
 
-**Tech Stack:** `rust_decimal` 1.43.0 (new, money only), `flate2` (SDE gzip; record why in `docs/research/rust-dependencies.md`), existing reqwest, sqlx, wiremock, proptest. Versions and MSRV checks: `docs/research/rust-dependencies.md`.
+**Tech Stack:** `rust_decimal` 1.43.0 (new, money only), reqwest `gzip` feature (SDE files are served `content-encoding: gzip`; no `flate2` needed), existing reqwest, sqlx, wiremock, proptest. Versions and MSRV checks: `docs/research/rust-dependencies.md`.
 
 **Spec:** `docs/superpowers/specs/2026-12-14-eve-companion-mvp-design.md` §3, §5.2 steps 1-3, §6 (Market scope selector, Prices, Historical average, Money). Source: `docs/product/master-prompt.md` §4.5, §8.8 (autocomplete), §9, §11.1, §11.2, §11.5, §28 Phase 4. Research: `docs/research/eve-esi.md`. ADRs 0008, 0009, 0017.
 
 ## Global Constraints
 - Phase 1-3 constraints still hold (stable `1.99.1`, `--locked`, no `unwrap`/`expect` in production paths, injected `Clock`, no `sleep` in tests, docs updated in the task that changes behavior, `bash scripts/check-docs.sh` green, modules never depend on each other).
-- Boundary: `reqwest` and `flate2` only in `platform-eve`; `sqlx` only in `platform-storage` and the module's `sqlite` folder; module domain code imports neither. `rust_decimal` only in `kernel` (`Isk`) and market-data domain code that needs `Decimal` for ratios.
+- Boundary: `reqwest` only in `platform-eve`; `sqlx` only in `platform-storage` and the module's `sqlite` folder; module domain code imports neither. `rust_decimal` only in `kernel` (`Isk`) and market-data domain code that needs `Decimal` for ratios.
 - Money: `Isk` wraps integer hundredths (`i64`), checked arithmetic, no `f64` anywhere in a price decision. ESI prices parse from the JSON number text with at most 2 decimals; more precision or a negative or non-finite value rejects the order.
 - ESI: every request sends `User-Agent` (from config) and `X-Compatibility-Date` (from config); orders always carry `type_id`; never fetch a whole region. Token costs: 2XX=2, 3XX=1, 4XX=5, 5XX=0; `market-order` group 12,000 per 15 min; history 100 requests per minute per IP. Stop using a bucket when `X-Ratelimit-Remaining` falls to the reserve; honor `Retry-After` on 429 and `X-ESI-Error-Limit-Remain`.
 - A snapshot is written only when **every** page was fetched and `Last-Modified` was identical across pages; otherwise the fetch is discarded and the previous snapshot stays. Missing orders mean `unavailable`, never zero.
@@ -54,7 +54,7 @@
 Resolves the open items in `docs/research/eve-esi.md` (304 behavior, `range` and `min_volume`, SDE files and license) before code depends on them. Public requests only; no credentials.
 
 **Files:**
-- Create: `crates/platform-eve/tests/live_esi.rs` (`#[ignore]`, runs with `LIVE_ESI=1`), `crates/platform-eve/tests/fixtures/esi/` (small trimmed samples: orders page, history, headers), `crates/platform-eve/tests/fixtures/sde/` (first 5 lines each of `types`, `marketGroups`, `mapRegions`, `npcStations`, plus the schemas), `docs/adr/0020-market-intelligence-module-and-price-rules.md`
+- Create: `crates/platform-eve/tests/live_esi.rs` (`#[ignore]`, runs with `LIVE_ESI=1`), `crates/platform-eve/tests/fixtures/esi/` (small trimmed samples: orders page, history, headers), `crates/platform-eve/tests/fixtures/sde/` (first 5 lines each of `types`, `marketGroups`, `mapRegions`, `npcStations`, plus the schemas), `docs/adr/0020-market-data-module-and-price-rules.md`
 - Modify: `docs/architecture/market-data.md` (full content), `docs/research/eve-esi.md`, `docs/architecture/scheduling.md` (Polling scale), `docs/project-status.md`
 
 **Interfaces:** none (documents and fixtures that Tasks 3, 6, 7, 8 read).
@@ -75,16 +75,16 @@ Resolves the open items in `docs/research/eve-esi.md` (304 behavior, `range` and
 
 **Files:**
 - Create: `crates/platform-eve/src/sde.rs`
-- Modify: `crates/platform-eve/src/lib.rs`, `crates/platform-eve/Cargo.toml` (`flate2`), `docs/research/rust-dependencies.md`
+- Modify: `crates/platform-eve/src/lib.rs`, `crates/platform-eve/Cargo.toml`, root `Cargo.toml` (reqwest `gzip` feature), `docs/research/rust-dependencies.md`
 
 **Interfaces:**
 - Produces: `pub struct SdeClient` (`SdeClient::new(SdeConfig) -> Result<_, SdeError>`; `SdeConfig { base_url: Url, timeout: Duration, max_bytes: u64, user_agent: String }`).
-  - `pub async fn release(&self) -> Result<SdeRelease, SdeError>` (`SdeRelease { id: String, table_versions: BTreeMap<String, String> }`, from the redirect target and table metadata found in Task 2).
-  - `pub async fn fetch_catalog(&self) -> Result<SdeCatalog, SdeError>` where `SdeCatalog { release: SdeRelease, types: Vec<SdeType>, regions: Vec<SdeRegion>, stations: Vec<SdeStation> }`; `SdeType { type_id: TypeId, name: String, market_group_id: Option<u32>, published: bool }` (fields trimmed to what the fixtures show); `SdeRegion { region_id: RegionId, name: String }`; `SdeStation { station_id: u64, name: String, region_id: RegionId, system_id: u32 }`.
+  - `pub async fn release(&self) -> Result<SdeRelease, SdeError>` (`SdeRelease { id: String, table_versions: BTreeMap<String, String> }`: `latest/` redirects to `/tranquility/<release>/`, whose JSON index lists `tables.<name>.version` and `tables.<name>.jsonl.url`).
+  - `pub async fn fetch_catalog(&self) -> Result<SdeCatalog, SdeError>` where `SdeCatalog { release: SdeRelease, types: Vec<SdeType>, regions: Vec<SdeRegion>, stations: Vec<SdeStation> }`; `SdeType { type_id: TypeId, name: String, market_group_id: Option<u32>, published: bool }` (fields trimmed to what the fixtures show); `SdeRegion { region_id: RegionId, name: String }`; `SdeStation { station_id: u64, name: String, region_id: RegionId, system_id: u32 }`. Station `name` is built as `<system> - <corporation> <operation>` (operation omitted when `useOperationName` is false) from `mapSolarSystems`, `npcCorporations` and `stationOperations`; `region_id` comes from the system. Tables read: `types`, `mapRegions`, `mapSolarSystems`, `npcStations`, `npcCorporations`, `stationOperations`. A type is `marketable` when `published` and `marketGroupID` is present.
   - `pub enum SdeError { Http(String), Status(u16), TooLarge, Gzip, Parse { table: String, line: usize }, Missing(String) }`.
 - Names are English (`en`); a type without an English name is skipped and counted.
 
-- [ ] **Step 1: Write failing tests** against the Task 2 fixtures served by wiremock: `parses_types_regions_stations`, `skips_types_without_english_name`, `rejects_truncated_gzip`, `rejects_body_over_max_bytes` (streamed, no full buffer past the limit), `reports_parse_error_with_line_number`, `release_reads_redirect_target`.
+- [ ] **Step 1: Write failing tests** against the Task 2 fixtures served by wiremock: `parses_types_regions_stations`, `skips_types_without_english_name`, `rejects_truncated_gzip_body`, `rejects_body_over_max_bytes` (streamed, no full buffer past the limit), `reports_parse_error_with_line_number`, `release_reads_redirect_target`.
 - [ ] **Step 2: Run** `cargo test -p platform-eve sde`. Expected: FAIL.
 - [ ] **Step 3: Implement** streaming gunzip line-by-line into typed rows; limit enforced on compressed and decompressed size.
 - [ ] **Step 4: Run** `cargo test -p platform-eve`. Expected: pass.
@@ -149,13 +149,13 @@ Resolves the open items in `docs/research/eve-esi.md` (304 behavior, `range` and
 
 **Interfaces:**
 - Consumes: `EsiClient::get` (Task 6), `Isk` (Task 1).
-- Produces: `pub struct EsiOrder { order_id: u64, location_id: u64, is_buy_order: bool, price: Isk, volume_remain: u32, min_volume: u32, range: OrderRange }`, `pub enum OrderRange { Station, Region, Jumps(u8) }`.
+- Produces: `pub struct EsiOrder { order_id: u64, location_id: u64, is_buy_order: bool, price: Isk, volume_remain: u32, min_volume: u32, range: OrderRange }`, `pub enum OrderRange { Station, SolarSystem, Region, Jumps(u8) }`.
   - `pub struct OrdersFetch { orders: Vec<EsiOrder>, last_modified: String, etag: Option<String>, expires: Option<UnixMillis>, skipped_invalid: u32 }`.
   - `pub enum OrdersResult { Complete(OrdersFetch), NotModified { expires: Option<UnixMillis> } }`.
   - `EsiClient::market_orders(&self, region: RegionId, type_id: TypeId, if_none_match: Option<&str>) -> Result<OrdersResult, EsiError>` (page 1, then pages `2..=X-Pages` sequentially; `Err(EsiError::Protocol)` if `Last-Modified` differs between pages or `X-Pages` changes; invalid orders per the Isk rules are counted in `skipped_invalid` and dropped).
   - `pub struct HistoryDay { date: String /* YYYY-MM-DD, validated */, average: Isk, volume: u64, order_count: u32 }`, `EsiClient::market_history(region, type_id, if_none_match) -> Result<HistoryResult, EsiError>` with `HistoryResult::{Fresh { days: Vec<HistoryDay>, etag, expires }, NotModified { expires }}`.
 
-- [ ] **Step 1: Write failing tests** with fixtures: `fetches_all_pages_in_order`, `discards_when_a_page_fails`, `discards_when_last_modified_differs_between_pages`, `discards_when_x_pages_changes`, `drops_orders_with_three_decimal_or_negative_price` (counted in `skipped_invalid`), `maps_range_values` (`station`, `region`, `5`), `empty_result_is_complete_with_no_orders`, `304_maps_to_not_modified`, `history_parses_rows_and_rejects_bad_dates`. `type_id` is a required typed parameter, so a whole-region request is unrepresentable.
+- [ ] **Step 1: Write failing tests** with fixtures: `fetches_all_pages_in_order`, `discards_when_a_page_fails`, `discards_when_last_modified_differs_between_pages`, `discards_when_x_pages_changes`, `drops_orders_with_three_decimal_or_negative_price` (counted in `skipped_invalid`), `maps_range_values` (`station`, `solarsystem`, `region`, `5`, `40`), `empty_result_is_complete_with_no_orders`, `304_maps_to_not_modified`, `history_parses_rows_and_rejects_bad_dates`. `type_id` is a required typed parameter, so a whole-region request is unrepresentable.
 - [ ] **Step 2: Run** `cargo test -p platform-eve esi::market`. Expected: FAIL.
 - [ ] **Step 3: Implement** parsing prices from the raw JSON number text so `f64` never touches a price.
 - [ ] **Step 4: Run** `cargo test -p platform-eve`. Expected: pass.

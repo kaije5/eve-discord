@@ -69,3 +69,11 @@ Still open:
 3. Whether the market-order bucket is shared by every host on one IP.
 4. SDE license, `published` field, and the exact files needed.
 5. How many items exceed one page in the chosen regions.
+
+## Live results 2026-12-15 (Phase 4 spike, `crates/platform-eve/tests/live_esi.rs`)
+- `If-None-Match` works: orders for `type_id=34` returned `304` with the same `ETag` and `Expires`, no body, `x-ratelimit-used: 1` (a `200` was 2). The `304` carries `Expires` but no `Last-Modified`; keep the stored one.
+- Sell orders: `range` is always `region`, `min_volume` is always 1. Buy orders: `range` values seen are `station`, `solarsystem`, `region`, `1`, `2`, `4`, `5`, `10`, `20`, `40`; `min_volume` above 1 on 29 of 335 buy orders sampled (Tritanium, Pyerite, Mexallon, The Forge). The order parser must accept `solarsystem`.
+- Orders and history responses carry `ETag`; history's is weak (`W/`), `Expires` 11:05 UTC next day, no rate-limit headers.
+- One page held every item tried. `type_id` with no orders returns `200` and `[]`.
+- SDE: `https://sde.evetech.net/tranquility/latest/` redirects (302) to `/tranquility/<release>/`; that URL returns a JSON index with `release`, `buildNumber`, `releaseDate` and per table `version` and `jsonl.url`. Table URLs end in `.jsonl` and are served with `content-encoding: gzip`. `types` is about 25 MB decoded (54,142 rows; 27,673 published; 19,983 published with `marketGroupID`). `types` rows: `typeID`, `groupID`, `name.<lang>`, `published`, optional `marketGroupID`. `mapRegions`: `regionID`, `name`. `mapSolarSystems`: `solarSystemID`, `regionID`, `name`. `npcStations`: `stationID`, `solarSystemID`, `ownerID`, `operationID`, `useOperationName`, no name. `npcCorporations`: `corporationID`, `name`. `stationOperations`: `operationID`, `operationName`.
+- Not verified: whether the `market-order` bucket is shared with other hosts on the same IP; SDE license terms.
