@@ -6,6 +6,7 @@
 mod body;
 mod config;
 mod error;
+mod esi;
 mod jwks;
 mod metadata;
 mod pkce;
@@ -19,6 +20,7 @@ use url::Url;
 
 pub use config::SsoConfig;
 pub use error::SsoError;
+pub use esi::{EsiClient, EsiConfig, EsiError, EsiResponse, Permit, RateBudget};
 pub use pkce::{challenge_for, random_state, Pkce};
 pub use sde::{
     SdeCatalog, SdeClient, SdeConfig, SdeError, SdeRegion, SdeRelease, SdeStation, SdeType,
