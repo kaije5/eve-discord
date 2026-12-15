@@ -19,7 +19,7 @@ use crate::config::AppConfig;
 pub const SCHEDULE_KEY: &str = "retention";
 
 /// How often the job runs.
-pub const INTERVAL: Duration = Duration::from_secs(3_600);
+pub const INTERVAL: Duration = Duration::from_secs(600);
 
 const MS_PER_DAY: i64 = 86_400_000;
 

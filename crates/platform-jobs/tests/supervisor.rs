@@ -108,6 +108,15 @@ async fn redelivering_the_same_envelope_never_erases_the_recorded_success() {
     })
     .await;
     for round in 1..=2u64 {
+        if round == 2 {
+            // Redis still has a copy after the detailed success has aged out.
+            assert!(
+                platform_storage::retention::prune_jobs(&h.db, UnixMillis(i64::MAX), 10)
+                    .await
+                    .unwrap()
+                    > 0
+            );
+        }
         h.publish_envelope(&env).await;
         wait_until("redelivery skipped", || async {
             h.metrics.snapshot().skipped_duplicate == round && h.depth().await == 0

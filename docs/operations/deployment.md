@@ -35,7 +35,7 @@ What the file sets (and what you should not override):
 - **Redis**: `redis:7.4`, append-only file on (`appendfsync everysec`, no RDB snapshots), data in the `redis-data` volume, no published port, reachable only as `redis:6379` on the Compose network. Redis loss is survivable by design: SQLite is the source of truth and unfinished work is republished from it (`docs/architecture/redis.md`), but keep AOF on to avoid needless recovery runs.
 - **Application**: built from the `Dockerfile`; Redis URL, database path (`/app/data/companion.db`) and bind address (`0.0.0.0:8080`) are set by Compose and override the env file.
 - **Host port**: `127.0.0.1:${COMPANION_HOST_PORT:-8766}` maps to container port 8080, which is the address the Funnel command below expects. The port is loopback only, so `/readyz` and `/metrics` are not reachable from the network.
-- **Data volume**: `companion-data` is named `${COMPANION_DATA_VOLUME:-eve-companion-data}`. Restores restore into a new volume and switch to it with this variable (`docs/operations/backup-restore.md`).
+- **Data volume**: `companion-data` is named `${COMPANION_DATA_VOLUME:-eve-companion-data}`. Before starting a restored volume, switch this variable and select a fresh Redis namespace (`docs/operations/backup-restore.md`).
 - **Hardening**: non-root user (UID 10001), read-only root file system with a tmpfs `/tmp`, all capabilities dropped, `no-new-privileges`.
 - **Restarts**: `restart: unless-stopped` and a 45 s stop grace period, longer than the 30 s default drain (`APP__SHUTDOWN_TIMEOUT_SECS`). A fatal start-up error (for example a refused Discord token) makes the container restart in a loop; read `docker compose logs companion`.
 

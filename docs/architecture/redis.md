@@ -42,5 +42,4 @@ The rule uses durable records, not a time window (Phase 7 changed this: before, 
 
 Duplicate stream entries are possible (a crash between publish and mark, or a second recovery) and the success guard absorbs them. Notification retry deadlines are not in this path: they live in `market_alerts_notifications` (ADR 0023) and are rebuilt by the module at startup.
 
-Pruning (Phase 7 step 3) must keep this rule sound: an outbox row and the execution rows of its key may be deleted only together, only when the job is final, and only after the retention period, which is far longer than a message can stay in a stream. Deleting a `succeeded` row while its outbox row remains would let a later recovery run the job again.
-
+Retention removes final outbox and execution details together. Unacknowledged messages have no maximum age. A compact [completion guard](../adr/0024-durable-completion-guards.md) continues to suppress late deliveries. After restoring SQLite always start with a fresh namespace so the previous epoch cannot suppress recovery.

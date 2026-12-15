@@ -473,7 +473,7 @@ async fn redis_outage_makes_readyz_fail_but_metrics_and_healthz_stay_responsive(
 }
 
 #[tokio::test]
-async fn start_schedules_the_hourly_retention_job() {
+async fn start_schedules_retention_every_ten_minutes() {
     let dir = TempDir::new().unwrap();
     let db_path = dir.path().join("c.db");
     let cfg = config(&redis_url(), db_path.to_str().unwrap());
@@ -490,7 +490,7 @@ async fn start_schedules_the_hourly_retention_job() {
         .unwrap()
         .expect("retention schedule");
     assert_eq!(retention.job_type, "RunRetention");
-    assert_eq!(retention.interval, Some(Duration::from_secs(3_600)));
+    assert_eq!(retention.interval, Some(Duration::from_secs(600)));
     shutdown.cancel();
     let _ = tokio::time::timeout(Duration::from_secs(10), running.wait()).await;
 }

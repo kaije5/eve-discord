@@ -188,3 +188,34 @@ async fn a_failing_statement_leaves_nothing_half_deleted() {
         .is_err());
     assert_eq!(count(&t, "outbox").await, 1);
 }
+
+#[tokio::test]
+async fn late_redelivery_still_sees_success_after_retention() {
+    let t = common::migrated().await;
+    job(&t, "unacked", 1, Some(("succeeded", None))).await;
+    execution(&t, "orphan", "succeeded", None).await;
+    retention::prune_jobs(&t.db, UnixMillis(CUTOFF), 10)
+        .await
+        .unwrap();
+    assert_eq!(count(&t, "job_executions").await, 0);
+    for key in ["unacked", "orphan"] {
+        assert!(platform_storage::executions::has_succeeded(&t.db, key)
+            .await
+            .unwrap());
+    }
+    assert!(!platform_storage::executions::has_succeeded(&t.db, "other")
+        .await
+        .unwrap());
+}
+
+#[tokio::test]
+async fn retry_lookup_uses_a_general_key_index() {
+    let t = common::migrated().await;
+    let plan = sqlx::query("EXPLAIN QUERY PLAN SELECT retry_at FROM job_executions WHERE idempotency_key = ? AND status = 'retry' ORDER BY attempt DESC LIMIT 1")
+        .bind("key").fetch_one(t.db.pool()).await.unwrap();
+    let detail: String = plan.get("detail");
+    assert!(
+        detail.contains("SEARCH job_executions") && detail.contains("idempotency_key"),
+        "{detail}"
+    );
+}

@@ -53,7 +53,7 @@ services:
 
 volumes:
   companion-data:
-    # A fixed name, so a restore can switch volumes: COMPANION_DATA_VOLUME=<new> docker compose up -d
+    # Switch volumes only with a fresh Redis namespace on restore
     # (docs/operations/backup-restore.md). The old volume stays as the rollback.
     name: ${COMPANION_DATA_VOLUME:-eve-companion-data}
   redis-data:

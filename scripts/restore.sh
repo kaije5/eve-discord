@@ -6,7 +6,7 @@
 #   DRILL=1 bash scripts/restore.sh BACKUP_FILE drill-volume   # restore, verify, time it, delete the volume
 #
 # Then switch over (see docs/operations/backup-restore.md):
-#   COMPANION_DATA_VOLUME=NEW_VOLUME_NAME docker compose up -d
+#   Set a fresh EVE_COMPANION__REDIS__KEY_NAMESPACE in the app env file before starting.
 #
 # The restore refuses when: the application container is running, the volume already exists,
 # the backup fails its integrity, foreign key or migration checks, or it comes from a newer
@@ -36,11 +36,16 @@ $ENGINE volume create "$VOLUME" >/dev/null
 cleanup_on_failure() { $ENGINE volume rm -f "$VOLUME" >/dev/null 2>&1 || true; }
 trap cleanup_on_failure ERR
 
-ABS=$(cd "$(dirname "$BACKUP")" && pwd)/$(basename "$BACKUP")
-# Run as the application user so the restored file is owned by it.
-$ENGINE run --rm --user 10001 --read-only \
-  -v "$ABS:/in/backup.db:ro" -v "$VOLUME:/app/data" \
-  --entrypoint companion "$IMAGE" db restore /in/backup.db /app/data/companion.db
+# The operator owns the 0600 backup. Stream it into the new volume as the app
+# user so the host file never needs broader permissions or a matching UID.
+$ENGINE run --rm -i --user 10001 --read-only \
+  -v "$VOLUME:/app/data" --entrypoint sh "$IMAGE" -ec '
+    umask 077
+    input=$(mktemp /app/data/.restore.XXXXXXXX)
+    trap "rm -f -- $input" EXIT
+    cat > "$input"
+    companion db restore "$input" /app/data/companion.db
+  ' < "$BACKUP"
 
 elapsed=$(( $(date +%s) - start ))
 echo "restore: ok into volume $VOLUME in ${elapsed}s"
@@ -49,6 +54,7 @@ if [ "${DRILL:-0}" = 1 ]; then
   $ENGINE volume rm -f "$VOLUME" >/dev/null
   echo "drill: volume $VOLUME removed"
 else
-  echo "next: COMPANION_DATA_VOLUME=$VOLUME $COMPOSE up -d"
+  echo "Before starting, set EVE_COMPANION__REDIS__KEY_NAMESPACE to a new, unused value in the companion env file."
+  echo "Then set COMPANION_DATA_VOLUME=$VOLUME and recreate companion (see docs/operations/backup-restore.md)."
 fi
 trap - ERR

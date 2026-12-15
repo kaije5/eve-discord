@@ -130,7 +130,8 @@ pub async fn abandon_running_before(
 
 pub async fn has_succeeded(db: &Database, idempotency_key: &str) -> Result<bool, StorageError> {
     let n: i64 = sqlx::query(
-        "SELECT count(*) FROM job_executions WHERE idempotency_key = ? AND status = 'succeeded'",
+        "SELECT EXISTS(SELECT 1 FROM job_executions WHERE idempotency_key = ?1 AND status = 'succeeded') \
+         OR EXISTS(SELECT 1 FROM job_completion_guards WHERE idempotency_key = ?1)",
     )
     .bind(idempotency_key)
     .fetch_one(db.pool())

@@ -106,7 +106,18 @@ uid=$(compose run --rm --no-deps --entrypoint id companion -u 2>/dev/null | tr -
 [ "$uid" = 10001 ] && pass "runs as uid 10001" || failed "runs as uid '$uid'"
 if compose run --rm --no-deps --entrypoint sh companion -c 'touch /app/data/.w && rm /app/data/.w' >/dev/null 2>&1; then pass "data volume is writable by the app user"; else failed "data volume is not writable"; fi
 if compose run --rm --no-deps --entrypoint sh companion -c 'touch /app/x' >/dev/null 2>&1; then failed "application directory is writable"; else pass "application files are read-only"; fi
-if compose run --rm --no-deps --entrypoint ls companion /app/data 2>/dev/null | grep -q companion.db; then pass "SQLite file is on the data volume"; else
+if compose run --rm --no-deps --entrypoint ls companion /app/data 2>/dev/null | grep -q companion.db; then
+  pass "SQLite file is on the data volume"
+  # Exercise the actual operator-owned backup, including the UID boundary on Linux.
+  if COMPANION_DATA_VOLUME="$PROJECT-data" COMPANION_ENV_FILE="$ENV_FILE" COMPANION_HOST_PORT="$PORT" \
+      COMPOSE="$COMPOSE -p $PROJECT" bash scripts/backup.sh "$WORK/backups" &&
+      [ "$(stat -c %a "$WORK"/backups/*.db)" = 600 ] &&
+      DRILL=1 bash scripts/restore.sh "$WORK"/backups/*.db "$PROJECT-restore"; then
+    pass "private host backup restores into a disposable volume"
+  else
+    failed "backup and restore drill"
+  fi
+else
   [ "$AUTH" = 1 ] && failed "no SQLite file on the data volume" || blocked "SQLite file check (the fake-credential run may stop before it exists)"
 fi
 

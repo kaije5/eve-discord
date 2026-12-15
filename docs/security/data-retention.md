@@ -11,7 +11,7 @@ Status: unlink behavior implemented (Phase 3). Automated retention implemented i
 Login state and PKCE verifier live in Redis for at most `SECURITY__OAUTH_STATE_TTL_SECS` and are removed on first use.
 
 ## Automated retention
-A `RunRetention` job (Maintenance queue, one at a time, 5 min timeout) runs hourly from a persisted schedule (`retention`), up to 20 rounds of 500 rows per kind. A run that stops at 20 rounds logs `more = true` and the next hourly run continues. All deletes are short `BEGIN IMMEDIATE` transactions; all cutoffs are UTC and exclusive (a row exactly at the cutoff is kept). The job logs only counts.
+A `RunRetention` job (Maintenance queue, one at a time, 5 min timeout) runs every ten minutes from a persisted schedule (`retention`), up to 20 rounds of 500 rows per kind. A run that stops at 20 rounds logs `more = true` and the next scheduled run continues. Six runs allow up to 60,000 finished jobs per hour, leaving room for evaluation and delivery above the roughly 12,000 hourly orders jobs at 1,000 markets. Monitor repeated saturation and backlog growth. All deletes are short `BEGIN IMMEDIATE` transactions; all cutoffs are UTC and exclusive (a row exactly at the cutoff is kept). The job logs only counts.
 
 | Data | Setting (default) | Removed when | Never removed |
 |---|---|---|---|
@@ -21,9 +21,9 @@ A `RunRetention` job (Maintenance queue, one at a time, 5 min timeout) runs hour
 | Alert crossings and their notification records | `DATABASE__EVENT_RETENTION_DAYS` (90) | Created before the cutoff and delivery is over (`sent`, `failed`, `cancelled`, suppressed) | `pending`, `sending` and `blocking` deliveries; crossings still waiting for a notification record; the newest crossing of an alert that still exists |
 | Deleted alerts | `DATABASE__EVENT_RETENTION_DAYS` | Soft-deleted before the cutoff and no crossing remains | Alerts that are not deleted |
 | Users, consent, linked characters, active alert configuration, market catalog | none | Never automatically; explicit user action only | |
-| Login state, leases, queues | TTLs | Expire in Redis | |
+| Login state, leases | TTLs | Expire in Redis | |
 
-Why the job rule is safe: after a Redis loss the dispatcher republishes unfinished jobs from these tables ([Redis recovery](../architecture/redis.md#recovery-after-a-redis-loss)). A job's outbox row and execution rows are removed together and only once final, so a removed job cannot be run again, and no unfinished job loses its record. Retention is far longer than any message stays in a stream, so a duplicate stream entry cannot outlive its success guard.
+Redis stream messages can survive indefinitely before acknowledgement. When SQLite deletes a successful execution, it retains the idempotency key indefinitely in `job_completion_guards` in the same transaction. The supervisor checks both stores before running a handler. See [ADR 0024](../adr/0024-durable-completion-guards.md).
 
 ## Account deletion (not implemented)
 No command or job deletes a user. `/eve-logout` only unlinks characters (above). A request to erase a person's data is therefore an **operator procedure on the host**, and it is manual and untested:

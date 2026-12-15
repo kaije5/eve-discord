@@ -42,7 +42,7 @@ Check `workers_active` against `workers_active_max`. If workers are saturated, t
 Expected after a volume loss or `FLUSHALL`. The application notices the missing epoch key, republishes unfinished jobs from SQLite in batches and sets a new epoch. Look for `redis loss reconcile failed` warnings (it retries by itself) and watch `job_queue_depth` return to normal. Work that was already acknowledged is not repeated: idempotency keys protect it.
 
 ## Disk is filling
-SQLite grows with market snapshots and events. The hourly retention job prunes them (`docs/security/data-retention.md`). If it is failing, `jobs_failed_total` rising and the "job attempt finished" log lines for the retention job show it. Backups in the volume keep the last seven copies; the host copies are yours to rotate.
+SQLite grows with market snapshots and events. The ten-minute retention job prunes them (`docs/security/data-retention.md`). If it is failing, `jobs_failed_total` rising and the "job attempt finished" log lines for the retention job show it. Backups in the volume keep the last seven copies; the host copies are yours to rotate.
 
 ## Restoring from backup
 See `docs/operations/backup-restore.md` and, for a lost host, `docs/operations/disaster-recovery.md`.

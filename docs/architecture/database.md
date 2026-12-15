@@ -62,3 +62,5 @@ Migration `0006`: `market_data_demand_holders (holder, subscription_id, created_
 | `market_alerts_notifications` | One row per eligible event, deleted with its event. Tracks current state, send count, safe error category, update time, retry deadline and whether the pause button is still valid. See [notification delivery](notification-delivery.md). |
 
 Migration `0009` adds `job_executions.retry_at` (when a retried attempt is due), used to keep retry deadlines when jobs are republished after a Redis loss.
+
+Migration `0010` indexes execution history by idempotency key, status and descending attempt for recovery and retention. Its delete trigger transfers successful keys to `job_completion_guards` atomically. See [ADR 0024](../adr/0024-durable-completion-guards.md).

@@ -6,6 +6,8 @@
 //! Results and their limits are recorded in `docs/development/testing.md`.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+mod redis_cleanup;
+
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -279,6 +281,8 @@ async fn requests_to(server: &MockServer, suffix: &str) -> usize {
 
 /// The Redis-facing half of the application: what a restart rebuilds.
 struct Workers {
+    redis: RedisPool,
+    keys: Keys,
     scheduler: Scheduler,
     dispatcher: Dispatcher,
     shutdown: CancellationToken,
@@ -438,6 +442,8 @@ impl Rig {
             }
         });
         Workers {
+            redis: redis.clone(),
+            keys: keys.clone(),
             scheduler: Scheduler::new(
                 self.db.clone(),
                 redis.clone(),
@@ -472,6 +478,7 @@ impl Rig {
         if let Some(w) = self.workers.take() {
             w.shutdown.cancel();
             w.supervisor.await.unwrap();
+            redis_cleanup::remove_namespace(&w.redis, &w.keys).await;
         }
     }
 

@@ -31,7 +31,7 @@ async fn backup_verify_and_restore_round_trip_through_the_commands() {
     );
 
     let out = dbtool::run(&args(&["backup", s, b])).await.unwrap();
-    assert!(out.contains("migrations applied: 9"), "{out}");
+    assert!(out.contains("migrations applied: 10"), "{out}");
     assert!(dbtool::run(&args(&["verify", b]))
         .await
         .unwrap()

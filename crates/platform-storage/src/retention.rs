@@ -4,7 +4,8 @@
 //! The recovery rule after a Redis loss (`outbox::recover_unfinished`) reads these tables, so the
 //! two rules must agree: an outbox row and the execution rows of its idempotency key are removed
 //! together, and only when the job is final. A `succeeded` row is never removed while its outbox
-//! row remains.
+//! row remains. Migration 0010 moves every deleted success key into job_completion_guards
+//! in the same transaction, including successes without an outbox row.
 
 use kernel::UnixMillis;
 
