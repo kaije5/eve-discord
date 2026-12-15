@@ -117,6 +117,12 @@ impl AccountsService {
         }
     }
 
+    /// How long a login link stays valid.
+    #[must_use]
+    pub fn login_ttl(&self) -> Duration {
+        self.config.state_ttl
+    }
+
     fn check_rate(&self, user: DiscordUserId) -> Result<(), AccountsError> {
         if self.limiter.allow(user, self.clock.now()) {
             Ok(())
@@ -337,6 +343,12 @@ mod tests {
         assert_eq!(out.name, "Test Pilot");
         assert!(out.newly_linked);
         assert_eq!(h.store.characters(u(42)).await.unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn login_ttl_reports_the_configured_lifetime() {
+        let h = harness().await;
+        assert_eq!(h.svc.login_ttl(), Duration::from_secs(600));
     }
 
     #[tokio::test]

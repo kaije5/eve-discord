@@ -4,6 +4,7 @@
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
+mod discord;
 mod domain;
 mod error;
 mod eve_adapter;
@@ -15,6 +16,7 @@ mod sqlite;
 #[cfg(test)]
 mod testkit;
 
+pub use discord::{commands, BotData, Error as CommandError};
 pub use domain::{DeliveryFailureCode, DeliveryState, LinkedCharacter, UserRecord};
 pub use error::AccountsError;
 pub use eve_adapter::{EveIdentityProvider, OsLoginSecrets};

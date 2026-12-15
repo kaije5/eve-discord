@@ -17,3 +17,14 @@ Every command is installable to a guild or to a user (`Guild`, `User`) and usabl
 | other 4xx | rejected | permanent |
 | 5xx, network | outage | transient |
 The permanent codes decide before the status, because a repeated send would count toward Discord's invalid-request cap (10,000 per 10 minutes). Failure text carries no Discord message text, URL or id.
+
+## Account commands (module `accounts`)
+| Command | Behavior |
+|---|---|
+| `/eve-login` | Replies privately with the EVE login link, valid for `SECURITY__OAUTH_STATE_TTL_SECS`. |
+| `/eve-logout` | Asks for confirmation, then unlinks every character. Alerts, consent and delivery state are kept. |
+| `/eve-profile` | Shows the Discord account, linked character and ID, login date, notification status with the reason when it needs attention, active alert count and account creation date. Shows no credential. |
+| `/eve-test-notification` | Explains what will happen and asks for confirmation (this is the opt-in), then sends one private message and records the result. At most one send per user per 60 s; a refused send does not contact Discord. |
+| `/eve-help` | Lists the commands (derived from the command list) and how to start. |
+
+Buttons are checked against the user who pressed them. A press by someone else is refused privately. Every command is limited to `SECURITY__COMMAND_RATE_LIMIT_PER_MINUTE` calls per user per minute.
