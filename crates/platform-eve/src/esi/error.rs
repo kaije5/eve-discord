@@ -23,6 +23,10 @@ pub enum EsiError {
     TooLarge,
     #[error("ESI response is not usable: {0}")]
     Protocol(String),
+    /// The pages of one result did not belong together (the data changed while they were read).
+    /// Nothing is kept; a later fetch gets a consistent set.
+    #[error("ESI data changed while it was being fetched: {0}")]
+    Inconsistent(String),
 }
 
 impl EsiError {
@@ -30,7 +34,9 @@ impl EsiError {
     pub fn category(&self) -> ErrorCategory {
         match self {
             Self::RateLimited { .. } | Self::Throttled { .. } => ErrorCategory::RateLimited,
-            Self::Server(_) | Self::Timeout | Self::Transport => ErrorCategory::TransientInfra,
+            Self::Server(_) | Self::Timeout | Self::Transport | Self::Inconsistent(_) => {
+                ErrorCategory::TransientInfra
+            }
             Self::Client(_) => ErrorCategory::PermanentInfra,
             Self::TooLarge | Self::Protocol(_) => ErrorCategory::UpstreamProtocol,
         }

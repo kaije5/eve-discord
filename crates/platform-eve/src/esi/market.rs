@@ -207,10 +207,14 @@ impl EsiClient {
                 return Err(protocol("page did not return 200"));
             }
             if next.last_modified.as_deref() != Some(last_modified.as_str()) {
-                return Err(protocol("Last-Modified changed between pages"));
+                return Err(EsiError::Inconsistent(
+                    "Last-Modified changed between pages".into(),
+                ));
             }
             if next.pages.unwrap_or(1) != pages {
-                return Err(protocol("X-Pages changed between pages"));
+                return Err(EsiError::Inconsistent(
+                    "X-Pages changed between pages".into(),
+                ));
             }
             collect(&next)?;
         }
@@ -383,8 +387,16 @@ mod tests {
             .await;
         assert!(matches!(
             fetch(&client(&server)).await.unwrap_err(),
-            EsiError::Protocol(_)
+            EsiError::Inconsistent(_)
         ));
+    }
+
+    #[test]
+    fn a_page_set_that_changed_mid_fetch_is_transient() {
+        assert_eq!(
+            EsiError::Inconsistent("x".into()).category(),
+            kernel::ErrorCategory::TransientInfra
+        );
     }
 
     #[tokio::test]
@@ -394,7 +406,7 @@ mod tests {
         page(2, 3, LM, "[]").mount(&server).await;
         assert!(matches!(
             fetch(&client(&server)).await.unwrap_err(),
-            EsiError::Protocol(_)
+            EsiError::Inconsistent(_)
         ));
     }
 
