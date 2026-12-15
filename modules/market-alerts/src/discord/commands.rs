@@ -79,27 +79,14 @@ pub enum ScopeChoice {
     NpcStations,
 }
 
-#[derive(Debug, Clone, Copy, poise::ChoiceParameter)]
-pub enum PeriodChoice {
-    #[name = "7 days"]
-    D7,
-    #[name = "14 days"]
-    D14,
-    #[name = "30 days"]
-    D30,
-    #[name = "90 days"]
-    D90,
-}
-
-impl PeriodChoice {
-    fn days(self) -> u32 {
-        match self {
-            Self::D7 => 7,
-            Self::D14 => 14,
-            Self::D30 => 30,
-            Self::D90 => 90,
+fn period_days(period: Option<u32>, supported: &[u32]) -> u32 {
+    period.unwrap_or_else(|| {
+        if supported.contains(&7) {
+            7
+        } else {
+            supported.first().copied().unwrap_or(7)
         }
-    }
+    })
 }
 
 fn direction_of(choice: Option<DirectionChoice>) -> Direction {
@@ -302,7 +289,8 @@ async fn average_alert(
     #[autocomplete = "complete_region"]
     region: Option<String>,
     #[description = "Sell (default) or buy orders"] price_type: Option<PriceTypeChoice>,
-    #[description = "Averaging period (default: 7 days)"] period: Option<PeriodChoice>,
+    #[description = "Averaging period in days (defaults to 7 if supported, otherwise the first configured period)"]
+    period: Option<u32>,
     #[description = "One station only (or a structure id)"]
     #[autocomplete = "complete_station"]
     station: Option<String>,
@@ -313,7 +301,7 @@ async fn average_alert(
 ) -> Result<(), Error> {
     ctx.defer_ephemeral().await?;
     let dir = direction_of(direction);
-    let days = period.map_or(7, PeriodChoice::days);
+    let days = period_days(period, &alerts(ctx)?.settings().periods_days);
     let threshold = input::percent(&percentage).and_then(|amount| {
         Threshold::percentage(amount, dir, days).map_err(|_| {
             AlertError::Validation(
@@ -447,6 +435,16 @@ mod tests {
 
     #[test]
     fn commands_are_named_as_specified_and_installable_for_users() {
+        let average = average_alert();
+        let period = average
+            .parameters
+            .iter()
+            .find(|p| p.name == "period")
+            .unwrap();
+        assert!(
+            period.choices.is_empty(),
+            "custom day counts must be selectable"
+        );
         let names: Vec<String> = commands().iter().map(|c| c.name.to_string()).collect();
         assert_eq!(
             names,
@@ -467,6 +465,9 @@ mod tests {
 
     #[test]
     fn defaults_and_scope_selection() {
+        assert_eq!(period_days(None, &[10, 45]), 10);
+        assert_eq!(period_days(Some(45), &[10, 45]), 45);
+        assert_eq!(period_days(None, &[10, 7]), 7);
         assert_eq!(direction_of(None), Direction::Above);
         assert_eq!(side_of(None), PriceSide::Sell);
         assert_eq!(scope_of(None, None).unwrap(), Scope::Region);

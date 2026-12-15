@@ -52,6 +52,12 @@ pub async fn test_db() -> TestDb {
 /// Market data that tests set directly.
 #[derive(Default)]
 pub struct FakeView {
+    pub pause_read: Mutex<
+        Option<(
+            tokio::sync::oneshot::Sender<()>,
+            tokio::sync::oneshot::Receiver<()>,
+        )>,
+    >,
     pub prices: Mutex<HashMap<(Scope, PriceSide), PriceObservation>>,
     pub baselines: Mutex<HashMap<u32, BaselineView>>,
 }
@@ -116,7 +122,14 @@ impl MarketView for FakeView {
         window_days: u32,
     ) -> BoxFuture<'_, Result<Option<BaselineView>, PortError>> {
         let b = self.baselines.lock().unwrap().get(&window_days).copied();
-        Box::pin(async move { Ok(b) })
+        let pause = self.pause_read.lock().unwrap().take();
+        Box::pin(async move {
+            if let Some((ready, resume)) = pause {
+                ready.send(()).unwrap();
+                resume.await.unwrap();
+            }
+            Ok(b)
+        })
     }
 }
 

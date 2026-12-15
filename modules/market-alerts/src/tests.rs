@@ -221,6 +221,9 @@ async fn pause_resume_and_delete_follow_the_lifecycle_and_the_demand() {
     );
     assert_eq!(r.service.active_count(user(1)).await.unwrap(), 0);
 
+    *r.demand.fail_next_hold.lock().unwrap() = true;
+    assert!(r.service.resume(user(1), id).await.is_err());
+    assert!(r.demand.holders().is_empty());
     r.service.resume(user(1), id).await.unwrap();
     assert_eq!(r.demand.holders().len(), 1);
     let list = r.service.list(user(1)).await.unwrap();
@@ -481,6 +484,38 @@ async fn older_observations_are_rejected() {
     r.view
         .set_price(PriceSide::Sell, Some(150), START + 10, true);
     assert_eq!(evaluate(&r).await.triggered, 0);
+}
+
+#[tokio::test]
+async fn concurrent_history_change_cannot_rearm_a_crossing() {
+    check_history_race(false).await;
+    check_history_race(true).await;
+}
+
+async fn check_history_race(already_met: bool) {
+    let r = rig().await;
+    r.service
+        .create(user(1), average_spec(15, Direction::Above, 7))
+        .await
+        .unwrap();
+    r.view.set_price(PriceSide::Sell, Some(115), START, true);
+    r.view.set_baseline(7, 110);
+    if already_met {
+        r.view.set_baseline(7, 99);
+        assert_eq!(evaluate(&r).await.triggered, 1);
+        r.view.set_baseline(7, 110);
+    }
+    let (ready, waiting) = tokio::sync::oneshot::channel();
+    let (resume, paused) = tokio::sync::oneshot::channel();
+    *r.view.pause_read.lock().unwrap() = Some((ready, paused));
+    tokio::join!(evaluate(&r), async {
+        waiting.await.unwrap();
+        r.view.set_baseline(7, 100);
+        assert_eq!(evaluate(&r).await.triggered, usize::from(!already_met));
+        resume.send(()).unwrap();
+    });
+    evaluate(&r).await;
+    assert_eq!(events(&r).await.len(), 1);
 }
 
 #[tokio::test]

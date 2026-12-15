@@ -6,7 +6,7 @@ use crate::domain::{Direction, Phase, Threshold};
 use crate::model::{AlertSpec, Delivery, Status};
 use crate::{format_isk, AlertId, AlertSummary};
 
-/// Alerts per page; keeps an embed well under Discord's 4,096-character description limit.
+/// Maximum entries per page. Long entries may fill the description sooner.
 pub const PAGE_SIZE: usize = 8;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -242,15 +242,34 @@ pub fn list_page(
             ],
         };
     }
-    let pages = summaries.len().div_ceil(PAGE_SIZE);
+    let permission = permission_text(permission);
+    // Reserve both separators and the longest possible page footer before packing entries.
+    let max = summaries.len();
+    let footer = format!("Page {max} of {max}. Use the page option to see more.");
+    let budget = 4096 - permission.encode_utf16().count() - footer.len() - 4;
+    let mut groups = vec![Vec::new()];
+    let mut used = 0;
+    for summary in summaries {
+        let mut line = entry(summary, now);
+        if line.encode_utf16().count() > budget {
+            // Even a malformed catalog name must not make the entire page unsendable.
+            line = line.chars().take((budget - 1) / 2).collect();
+            line.push('…');
+        }
+        let size = line.encode_utf16().count();
+        let index = groups.len() - 1;
+        if groups[index].len() == PAGE_SIZE || used + size > budget {
+            groups.push(Vec::new());
+            used = 0;
+        }
+        let index = groups.len() - 1;
+        groups[index].push(line);
+        used += size + 2;
+    }
+    let pages = groups.len();
     let page = page.clamp(1, pages);
-    let mut lines: Vec<String> = summaries
-        .iter()
-        .skip((page - 1) * PAGE_SIZE)
-        .take(PAGE_SIZE)
-        .map(|s| entry(s, now))
-        .collect();
-    lines.push(permission_text(permission).into());
+    let mut lines = groups.swap_remove(page - 1);
+    lines.push(permission.into());
     if pages > 1 {
         lines.push(format!(
             "Page {page} of {pages}. Use the page option to see more."
@@ -381,6 +400,38 @@ mod tests {
         let last = list_page(&all, 99, NotificationPermission::Allowed, UnixMillis(0));
         assert!(last.lines.iter().any(|l| l.contains("Page 3 of 3")));
         assert!(last.lines[0].contains("#17"));
+        let rule = Threshold::percentage(Decimal::from(15), Direction::Below, 7).unwrap();
+        let buys: Vec<_> = (1..=8)
+            .map(|id| {
+                let mut s = summary(id, rule, Scope::Location(60_003_760));
+                s.alert.spec.side = PriceSide::Buy;
+                s.location_name = Some("Jita IV - Moon 4 - Caldari Navy Assembly Plant".into());
+                s.item_name = "Republic Fleet Large Shield Extender".into();
+                s
+            })
+            .collect();
+        let mut seen = 0;
+        for page in 1..=8 {
+            let reply = list_page(
+                &buys,
+                page,
+                NotificationPermission::NoConsent,
+                UnixMillis(7200000),
+            );
+            assert!(reply.lines.join("\n\n").encode_utf16().count() <= 4096);
+            for line in reply
+                .lines
+                .iter()
+                .filter(|l| l.contains("Buy price counts only"))
+            {
+                seen += 1;
+                assert!(line.contains(&format!("#{seen}**")));
+            }
+            if seen == 8 {
+                break;
+            }
+        }
+        assert_eq!(seen, 8);
         let empty = list_page(&[], 1, NotificationPermission::Allowed, UnixMillis(0));
         assert!(empty.lines[0].contains("no alerts"));
     }

@@ -27,7 +27,7 @@ Lifecycle (`status`) and evaluation (`phase`) are separate, and both are separat
 | `met` | condition met and this crossing was handled |
 | `waiting` | condition no longer met, but not past the hysteresis margin yet |
 
-Pause works from `active`; resume from `paused`; delete from `active`, `paused` or `completed`. Any other state answers "That alert is ..., so nothing changed." Resume resets the phase to `unknown`, so a condition that became true while paused triggers once (cooldown still applies), and queues an evaluation.
+Pause works from `active`; resume from `paused`; delete from `active`, `paused` or `completed`. Repeating resume on an active alert repairs its market hold without re-arming or scheduling a second evaluation. Other invalid transitions answer "That alert is ..., so nothing changed." Resume resets the phase to `unknown`, so a condition that became true while paused triggers once (cooldown still applies), and queues an evaluation.
 
 ## Threshold semantics ([ADR 0010](../adr/0010-alert-threshold-semantics.md))
 - Comparisons are inclusive: `>=` for above, `<=` for below. A below-average alert of 15 % fires when the deviation is `<= -15`.
@@ -48,8 +48,8 @@ Default `MARKET__ALERT_COOLDOWN_SECS` = 1,800 s, copied into the alert at creati
 1. Read price and baseline once per scope, side and window.
 2. Skip on missing, stale or older data.
 3. Run the domain state machine with the injected clock.
-4. When nothing changed and the observation time is the same, write nothing.
-5. Otherwise, in one transaction: update the state with a compare-and-set on the alert's `version` (only if still `active`) and insert the event with key `alert:<id>:v<new version>`. If the version moved (a concurrent evaluation or a pause), re-read and repeat (at most 5 times, then the job retries as transient).
+4. Skip unchanged absolute alerts at the same observation time. Valid average evaluations always advance the version, even if the phase stays the same, so a worker with older history cannot overwrite the decision.
+5. Otherwise, in one transaction: update the state with a compare-and-set on the alert's `version` (only if still `active`) and insert the event with key `alert:<id>:v<new version>`. If the version moved (a concurrent evaluation or a pause), reload the active alert, price and baseline before repeating (at most 5 times, then the job retries as transient).
 6. After a one-time alert completes, release its market.
 
 Workers may run in parallel (concurrency 4 per job type, timeout 60 s). The version check and the unique event key make each crossing produce at most one event under retries and concurrency. A failed event insert rolls back the state, so the retry records the crossing.
@@ -66,7 +66,7 @@ Workers may run in parallel (concurrency 4 per job type, timeout 60 s). The vers
 Consent and "needs attention" come from the accounts module through `kernel::NotificationPolicy` (design section 10). A suppressed event is never sent later, so granting consent never produces a burst of old alerts. One-time alerts complete with their first `triggered` event, whatever its delivery.
 
 ## Market demand ([ADR 0021](../adr/0021-idempotent-market-demand-holders.md))
-Each alert holds its market under the holder `market-alerts:<demand_key>` while `active`. Creation holds first (which also rejects unknown regions and non-marketable items) and inserts second; a failed insert releases the hold. Every status change commits, then syncs the hold until the committed status is stable. At every start `DemandSync::reconcile` makes the module's holders exactly the active alerts, which repairs a crash between the two commits. Other modules' holders are untouched.
+Each alert holds its market under the holder `market-alerts:<demand_key>` while `active`. Creation holds first (which also rejects unknown regions and non-marketable items) and inserts second; a failed insert releases the hold. Every status change commits, then syncs the hold until the committed status is stable. At every start `DemandSync::reconcile` makes the module's holders match active alerts with valid markets, which repairs a crash between the two commits. Other modules' holders are untouched.
 
 ## Commands
 See [Discord integration](../integrations/discord.md).

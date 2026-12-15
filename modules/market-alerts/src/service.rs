@@ -235,9 +235,14 @@ impl AlertService {
     pub async fn list(&self, owner: DiscordUserId) -> Result<Vec<AlertSummary>, AlertError> {
         let mut conn = self.db.pool().acquire().await?;
         let alerts = store::by_owner(&mut conn, owner).await?;
-        let mut out = Vec::with_capacity(alerts.len());
+        let mut details = Vec::with_capacity(alerts.len());
         for alert in alerts {
             let last_trigger = store::last_trigger(&mut conn, alert.id).await?;
+            details.push((alert, last_trigger));
+        }
+        drop(conn);
+        let mut out = Vec::with_capacity(details.len());
+        for (alert, last_trigger) in details {
             let spec = &alert.spec;
             let item_name = self
                 .catalog
@@ -288,6 +293,11 @@ impl AlertService {
         let before = store::transition(&mut tx, owner, id, from, to, now).await?;
         match before {
             None => return Err(AlertError::NotFound),
+            Some(Status::Active) if to == Status::Active => {
+                // A previous resume may have committed before its hold failed.
+                tx.commit().await.map_err(StorageError::from)?;
+                return self.demand.sync(id).await;
+            }
             Some(status) if !from.contains(&status) => {
                 return Err(AlertError::WrongState(status.as_str()))
             }

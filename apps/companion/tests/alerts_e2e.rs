@@ -205,7 +205,7 @@ async fn alerts_drive_collection_and_record_each_crossing_once() {
     let dir = tempfile::tempdir().unwrap();
     let db = Database::connect(&StorageConfig {
         path: dir.path().join("e2e.db"),
-        max_connections: 4,
+        max_connections: 1,
         busy_timeout: Duration::from_secs(5),
     })
     .await

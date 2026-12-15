@@ -193,7 +193,12 @@ impl SubscriptionService {
             }
             match self.hold_in(&mut tx, holder, *market, now).await {
                 Ok(_) => {}
-                Err(MarketError::Validation(_)) => skipped.push(holder.clone()),
+                Err(MarketError::Validation(_)) => {
+                    if let Some(old) = store::delete_holder(&mut tx, holder).await? {
+                        self.after_loss(&mut tx, old).await?;
+                    }
+                    skipped.push(holder.clone());
+                }
                 Err(other) => return Err(other),
             }
         }
@@ -416,6 +421,7 @@ mod tests {
     #[tokio::test]
     async fn replace_holds_sets_exactly_the_prefix_and_keeps_other_holders() {
         let (t, _c, s) = setup().await;
+        s.hold("a:bad", market(34)).await.unwrap();
         s.hold("a:stale", market(34)).await.unwrap();
         s.hold("a:keep", market(34)).await.unwrap();
         s.hold("other:1", market(35)).await.unwrap();

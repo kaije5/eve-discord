@@ -125,17 +125,17 @@ impl Evaluator {
     async fn evaluate_alert(
         &self,
         mut alert: StoredAlert,
-        price: PriceObservation,
-        baseline: Option<BaselineView>,
+        mut price: PriceObservation,
+        mut baseline: Option<BaselineView>,
     ) -> Result<Outcome, AlertError> {
-        // Stale or missing data never triggers and never re-arms (master prompt 9.6).
-        let (Freshness::Fresh, Some(observed_at), Some(current)) =
-            (price.freshness, price.observed_at, price.price)
-        else {
-            return Ok(Outcome::Skipped);
-        };
-        let average = baseline.map(|b| b.average);
         for _ in 0..MAX_ATTEMPTS {
+            // Stale or missing data never triggers and never re-arms (master prompt 9.6).
+            let (Freshness::Fresh, Some(observed_at), Some(current)) =
+                (price.freshness, price.observed_at, price.price)
+            else {
+                return Ok(Outcome::Skipped);
+            };
+            let average = baseline.map(|b| b.average);
             if alert
                 .last_observed_at
                 .is_some_and(|newest| observed_at < newest)
@@ -156,7 +156,10 @@ impl Evaluator {
                 return Ok(Outcome::Skipped);
             }
             let state = domain.state();
-            if result == Evaluation::Unchanged
+            // Even a no-op average decision must invalidate older in-flight reads:
+            // a new baseline can leave the order timestamp unchanged.
+            if average.is_none()
+                && result == Evaluation::Unchanged
                 && state == alert.state
                 && alert.last_observed_at == Some(observed_at)
             {
@@ -176,7 +179,14 @@ impl Evaluator {
                 let mut conn = self.db.pool().acquire().await?;
                 match store::get(&mut conn, alert.id).await? {
                     Some(fresh) if fresh.status == crate::model::Status::Active => {
+                        drop(conn);
                         alert = fresh;
+                        let spec = &alert.spec;
+                        price = self.view.price(spec.market, spec.scope, spec.side).await?;
+                        baseline = match spec.threshold.window_days() {
+                            Some(days) => self.view.baseline(spec.market, days).await?,
+                            None => None,
+                        };
                         continue;
                     }
                     // Paused, deleted or completed meanwhile: nothing to evaluate.
