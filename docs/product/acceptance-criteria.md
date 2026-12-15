@@ -8,7 +8,7 @@ Evidence classes: **Test** (automated, run), **Live** (checked against the real 
 |---|---|---|
 | Engineering | Formatting, clippy, unit and integration tests pass | Test: Phase 1 (33 tests), CI definition not yet run on GitHub |
 | Engineering | Docker image builds | Test: built with podman, Phase 1 |
-| Engineering | Docker Compose starts with valid configuration | Not yet (Phase 7) |
+| Engineering | Docker Compose starts with valid configuration | Compose project, Redis, data volume, non-root user and read-only files verified by `scripts/compose-smoke.sh`; the application's HTTP checks need real Discord credentials and were not run |
 | Engineering | Architecture documentation matches the implementation | Doc: reviewed at each phase |
 | Security | Secrets never logged; config errors never echo values | Test: Phase 1 configuration tests |
 | Security | OAuth secrets are protected | Test: `errors_and_debug_never_contain_secret_code_or_token`, `response_never_contains_code_state_or_secret`, Phase 1 configuration tests |
@@ -31,8 +31,12 @@ Evidence classes: **Test** (automated, run), **Live** (checked against the real 
 | Market functionality | Historical averages are volume weighted over complete UTC days | Test: `upserts_days_and_computes_baseline_per_period`, `baseline_uses_complete_days_only`, `gap_days_are_skipped` |
 | Market functionality | ESI rate limits and cache headers are respected | Test: rate budget tests in `platform-eve`, `rate_limited_returns_retry_after`, `not_modified_only_touches_timestamps_and_emits_no_event`, `early_fire_before_expires_is_skipped`; Live: `LIVE_ESI=1` results in `docs/project-status.md` |
 | Market functionality | Item, region and station autocomplete reads only SQLite | Test: catalog search tests in `modules/market-data/src/catalog` |
-| Market functionality | Alerts, cooldowns, notifications | Not yet (Phase 5) |
-| Worker functionality | All criteria | Not yet (Phase 2) |
-| Persistence | All criteria | Not yet (Phase 2) |
+| Market functionality | Alerts, cooldowns, notifications | Test: service and evaluator tests and `apps/companion/tests/alerts_e2e.rs` (Phase 5), `notification_*` delivery tests (Phase 6); Live: not yet |
+| Worker functionality | Typed jobs, retries, leases, idempotency, dead letters, Redis loss | Test: `crates/platform-jobs/tests` (including `acceptance.rs` failure injection) and, for Redis loss with unfinished work, `crates/platform-storage/tests/outbox.rs` recovery tests and `redis_loss_after_the_commit_and_after_the_send_neither_loses_nor_repeats_work` in `apps/companion/tests/operations_e2e.rs` |
+| Persistence | SQLite is the source of truth, migrations are forward-only, retention is bounded | Test: `crates/platform-storage/tests` (migrations, outbox, executions, retention, backup), retention tests in `apps/companion/tests/retention.rs` |
+| Operations | Health, readiness and metrics | Test: `apps/companion/tests/http.rs`, `runtime.rs`, metric rendering tests in `crates/observability` and `apps/companion/src/metrics.rs` |
+| Operations | Backup, verified restore and disaster recovery | Test: `crates/platform-storage/tests/backup.rs`, `apps/companion/tests/dbtool.rs`; Doc: `docs/operations/backup-restore.md`, `disaster-recovery.md`; Live: the `scripts/restore.sh` drill on a real volume was not run |
+| Operations | Stated targets (1,000 users, 10,000 alerts, 1,000 markets) | Measured once with a mocked ESI and Discord sink (`apps/companion/tests/load.rs`, results in `docs/development/testing.md#capacity-and-recovery-measurements`); not a capacity promise |
+| Operations | Account deletion | Not implemented: documented manual procedure only (`docs/security/data-retention.md`) |
 
 Section 30 also requires that live verification needing unavailable credentials is reported as incomplete, never as passed.

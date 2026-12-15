@@ -16,7 +16,7 @@ Keep everything (unbounded growth); store full order books (large, no requiremen
 Older observations are unavailable for debugging.
 
 ## Consequences
-The `RunRetention` job applies the policy; growth is measured in Phase 7 step 7. A job's outbox row and execution rows are removed together and only once final, so the Redis recovery rule stays sound.
+The `RunRetention` job applies the policy; growth was measured once in Phase 7 (about 140 MB per simulated day at 1,000 markets, dominated by finished jobs; about 2 GB at the default 14-day job retention; see `docs/development/testing.md#capacity-and-recovery-measurements`). Lower `JOB_RETENTION_DAYS` if disk is tight. A job's outbox row and execution rows are removed together and only once final, so the Redis recovery rule stays sound.
 
 ## Reconsider when
 A feature needs longer history.

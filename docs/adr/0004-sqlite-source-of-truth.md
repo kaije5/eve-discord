@@ -20,3 +20,5 @@ Operations stay to one file plus Redis. Migrations are SQLx. The file must live 
 
 ## Reconsider when
 Multiple hosts must write concurrently, or write contention measured in Phase 7 exceeds targets. PostgreSQL migration is then a new ADR.
+
+Phase 7 measurement: the target population (1,000 users, 10,000 alerts, 1,000 markets) ran on one SQLite file with no write-contention failure; the file reached 500 MB and backed up online in 6.7 s (`docs/development/testing.md#capacity-and-recovery-measurements`). The measurement used a mocked ESI and does not exclude contention under real latency.
