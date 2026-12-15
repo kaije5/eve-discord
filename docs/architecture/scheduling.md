@@ -1,5 +1,26 @@
 # Scheduling
 
-Authoritative source for demand-driven market scheduling and its scaling arithmetic.
+Authoritative source for how recurring and one-shot jobs are scheduled and recovered.
 
-Status: planned, filled in Phase 4.
+Status: the generic scheduler is implemented in Phase 2. Market demand-driven scheduling and the polling-cost calculation are owned by Phase 4.
+
+## Design
+Due times live in the SQLite table `scheduled_jobs`, not in Redis ([ADR 0017](../adr/0017-scheduling-in-sqlite-and-shared-migrations.md)). Each tick (`SCHEDULER_INTERVAL_SECS`) of `platform_jobs::Scheduler`:
+1. reads due, enabled rows (at most 100);
+2. skips rows whose queue already holds `WORKERS__BACKPRESSURE_LIMIT` or more outstanding entries (the row stays due);
+3. in **one SQLite transaction**, writes an outbox row per admitted schedule and advances `next_run_at` (one-shot rows are removed).
+
+The outbox dispatcher then publishes the rows to Redis ([worker architecture](worker-architecture.md)). Redis is never read inside the SQLite transaction.
+
+## Idempotency
+The job idempotency key is `{schedule_key}@{next_run_at}`. Re-arming the same slot after a rollback or restart produces the same key, and the outbox keeps one row per queue and key.
+
+## Missed runs and jitter
+After downtime a recurring schedule emits one job, then moves to the first slot after now. It never replays the missed runs. The next slot gains up to 10% of the interval in jitter.
+
+## Recovery
+- Redis restart or data loss: the schedule is intact in SQLite. Published outbox rows whose job never succeeded are republished at startup (see [Redis](redis.md)).
+- Process restart: the scheduler resumes from `next_run_at`.
+
+## Polling scale (Phase 4)
+How collection cost scales with unique item-region markets, pagination and ESI limits is calculated when market scheduling is added.

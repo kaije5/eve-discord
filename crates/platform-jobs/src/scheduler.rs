@@ -1,0 +1,154 @@
+//! The scheduler: turns due rows of `scheduled_jobs` into outbox rows.
+//!
+//! Due times live in SQLite, so a Redis restart cannot lose the schedule. One tick enqueues the
+//! outbox rows and advances `next_run_at` in a single SQLite transaction; Redis is read only
+//! before that transaction (for backpressure), never inside it.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use kernel::{Clock, JobEnvelope, Queue, UnixMillis};
+use platform_storage::schedule::{self, ScheduledJob};
+use platform_storage::{outbox, Database};
+use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
+
+use crate::{Jitter, JobsConfig, JobsError, Keys, RedisPool, Streams};
+
+const DUE_BATCH: u32 = 100;
+/// Recurring schedules are spread by up to this share of their interval.
+const JITTER_SHARE: f64 = 0.1;
+
+pub struct Scheduler {
+    db: Database,
+    redis: RedisPool,
+    keys: Keys,
+    cfg: JobsConfig,
+    clock: Arc<dyn Clock>,
+    jitter: Arc<dyn Jitter>,
+}
+
+impl Scheduler {
+    #[must_use]
+    pub fn new(
+        db: Database,
+        redis: RedisPool,
+        keys: Keys,
+        cfg: JobsConfig,
+        clock: Arc<dyn Clock>,
+        jitter: Arc<dyn Jitter>,
+    ) -> Scheduler {
+        Scheduler {
+            db,
+            redis,
+            keys,
+            cfg,
+            clock,
+            jitter,
+        }
+    }
+
+    /// Creates jobs for every due, enabled schedule whose queue is not overloaded.
+    /// Returns how many jobs were created.
+    pub async fn tick(&self) -> Result<u32, JobsError> {
+        let now = self.clock.now();
+
+        let mut read = self.db.begin().await?;
+        let due = schedule::due(&mut read, now, DUE_BATCH).await;
+        read.rollback()
+            .await
+            .map_err(platform_storage::StorageError::from)?;
+        let due = due?;
+        if due.is_empty() {
+            return Ok(0);
+        }
+
+        // Backpressure is checked before the write transaction opens.
+        let mut admitted = Vec::with_capacity(due.len());
+        let mut overloaded: Vec<Queue> = Vec::new();
+        for job in due {
+            if overloaded.contains(&job.queue) {
+                continue;
+            }
+            let depth = Streams::depth(&self.redis, &self.keys, job.queue).await?;
+            if depth >= self.cfg.backpressure_limit {
+                overloaded.push(job.queue);
+                continue;
+            }
+            admitted.push(job);
+        }
+        if admitted.is_empty() {
+            return Ok(0);
+        }
+
+        let mut tx = self.db.begin().await?;
+        let mut created = 0;
+        for job in &admitted {
+            let envelope = self.envelope(job, now);
+            outbox::enqueue(&mut tx, "ScheduledJobDue", job.queue, &envelope, now).await?;
+            match job.interval {
+                Some(interval) => {
+                    let next = self.next_run(job.next_run_at, interval, now);
+                    schedule::advance(&mut tx, &job.schedule_key, next).await?;
+                }
+                None => schedule::remove_in_tx(&mut tx, &job.schedule_key).await?,
+            }
+            created += 1;
+        }
+        tx.commit()
+            .await
+            .map_err(platform_storage::StorageError::from)?;
+        Ok(created)
+    }
+
+    fn envelope(&self, job: &ScheduledJob, now: UnixMillis) -> JobEnvelope {
+        JobEnvelope {
+            job_id: Uuid::new_v4(),
+            job_type: job.job_type.clone(),
+            schema_version: job.schema_version,
+            created_at: now,
+            scheduled_for: job.next_run_at,
+            attempt: 0,
+            correlation_id: Uuid::new_v4(),
+            idempotency_key: format!("{}@{}", job.schedule_key, job.next_run_at.as_i64()),
+            payload: job.payload.clone(),
+        }
+    }
+
+    /// First slot after `now`, so downtime never causes a burst of catch-up runs, plus jitter.
+    fn next_run(&self, previous: UnixMillis, interval: Duration, now: UnixMillis) -> UnixMillis {
+        let step = i64::try_from(interval.as_millis())
+            .unwrap_or(i64::MAX)
+            .max(1);
+        let behind = now.as_i64().saturating_sub(previous.as_i64()).max(0);
+        let slots = (behind / step).saturating_add(1);
+        let base = previous.as_i64().saturating_add(slots.saturating_mul(step));
+        let spread = (step as f64 * JITTER_SHARE * self.jitter.fraction().clamp(0.0, 1.0)) as i64;
+        UnixMillis(base.saturating_add(spread))
+    }
+
+    /// Ticks every `scheduler_interval` until `shutdown`. Errors are logged, never fatal.
+    pub async fn run(self, shutdown: CancellationToken) -> Result<(), JobsError> {
+        let mut in_trouble = false;
+        loop {
+            match self.tick().await {
+                Ok(_) => {
+                    if in_trouble {
+                        tracing::info!("scheduler recovered");
+                        in_trouble = false;
+                    }
+                }
+                Err(error) => {
+                    if !in_trouble {
+                        tracing::warn!(%error, "scheduler tick failed; will keep retrying");
+                        in_trouble = true;
+                    }
+                }
+            }
+            tokio::select! {
+                () = shutdown.cancelled() => return Ok(()),
+                () = tokio::time::sleep(self.cfg.scheduler_interval) => {}
+            }
+        }
+    }
+}

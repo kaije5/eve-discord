@@ -10,6 +10,7 @@ mod metrics;
 mod redis_conn;
 mod registry;
 mod retry;
+mod scheduler;
 mod streams;
 mod supervisor;
 
@@ -23,5 +24,6 @@ pub use metrics::{JobMetrics, MetricsSnapshot};
 pub use redis_conn::RedisPool;
 pub use registry::{Registry, RegistryReady};
 pub use retry::{FixedJitter, Jitter, OsJitter, RetryDecision, RetryPolicy};
+pub use scheduler::Scheduler;
 pub use streams::{Delivery, Streams, CONSUMER_GROUP};
 pub use supervisor::Supervisor;
