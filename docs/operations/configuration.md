@@ -57,6 +57,9 @@ Rules:
 | `EVE_COMPANION__MARKET__FRESHNESS_LIMIT_SECS` | seconds | 900 | no | Older observations are stale and never trigger alerts. |
 | `EVE_COMPANION__MARKET__ALERT_COOLDOWN_SECS` | seconds | 1800 | no | Minimum time between notifications for one alert. |
 | `EVE_COMPANION__MARKET__MAX_ALERTS_PER_USER` | integer | 25 | no | Alert limit per user. |
+| `EVE_COMPANION__MARKET__ORDERS_REFRESH_SECS` | seconds | 300 | no | Refresh interval of each subscribed market's orders. Minimum 300, the ESI cache time. |
+| `EVE_COMPANION__MARKET__TOKEN_RESERVE` | integer | 600 | no | ESI rate-limit tokens kept unused per group so interactive requests are never starved. |
+| `EVE_COMPANION__MARKET__SDE_SYNC_INTERVAL_SECS` | seconds | 86400 | no | How often the SDE catalog is checked for a new release. |
 | `EVE_COMPANION__SECURITY__ENCRYPTION_KEY` | secret | none | yes | Base64 of exactly 32 bytes (`openssl rand -base64 32`). Keep outside the repository and SQLite. |
 | `EVE_COMPANION__SECURITY__OAUTH_STATE_TTL_SECS` | seconds | 600 | no | Lifetime of an OAuth state value. |
 | `EVE_COMPANION__SECURITY__COMMAND_RATE_LIMIT_PER_MINUTE` | integer | 30 | no | Commands per user per minute. |

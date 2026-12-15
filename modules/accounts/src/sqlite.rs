@@ -532,6 +532,7 @@ mod tests {
                 .fetch_all(db.pool())
                 .await
                 .unwrap();
-        assert_eq!(versions, vec![1, 2, 3]);
+        // Later migrations (other modules) may follow; 0003 must come right after 0002.
+        assert_eq!(versions[..3], [1, 2, 3]);
     }
 }

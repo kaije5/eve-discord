@@ -25,7 +25,13 @@ Evidence classes: **Test** (automated, run), **Live** (checked against the real 
 | Discord and authentication | Users cannot access another user's configuration | Test: `authorize_rejects_other_user`, `a_denied_press_reveals_nothing_about_the_owner` |
 | Discord and authentication | Notification delivery capabilities are documented and tested | Doc: `docs/integrations/discord.md`; Test: `delivered_sets_ok_and_records_consent`, `app_uninstalled_sets_needs_attention_and_is_not_retried`, `transient_failure_changes_no_state`, `second_test_within_60s_is_refused_without_calling_sink`; Live: DM behavior from the Phase 0 spike, Phase 3 live check not yet |
 | Discord and authentication | Unsupported notification scenarios have a supported fallback | Doc and Test: needs attention state shown in `/eve-profile`, cleared by `successful_test_after_needs_attention_clears_it` |
-| Market functionality | All criteria | Not yet (Phases 4 and 5) |
+| Market functionality | Market data is collected once per region and item and shared | Test: `thousand_acquires_then_releases_remove_schedules_only_at_zero`, `acquire_twice_keeps_one_subscription_and_one_schedule_pair`, `subscribed_market_is_collected_and_release_stops_all_requests` |
+| Market functionality | A partial or inconsistent fetch never becomes a snapshot | Test: `partial_fetch_error_keeps_old_snapshot_and_is_transient` (collector: `failed_fetch_keeps_old_snapshot_and_is_transient`), `discards_when_last_modified_differs_between_pages` |
+| Market functionality | Prices follow the documented rules; a missing price is never zero | Test: aggregate and baseline unit and property tests in `modules/market-data/src/domain`, `empty_market_stores_unavailable_observation` |
+| Market functionality | Historical averages are volume weighted over complete UTC days | Test: `upserts_days_and_computes_baseline_per_period`, `baseline_uses_complete_days_only`, `gap_days_are_skipped` |
+| Market functionality | ESI rate limits and cache headers are respected | Test: rate budget tests in `platform-eve`, `rate_limited_returns_retry_after`, `not_modified_only_touches_timestamps_and_emits_no_event`, `early_fire_before_expires_is_skipped`; Live: `LIVE_ESI=1` results in `docs/project-status.md` |
+| Market functionality | Item, region and station autocomplete reads only SQLite | Test: catalog search tests in `modules/market-data/src/catalog` |
+| Market functionality | Alerts, cooldowns, notifications | Not yet (Phase 5) |
 | Worker functionality | All criteria | Not yet (Phase 2) |
 | Persistence | All criteria | Not yet (Phase 2) |
 

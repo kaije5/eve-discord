@@ -23,6 +23,10 @@ tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+platform-jobs = { path = "../../crates/platform-jobs" }
+redis.workspace = true
+secrecy.workspace = true
+url.workspace = true
 proptest.workspace = true
 tempfile.workspace = true
 tokio.workspace = true
