@@ -1,0 +1,126 @@
+//! Ports that modules use to reach platform services without naming Discord, Redis or SQLite.
+
+use std::time::Duration;
+
+use futures_util::future::BoxFuture;
+
+use crate::{DiscordUserId, ErrorCategory, RetryClass};
+
+/// A failure behind a port. `message` is for logs only and holds no secrets.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{message}")]
+pub struct PortError {
+    pub category: ErrorCategory,
+    pub message: String,
+}
+
+impl PortError {
+    pub fn new(category: ErrorCategory, message: impl Into<String>) -> Self {
+        Self {
+            category,
+            message: message.into(),
+        }
+    }
+}
+
+/// Short-lived values that may be read exactly once (OAuth login state).
+pub trait OneTimeStore: Send + Sync {
+    /// Set-if-absent with a TTL. Returns `false` when the key already exists.
+    fn put(&self, key: &str, value: &str, ttl: Duration) -> BoxFuture<'_, Result<bool, PortError>>;
+    /// Reads and deletes atomically: of any number of concurrent callers, one gets the value.
+    fn take(&self, key: &str) -> BoxFuture<'_, Result<Option<String>, PortError>>;
+}
+
+/// A private message to one user.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DirectMessage {
+    pub title: String,
+    pub body: String,
+}
+
+/// Why a direct message was not delivered.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DeliveryFailure {
+    /// Discord error 50278: the app is no longer installed for the user.
+    AppUninstalled,
+    /// Discord error 50007: the user blocked the app or closed DMs.
+    Blocked,
+    RateLimited {
+        retry_after: Option<Duration>,
+    },
+    Transient(String),
+    Permanent(String),
+}
+
+impl DeliveryFailure {
+    /// Permanent failures must never be retried (they count toward Discord's invalid-request cap).
+    #[must_use]
+    pub fn is_permanent(&self) -> bool {
+        matches!(
+            self,
+            Self::AppUninstalled | Self::Blocked | Self::Permanent(_)
+        )
+    }
+
+    #[must_use]
+    pub fn retry_class(&self) -> RetryClass {
+        match self {
+            Self::AppUninstalled | Self::Blocked | Self::Permanent(_) => RetryClass::Permanent,
+            Self::RateLimited { retry_after } => RetryClass::RateLimited {
+                retry_after: *retry_after,
+            },
+            Self::Transient(_) => RetryClass::Transient,
+        }
+    }
+}
+
+/// Sends private messages. Makes one attempt and reports; callers decide about retries.
+pub trait NotificationSink: Send + Sync {
+    fn send_direct(
+        &self,
+        user: DiscordUserId,
+        message: &DirectMessage,
+    ) -> BoxFuture<'_, Result<(), DeliveryFailure>>;
+}
+
+/// How many alerts a user has active. Lets account screens show the count before and after the
+/// alert module exists.
+pub trait ActiveAlertCount: Send + Sync {
+    fn active_alerts(&self, user: DiscordUserId) -> BoxFuture<'_, Result<u32, PortError>>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{ErrorCategory, RetryClass};
+    use std::time::Duration;
+
+    #[test]
+    fn permanent_codes_are_never_retryable() {
+        for f in [
+            DeliveryFailure::AppUninstalled,
+            DeliveryFailure::Blocked,
+            DeliveryFailure::Permanent("x".into()),
+        ] {
+            assert!(f.is_permanent());
+            assert_eq!(f.retry_class(), RetryClass::Permanent);
+        }
+        let t = DeliveryFailure::Transient("x".into());
+        assert!(!t.is_permanent());
+        assert_eq!(t.retry_class(), RetryClass::Transient);
+        let wait = Some(Duration::from_secs(4));
+        let r = DeliveryFailure::RateLimited { retry_after: wait };
+        assert!(!r.is_permanent());
+        assert_eq!(
+            r.retry_class(),
+            RetryClass::RateLimited { retry_after: wait }
+        );
+    }
+
+    #[test]
+    fn port_error_displays_message_only() {
+        let e = PortError::new(ErrorCategory::TransientInfra, "redis down");
+        assert_eq!(e.to_string(), "redis down");
+        assert_eq!(e.category, ErrorCategory::TransientInfra);
+    }
+}
