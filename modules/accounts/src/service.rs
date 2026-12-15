@@ -184,6 +184,16 @@ impl AccountsService {
         })
     }
 
+    /// Burns a login state without using it (the user cancelled or the callback was incomplete).
+    pub async fn cancel_login(&self, state: &str) {
+        if state.is_empty() || state.len() > MAX_STATE_LEN {
+            return;
+        }
+        if let Err(error) = self.one_time.take(&login_key(state)).await {
+            tracing::warn!(category = ?error.category, "could not discard login state");
+        }
+    }
+
     /// Unlinks every character. Consent and delivery state stay; no credentials exist to revoke.
     pub async fn logout(&self, user: DiscordUserId) -> Result<u32, AccountsError> {
         self.check_rate(user)?;
@@ -327,6 +337,18 @@ mod tests {
         assert_eq!(out.name, "Test Pilot");
         assert!(out.newly_linked);
         assert_eq!(h.store.characters(u(42)).await.unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn cancel_login_burns_the_state() {
+        let h = harness().await;
+        let state = state_of(&h.svc.begin_login(u(1)).await.unwrap());
+        h.svc.cancel_login(&state).await;
+        assert_eq!(
+            h.svc.complete_login(&state, "code").await.unwrap_err(),
+            AccountsError::InvalidOrExpiredLogin
+        );
+        assert_eq!(h.identity.calls(), 0);
     }
 
     #[tokio::test]

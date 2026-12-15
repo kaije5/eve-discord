@@ -6,8 +6,13 @@ version = 4
 name = "accounts"
 version = "0.1.0"
 dependencies = [
+ "aws-lc-rs",
+ "axum",
+ "base64 0.22.1",
  "futures-util",
+ "http-body-util",
  "kernel",
+ "platform-eve",
  "platform-storage",
  "proptest",
  "secrecy",
@@ -17,8 +22,10 @@ dependencies = [
  "tempfile",
  "thiserror",
  "tokio",
+ "tower",
  "tracing",
  "url",
+ "wiremock",
 ]
 
 [[package]]

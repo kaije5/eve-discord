@@ -7,7 +7,7 @@ use std::time::Duration;
 use axum::routing::get;
 use axum::Router;
 use companion::error::RunError;
-use companion::http::{bind, router, serve, serve_router};
+use companion::http::{bind, router, router_with, serve, serve_router};
 use companion::shutdown::spawn_signal_listener;
 use http_body_util::BodyExt;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -217,4 +217,24 @@ async fn sigterm_cancels_the_shutdown_token() {
     tokio::time::timeout(Duration::from_secs(2), token.cancelled())
         .await
         .unwrap();
+}
+
+#[tokio::test]
+async fn router_with_adds_routes_and_keeps_healthz() {
+    let app = router_with(Router::new().route("/auth/callback", get(|| async { "callback" })));
+    for (path, expected) in [("/healthz", "ok"), ("/auth/callback", "callback")] {
+        let response = app
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .uri(path)
+                    .body(axum::body::Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 200, "{path}");
+        let body = response.into_body().collect().await.unwrap().to_bytes();
+        assert_eq!(&body[..], expected.as_bytes());
+    }
 }

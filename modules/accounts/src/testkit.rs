@@ -153,7 +153,7 @@ impl ActiveAlertCount for FakeAlerts {
 }
 
 pub struct Harness {
-    pub svc: AccountsService,
+    pub svc: Arc<AccountsService>,
     pub store: Arc<SqliteAccountStore>,
     pub one_time: Arc<FakeOneTime>,
     pub identity: Arc<FakeIdentity>,
@@ -186,7 +186,7 @@ pub async fn harness_with_limit(limit: u32) -> Harness {
     let sink = Arc::new(FakeSink::new());
     let alerts = Arc::new(FakeAlerts(Mutex::new(Ok(0))));
     let clock = Arc::new(ManualClock::new(UnixMillis(START_MS)));
-    let svc = AccountsService::new(
+    let svc = Arc::new(AccountsService::new(
         store.clone(),
         one_time.clone(),
         identity.clone(),
@@ -198,7 +198,7 @@ pub async fn harness_with_limit(limit: u32) -> Harness {
             state_ttl: Duration::from_secs(600),
             rate_limit_per_minute: limit,
         },
-    );
+    ));
     Harness {
         svc,
         store,
