@@ -259,7 +259,7 @@ async fn subscribed_market_is_collected_and_release_stops_all_requests() {
         },
     );
 
-    subscriptions.acquire(market()).await.unwrap();
+    subscriptions.hold("test:1", market()).await.unwrap();
     wait_until("snapshot and baseline", || async {
         scheduler.tick().await.unwrap();
         dispatcher.tick().await.unwrap();
@@ -295,7 +295,7 @@ async fn subscribed_market_is_collected_and_release_stops_all_requests() {
     })
     .await;
 
-    subscriptions.release(market()).await.unwrap();
+    subscriptions.release("test:1").await.unwrap();
     assert_eq!(scalar(&db, "SELECT COUNT(*) FROM scheduled_jobs").await, 0);
     let before = server.received_requests().await.unwrap().len();
     clock.advance(Duration::from_secs(2 * 86_400));

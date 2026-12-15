@@ -1,5 +1,5 @@
-//! Shared market subscriptions and the schedules they drive (ADR 0008, ADR 0017). Demand is a
-//! count of interested callers; collection runs while it is above zero. Everything is in SQLite,
+//! Shared market subscriptions and the schedules they drive (ADR 0008, ADR 0017, ADR 0021).
+//! Demand is the number of named holders; collection runs while it is above zero. Everything is in SQLite,
 //! so Redis loss changes nothing and `reconcile` rebuilds schedules at startup.
 
 use std::sync::Arc;
@@ -97,43 +97,110 @@ impl SubscriptionService {
         ])
     }
 
-    /// Registers one more caller for `market`: creates the subscription and its two schedules on
-    /// first use. Rejects regions and items that are not in the catalog.
-    pub async fn acquire(&self, market: MarketId) -> Result<SubscriptionId, MarketError> {
+    /// `holder` holds `market`: creates the subscription and its two schedules on first use.
+    /// Idempotent; holding another market moves the hold (ADR 0021). Rejects regions and items
+    /// that are not in the catalog.
+    pub async fn hold(
+        &self,
+        holder: &str,
+        market: MarketId,
+    ) -> Result<SubscriptionId, MarketError> {
         let now = self.clock.now();
         let mut tx = self.db.begin().await?;
-        if !store::region_exists(&mut tx, market.region).await? {
-            return Err(MarketError::Validation("unknown region".into()));
-        }
-        if !store::type_marketable(&mut tx, market.type_id).await? {
-            return Err(MarketError::Validation(
-                "item cannot be traded on the market".into(),
-            ));
-        }
-        let id = store::raise_demand(&mut tx, market, now).await?;
-        for spec in self.specs(id, market, now)? {
-            schedule::insert_if_absent_in(&mut tx, &spec, now).await?;
-        }
+        let id = self.hold_in(&mut tx, holder, market, now).await?;
         tx.commit()
             .await
             .map_err(platform_storage::StorageError::from)?;
         Ok(SubscriptionId(id))
     }
 
-    /// Releases one caller. At zero demand both schedules are removed; stored snapshots stay
-    /// until retention. Releasing an unknown market, or below zero, changes nothing.
-    pub async fn release(&self, market: MarketId) -> Result<(), MarketError> {
+    async fn hold_in(
+        &self,
+        tx: &mut platform_storage::Connection,
+        holder: &str,
+        market: MarketId,
+        now: UnixMillis,
+    ) -> Result<i64, MarketError> {
+        if !store::region_exists(tx, market.region).await? {
+            return Err(MarketError::Validation("unknown region".into()));
+        }
+        if !store::type_marketable(tx, market.type_id).await? {
+            return Err(MarketError::Validation(
+                "item cannot be traded on the market".into(),
+            ));
+        }
+        let id = store::ensure(tx, market, now).await?;
+        let before = store::put_holder(tx, holder, id, now).await?;
+        store::recount(tx, id).await?;
+        for spec in self.specs(id, market, now)? {
+            schedule::insert_if_absent_in(tx, &spec, now).await?;
+        }
+        if let Some(old) = before.filter(|old| *old != id) {
+            self.after_loss(tx, old).await?;
+        }
+        Ok(id)
+    }
+
+    /// Recounts a subscription that lost a holder and removes its schedules at zero demand.
+    /// Stored snapshots stay until retention.
+    async fn after_loss(
+        &self,
+        tx: &mut platform_storage::Connection,
+        subscription: i64,
+    ) -> Result<(), MarketError> {
+        if store::recount(tx, subscription).await? == 0 {
+            let market = store::market_of(tx, subscription).await?;
+            schedule::remove_in_tx(tx, &orders_key(market)).await?;
+            schedule::remove_in_tx(tx, &history_key(market)).await?;
+        }
+        Ok(())
+    }
+
+    /// `holder` holds nothing any more. Releasing an unknown holder changes nothing.
+    pub async fn release(&self, holder: &str) -> Result<(), MarketError> {
         let mut tx = self.db.begin().await?;
-        if let Some((_, demand)) = store::lower_demand(&mut tx, market).await? {
-            if demand == 0 {
-                schedule::remove_in_tx(&mut tx, &orders_key(market)).await?;
-                schedule::remove_in_tx(&mut tx, &history_key(market)).await?;
-            }
+        if let Some(subscription) = store::delete_holder(&mut tx, holder).await? {
+            self.after_loss(&mut tx, subscription).await?;
         }
         tx.commit()
             .await
             .map_err(platform_storage::StorageError::from)?;
         Ok(())
+    }
+
+    /// Makes the holders starting with `prefix` exactly `holds`, in one transaction. A hold whose
+    /// market is no longer valid is skipped; the skipped holder keys are returned.
+    pub async fn replace_holds(
+        &self,
+        prefix: &str,
+        holds: &[(String, MarketId)],
+    ) -> Result<Vec<String>, MarketError> {
+        let now = self.clock.now();
+        let mut tx = self.db.begin().await?;
+        for holder in store::holders_with_prefix(&mut tx, prefix).await? {
+            if !holds.iter().any(|(wanted, _)| *wanted == holder) {
+                if let Some(subscription) = store::delete_holder(&mut tx, &holder).await? {
+                    self.after_loss(&mut tx, subscription).await?;
+                }
+            }
+        }
+        let mut skipped = Vec::new();
+        for (holder, market) in holds {
+            if !holder.starts_with(prefix) {
+                return Err(MarketError::Validation(
+                    "holder key outside the replaced prefix".into(),
+                ));
+            }
+            match self.hold_in(&mut tx, holder, *market, now).await {
+                Ok(_) => {}
+                Err(MarketError::Validation(_)) => skipped.push(holder.clone()),
+                Err(other) => return Err(other),
+            }
+        }
+        tx.commit()
+            .await
+            .map_err(platform_storage::StorageError::from)?;
+        Ok(skipped)
     }
 
     /// Makes the schedules match the subscriptions: missing ones are created (existing ones keep
@@ -180,12 +247,20 @@ fn kernel_job_type<J: kernel::Job>() -> String {
 pub struct DemandPort(pub Arc<SubscriptionService>);
 
 impl MarketDemand for DemandPort {
-    fn acquire(&self, market: MarketId) -> BoxFuture<'_, Result<(), PortError>> {
-        Box::pin(async move { Ok(self.0.acquire(market).await.map(|_| ())?) })
+    fn hold(&self, holder: String, market: MarketId) -> BoxFuture<'_, Result<(), PortError>> {
+        Box::pin(async move { Ok(self.0.hold(&holder, market).await.map(|_| ())?) })
     }
 
-    fn release(&self, market: MarketId) -> BoxFuture<'_, Result<(), PortError>> {
-        Box::pin(async move { Ok(self.0.release(market).await?) })
+    fn release(&self, holder: String) -> BoxFuture<'_, Result<(), PortError>> {
+        Box::pin(async move { Ok(self.0.release(&holder).await?) })
+    }
+
+    fn replace_holds(
+        &self,
+        prefix: String,
+        holds: Vec<(String, MarketId)>,
+    ) -> BoxFuture<'_, Result<Vec<String>, PortError>> {
+        Box::pin(async move { Ok(self.0.replace_holds(&prefix, &holds).await?) })
     }
 }
 
@@ -210,6 +285,14 @@ mod tests {
             .import()
             .await
             .unwrap();
+        // A second marketable item, for holds that move between markets.
+        sqlx::query(
+            "INSERT INTO market_data_types (type_id, name, name_lower, market_group_id, marketable)
+             VALUES (35, 'Pyerite', 'pyerite', 1857, 1)",
+        )
+        .execute(t.db.pool())
+        .await
+        .unwrap();
         let service = SubscriptionService::new(
             t.db.clone(),
             clock.clone(),
@@ -236,10 +319,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn acquire_twice_keeps_one_subscription_and_one_schedule_pair() {
+    async fn two_holders_share_one_subscription_and_one_schedule_pair() {
         let (t, _c, s) = setup().await;
-        let a = s.acquire(market(34)).await.unwrap();
-        let b = s.acquire(market(34)).await.unwrap();
+        let a = s.hold("a:1", market(34)).await.unwrap();
+        let b = s.hold("a:2", market(34)).await.unwrap();
         assert_eq!(a, b);
         assert_eq!(demand(&t).await, 2);
         assert_eq!(
@@ -252,9 +335,22 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn holding_and_releasing_are_idempotent() {
+        let (t, _c, s) = setup().await;
+        s.release("a:1").await.unwrap();
+        s.hold("a:1", market(34)).await.unwrap();
+        s.hold("a:1", market(34)).await.unwrap();
+        assert_eq!(demand(&t).await, 1, "a repeated hold counts once");
+        s.release("a:1").await.unwrap();
+        s.release("a:1").await.unwrap();
+        assert_eq!(demand(&t).await, 0);
+        assert!(schedule_keys(&t).await.is_empty());
+    }
+
+    #[tokio::test]
     async fn schedule_payload_names_the_market() {
         let (t, _c, s) = setup().await;
-        let id = s.acquire(market(34)).await.unwrap();
+        let id = s.hold("a:1", market(34)).await.unwrap();
         let payload: String = sqlx::query_scalar(
             "SELECT payload FROM scheduled_jobs WHERE schedule_key = 'market-orders:10000002:34'",
         )
@@ -266,32 +362,34 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn thousand_acquires_then_releases_remove_schedules_only_at_zero() {
+    async fn thousand_holders_remove_schedules_only_when_the_last_leaves() {
         let (t, _c, s) = setup().await;
-        for _ in 0..1000 {
-            s.acquire(market(34)).await.unwrap();
+        for n in 0..1000 {
+            s.hold(&format!("a:{n}"), market(34)).await.unwrap();
         }
         assert_eq!(schedule_keys(&t).await.len(), 2);
-        for _ in 0..999 {
-            s.release(market(34)).await.unwrap();
+        for n in 0..999 {
+            s.release(&format!("a:{n}")).await.unwrap();
         }
         assert_eq!(demand(&t).await, 1);
         assert_eq!(schedule_keys(&t).await.len(), 2);
-        s.release(market(34)).await.unwrap();
+        s.release("a:999").await.unwrap();
         assert_eq!(demand(&t).await, 0);
         assert!(schedule_keys(&t).await.is_empty());
     }
 
     #[tokio::test]
-    async fn release_below_zero_is_clamped_and_unknown_is_a_noop() {
+    async fn moving_a_hold_releases_the_old_market() {
         let (t, _c, s) = setup().await;
-        s.release(market(34)).await.unwrap();
-        s.acquire(market(34)).await.unwrap();
-        s.release(market(34)).await.unwrap();
-        s.release(market(34)).await.unwrap();
-        assert_eq!(demand(&t).await, 0);
-        s.acquire(market(34)).await.unwrap();
-        assert_eq!(demand(&t).await, 1);
+        s.hold("a:1", market(34)).await.unwrap();
+        s.hold("a:1", market(35)).await.unwrap();
+        assert_eq!(
+            schedule_keys(&t).await,
+            vec![
+                "market-history:10000002:35".to_owned(),
+                "market-orders:10000002:35".to_owned()
+            ]
+        );
     }
 
     #[tokio::test]
@@ -303,7 +401,7 @@ mod tests {
         };
         for bad in [nowhere, market(999_999), market(25)] {
             assert!(matches!(
-                s.acquire(bad).await,
+                s.hold("a:1", bad).await,
                 Err(MarketError::Validation(_))
             ));
         }
@@ -316,9 +414,69 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn replace_holds_sets_exactly_the_prefix_and_keeps_other_holders() {
+        let (t, _c, s) = setup().await;
+        s.hold("a:stale", market(34)).await.unwrap();
+        s.hold("a:keep", market(34)).await.unwrap();
+        s.hold("other:1", market(35)).await.unwrap();
+        let nowhere = MarketId {
+            region: RegionId::new(1),
+            type_id: TypeId::new(34),
+        };
+        let skipped = s
+            .replace_holds(
+                "a:",
+                &[
+                    ("a:keep".to_owned(), market(34)),
+                    ("a:new".to_owned(), market(35)),
+                    ("a:bad".to_owned(), nowhere),
+                ],
+            )
+            .await
+            .unwrap();
+        assert_eq!(skipped, vec!["a:bad".to_owned()]);
+        let holders: Vec<(String, i64)> = sqlx::query_as(
+            "SELECT h.holder, s.type_id FROM market_data_demand_holders h
+             JOIN market_data_subscriptions s ON s.id = h.subscription_id ORDER BY h.holder",
+        )
+        .fetch_all(t.db.pool())
+        .await
+        .unwrap();
+        assert_eq!(
+            holders,
+            vec![
+                ("a:keep".to_owned(), 34),
+                ("a:new".to_owned(), 35),
+                ("other:1".to_owned(), 35)
+            ]
+        );
+        assert!(s
+            .replace_holds("a:", &[("b:1".to_owned(), market(34))])
+            .await
+            .is_err());
+        // Emptying the prefix leaves the other holder and its schedules alone.
+        s.replace_holds("a:", &[]).await.unwrap();
+        assert_eq!(
+            schedule_keys(&t).await,
+            vec![
+                "market-history:10000002:35".to_owned(),
+                "market-orders:10000002:35".to_owned()
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn prefix_is_literal_not_a_pattern() {
+        let (t, _c, s) = setup().await;
+        s.hold("a_b:1", market(34)).await.unwrap();
+        s.replace_holds("a%", &[]).await.unwrap();
+        assert_eq!(demand(&t).await, 1);
+    }
+
+    #[tokio::test]
     async fn reconcile_recreates_missing_schedules_and_keeps_existing_timers() {
         let (t, clock, s) = setup().await;
-        s.acquire(market(34)).await.unwrap();
+        s.hold("a:1", market(34)).await.unwrap();
         sqlx::query(
             "UPDATE scheduled_jobs SET next_run_at = 42 WHERE schedule_key LIKE 'market-history:%'",
         )
@@ -350,7 +508,7 @@ mod tests {
     #[tokio::test]
     async fn reconcile_removes_schedules_without_demand() {
         let (t, _c, s) = setup().await;
-        s.acquire(market(34)).await.unwrap();
+        s.hold("a:1", market(34)).await.unwrap();
         sqlx::query("UPDATE market_data_subscriptions SET demand = 0")
             .execute(t.db.pool())
             .await
@@ -369,7 +527,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn acquire_is_atomic() {
+    async fn hold_is_atomic() {
         let (t, _c, s) = setup().await;
         sqlx::query(
             "CREATE TRIGGER refuse_schedule BEFORE INSERT ON scheduled_jobs
@@ -378,25 +536,32 @@ mod tests {
         .execute(t.db.pool())
         .await
         .unwrap();
-        assert!(s.acquire(market(34)).await.is_err());
-        let subs: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM market_data_subscriptions")
-            .fetch_one(t.db.pool())
-            .await
-            .unwrap();
+        assert!(s.hold("a:1", market(34)).await.is_err());
+        let rows: (i64, i64) = sqlx::query_as(
+            "SELECT (SELECT COUNT(*) FROM market_data_subscriptions),
+                    (SELECT COUNT(*) FROM market_data_demand_holders)",
+        )
+        .fetch_one(t.db.pool())
+        .await
+        .unwrap();
         assert_eq!(
-            subs, 0,
-            "the demand increment rolled back with the schedule insert"
+            rows,
+            (0, 0),
+            "the hold rolled back with the schedule insert"
         );
     }
 
     #[tokio::test]
-    async fn demand_port_counts_like_the_service() {
+    async fn demand_port_holds_like_the_service() {
         let (t, _c, s) = setup().await;
         let port = DemandPort(Arc::new(s));
-        port.acquire(market(34)).await.unwrap();
-        port.acquire(market(34)).await.unwrap();
-        port.release(market(34)).await.unwrap();
+        port.hold("a:1".into(), market(34)).await.unwrap();
+        port.hold("a:2".into(), market(34)).await.unwrap();
+        port.release("a:1".into()).await.unwrap();
         assert_eq!(demand(&t).await, 1);
+        let skipped = port.replace_holds("a:".into(), Vec::new()).await.unwrap();
+        assert!(skipped.is_empty());
+        assert_eq!(demand(&t).await, 0);
     }
 
     #[tokio::test]
@@ -410,7 +575,7 @@ mod tests {
                 history_interval: Duration::from_secs(86_400),
             },
         );
-        first.acquire(market(34)).await.unwrap();
+        first.hold("a:1", market(34)).await.unwrap();
         sqlx::query("UPDATE scheduled_jobs SET next_run_at = 4242")
             .execute(t.db.pool())
             .await

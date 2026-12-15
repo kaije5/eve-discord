@@ -5,6 +5,12 @@ Authoritative source for price definitions, executable-price rules, historical a
 ## Identity
 A shared market is `region_id + type_id` ([ADR 0008](../adr/0008-market-subscription-dedup.md)). Orders are always requested with `type_id`. Scope filtering is local, on a compact per-location aggregate stored with each snapshot.
 
+## Demand ([ADR 0021](../adr/0021-idempotent-market-demand-holders.md))
+A market is collected while at least one named holder holds it (`MarketDemand::hold`, `release`, `replace_holds`). Every call is idempotent: holding twice counts once, releasing an unknown holder does nothing, and holding another market moves the hold. The first holder creates the subscription and its `market-orders:*` and `market-history:*` schedules; the last one leaving removes the schedules (stored data stays until retention). `replace_holds(prefix, holds)` sets every holder with that key prefix in one transaction; the alerts module runs it at every start for `market-alerts:`. Unknown regions and non-marketable items are `Validation` errors.
+
+## Events
+Both collectors write their event to the outbox in the same transaction as the data: `MarketSnapshotUpdated` with each new snapshot, `MarketBaselineUpdated` at most once per market and UTC day. They go to `jobs:alerts:evaluate`, which the alerts module consumes ([alert engine](alert-engine.md)). Events are only triggers; consumers read the current data.
+
 ## Scopes
 | Scope | Orders that count |
 |---|---|

@@ -41,6 +41,14 @@ impl CatalogLookup for CatalogSearch {
     fn item_name(&self, type_id: TypeId) -> BoxFuture<'_, Result<Option<String>, PortError>> {
         Box::pin(async move { Ok(search::item_name(&self.db, type_id).await?) })
     }
+
+    fn region_name(&self, region: RegionId) -> BoxFuture<'_, Result<Option<String>, PortError>> {
+        Box::pin(async move { Ok(search::region_name(&self.db, region).await?) })
+    }
+
+    fn station(&self, station_id: u64) -> BoxFuture<'_, Result<Option<StationHit>, PortError>> {
+        Box::pin(async move { Ok(search::station(&self.db, station_id).await?) })
+    }
 }
 
 #[cfg(test)]
@@ -94,6 +102,24 @@ mod tests {
             s.item_name(TypeId::new(25)).await.unwrap().as_deref(),
             Some("Corpse Male")
         );
+    }
+
+    #[tokio::test]
+    async fn regions_and_stations_resolve_by_id() {
+        let (_t, s) = seeded().await;
+        assert_eq!(
+            s.region_name(RegionId::new(10_000_002))
+                .await
+                .unwrap()
+                .as_deref(),
+            Some("The Forge")
+        );
+        assert_eq!(s.region_name(RegionId::new(1)).await.unwrap(), None);
+        let jita = s.station(60_003_760).await.unwrap().unwrap();
+        assert_eq!(jita.region_id, RegionId::new(10_000_002));
+        assert!(jita.name.starts_with("Jita"));
+        assert_eq!(s.station(1_000_000_000_001).await.unwrap(), None);
+        assert_eq!(s.station(u64::MAX).await.unwrap(), None);
     }
 
     #[tokio::test]

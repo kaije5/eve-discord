@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 
 use accounts::AccountsService;
 use companion::config::AppConfig;
-use companion::discord::{DiscordGateway, DiscordRunner};
+use companion::discord::{CommandServices, DiscordGateway, DiscordRunner};
 use companion::error::RunError;
 use companion::runtime;
 use futures_util::future::BoxFuture;
@@ -183,9 +183,9 @@ impl DiscordGateway for FakeGateway {
 
     fn connect(
         &self,
-        accounts: Arc<AccountsService>,
+        services: CommandServices,
     ) -> BoxFuture<'_, Result<Box<dyn DiscordRunner>, RunError>> {
-        *self.accounts.lock().unwrap() = Some(accounts);
+        *self.accounts.lock().unwrap() = Some(services.accounts);
         let (mode, stopped) = (self.mode, self.stopped.clone());
         Box::pin(async move {
             if matches!(mode, Mode::FailConnect) {

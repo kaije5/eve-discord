@@ -2,7 +2,7 @@
 
 Authoritative source for how recurring and one-shot jobs are scheduled and recovered.
 
-Status: the generic scheduler is implemented in Phase 2. Market demand-driven scheduling and the polling-cost calculation are owned by Phase 4.
+Status: the generic scheduler is implemented in Phase 2; market demand-driven scheduling in Phase 4; demand by idempotent holders in Phase 5.
 
 ## Design
 Due times live in the SQLite table `scheduled_jobs`, not in Redis ([ADR 0017](../adr/0017-scheduling-in-sqlite-and-shared-migrations.md)). Each tick (`SCHEDULER_INTERVAL_SECS`) of `platform_jobs::Scheduler`:
@@ -23,4 +23,4 @@ After downtime a recurring schedule emits one job, then moves to the first slot 
 - Process restart: the scheduler resumes from `next_run_at`.
 
 ## Polling scale (Phase 4)
-Market collection cost and capacity (about 1,900 one-page markets at a 5-minute refresh) are calculated in [market data](market-data.md). Subscriptions add and remove `market-orders:*` and `market-history:*` schedules; `SubscriptionService::reconcile` rebuilds them from SQLite at startup.
+Market collection cost and capacity (about 1,900 one-page markets at a 5-minute refresh) are calculated in [market data](market-data.md). Demand holders add and remove `market-orders:*` and `market-history:*` schedules ([ADR 0021](../adr/0021-idempotent-market-demand-holders.md)). At startup the alert holders are reconciled first, then `SubscriptionService::reconcile` rebuilds the schedules from SQLite.

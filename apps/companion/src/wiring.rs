@@ -1,15 +1,20 @@
-//! Builds the accounts module from configuration and the platform services.
+//! Builds the modules from configuration and the platform services.
 
 use std::sync::Arc;
 
 use accounts::{
     AccountsConfig, AccountsService, EveIdentityProvider, OsLoginSecrets, SqliteAccountStore,
 };
-use futures_util::future::BoxFuture;
-use kernel::{ActiveAlertCount, Clock, DiscordUserId, Job, NotificationSink, PortError};
+use kernel::{ActiveAlertCount, Clock, Job, NotificationSink, RegionId};
+use market_alerts::{
+    AlertCounter, AlertPorts, AlertService, AlertSettings, DemandSync, Evaluator,
+    MarketAlertsModule,
+};
+use market_data::catalog::CatalogSearch;
 use market_data::{
-    EsiHistorySource, EsiOrdersSource, HistoryCollector, MarketDataModule, MarketSettings,
-    OrdersCollector, SdeCatalogSource, SubscriptionService, SyncStaticData,
+    DemandPort, EsiHistorySource, EsiOrdersSource, HistoryCollector, MarketDataModule,
+    MarketReader, MarketSettings, OrdersCollector, SdeCatalogSource, SubscriptionService,
+    SyncStaticData,
 };
 use platform_eve::{EsiClient, EsiConfig, SdeClient, SdeConfig, SsoClient, SsoConfig};
 use platform_jobs::{Keys, RedisOneTimeStore, RedisPool};
@@ -32,16 +37,6 @@ const SDE_MAX_BYTES: u64 = 256 * 1024 * 1024;
 
 /// The schedule key of the periodic catalog refresh.
 pub const SDE_SYNC_KEY: &str = "sde-sync";
-
-/// Active alerts per user. Always zero until the alert module exists (Phase 5), so `/eve-profile`
-/// can already show the field.
-pub struct ZeroAlerts;
-
-impl ActiveAlertCount for ZeroAlerts {
-    fn active_alerts(&self, _user: DiscordUserId) -> BoxFuture<'_, Result<u32, PortError>> {
-        Box::pin(async { Ok(0) })
-    }
-}
 
 pub fn sso_config(config: &AppConfig) -> Result<SsoConfig, RunError> {
     let base_url =
@@ -71,6 +66,9 @@ pub fn accounts_service(
     sink: Arc<dyn NotificationSink>,
     clock: Arc<dyn Clock>,
 ) -> Result<Arc<AccountsService>, RunError> {
+    // The count needs only the database, so accounts can be built before the alert service,
+    // which uses accounts for consent and the command limit.
+    let alerts: Arc<dyn ActiveAlertCount> = Arc::new(AlertCounter(db.clone()));
     let sso = SsoClient::new(sso_config(config)?, clock.clone())?;
     Ok(Arc::new(AccountsService::new(
         Arc::new(SqliteAccountStore::new(db.clone())),
@@ -78,7 +76,7 @@ pub fn accounts_service(
         Arc::new(EveIdentityProvider::new(Arc::new(sso))),
         Arc::new(OsLoginSecrets),
         sink,
-        Arc::new(ZeroAlerts),
+        alerts,
         clock,
         AccountsConfig {
             state_ttl: config.security.oauth_state_ttl,
@@ -88,14 +86,16 @@ pub fn accounts_service(
     )))
 }
 
-/// The market data module and the service other modules use to subscribe to markets.
+/// The market data module and the ports other modules use: demand, prices and the catalog.
 pub struct MarketServices {
     pub module: MarketDataModule,
     pub subscriptions: Arc<SubscriptionService>,
+    pub reader: Arc<MarketReader>,
+    pub catalog: Arc<CatalogSearch>,
 }
 
-/// Builds the market data module. `publish_events` stays off until a module consumes
-/// `jobs:alerts:evaluate`; otherwise the stream would only grow.
+/// Builds the market data module. Collectors publish `MarketSnapshotUpdated` and
+/// `MarketBaselineUpdated`: the market alerts module consumes `jobs:alerts:evaluate`.
 pub fn market_services(
     config: &AppConfig,
     db: &Database,
@@ -138,14 +138,19 @@ pub fn market_services(
         db.clone(),
         clock.clone(),
         Arc::new(EsiOrdersSource(esi.clone())),
-        false,
+        true,
     ));
     let history = Arc::new(HistoryCollector::new(
         db.clone(),
         clock.clone(),
         Arc::new(EsiHistorySource(esi)),
         periods,
-        false,
+        true,
+    ));
+    let reader = Arc::new(MarketReader::new(
+        db.clone(),
+        clock.clone(),
+        config.market.freshness_limit,
     ));
     let subscriptions = Arc::new(SubscriptionService::new(
         db.clone(),
@@ -160,7 +165,58 @@ pub fn market_services(
             .with_orders(orders)
             .with_history(history),
         subscriptions,
+        reader,
+        catalog: Arc::new(CatalogSearch::new(db.clone())),
     })
+}
+
+/// The market alerts module, its management service and its demand bookkeeping.
+pub struct AlertServices {
+    pub module: MarketAlertsModule,
+    pub service: Arc<AlertService>,
+    pub demand: Arc<DemandSync>,
+}
+
+pub fn alert_services(
+    config: &AppConfig,
+    db: &Database,
+    market: &MarketServices,
+    accounts: &Arc<AccountsService>,
+    clock: Arc<dyn Clock>,
+) -> AlertServices {
+    let demand = Arc::new(DemandSync::new(
+        db.clone(),
+        Arc::new(DemandPort(market.subscriptions.clone())),
+    ));
+    let evaluator = Arc::new(Evaluator::new(
+        db.clone(),
+        market.reader.clone(),
+        accounts.clone(),
+        demand.clone(),
+        clock.clone(),
+    ));
+    let service = Arc::new(AlertService::new(
+        db.clone(),
+        AlertPorts {
+            demand: demand.clone(),
+            catalog: market.catalog.clone(),
+            view: market.reader.clone(),
+            admission: accounts.clone(),
+            policy: accounts.clone(),
+        },
+        clock,
+        AlertSettings {
+            cooldown: config.market.alert_cooldown,
+            max_alerts_per_user: config.market.max_alerts_per_user,
+            periods_days: config.market.supported_periods_days.clone(),
+            default_region: RegionId::new(config.market.default_region_id),
+        },
+    ));
+    AlertServices {
+        module: MarketAlertsModule::new(evaluator),
+        service,
+        demand,
+    }
 }
 
 /// Rebuilds the market schedules from the stored subscriptions and makes sure the catalog
@@ -170,7 +226,21 @@ pub async fn prepare_market_schedules(
     db: &Database,
     clock: &dyn Clock,
     services: &MarketServices,
+    alerts: &AlertServices,
 ) -> Result<(), RunError> {
+    // Repairs alert holds left inconsistent by a crash between an alert commit and its demand
+    // call (ADR 0021), before the schedules are rebuilt from the demand.
+    let skipped = alerts
+        .demand
+        .reconcile()
+        .await
+        .map_err(|e| RunError::Market(e.to_string()))?;
+    if !skipped.is_empty() {
+        tracing::warn!(
+            alerts = skipped.len(),
+            "active alerts reference markets no longer in the catalog; they are not collected"
+        );
+    }
     let report = services
         .subscriptions
         .reconcile()

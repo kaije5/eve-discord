@@ -1,5 +1,72 @@
 # Alert engine
 
-Authoritative source for alert states, threshold semantics, cooldown and hysteresis.
+Authoritative source for alert states, threshold semantics, cooldown, hysteresis, evaluation ordering and alert events.
 
-Status: planned, filled in Phase 5.
+Status: implemented in Phase 5 (`modules/market-alerts`). Notification delivery of recorded events is Phase 6.
+
+## Alerts
+An alert belongs to a Discord user (not to a character) and watches one shared market (`region_id + type_id`) in one scope (`region`, `npc-stations` or one `location`) on one side (`sell`: lowest sell order, `buy`: highest buy order; see [market data](market-data.md)).
+- **Price alert** (`/eve-market-price-alert`): the price crosses an ISK amount. The amount is exact, above zero, at most two decimals.
+- **Average alert** (`/eve-market-average-alert`): the deviation `(price - average) / average x 100` crosses a percentage of the regional volume-weighted average over a configured window (`MARKET__SUPPORTED_PERIODS_DAYS`, default 7, 14, 30, 90 days). The percentage is exact, above zero, at most two decimals, at most 10,000, and at most 100 below the average. The average is always regional; `npc-stations` and `location` alerts say so.
+- Repeating (default) or one-time.
+- Each user may hold `MARKET__MAX_ALERTS_PER_USER` alerts that are active or paused; the check and the insert are one statement, so concurrent creates cannot exceed it.
+
+## Lifecycle and evaluation state
+Lifecycle (`status`) and evaluation (`phase`) are separate, and both are separate from notification delivery (master prompt 10.1).
+| Status | Meaning | Evaluated | Holds its market |
+|---|---|---|---|
+| `active` | normal | yes | yes |
+| `paused` | `/eve-pause-alert` | no | no |
+| `completed` | a one-time alert after its first event | no | no |
+| `deleted` | `/eve-delete-alert`; hidden from the user, kept for its events until retention | no | no |
+
+| Phase | Meaning |
+|---|---|
+| `unknown` | no valid evaluation yet (also after a resume) |
+| `armed` | condition not met; the next crossing triggers |
+| `met` | condition met and this crossing was handled |
+| `waiting` | condition no longer met, but not past the hysteresis margin yet |
+
+Pause works from `active`; resume from `paused`; delete from `active`, `paused` or `completed`. Any other state answers "That alert is ..., so nothing changed." Resume resets the phase to `unknown`, so a condition that became true while paused triggers once (cooldown still applies), and queues an evaluation.
+
+## Threshold semantics ([ADR 0010](../adr/0010-alert-threshold-semantics.md))
+- Comparisons are inclusive: `>=` for above, `<=` for below. A below-average alert of 15 % fires when the deviation is `<= -15`.
+- An alert triggers when its condition changes to met, not on every evaluation that finds it met. A new alert whose condition already holds triggers once at its first valid evaluation.
+- While met, nothing more happens. The condition clears when the value moves strictly past the hysteresis boundary: `threshold - margin` for above, `threshold + margin` for below. Between the threshold and the boundary the phase is `waiting`; going back to met from there does not trigger.
+- Hysteresis is off by default (margin 0). It is a percentage of the threshold for price alerts and percentage points for average alerts. It is stored per alert; no command sets it yet.
+
+## Cooldown
+Default `MARKET__ALERT_COOLDOWN_SECS` = 1,800 s, copied into the alert at creation. A crossing less than the cooldown after the last *triggered* crossing is **suppressed**: it is recorded as an event with outcome `cooldown`, the alert becomes `met`, and nothing is sent. The condition must clear again before the next crossing; when the cooldown expires while the condition still holds, nothing is sent. Suppressed crossings do not restart the cooldown. This bounds notifications to one per cooldown per alert and never queues them for later.
+
+## Missing, stale and older data
+- No matching order (`price` absent), no baseline, or a zero baseline: the alert is skipped and its state is untouched. A missing price is never zero.
+- A stale observation (older than `MARKET__FRESHNESS_LIMIT_SECS`) neither triggers nor re-arms. The list shows the price as stale.
+- Each alert stores `last_observed_at`, the snapshot time of the newest observation it evaluated. An observation older than that is rejected. An observation with the same time is evaluated again, so a new baseline changes an average alert without a new order snapshot.
+
+## Evaluation
+`Evaluator::evaluate_market` runs for three jobs on `jobs:alerts:evaluate`: `MarketSnapshotUpdated` and `MarketBaselineUpdated` (from market data, through the outbox) and `EvaluateMarketAlerts` (written by alert creation and resume in the same transaction). Each is only a trigger: the evaluator reads the latest snapshot and baseline through `MarketView`, so duplicate, late or reordered jobs cannot move an alert backwards. For every active alert on the market:
+1. Read price and baseline once per scope, side and window.
+2. Skip on missing, stale or older data.
+3. Run the domain state machine with the injected clock.
+4. When nothing changed and the observation time is the same, write nothing.
+5. Otherwise, in one transaction: update the state with a compare-and-set on the alert's `version` (only if still `active`) and insert the event with key `alert:<id>:v<new version>`. If the version moved (a concurrent evaluation or a pause), re-read and repeat (at most 5 times, then the job retries as transient).
+6. After a one-time alert completes, release its market.
+
+Workers may run in parallel (concurrency 4 per job type, timeout 60 s). The version check and the unique event key make each crossing produce at most one event under retries and concurrency. A failed event insert rolls back the state, so the retry records the crossing.
+
+## Alert events
+`market_alerts_events` holds one row per crossing: outcome (`triggered` or `cooldown`), the price, baseline and deviation used, the observation time and a delivery decision made when the event is recorded:
+| Delivery | When |
+|---|---|
+| `pending` | triggered, the user consented, no permanent delivery failure. Phase 6 sends these. |
+| `suppressed_cooldown` | the crossing fell inside the cooldown |
+| `suppressed_no_consent` | the user never confirmed `/eve-test-notification` |
+| `suppressed_blocked` | the user is in "needs attention" (`50278`, `50007`) |
+
+Consent and "needs attention" come from the accounts module through `kernel::NotificationPolicy` (design section 10). A suppressed event is never sent later, so granting consent never produces a burst of old alerts. One-time alerts complete with their first `triggered` event, whatever its delivery.
+
+## Market demand ([ADR 0021](../adr/0021-idempotent-market-demand-holders.md))
+Each alert holds its market under the holder `market-alerts:<demand_key>` while `active`. Creation holds first (which also rejects unknown regions and non-marketable items) and inserts second; a failed insert releases the hold. Every status change commits, then syncs the hold until the committed status is stable. At every start `DemandSync::reconcile` makes the module's holders exactly the active alerts, which repairs a crash between the two commits. Other modules' holders are untouched.
+
+## Commands
+See [Discord integration](../integrations/discord.md).

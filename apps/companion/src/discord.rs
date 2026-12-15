@@ -2,10 +2,11 @@
 
 use std::sync::Arc;
 
-use accounts::{AccountsService, BotData};
+use accounts::AccountsService;
 use futures_util::future::BoxFuture;
 use kernel::NotificationSink;
-use platform_discord::{bot_http, DiscordDirectSink, DiscordService};
+use market_alerts::AlertService;
+use platform_discord::{bot_http, BotData, DiscordDirectSink, DiscordService};
 use secrecy::{ExposeSecret, SecretString};
 use tokio_util::sync::CancellationToken;
 
@@ -21,6 +22,13 @@ pub trait DiscordRunner: Send {
     ) -> BoxFuture<'static, Result<(), RunError>>;
 }
 
+/// The services the commands of every enabled module use.
+#[derive(Clone)]
+pub struct CommandServices {
+    pub accounts: Arc<AccountsService>,
+    pub alerts: Arc<AlertService>,
+}
+
 /// How the app reaches Discord.
 pub trait DiscordGateway: Send + Sync {
     /// Sends private messages. Makes no network call until used.
@@ -29,7 +37,7 @@ pub trait DiscordGateway: Send + Sync {
     /// a bad credential stops the app at start-up.
     fn connect(
         &self,
-        accounts: Arc<AccountsService>,
+        services: CommandServices,
     ) -> BoxFuture<'_, Result<Box<dyn DiscordRunner>, RunError>>;
 }
 
@@ -72,15 +80,18 @@ impl DiscordGateway for SerenityGateway {
 
     fn connect(
         &self,
-        accounts: Arc<AccountsService>,
+        services: CommandServices,
     ) -> BoxFuture<'_, Result<Box<dyn DiscordRunner>, RunError>> {
         Box::pin(async move {
+            let mut commands = accounts::commands();
+            commands.extend(market_alerts::commands());
+            let data = BotData::new().with(services.accounts).with(services.alerts);
             let service = DiscordService::connect(
                 &self.token,
                 self.application_id,
-                accounts::commands(),
+                commands,
                 self.dev_guild,
-                BotData { accounts },
+                data,
             )
             .await?;
             Ok(Box::new(SerenityRunner(service)) as Box<dyn DiscordRunner>)

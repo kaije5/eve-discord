@@ -4,10 +4,12 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
 mod contexts;
+mod data;
 mod delivery;
 mod service;
 
 pub use contexts::{apply_contexts, ephemeral_reply};
+pub use data::{BotData, MissingService};
 pub use delivery::{classify_send_failure, failure_from_error, DiscordDirectSink};
 pub use service::{
     bot_http, registration_target, CommandError, DiscordError, DiscordService, Registration,

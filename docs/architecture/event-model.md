@@ -24,4 +24,10 @@ A handler declares the range `MIN_SCHEMA_VERSION..=SCHEMA_VERSION`. Add optional
 Producers call `platform_storage::outbox::enqueue` inside the transaction that writes their result. A row holds the target queue and the finished envelope, so the producer decides the event-to-job mapping at write time. A second row for the same queue and idempotency key is ignored. The dispatcher publishes rows, then marks them published; a crash between the two publishes twice, and consumers tolerate that ([ADR 0007](../adr/0007-transactional-outbox.md)).
 
 ## Domain events
-`kernel::DomainEvent` is the versioned event type shared between modules. Modules publish events only as outbox rows and never call each other. No event is defined yet.
+`kernel::DomainEvent` is the versioned event type shared between modules. Modules publish events only as outbox rows and never call each other. Market events are typed jobs on `jobs:alerts:evaluate`:
+| Job | Producer | Idempotency key | Consumer |
+|---|---|---|---|
+| `MarketSnapshotUpdated { region_id, type_id, observed_at }` | market-data orders collector, with the snapshot | per snapshot | market-alerts evaluation |
+| `MarketBaselineUpdated { region_id, type_id, utc_day }` | market-data history collector | per market and UTC day | market-alerts evaluation |
+| `EvaluateMarketAlerts { region_id, type_id }` | market-alerts create and resume, with the alert change | `alert-created:<id>`, `alert-resumed:<id>:<version>` | market-alerts evaluation |
+All three only trigger an evaluation of the market's current data, so duplicates and reordering are harmless ([alert engine](alert-engine.md)).

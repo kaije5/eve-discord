@@ -2,7 +2,7 @@
 
 Authoritative source for how the application uses the Discord API (research lives in research/discord-platform.md).
 
-Status: implemented (Phase 3). Live behavior against a real Discord application is not yet verified (see `docs/project-status.md`).
+Status: implemented (Phase 3; alert commands Phase 5). Live behavior against a real Discord application is not yet verified (see `docs/project-status.md`).
 
 ## Install and interaction contexts
 Every command is installable to a guild or to a user (`Guild`, `User`) and usable in guilds, bot DMs and private channels (`Guild`, `BotDm`, `PrivateChannel`), so a user who installed the app only for themselves can use it anywhere. Replies that contain account data are ephemeral and suppress mentions (`ephemeral_reply`).
@@ -25,12 +25,22 @@ The permanent codes decide before the status, because a repeated send would coun
 | `/eve-logout` | Asks for confirmation, then unlinks every character. Alerts, consent and delivery state are kept. |
 | `/eve-profile` | Shows the Discord account, linked character and ID, login date, notification status with the reason when it needs attention, active alert count and account creation date. Shows no credential. |
 | `/eve-test-notification` | Explains what will happen and asks for confirmation (this is the opt-in), then sends one private message and records the result. At most one send per user per 60 s; a refused send does not contact Discord. |
-| `/eve-help` | Lists the commands (derived from the command list) and how to start. |
+| `/eve-help` | Lists every registered command (from the client's command list, all modules) and how to start. |
 
-Buttons are checked against the user who pressed them. A press by someone else is refused privately. Every command runs one shared check first (`check = "admit"`), before it defers, shows a prompt or starts a button listener, and counts once per invocation against `SECURITY__COMMAND_RATE_LIMIT_PER_MINUTE` calls per user per minute. The login reply lists the ESI scopes it requests (it says "No other access is requested" only when `EVE__SCOPES` is empty).
+## Alert commands (module `market-alerts`)
+| Command | Behavior |
+|---|---|
+| `/eve-market-price-alert` | `item` (required, autocomplete), `price` (required, ISK such as `180000`, `180,000` or `4.50`), `direction` (above, default; or below), `region` (autocomplete, default `MARKET__DEFAULT_REGION_ID`, The Forge), `price_type` (sell, default; or buy), `station` (autocomplete over NPC stations, or a structure id), `scope` (whole region, default; or NPC stations only; ignored when `station` is given), `repeat` (default true). |
+| `/eve-market-average-alert` | As above with `percentage` (required, such as `15` or `2.5`) instead of `price`, and `period` (7, 14, 30 or 90 days, default 7). |
+| `/eve-list-alerts` | The caller's alerts, 8 per page (`page` option): number, item, scope with region and station, type and threshold, latest price with its age or "stale", regional average and current deviation for average alerts, active/paused/completed with the evaluation phase, when it last fired and what happened to that notification, and the user's notification status. |
+| `/eve-pause-alert`, `/eve-resume-alert`, `/eve-delete-alert` | `alert` (autocomplete over the caller's own alerts, or the number). |
+
+Creating replies with the alert, discloses the regional baseline for station and NPC-station average alerts, and says when notifications are off because consent is missing or delivery is blocked. Buy alerts on one station say that buy orders elsewhere which reach it are not counted, so the real best buy price may be higher. Item, region and station autocomplete read the local catalog only, never ESI. Alert numbers are checked against the caller's own alerts in the service; another user's number answers exactly like a missing one. Semantics are in [alert engine](../architecture/alert-engine.md).
+
+Buttons are checked against the user who pressed them. A press by someone else is refused privately. Every command runs one shared check first (`check = "admit"`), before it defers, shows a prompt or starts a button listener, and counts once per invocation against `SECURITY__COMMAND_RATE_LIMIT_PER_MINUTE` calls per user per minute. Alert commands share the same budget through `kernel::CommandAdmission`. The login reply lists the ESI scopes it requests (it says "No other access is requested" only when `EVE__SCOPES` is empty).
 
 ## Gateway and registration
-At start-up `DiscordService` registers the commands over REST first (globally, or in `DISCORD__DEV_GUILD_ID` when set; guild registration appears at once, global registration can take up to an hour), then connects the gateway. A refused token stops the app. Shutdown closes the shards. Command errors reach the user as an ephemeral, actionable message that exposes no internals.
+Every module's commands run on one client. Their data is `platform_discord::BotData`, a registry of services by type; the composition root registers each module's service ([ADR 0022](../adr/0022-shared-discord-data-and-cross-module-ports.md)). At start-up `DiscordService` registers the commands over REST first (globally, or in `DISCORD__DEV_GUILD_ID` when set; guild registration appears at once, global registration can take up to an hour), then connects the gateway. A refused token stops the app. Shutdown closes the shards. Command errors reach the user as an ephemeral, actionable message that exposes no internals.
 
 ## Fallback for unsupported delivery
 Private messages can fail permanently (`50278`, `50007`). The app records "needs attention" with the reason, shows it in `/eve-profile`, never retries, and a later successful `/eve-test-notification` clears it. Guild-channel delivery is not part of the MVP.

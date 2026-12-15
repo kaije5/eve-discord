@@ -55,8 +55,8 @@ Rules:
 | `EVE_COMPANION__MARKET__DEFAULT_REGION_ID` | integer | 10000002 | no | Region used when a command omits one (The Forge). |
 | `EVE_COMPANION__MARKET__SUPPORTED_PERIODS_DAYS` | comma list | 7,14,30,90 | no | Historical windows users may choose, 1 to 365 days each. |
 | `EVE_COMPANION__MARKET__FRESHNESS_LIMIT_SECS` | seconds | 900 | no | Older observations are stale and never trigger alerts. |
-| `EVE_COMPANION__MARKET__ALERT_COOLDOWN_SECS` | seconds | 1800 | no | Minimum time between notifications for one alert. |
-| `EVE_COMPANION__MARKET__MAX_ALERTS_PER_USER` | integer | 25 | no | Alert limit per user. |
+| `EVE_COMPANION__MARKET__ALERT_COOLDOWN_SECS` | seconds | 1800 | no | Minimum time between notifications for one alert; copied into each alert when it is created. Crossings inside it are recorded and not sent. |
+| `EVE_COMPANION__MARKET__MAX_ALERTS_PER_USER` | integer | 25 | no | Alerts per user that are active or paused. |
 | `EVE_COMPANION__MARKET__ORDERS_REFRESH_SECS` | seconds | 300 | no | Refresh interval of each subscribed market's orders. Minimum 300, the ESI cache time. |
 | `EVE_COMPANION__MARKET__TOKEN_RESERVE` | integer | 600 | no | ESI rate-limit tokens kept unused per group so interactive requests are never starved. |
 | `EVE_COMPANION__MARKET__SDE_SYNC_INTERVAL_SECS` | seconds | 86400 | no | How often the SDE catalog is checked for a new release. |

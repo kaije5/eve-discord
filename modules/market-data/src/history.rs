@@ -351,7 +351,7 @@ mod tests {
                 history_interval: Duration::from_secs(86_400),
             },
         );
-        let id = service.acquire(market()).await.unwrap();
+        let id = service.hold("test", market()).await.unwrap();
         let script = Arc::new(Script::default());
         let collector = HistoryCollector::new(
             t.db.clone(),

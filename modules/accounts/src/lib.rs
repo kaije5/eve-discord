@@ -16,7 +16,7 @@ mod sqlite;
 #[cfg(test)]
 mod testkit;
 
-pub use discord::{commands, BotData, Error as CommandError};
+pub use discord::{commands, Error as CommandError};
 pub use domain::{DeliveryFailureCode, DeliveryState, LinkedCharacter, UserRecord};
 pub use error::AccountsError;
 pub use eve_adapter::{EveIdentityProvider, OsLoginSecrets};

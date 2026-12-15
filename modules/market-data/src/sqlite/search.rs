@@ -129,3 +129,40 @@ pub(crate) async fn item_name(
             .await?,
     )
 }
+
+pub(crate) async fn region_name(
+    db: &Database,
+    region: RegionId,
+) -> Result<Option<String>, MarketError> {
+    Ok(
+        sqlx::query_scalar("SELECT name FROM market_data_regions WHERE region_id = ?")
+            .bind(i64::from(region.get()))
+            .fetch_optional(db.pool())
+            .await?,
+    )
+}
+
+/// An NPC station by id; `None` for unknown ids, including every id too large for SQLite.
+pub(crate) async fn station(
+    db: &Database,
+    station_id: u64,
+) -> Result<Option<StationHit>, MarketError> {
+    let Ok(id) = i64::try_from(station_id) else {
+        return Ok(None);
+    };
+    let row: Option<(String, i64)> =
+        sqlx::query_as("SELECT name, region_id FROM market_data_stations WHERE station_id = ?")
+            .bind(id)
+            .fetch_optional(db.pool())
+            .await?;
+    row.map(|(name, region)| {
+        let region =
+            u32::try_from(region).map_err(|_| MarketError::Storage("bad region id".into()))?;
+        Ok(StationHit {
+            station_id,
+            name,
+            region_id: RegionId::new(region),
+        })
+    })
+    .transpose()
+}

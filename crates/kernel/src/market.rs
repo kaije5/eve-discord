@@ -54,11 +54,22 @@ pub struct BaselineView {
     pub window_days: u32,
 }
 
-/// Declares interest in a market. Each `acquire` is paired with one `release` by the caller; the
-/// provider counts demand and stops collecting at zero.
+/// Declares interest in markets under named holder keys (ADR 0021). Every call is idempotent, so a
+/// caller that crashed between its own commit and this call can simply repeat it. The provider
+/// collects a market while at least one holder holds it.
 pub trait MarketDemand: Send + Sync {
-    fn acquire(&self, market: MarketId) -> BoxFuture<'_, Result<(), PortError>>;
-    fn release(&self, market: MarketId) -> BoxFuture<'_, Result<(), PortError>>;
+    /// `holder` holds `market`. Holding the same market again changes nothing; holding another
+    /// market moves the hold. Unknown regions and non-marketable items are `Validation` errors.
+    fn hold(&self, holder: String, market: MarketId) -> BoxFuture<'_, Result<(), PortError>>;
+    /// `holder` no longer holds anything. Releasing an unknown holder changes nothing.
+    fn release(&self, holder: String) -> BoxFuture<'_, Result<(), PortError>>;
+    /// Makes the holders whose key starts with `prefix` exactly `holds`, in one transaction.
+    /// Holds whose market is no longer valid are skipped and returned.
+    fn replace_holds(
+        &self,
+        prefix: String,
+        holds: Vec<(String, MarketId)>,
+    ) -> BoxFuture<'_, Result<Vec<String>, PortError>>;
 }
 
 /// Read access to collected market data.
@@ -107,6 +118,9 @@ pub trait CatalogLookup: Send + Sync {
         limit: u8,
     ) -> BoxFuture<'_, Result<Vec<StationHit>, PortError>>;
     fn item_name(&self, type_id: TypeId) -> BoxFuture<'_, Result<Option<String>, PortError>>;
+    fn region_name(&self, region: RegionId) -> BoxFuture<'_, Result<Option<String>, PortError>>;
+    /// An NPC station by id. Player structures are not in the static data and return `None`.
+    fn station(&self, station_id: u64) -> BoxFuture<'_, Result<Option<StationHit>, PortError>>;
 }
 
 #[cfg(test)]
@@ -117,11 +131,18 @@ mod tests {
     struct Fake;
 
     impl MarketDemand for Fake {
-        fn acquire(&self, _m: MarketId) -> BoxFuture<'_, Result<(), PortError>> {
+        fn hold(&self, _h: String, _m: MarketId) -> BoxFuture<'_, Result<(), PortError>> {
             Box::pin(async { Ok(()) })
         }
-        fn release(&self, _m: MarketId) -> BoxFuture<'_, Result<(), PortError>> {
+        fn release(&self, _h: String) -> BoxFuture<'_, Result<(), PortError>> {
             Box::pin(async { Err(PortError::new(ErrorCategory::PermanentInfra, "x")) })
+        }
+        fn replace_holds(
+            &self,
+            _p: String,
+            _h: Vec<(String, MarketId)>,
+        ) -> BoxFuture<'_, Result<Vec<String>, PortError>> {
+            Box::pin(async { Ok(Vec::new()) })
         }
     }
 
@@ -156,8 +177,13 @@ mod tests {
             type_id: TypeId::new(34),
         };
         let demand: Box<dyn MarketDemand> = Box::new(Fake);
-        assert!(demand.acquire(market).await.is_ok());
-        assert!(demand.release(market).await.is_err());
+        assert!(demand.hold("a:1".into(), market).await.is_ok());
+        assert!(demand.release("a:1".into()).await.is_err());
+        assert!(demand
+            .replace_holds("a:".into(), Vec::new())
+            .await
+            .unwrap()
+            .is_empty());
         let view: Box<dyn MarketView> = Box::new(Fake);
         let obs = view
             .price(market, Scope::Region, PriceSide::Sell)
