@@ -54,3 +54,4 @@ Added: sqlx 0.9.1 (`sqlite`, `runtime-tokio`, `migrate`, `macros`), redis 1.8.5 
 
 ## Phase 3 compile check (2026-12-15, rustc 1.99.1)
 Added to the workspace: reqwest 0.13.5 (`default-features = false`; `rustls`, `json`, `form`), jsonwebtoken 12.0.0 (`default-features = false`, `aws_lc_rs`), sha2 0.11; dev: wiremock 0.6.5. `reqwest` uses rustls with `aws-lc-rs`, and `jsonwebtoken` uses the same `aws-lc-rs` crate, so there is one crypto and TLS stack: no `ring`, no OpenSSL. `cargo tree -d --workspace` adds only `base64` 0.22 and 0.23, and `untrusted` 0.7 and 0.9, to the Phase 2 duplicates.
+`jsonwebtoken` 12.0.0 is used with `default-features = false` and the `aws_lc_rs` backend (RS256 verification from JWK `n` and `e`, no PEM parsing). Its own `exp` check is off; `platform-eve` checks `exp` against the injected clock.

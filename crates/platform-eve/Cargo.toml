@@ -25,4 +25,5 @@ tracing.workspace = true
 url.workspace = true
 
 [dev-dependencies]
+aws-lc-rs = "1"
 wiremock.workspace = true

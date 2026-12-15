@@ -24,7 +24,6 @@ struct Raw {
 
 /// The validated endpoints from the SSO metadata document.
 #[derive(Debug, Clone)]
-#[allow(dead_code)] // token_endpoint and jwks_uri are read by the code exchange (next task)
 pub struct Metadata {
     pub authorization_endpoint: Url,
     pub token_endpoint: Url,
