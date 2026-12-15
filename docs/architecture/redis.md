@@ -13,6 +13,7 @@ Every key starts with `{key_namespace}:` (`REDIS__KEY_NAMESPACE`) so environment
 | `jobs:dead-letter` | stream | none; trimmed to about `REDIS__STREAM_MAX_LEN` | Messages that cannot or must no longer run, with `queue`, `reason`, `raw` |
 | `jobs:delayed` | sorted set | none | Retries waiting for their due time (score is unix ms) |
 | `lock:{name}` | string | `REDIS__LEASE_TTL_SECS` | Ownership-aware lease; the value is the owner token |
+| `tmp:{key}` | string | caller's TTL (OAuth login state: `SECURITY__OAUTH_STATE_TTL_SECS`) | One-time values for modules through `kernel::OneTimeStore`: written with `SET NX PX`, read and deleted atomically with `GETDEL`. Always has a TTL |
 | `epoch` | string | none | Marks that Redis has been used; its absence, at startup or while the dispatcher runs, means Redis lost its data. The dispatcher resets unfinished outbox rows first and sets the marker after; the supervisor recreates the consumer groups when it sees `NOGROUP` |
 
 ## Streams
