@@ -1,0 +1,18 @@
+//! Market data module: the SDE catalog and autocomplete, shared market subscriptions, order
+//! snapshots, history and baselines (ADR 0020). Other modules use it only through the `kernel`
+//! market ports. Domain and application code know no HTTP or SQLite types; adapters live in
+//! `sqlite` and `sde_source`.
+
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
+
+pub mod catalog;
+mod error;
+mod jobs;
+mod sde_source;
+mod sqlite;
+#[cfg(test)]
+mod testkit;
+
+pub use error::MarketError;
+pub use jobs::{MarketDataModule, SyncStaticData};
+pub use sde_source::SdeCatalogSource;

@@ -2,7 +2,7 @@
 
 Authoritative source for the SQLite schema conventions, migrations and repositories.
 
-Status: Phase 2 implemented for the platform tables; Phase 3 adds the accounts tables. Product tables arrive with the phase that owns them.
+Status: Phase 2 implemented for the platform tables; Phase 3 adds the accounts tables; Phase 4 adds the `market_data_*` tables. Product tables arrive with the phase that owns them.
 
 ## Connection
 `platform-storage` opens one SQLx pool (`DATABASE__MAX_CONNECTIONS`). Every connection uses WAL journaling, `synchronous=NORMAL`, `foreign_keys=ON` and a busy timeout (`DATABASE__BUSY_TIMEOUT_MS`). The file and its parent directory are created when missing. The file must live on local storage ([ADR 0004](../adr/0004-sqlite-source-of-truth.md)). Only this crate imports `sqlx`.
@@ -15,7 +15,7 @@ Status: Phase 2 implemented for the platform tables; Phase 3 adds the accounts t
 - Transactions are short and never span a network call.
 
 ## Migrations
-One shared history in `migrations/`, applied by `Database::migrate` (embedded with `sqlx::migrate!`). Applied files are never edited; changes are new files. Platform tables are unprefixed; module tables carry the module name (`accounts_*`, `market_alerts_*`). See [ADR 0017](../adr/0017-scheduling-in-sqlite-and-shared-migrations.md).
+One shared history in `migrations/`, applied by `Database::migrate` (embedded with `sqlx::migrate!`). Applied files are never edited; changes are new files. Platform tables are unprefixed; module tables carry the module name (`accounts_*`, `market_data_*`, `market_alerts_*`). See [ADR 0017](../adr/0017-scheduling-in-sqlite-and-shared-migrations.md).
 
 ## Platform tables (migration 0001)
 | Table | Purpose |
@@ -31,3 +31,13 @@ One shared history in `migrations/`, applied by `Database::migrate` (embedded wi
 | `accounts_characters` | Linked EVE characters. `character_id` is the primary key, so a character belongs to at most one Discord user. A partial unique index allows one primary character per user. No OAuth token is stored ([ADR 0012](../adr/0012-oauth-credential-retention.md)). |
 
 Unlinking deletes `accounts_characters` rows only; the user row, consent and delivery state stay. The SQL lives in the accounts module's `sqlite` adapter ([ADR 0018](../adr/0018-phase-3-adapters-and-ports.md)).
+
+## Market data tables (Phase 4)
+Migration `0004`: the SDE catalog. Only published types are stored.
+| Table | Purpose |
+|---|---|
+| `market_data_sde_release` | Single row (`id = 1`): `release_id`, `fingerprint` (the per-table SDE `version` hashes joined; an import is skipped when it matches), `imported_at`. |
+| `market_data_types` | `type_id`, `name`, `name_lower`, `market_group_id`, `marketable` (1 when a market group exists). Index on `(marketable, name_lower)`. |
+| `market_data_regions` | `region_id`, `name`, `name_lower`. |
+| `market_data_stations` | NPC stations: `station_id`, composed `name`, `name_lower`, `region_id`. |
+The import replaces all four in one transaction. The SQL lives in the market-data module's `sqlite` adapter.

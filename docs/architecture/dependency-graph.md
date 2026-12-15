@@ -20,6 +20,10 @@ graph TD
     accounts --> platform-storage
     accounts --> platform-eve
     accounts --> platform-discord
+    companion --> market-data[modules/market-data]
+    market-data --> kernel
+    market-data --> platform-storage
+    market-data --> platform-eve
     platform-eve --> kernel
     platform-discord --> kernel
 ```
