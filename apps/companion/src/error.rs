@@ -39,6 +39,9 @@ pub enum RunError {
     /// The EVE SSO client could not be built.
     #[error("cannot set up EVE login: {0}")]
     Sso(#[from] platform_eve::SsoError),
+    /// The market data module could not be set up.
+    #[error("cannot set up market data: {0}")]
+    Market(String),
     /// A service task panicked or was cancelled unexpectedly.
     #[error("a service task failed: {0}")]
     Task(String),

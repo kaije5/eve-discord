@@ -23,4 +23,4 @@ After downtime a recurring schedule emits one job, then moves to the first slot 
 - Process restart: the scheduler resumes from `next_run_at`.
 
 ## Polling scale (Phase 4)
-How collection cost scales with unique item-region markets, pagination and ESI limits is calculated when market scheduling is added.
+Market collection cost and capacity (about 1,900 one-page markets at a 5-minute refresh) are calculated in [market data](market-data.md). Subscriptions add and remove `market-orders:*` and `market-history:*` schedules; `SubscriptionService::reconcile` rebuilds them from SQLite at startup.

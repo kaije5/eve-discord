@@ -1,0 +1,302 @@
+//! Read side of market data: what `kernel::MarketView` answers from SQLite.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use futures_util::future::BoxFuture;
+use kernel::{
+    BaselineView, Clock, Freshness, MarketId, MarketView, PortError, PriceObservation, PriceSide,
+    Scope,
+};
+use platform_storage::Database;
+
+use crate::domain::{baseline, freshness, price_in_scope, UnixDay};
+use crate::sqlite::{history, read, subscriptions};
+use crate::{MarketError, StoredSnapshot};
+
+pub struct MarketReader {
+    db: Database,
+    clock: Arc<dyn Clock>,
+    freshness_limit: Duration,
+}
+
+impl MarketReader {
+    #[must_use]
+    pub fn new(db: Database, clock: Arc<dyn Clock>, freshness_limit: Duration) -> Self {
+        Self {
+            db,
+            clock,
+            freshness_limit,
+        }
+    }
+
+    /// The latest snapshot of `market`, or `None` when none was stored yet.
+    pub async fn latest_snapshot(
+        &self,
+        market: MarketId,
+    ) -> Result<Option<StoredSnapshot>, MarketError> {
+        // One read transaction, so the header and the prices belong to the same snapshot even
+        // when a collection job commits in between.
+        let mut tx = self
+            .db
+            .pool()
+            .begin()
+            .await
+            .map_err(platform_storage::StorageError::from)?;
+        match subscriptions::find_id(&mut tx, market).await? {
+            Some(id) => read::snapshot(&mut tx, id).await,
+            None => Ok(None),
+        }
+    }
+
+    async fn observation(
+        &self,
+        market: MarketId,
+        scope: Scope,
+        side: PriceSide,
+    ) -> Result<PriceObservation, MarketError> {
+        let Some(snapshot) = self.latest_snapshot(market).await? else {
+            return Ok(PriceObservation {
+                price: None,
+                observed_at: None,
+                freshness: Freshness::Unavailable,
+            });
+        };
+        Ok(PriceObservation {
+            price: price_in_scope(&snapshot.locations, scope, side),
+            observed_at: Some(snapshot.observed_at),
+            freshness: freshness(
+                Some(snapshot.observed_at),
+                self.clock.now(),
+                self.freshness_limit,
+            ),
+        })
+    }
+
+    async fn baseline_for(
+        &self,
+        market: MarketId,
+        window_days: u32,
+    ) -> Result<Option<BaselineView>, MarketError> {
+        // Computed from the stored days for today's UTC date, so a day that left the window
+        // never lingers in a stored average, whether or not history was fetched again.
+        let today = UnixDay::containing(self.clock.now());
+        let first = i64::from(today.0) - i64::from(window_days);
+        let mut conn = self.db.pool().acquire().await?;
+        let Some(id) = subscriptions::find_id(&mut conn, market).await? else {
+            return Ok(None);
+        };
+        let days = history::days_from(&mut conn, id, first).await?;
+        Ok(baseline(&days, today, window_days))
+    }
+}
+
+impl MarketView for MarketReader {
+    fn price(
+        &self,
+        market: MarketId,
+        scope: Scope,
+        side: PriceSide,
+    ) -> BoxFuture<'_, Result<PriceObservation, PortError>> {
+        Box::pin(async move { Ok(self.observation(market, scope, side).await?) })
+    }
+
+    fn baseline(
+        &self,
+        market: MarketId,
+        window_days: u32,
+    ) -> BoxFuture<'_, Result<Option<BaselineView>, PortError>> {
+        Box::pin(async move { Ok(self.baseline_for(market, window_days).await?) })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::catalog::CatalogImporter;
+    use crate::testkit::{catalog, clock, test_db, FakeSource, TestDb};
+    use crate::{MarketSettings, SubscriptionService};
+    use kernel::{Isk, ManualClock, RegionId, TypeId, UnixMillis};
+
+    fn market() -> MarketId {
+        MarketId {
+            region: RegionId::new(10_000_002),
+            type_id: TypeId::new(34),
+        }
+    }
+
+    async fn setup() -> (TestDb, Arc<ManualClock>, MarketReader, i64) {
+        let t = test_db().await;
+        let clock = clock();
+        CatalogImporter::new(t.db.clone(), FakeSource::new(catalog("R1")), clock.clone())
+            .import()
+            .await
+            .unwrap();
+        let service = SubscriptionService::new(
+            t.db.clone(),
+            clock.clone(),
+            MarketSettings {
+                orders_interval: Duration::from_secs(300),
+                history_interval: Duration::from_secs(86_400),
+            },
+        );
+        let id = service.acquire(market()).await.unwrap().0;
+        let reader = MarketReader::new(t.db.clone(), clock.clone(), Duration::from_secs(900));
+        (t, clock, reader, id)
+    }
+
+    async fn store_snapshot(t: &TestDb, id: i64, observed_at: i64) {
+        sqlx::query(
+            "INSERT INTO market_data_snapshots (subscription_id, observed_at, fetched_at, order_count)
+             VALUES (?, ?, ?, 2)",
+        )
+        .bind(id)
+        .bind(observed_at)
+        .bind(observed_at)
+        .execute(t.db.pool())
+        .await
+        .unwrap();
+        for (location, sell, buy) in [
+            (60_003_760_i64, 400_i64, 350_i64),
+            (1_030_000_000_000, 380, 360),
+        ] {
+            sqlx::query(
+                "INSERT INTO market_data_snapshot_locations
+                 (subscription_id, location_id, best_sell, sell_volume, best_buy, buy_volume)
+                 VALUES (?, ?, ?, 10, ?, 10)",
+            )
+            .bind(id)
+            .bind(location)
+            .bind(sell)
+            .bind(buy)
+            .execute(t.db.pool())
+            .await
+            .unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn unknown_market_and_missing_snapshot_are_unavailable() {
+        let (_t, _c, reader, _id) = setup().await;
+        let obs = reader
+            .price(market(), Scope::Region, PriceSide::Sell)
+            .await
+            .unwrap();
+        assert_eq!(obs.price, None);
+        assert_eq!(obs.freshness, Freshness::Unavailable);
+        let other = MarketId {
+            region: RegionId::new(1),
+            type_id: TypeId::new(2),
+        };
+        let obs = reader
+            .price(other, Scope::Region, PriceSide::Sell)
+            .await
+            .unwrap();
+        assert_eq!(obs.freshness, Freshness::Unavailable);
+    }
+
+    #[tokio::test]
+    async fn price_follows_scope_and_freshness() {
+        let (t, clock, reader, id) = setup().await;
+        let observed = clock.now().as_i64();
+        store_snapshot(&t, id, observed).await;
+        let region = reader
+            .price(market(), Scope::Region, PriceSide::Sell)
+            .await
+            .unwrap();
+        assert_eq!(region.price, Some(Isk::from_hundredths(380)));
+        assert_eq!(region.freshness, Freshness::Fresh);
+        let npc = reader
+            .price(market(), Scope::NpcStations, PriceSide::Sell)
+            .await
+            .unwrap();
+        assert_eq!(npc.price, Some(Isk::from_hundredths(400)));
+        let buy = reader
+            .price(market(), Scope::Region, PriceSide::Buy)
+            .await
+            .unwrap();
+        assert_eq!(buy.price, Some(Isk::from_hundredths(360)));
+        clock.advance(Duration::from_secs(901));
+        let stale = reader
+            .price(market(), Scope::Region, PriceSide::Sell)
+            .await
+            .unwrap();
+        assert!(matches!(stale.freshness, Freshness::Stale { .. }));
+        assert_eq!(stale.observed_at, Some(UnixMillis(observed)));
+    }
+
+    async fn store_history(t: &TestDb, id: i64, rows: &[(i64, i64, i64)]) {
+        for (day, average, volume) in rows {
+            sqlx::query(
+                "INSERT INTO market_data_history (subscription_id, day, average, volume, order_count)
+                 VALUES (?, ?, ?, ?, 1)",
+            )
+            .bind(id)
+            .bind(day)
+            .bind(average)
+            .bind(volume)
+            .execute(t.db.pool())
+            .await
+            .unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn baseline_is_computed_for_the_current_utc_day() {
+        let (t, clock, reader, id) = setup().await;
+        assert_eq!(reader.baseline(market(), 7).await.unwrap(), None);
+        // The test clock starts on UTC day 0.
+        clock.advance(Duration::from_secs(20 * 86_400));
+        store_history(&t, id, &[(18, 10_000, 10), (19, 20_000, 10)]).await;
+        let b = reader.baseline(market(), 7).await.unwrap().unwrap();
+        assert_eq!(b.average, Isk::from_hundredths(15_000));
+        assert_eq!((b.days_used, b.total_volume, b.window_days), (2, 20, 7));
+        // Days leave the window as the UTC day moves, without any new fetch.
+        clock.advance(Duration::from_secs(7 * 86_400));
+        assert_eq!(reader.baseline(market(), 7).await.unwrap(), None);
+        let wide = reader.baseline(market(), 30).await.unwrap().unwrap();
+        assert_eq!(wide.days_used, 2);
+    }
+
+    #[tokio::test]
+    async fn snapshot_header_and_prices_come_from_one_read() {
+        let (t, _clock, reader, id) = setup().await;
+        store_snapshot(&t, id, 1).await;
+        let writer = {
+            let db = t.db.clone();
+            tokio::spawn(async move {
+                for n in 2..200_i64 {
+                    let mut tx = db.begin().await.unwrap();
+                    sqlx::query("UPDATE market_data_snapshots SET observed_at = ?")
+                        .bind(n)
+                        .execute(&mut *tx)
+                        .await
+                        .unwrap();
+                    sqlx::query("UPDATE market_data_snapshot_locations SET best_sell = ?")
+                        .bind(n)
+                        .execute(&mut *tx)
+                        .await
+                        .unwrap();
+                    tx.commit().await.unwrap();
+                    tokio::task::yield_now().await;
+                }
+            })
+        };
+        for _ in 0..400 {
+            let snapshot = reader.latest_snapshot(market()).await.unwrap().unwrap();
+            let observed = snapshot.observed_at.as_i64();
+            // Every stored price of snapshot N is N, except the first, which has fixed prices.
+            if observed > 1 {
+                assert!(
+                    snapshot
+                        .locations
+                        .iter()
+                        .all(|l| l.best_sell == Some(Isk::from_hundredths(observed))),
+                    "observed_at {observed} paired with other prices"
+                );
+            }
+            tokio::task::yield_now().await;
+        }
+        writer.await.unwrap();
+    }
+}

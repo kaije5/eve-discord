@@ -37,3 +37,8 @@ A message is copied to `jobs:dead-letter` with a reason and acknowledged in one 
 - Redis errors never end a service: it logs once per outage and keeps polling.
 - Shutdown stops intake, waits for running jobs up to the grace period, then aborts them; their messages stay pending and are reclaimed after restart.
 - Metrics are in-process counters (`JobMetrics`); Prometheus export is Phase 7.
+
+## Module jobs
+| Job | Queue | Module | Notes |
+|---|---|---|---|
+| `SyncStaticData` | `jobs:static-data` | market-data | Concurrency 1, timeout 300 s. Downloads the SDE only when the release fingerprint changed; transient failures retry, malformed data is permanent. Scheduled by the app (`sde-sync`). |

@@ -150,3 +150,53 @@ async fn due_in_only_returns_rows_of_the_given_queues() {
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].schedule_key, "note");
 }
+
+#[tokio::test]
+async fn upsert_in_and_insert_if_absent_in_run_in_the_callers_transaction() {
+    let t = common::migrated().await;
+    let mut tx = t.db.begin().await.unwrap();
+    schedule::upsert_in(&mut tx, &spec("a", 100, Some(60)), UnixMillis(1))
+        .await
+        .unwrap();
+    // Not visible to other connections before commit; rolled back with the transaction.
+    tx.rollback().await.unwrap();
+    assert_eq!(schedule::count_enabled(&t.db).await.unwrap(), 0);
+
+    let mut tx = t.db.begin().await.unwrap();
+    assert!(
+        schedule::insert_if_absent_in(&mut tx, &spec("a", 100, Some(60)), UnixMillis(1))
+            .await
+            .unwrap()
+    );
+    // A second insert keeps the stored row, including its next run time.
+    assert!(
+        !schedule::insert_if_absent_in(&mut tx, &spec("a", 999, Some(60)), UnixMillis(2))
+            .await
+            .unwrap()
+    );
+    tx.commit().await.unwrap();
+    let rows = due(&t, 100).await;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].next_run_at, UnixMillis(100));
+}
+
+#[tokio::test]
+async fn keys_with_prefix_lists_only_matching_keys_and_treats_wildcards_literally() {
+    let t = common::migrated().await;
+    for key in ["m-orders:1:2", "m-orders:3:4", "m-history:1:2", "m%orders"] {
+        schedule::upsert(&t.db, &spec(key, 100, None), UnixMillis(1))
+            .await
+            .unwrap();
+    }
+    let mut tx = t.db.begin().await.unwrap();
+    let keys = schedule::keys_with_prefix_in(&mut tx, "m-orders:")
+        .await
+        .unwrap();
+    assert_eq!(
+        keys,
+        vec!["m-orders:1:2".to_owned(), "m-orders:3:4".to_owned()]
+    );
+    let none = schedule::keys_with_prefix_in(&mut tx, "m%").await.unwrap();
+    assert_eq!(none, vec!["m%orders".to_owned()]);
+    tx.commit().await.unwrap();
+}

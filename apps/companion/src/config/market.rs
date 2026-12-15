@@ -15,7 +15,17 @@ pub struct MarketSection {
     pub alert_cooldown: Duration,
     /// Maximum alerts one user may hold.
     pub max_alerts_per_user: u32,
+    /// How often each subscribed market's order book is refreshed. ESI caches orders for five
+    /// minutes, so a shorter interval only wastes rate-limit tokens.
+    pub orders_refresh: Duration,
+    /// ESI rate-limit tokens kept unused in every group.
+    pub token_reserve: u32,
+    /// How often the SDE catalog is checked for a new release.
+    pub sde_sync_interval: Duration,
 }
+
+/// ESI caches market orders for five minutes.
+pub const MIN_ORDERS_REFRESH: Duration = Duration::from_secs(300);
 
 const MAX_PERIOD_DAYS: u32 = 365;
 
@@ -38,12 +48,22 @@ impl MarketSection {
             None => vec![7, 14, 30, 90],
             Some(raw) => parse_periods(raw, &Env::key("MARKET", "SUPPORTED_PERIODS_DAYS"))?,
         };
+        let orders_refresh = env.secs_or("MARKET", "ORDERS_REFRESH_SECS", 300)?;
+        if orders_refresh < MIN_ORDERS_REFRESH {
+            return Err(ConfigError::invalid(
+                Env::key("MARKET", "ORDERS_REFRESH_SECS"),
+                "must be at least 300 seconds, the ESI cache time of market orders",
+            ));
+        }
         Ok(Self {
             default_region_id: env.positive_u32_or("MARKET", "DEFAULT_REGION_ID", 10_000_002)?,
             supported_periods_days,
             freshness_limit: env.secs_or("MARKET", "FRESHNESS_LIMIT_SECS", 15 * 60)?,
             alert_cooldown: env.secs_or("MARKET", "ALERT_COOLDOWN_SECS", 30 * 60)?,
             max_alerts_per_user: env.positive_u32_or("MARKET", "MAX_ALERTS_PER_USER", 25)?,
+            orders_refresh,
+            token_reserve: env.positive_u32_or("MARKET", "TOKEN_RESERVE", 600)?,
+            sde_sync_interval: env.secs_or("MARKET", "SDE_SYNC_INTERVAL_SECS", 86_400)?,
         })
     }
 }

@@ -58,3 +58,8 @@ Added to the workspace: reqwest 0.13.5 (`default-features = false`; `rustls`, `j
 
 ### Phase 3 duplicate TLS and HTTP stacks (platform-discord added)
 `serenity` 0.12.5 pins `tokio-tungstenite` 0.21 and so `rustls` 0.22, which has unpatched advisories; it is vendored with `tokio-tungstenite` 0.30 ([ADR 0019](../adr/0019-vendored-serenity.md)). `cargo tree -d --workspace` still shows `reqwest` 0.12.28 (inside serenity) and 0.13.5 (`platform-eve`), `webpki-roots` 0.26 and 1.0, and both `ring` and `aws-lc-rs`, all on `rustls` 0.23. There is no OpenSSL and no native-tls. `cargo audit` runs in CI and reported no vulnerabilities on 2026-12-15 (one allowed warning: `chrono` is unmaintained).
+
+## Phase 4 additions
+- `rust_decimal` 1.43.0 (`std` only): decimal ratios in market domain code and `Isk::to_decimal`. Prices themselves are integer hundredths.
+- `reqwest` feature `gzip`: the SDE `.jsonl` files are served with `content-encoding: gzip`.
+- `flate2` (dev-dependency of `platform-eve`): compresses SDE fixtures in tests only.

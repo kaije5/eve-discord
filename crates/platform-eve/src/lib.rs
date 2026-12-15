@@ -6,9 +6,11 @@
 mod body;
 mod config;
 mod error;
+mod esi;
 mod jwks;
 mod metadata;
 mod pkce;
+mod sde;
 mod token;
 
 use std::sync::Arc;
@@ -18,7 +20,14 @@ use url::Url;
 
 pub use config::SsoConfig;
 pub use error::SsoError;
+pub use esi::{
+    EsiClient, EsiConfig, EsiError, EsiOrder, EsiResponse, HistoryDay, HistoryResult, OrderRange,
+    OrdersFetch, OrdersResult, Permit, RateBudget,
+};
 pub use pkce::{challenge_for, random_state, Pkce};
+pub use sde::{
+    SdeCatalog, SdeClient, SdeConfig, SdeError, SdeRegion, SdeRelease, SdeStation, SdeType,
+};
 pub use token::VerifiedIdentity;
 
 /// The SSO client. Cheap to share behind an `Arc`.

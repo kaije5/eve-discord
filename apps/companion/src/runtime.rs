@@ -140,7 +140,11 @@ pub async fn start_with(
         &wiring::callback_path(config),
     ));
 
+    let market = wiring::market_services(config, &db, clock.clone())?;
+    wiring::prepare_market_schedules(config, &db, clock.as_ref(), &market).await?;
+
     let mut registry = Registry::new();
+    market.module.register_jobs(&mut registry);
     for module in modules() {
         module.register_jobs(&mut registry);
     }

@@ -8,7 +8,9 @@ mod error;
 mod event;
 mod ids;
 mod job;
+mod market;
 mod module;
+mod money;
 mod ports;
 mod queue;
 
@@ -17,9 +19,14 @@ pub use error::{ErrorCategory, RetryClass};
 pub use event::DomainEvent;
 pub use ids::{DiscordUserId, EveCharacterId, IdError, RegionId, TypeId};
 pub use job::{DecodeError, Job, JobEnvelope};
+pub use market::{
+    BaselineView, CatalogLookup, Freshness, ItemHit, MarketBaselineUpdated, MarketDemand, MarketId,
+    MarketSnapshotUpdated, MarketView, PriceObservation, PriceSide, RegionHit, Scope, StationHit,
+};
 pub use module::{
     register, BoxedJobRegistration, JobContext, JobError, JobRegistrar, Module, WorkerOptions,
 };
+pub use money::{Isk, MoneyError};
 pub use ports::{
     ActiveAlertCount, DeliveryFailure, DirectMessage, NotificationSink, OneTimeStore, PortError,
 };

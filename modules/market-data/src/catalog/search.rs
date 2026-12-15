@@ -1,0 +1,162 @@
+//! Local autocomplete over the imported catalog. Never calls ESI.
+
+use futures_util::future::BoxFuture;
+use kernel::{CatalogLookup, ItemHit, PortError, RegionHit, RegionId, StationHit, TypeId};
+use platform_storage::Database;
+
+use crate::sqlite::search;
+
+pub struct CatalogSearch {
+    db: Database,
+}
+
+impl CatalogSearch {
+    #[must_use]
+    pub fn new(db: Database) -> Self {
+        Self { db }
+    }
+}
+
+impl CatalogLookup for CatalogSearch {
+    fn items(&self, prefix: &str, limit: u8) -> BoxFuture<'_, Result<Vec<ItemHit>, PortError>> {
+        let text = prefix.to_owned();
+        Box::pin(async move { Ok(search::items(&self.db, &text, limit).await?) })
+    }
+
+    fn regions(&self, prefix: &str, limit: u8) -> BoxFuture<'_, Result<Vec<RegionHit>, PortError>> {
+        let text = prefix.to_owned();
+        Box::pin(async move { Ok(search::regions(&self.db, &text, limit).await?) })
+    }
+
+    fn stations(
+        &self,
+        prefix: &str,
+        region: Option<RegionId>,
+        limit: u8,
+    ) -> BoxFuture<'_, Result<Vec<StationHit>, PortError>> {
+        let text = prefix.to_owned();
+        Box::pin(async move { Ok(search::stations(&self.db, &text, region, limit).await?) })
+    }
+
+    fn item_name(&self, type_id: TypeId) -> BoxFuture<'_, Result<Option<String>, PortError>> {
+        Box::pin(async move { Ok(search::item_name(&self.db, type_id).await?) })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::catalog::{CatalogImporter, CatalogType};
+    use crate::testkit::{catalog, clock, test_db, FakeSource};
+
+    fn ty(id: u32, name: &str, group: Option<u32>) -> CatalogType {
+        CatalogType {
+            type_id: TypeId::new(id),
+            name: name.into(),
+            market_group_id: group,
+            published: true,
+        }
+    }
+
+    async fn seeded() -> (crate::testkit::TestDb, CatalogSearch) {
+        let t = test_db().await;
+        let mut data = catalog("R1");
+        data.types.extend([
+            ty(100, "Mega Tritanium Crate", Some(1)),
+            ty(101, "Pyerite", Some(1)),
+            ty(102, "50% Off Coupon", Some(1)),
+            ty(103, "Under_score", Some(1)),
+            ty(104, "Ünïcode Ore", Some(1)),
+        ]);
+        let importer = CatalogImporter::new(t.db.clone(), FakeSource::new(data), clock());
+        importer.import().await.unwrap();
+        let search = CatalogSearch::new(t.db.clone());
+        (t, search)
+    }
+
+    fn names(hits: &[ItemHit]) -> Vec<&str> {
+        hits.iter().map(|h| h.name.as_str()).collect()
+    }
+
+    #[tokio::test]
+    async fn prefix_matches_come_first() {
+        let (_t, s) = seeded().await;
+        let hits = s.items("trit", 10).await.unwrap();
+        assert_eq!(names(&hits), vec!["Tritanium", "Mega Tritanium Crate"]);
+    }
+
+    #[tokio::test]
+    async fn non_marketable_types_are_hidden() {
+        let (_t, s) = seeded().await;
+        assert!(s.items("corpse", 10).await.unwrap().is_empty());
+        // The name is still resolvable by id for display.
+        assert_eq!(
+            s.item_name(TypeId::new(25)).await.unwrap().as_deref(),
+            Some("Corpse Male")
+        );
+    }
+
+    #[tokio::test]
+    async fn like_wildcards_are_literal() {
+        let (_t, s) = seeded().await;
+        assert_eq!(
+            names(&s.items("%", 10).await.unwrap()),
+            vec!["50% Off Coupon"]
+        );
+        assert_eq!(names(&s.items("_", 10).await.unwrap()), vec!["Under_score"]);
+        assert!(s.items("\\", 10).await.unwrap().is_empty());
+        assert!(s.items("' OR '1'='1", 10).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn input_is_bounded() {
+        let (_t, s) = seeded().await;
+        let long = "a".repeat(10_000);
+        assert!(s.items(&long, 10).await.unwrap().is_empty());
+        // Only the first 64 characters count.
+        let padded = format!("trit{}", "x".repeat(10_000));
+        assert!(s.items(&padded, 10).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn unicode_and_empty_input() {
+        let (_t, s) = seeded().await;
+        assert_eq!(
+            names(&s.items("ünï", 10).await.unwrap()),
+            vec!["Ünïcode Ore"]
+        );
+        let all = s.items("", 25).await.unwrap();
+        assert_eq!(all.len(), 6);
+    }
+
+    #[tokio::test]
+    async fn limit_is_clamped_to_25() {
+        let t = test_db().await;
+        let mut data = catalog("R1");
+        for i in 0..40 {
+            data.types
+                .push(ty(1000 + i, &format!("Item {i:02}"), Some(1)));
+        }
+        let importer = CatalogImporter::new(t.db.clone(), FakeSource::new(data), clock());
+        importer.import().await.unwrap();
+        let s = CatalogSearch::new(t.db.clone());
+        assert_eq!(s.items("item", 255).await.unwrap().len(), 25);
+        assert_eq!(s.items("item", 0).await.unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn regions_and_station_filter_by_region() {
+        let (_t, s) = seeded().await;
+        let regions = s.regions("the", 5).await.unwrap();
+        assert_eq!(regions.len(), 1);
+        assert_eq!(regions[0].name, "The Forge");
+        let forge = Some(RegionId::new(10_000_002));
+        assert_eq!(s.stations("jita", forge, 5).await.unwrap().len(), 1);
+        assert!(s
+            .stations("jita", Some(RegionId::new(10_000_043)), 5)
+            .await
+            .unwrap()
+            .is_empty());
+        assert_eq!(s.stations("jita", None, 5).await.unwrap().len(), 1);
+    }
+}

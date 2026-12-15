@@ -1,0 +1,131 @@
+use kernel::{ItemHit, RegionHit, RegionId, StationHit, TypeId};
+use platform_storage::Database;
+
+use crate::MarketError;
+
+/// Longest search text used; longer input is cut.
+const MAX_INPUT_CHARS: usize = 64;
+const MAX_LIMIT: i64 = 25;
+
+/// LIKE patterns for a search text: `(contains, starts_with)`. `%`, `_` and the escape character
+/// in user input are escaped, so they match literally (the queries use `ESCAPE '\'`).
+fn patterns(text: &str) -> (String, String) {
+    let mut escaped = String::new();
+    for c in text
+        .chars()
+        .take(MAX_INPUT_CHARS)
+        .flat_map(char::to_lowercase)
+    {
+        if matches!(c, '%' | '_' | '\\') {
+            escaped.push('\\');
+        }
+        escaped.push(c);
+    }
+    (format!("%{escaped}%"), format!("{escaped}%"))
+}
+
+fn clamp(limit: u8) -> i64 {
+    i64::from(limit).clamp(1, MAX_LIMIT)
+}
+
+pub(crate) async fn items(
+    db: &Database,
+    text: &str,
+    limit: u8,
+) -> Result<Vec<ItemHit>, MarketError> {
+    let (contains, prefix) = patterns(text);
+    let rows: Vec<(i64, String)> = sqlx::query_as(
+        "SELECT type_id, name FROM market_data_types
+         WHERE marketable = 1 AND name_lower LIKE ?1 ESCAPE '\\'
+         ORDER BY (name_lower LIKE ?2 ESCAPE '\\') DESC, name_lower
+         LIMIT ?3",
+    )
+    .bind(contains)
+    .bind(prefix)
+    .bind(clamp(limit))
+    .fetch_all(db.pool())
+    .await?;
+    rows.into_iter()
+        .map(|(id, name)| {
+            let id = u32::try_from(id).map_err(|_| MarketError::Storage("bad type id".into()))?;
+            Ok(ItemHit {
+                type_id: TypeId::new(id),
+                name,
+            })
+        })
+        .collect()
+}
+
+pub(crate) async fn regions(
+    db: &Database,
+    text: &str,
+    limit: u8,
+) -> Result<Vec<RegionHit>, MarketError> {
+    let (contains, prefix) = patterns(text);
+    let rows: Vec<(i64, String)> = sqlx::query_as(
+        "SELECT region_id, name FROM market_data_regions
+         WHERE name_lower LIKE ?1 ESCAPE '\\'
+         ORDER BY (name_lower LIKE ?2 ESCAPE '\\') DESC, name_lower
+         LIMIT ?3",
+    )
+    .bind(contains)
+    .bind(prefix)
+    .bind(clamp(limit))
+    .fetch_all(db.pool())
+    .await?;
+    rows.into_iter()
+        .map(|(id, name)| {
+            let id = u32::try_from(id).map_err(|_| MarketError::Storage("bad region id".into()))?;
+            Ok(RegionHit {
+                region_id: RegionId::new(id),
+                name,
+            })
+        })
+        .collect()
+}
+
+pub(crate) async fn stations(
+    db: &Database,
+    text: &str,
+    region: Option<RegionId>,
+    limit: u8,
+) -> Result<Vec<StationHit>, MarketError> {
+    let (contains, prefix) = patterns(text);
+    let rows: Vec<(i64, String, i64)> = sqlx::query_as(
+        "SELECT station_id, name, region_id FROM market_data_stations
+         WHERE name_lower LIKE ?1 ESCAPE '\\' AND (?4 IS NULL OR region_id = ?4)
+         ORDER BY (name_lower LIKE ?2 ESCAPE '\\') DESC, name_lower
+         LIMIT ?3",
+    )
+    .bind(contains)
+    .bind(prefix)
+    .bind(clamp(limit))
+    .bind(region.map(|r| i64::from(r.get())))
+    .fetch_all(db.pool())
+    .await?;
+    rows.into_iter()
+        .map(|(id, name, region)| {
+            let station_id =
+                u64::try_from(id).map_err(|_| MarketError::Storage("bad station id".into()))?;
+            let region =
+                u32::try_from(region).map_err(|_| MarketError::Storage("bad region id".into()))?;
+            Ok(StationHit {
+                station_id,
+                name,
+                region_id: RegionId::new(region),
+            })
+        })
+        .collect()
+}
+
+pub(crate) async fn item_name(
+    db: &Database,
+    type_id: TypeId,
+) -> Result<Option<String>, MarketError> {
+    Ok(
+        sqlx::query_scalar("SELECT name FROM market_data_types WHERE type_id = ?")
+            .bind(i64::from(type_id.get()))
+            .fetch_optional(db.pool())
+            .await?,
+    )
+}

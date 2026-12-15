@@ -1,0 +1,9 @@
+//! Pure market rules: no HTTP, SQLite or job types.
+
+mod aggregate;
+mod baseline;
+mod observation;
+
+pub use aggregate::{aggregate, price_in_scope, LocationBest, OrderInput, STRUCTURE_ID_START};
+pub use baseline::{baseline, deviation_percent, HistoryDayInput, UnixDay};
+pub use observation::freshness;

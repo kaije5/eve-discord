@@ -475,3 +475,33 @@ fn more_than_20_scopes_is_rejected() {
         20
     );
 }
+
+#[test]
+fn market_collection_defaults_and_limits() {
+    let cfg = AppConfig::from_pairs(required()).unwrap();
+    assert_eq!(cfg.market.orders_refresh.as_secs(), 300);
+    assert_eq!(cfg.market.token_reserve, 600);
+    assert_eq!(cfg.market.sde_sync_interval.as_secs(), 86_400);
+}
+
+#[test]
+fn orders_refresh_below_300_rejected() {
+    let key = k("MARKET", "ORDERS_REFRESH_SECS");
+    for bad in ["0", "299", "abc"] {
+        assert!(
+            AppConfig::from_pairs(with(required(), &key, bad)).is_err(),
+            "{bad}"
+        );
+    }
+    let cfg = AppConfig::from_pairs(with(required(), &key, "600")).unwrap();
+    assert_eq!(cfg.market.orders_refresh.as_secs(), 600);
+}
+
+#[test]
+fn token_reserve_and_sde_interval_must_be_positive() {
+    for name in ["TOKEN_RESERVE", "SDE_SYNC_INTERVAL_SECS"] {
+        let key = k("MARKET", name);
+        assert!(AppConfig::from_pairs(with(required(), &key, "0")).is_err());
+        assert!(AppConfig::from_pairs(with(required(), &key, "10")).is_ok());
+    }
+}

@@ -9,7 +9,8 @@ Last updated: 2026-12-15 (Phase 3). Update this file whenever a phase task finis
 | 1 Specifications and foundation | Implemented on branch `phase-1-foundation`; final review done, two Important findings fixed with tests, minors deferred (see `Known defects`). Plan: `superpowers/plans/2026-12-14-phase-1-foundation.md` |
 | 2 Persistence and workers | Implemented on branch `chore/continue-planned-work`; awaiting whole-branch review. Plan: `superpowers/plans/2026-12-15-phase-2-persistence-and-workers.md` |
 | 3 Discord and EVE auth | Implemented on branch `chore/continue-next-step`, awaiting review. Live verification is blocked on the owner (see `Phase 3 not verified`). Plan: `superpowers/plans/2026-12-15-phase-3-discord-and-eve-auth.md` |
-| 4 to 8 | Not started; roadmap at the end of the Phase 1 plan |
+| 4 Market intelligence | Implemented on branch `chore/continue-next-tasks`, awaiting review. Alert and order events stay off until Phase 5 consumes `jobs:alerts:evaluate`. Plan: `superpowers/plans/2026-12-15-phase-4-market-intelligence.md` |
+| 5 to 8 | Not started; roadmap at the end of the Phase 1 plan |
 
 ## Phase 3 not verified
 Task 12 needs the owner's EVE developer application (callback `https://hacktop.halfmoon-justitia.ts.net:10000/auth/callback` unless changed), a Discord test application and bot token, and Tailscale Funnel on port 10000. None of them was available, so the following are **not verified live** and are classified incomplete, not passed:
@@ -57,6 +58,19 @@ Phase 2, 2026-12-15 (rustc 1.99.1, Redis 7.4 in a local podman container, `REDIS
 Phase 3, 2026-12-15 (rustc 1.99.1, Redis 7.4 in a local podman container, `REDIS_URL` set):
 - `cargo fmt --all -- --check`: pass. `cargo clippy --workspace --all-targets --all-features -- -D warnings`: pass. `bash scripts/check-docs.sh`: pass. `cargo build --workspace --release --locked`: pass. The container image builds with podman (it copies `modules/`); it was not run against Discord.
 - `cargo test --workspace --all-features`: 332 passed, 0 failed, plus 2 live tests ignored by design. Phase 3 areas: kernel 18; platform-jobs ephemeral 5 (Redis); platform-eve 43 (metadata 12, token 31); platform-discord 15; accounts 67 (unit 66, callback end-to-end 1); companion config 30, http 9, runtime 8.
+
+Phase 4, 2026-12-15 (rustc 1.99.1, Redis 7.4 in a local podman container, `REDIS_URL` set):
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features -- -D warnings`, `cargo build --workspace --release --locked` and `bash scripts/check-docs.sh`: clean.
+- `cargo test --workspace --all-features`: 444 passed, 0 failed, plus 6 live tests ignored by design. Phase 4 areas: market-data 65 unit plus 1 end-to-end (mocked ESI, real SQLite and Redis, real scheduler, dispatcher and supervisor); companion config 33.
+- `LIVE_ESI=1 cargo test -p platform-eve --test live_esi -- --ignored`: 4 passed against the finished client (ETag `304` costs one token, order `range` and `min_volume` values, history headers, SDE index).
+- `cargo tree -d` shows two `reqwest` versions (0.12 from the vendored `serenity`, 0.13 from `platform-eve`) and other duplicates of small crates; none is a second TLS stack added in Phase 4.
+- A fix outside Phase 4: the accounts test `migration_0003_applies_after_0002` asserted the whole migration history and broke when migrations 0004 and 0005 were added; it now checks the first three versions.
+
+### Phase 4 not verified
+- Order and baseline events (`MarketSnapshotUpdated`, `MarketBaselineUpdated`) are written to the outbox only when the collectors are built with `publish_events = true`. The composition root passes `false` until Phase 5 consumes `jobs:alerts:evaluate`; the end-to-end test covers the `true` path.
+- The SDE download is tested against fixtures and the live index only; a full live import of the 6 tables into SQLite was not run in this phase.
+- ESI behavior under sustained load (rate-budget recovery, many markets) is covered by unit tests with a manual clock, not measured live.
+- The `/eve-*` market commands and alerts arrive in Phase 5.
 
 ## Phase 1 acceptance (master prompt section 28)
 | Bullet | Delivered by | State |
