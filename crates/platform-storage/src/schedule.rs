@@ -44,6 +44,16 @@ pub async fn upsert(
     spec: &ScheduleSpec,
     now: UnixMillis,
 ) -> Result<(), StorageError> {
+    let mut conn = db.pool().acquire().await?;
+    upsert_in(&mut conn, spec, now).await
+}
+
+/// [`upsert`] inside the caller's transaction.
+pub async fn upsert_in(
+    conn: &mut Connection,
+    spec: &ScheduleSpec,
+    now: UnixMillis,
+) -> Result<(), StorageError> {
     let interval_ms = spec
         .interval
         .map(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX));
@@ -63,9 +73,52 @@ pub async fn upsert(
     .bind(interval_ms)
     .bind(spec.first_run_at.as_i64())
     .bind(now.as_i64())
-    .execute(db.pool())
+    .execute(&mut *conn)
     .await?;
     Ok(())
+}
+
+/// Inserts a schedule only when its key is free, inside the caller's transaction. Returns
+/// whether a row was written; an existing row (and its next run time) is left alone.
+pub async fn insert_if_absent_in(
+    conn: &mut Connection,
+    spec: &ScheduleSpec,
+    now: UnixMillis,
+) -> Result<bool, StorageError> {
+    let interval_ms = spec
+        .interval
+        .map(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX));
+    let result = sqlx::query(
+        "INSERT INTO scheduled_jobs \
+         (schedule_key, queue, job_type, schema_version, payload, interval_ms, next_run_at, enabled, updated_at) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?) ON CONFLICT(schedule_key) DO NOTHING",
+    )
+    .bind(&spec.schedule_key)
+    .bind(spec.queue.stream_suffix())
+    .bind(&spec.job_type)
+    .bind(i64::from(spec.schema_version))
+    .bind(spec.payload.to_string())
+    .bind(interval_ms)
+    .bind(spec.first_run_at.as_i64())
+    .bind(now.as_i64())
+    .execute(&mut *conn)
+    .await?;
+    Ok(result.rows_affected() > 0)
+}
+
+/// Keys that start with `prefix` (matched literally), sorted. Runs in the caller's transaction.
+pub async fn keys_with_prefix_in(
+    conn: &mut Connection,
+    prefix: &str,
+) -> Result<Vec<String>, StorageError> {
+    let keys: Vec<String> = sqlx::query_scalar(
+        "SELECT schedule_key FROM scheduled_jobs WHERE substr(schedule_key, 1, length(?1)) = ?1 \
+         ORDER BY schedule_key",
+    )
+    .bind(prefix)
+    .fetch_all(&mut *conn)
+    .await?;
+    Ok(keys)
 }
 
 pub async fn set_enabled(
