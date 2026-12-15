@@ -137,7 +137,7 @@ impl SubscriptionService {
     }
 
     /// Makes the schedules match the subscriptions: missing ones are created (existing ones keep
-    /// their next run time), schedules without demand are removed.
+    /// their next run time but take the configured interval), schedules without demand are removed.
     pub async fn reconcile(&self) -> Result<ReconcileReport, MarketError> {
         let now = self.clock.now();
         let mut tx = self.db.begin().await?;
@@ -149,6 +149,10 @@ impl SubscriptionService {
                     wanted.push(spec.schedule_key.clone());
                     if schedule::insert_if_absent_in(&mut tx, &spec, now).await? {
                         report.created += 1;
+                    } else {
+                        // A changed refresh setting applies to existing markets too.
+                        schedule::set_interval_in(&mut tx, &spec.schedule_key, spec.interval)
+                            .await?;
                     }
                 }
             }
@@ -393,5 +397,40 @@ mod tests {
         port.acquire(market(34)).await.unwrap();
         port.release(market(34)).await.unwrap();
         assert_eq!(demand(&t).await, 1);
+    }
+
+    #[tokio::test]
+    async fn reconcile_applies_a_changed_interval_without_moving_the_next_run() {
+        let (t, clock, _s) = setup().await;
+        let first = SubscriptionService::new(
+            t.db.clone(),
+            clock.clone(),
+            MarketSettings {
+                orders_interval: Duration::from_secs(300),
+                history_interval: Duration::from_secs(86_400),
+            },
+        );
+        first.acquire(market(34)).await.unwrap();
+        sqlx::query("UPDATE scheduled_jobs SET next_run_at = 4242")
+            .execute(t.db.pool())
+            .await
+            .unwrap();
+        let changed = SubscriptionService::new(
+            t.db.clone(),
+            clock,
+            MarketSettings {
+                orders_interval: Duration::from_secs(600),
+                history_interval: Duration::from_secs(86_400),
+            },
+        );
+        changed.reconcile().await.unwrap();
+        let (interval, next): (i64, i64) = sqlx::query_as(
+            "SELECT interval_ms, next_run_at FROM scheduled_jobs
+             WHERE schedule_key = 'market-orders:10000002:34'",
+        )
+        .fetch_one(t.db.pool())
+        .await
+        .unwrap();
+        assert_eq!((interval, next), (600_000, 4242));
     }
 }

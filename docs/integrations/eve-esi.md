@@ -20,6 +20,7 @@ Status: implemented in Phase 4. Only public, unauthenticated market routes are u
 ## Rate limits
 - The client keeps a token budget per rate-limit group from `X-Ratelimit-Group` and `X-Ratelimit-Remaining`. Costs: 2XX 2, 3XX 1, 4XX 5, 5XX 0. The `market-order` group allows 12,000 tokens per 15 minutes.
 - No request is sent while a group is at or below the reserve (`EVE_COMPANION__MARKET__TOKEN_RESERVE`, default 600). The job then fails with a rate-limit error carrying `retry_after`, and the worker runtime reschedules it without sleeping.
+- History has no token headers; the client keeps its own allowance of 100 `market-history` requests per rolling minute, shared by all workers. Past it the job fails with a rate-limit error and `retry_after`, and nothing is sent.
 - `429` honors `Retry-After`. `X-ESI-Error-Limit-Remain` at or below its floor blocks all requests until the reset.
 - Order refreshes are never more frequent than five minutes (`EVE_COMPANION__MARKET__ORDERS_REFRESH_SECS`, minimum 300), because ESI caches orders for five minutes.
 

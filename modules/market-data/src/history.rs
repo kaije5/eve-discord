@@ -154,6 +154,11 @@ impl HistoryCollector {
                 let mut tx = self.db.begin().await?;
                 history::put_state(&mut tx, job.subscription_id, None, expires, now).await?;
                 follow_expiry(&mut tx, &key, expires, now).await?;
+                // The data is unchanged but the window moved with the calendar.
+                let (today, baselines) = self.recompute(&mut tx, job.subscription_id, now).await?;
+                if !baselines.is_empty() {
+                    self.publish(&mut tx, job, ctx, today, now).await?;
+                }
                 tx.commit()
                     .await
                     .map_err(platform_storage::StorageError::from)?;
@@ -164,42 +169,14 @@ impl HistoryCollector {
                 etag,
                 expires,
             } => {
-                let today = UnixDay::containing(now);
-                let longest = self.periods_days.iter().copied().max().unwrap_or(0);
                 let mut tx = self.db.begin().await?;
                 history::upsert_days(&mut tx, job.subscription_id, &days).await?;
-                let stored = history::days_from(
-                    &mut tx,
-                    job.subscription_id,
-                    i64::from(today.0) - i64::from(longest),
-                )
-                .await?;
-                let baselines: Vec<_> = self
-                    .periods_days
-                    .iter()
-                    .filter_map(|&window| baseline(&stored, today, window))
-                    .collect();
-                history::replace_baselines(&mut tx, job.subscription_id, &baselines, now).await?;
+                let (today, baselines) = self.recompute(&mut tx, job.subscription_id, now).await?;
                 history::put_state(&mut tx, job.subscription_id, etag.as_deref(), expires, now)
                     .await?;
                 follow_expiry(&mut tx, &key, expires, now).await?;
-                if self.publish_events && !baselines.is_empty() {
-                    let event = MarketBaselineUpdated {
-                        region_id: market.region.get(),
-                        type_id: market.type_id.get(),
-                        utc_day: today.0,
-                    };
-                    let idem = format!("baseline:{}:{}", job.subscription_id, today.0);
-                    let envelope = JobEnvelope::new(&event, idem, ctx.correlation_id, now, now)
-                        .map_err(|e| MarketError::Storage(e.to_string()))?;
-                    outbox::enqueue(
-                        &mut tx,
-                        <MarketBaselineUpdated as Job>::JOB_TYPE,
-                        <MarketBaselineUpdated as Job>::QUEUE,
-                        &envelope,
-                        now,
-                    )
-                    .await?;
+                if !baselines.is_empty() {
+                    self.publish(&mut tx, job, ctx, today, now).await?;
                 }
                 tx.commit()
                     .await
@@ -207,6 +184,58 @@ impl HistoryCollector {
                 Ok(HistoryCollectOutcome::Stored)
             }
         }
+    }
+}
+
+impl HistoryCollector {
+    /// Replaces the stored baselines with ones computed from the stored days for `now`'s UTC day.
+    async fn recompute(
+        &self,
+        conn: &mut platform_storage::Connection,
+        id: i64,
+        now: UnixMillis,
+    ) -> Result<(UnixDay, Vec<kernel::BaselineView>), MarketError> {
+        let today = UnixDay::containing(now);
+        let longest = self.periods_days.iter().copied().max().unwrap_or(0);
+        let stored = history::days_from(conn, id, i64::from(today.0) - i64::from(longest)).await?;
+        let baselines: Vec<_> = self
+            .periods_days
+            .iter()
+            .filter_map(|&window| baseline(&stored, today, window))
+            .collect();
+        history::replace_baselines(conn, id, &baselines, now).await?;
+        Ok((today, baselines))
+    }
+
+    /// At most one event per subscription and UTC day: the outbox key repeats within a day.
+    async fn publish(
+        &self,
+        conn: &mut platform_storage::Connection,
+        job: &FetchMarketHistory,
+        ctx: &JobContext,
+        today: UnixDay,
+        now: UnixMillis,
+    ) -> Result<(), MarketError> {
+        if !self.publish_events {
+            return Ok(());
+        }
+        let event = MarketBaselineUpdated {
+            region_id: job.region_id,
+            type_id: job.type_id,
+            utc_day: today.0,
+        };
+        let idem = format!("baseline:{}:{}", job.subscription_id, today.0);
+        let envelope = JobEnvelope::new(&event, idem, ctx.correlation_id, now, now)
+            .map_err(|e| MarketError::Storage(e.to_string()))?;
+        outbox::enqueue(
+            conn,
+            <MarketBaselineUpdated as Job>::JOB_TYPE,
+            <MarketBaselineUpdated as Job>::QUEUE,
+            &envelope,
+            now,
+        )
+        .await?;
+        Ok(())
     }
 }
 
@@ -521,5 +550,22 @@ mod tests {
             .await,
             at
         );
+    }
+
+    #[tokio::test]
+    async fn not_modified_on_a_later_day_drops_expired_days() {
+        let r = rig().await;
+        r.reply(fresh(
+            vec![row(93, 10_000, 10), row(99, 20_000, 10)],
+            Some(100 * DAY_MS + 1_000),
+        ));
+        r.run().await.unwrap();
+        assert_eq!(r.baseline(7).await, Some((15_000, 2)));
+        // Two days later day 93 is outside the 7 day window; ESI still answers 304.
+        r.clock.advance(Duration::from_secs(2 * 86_400));
+        r.reply(Ok(HistoryOutcome::NotModified { expires: None }));
+        assert_eq!(r.run().await.unwrap(), HistoryCollectOutcome::NotModified);
+        assert_eq!(r.baseline(7).await, Some((20_000, 1)));
+        assert_eq!(r.count(OUTBOX).await, 2);
     }
 }

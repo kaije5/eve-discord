@@ -1,4 +1,4 @@
-use kernel::{BaselineView, Isk, UnixMillis};
+use kernel::{Isk, UnixMillis};
 use platform_storage::Connection;
 
 use crate::domain::LocationBest;
@@ -59,26 +59,5 @@ pub(crate) async fn snapshot(
         observed_at: UnixMillis(observed_at),
         fetched_at: UnixMillis(fetched_at),
         locations,
-    }))
-}
-
-pub(crate) async fn baseline(
-    conn: &mut Connection,
-    subscription_id: i64,
-    window_days: u32,
-) -> Result<Option<BaselineView>, MarketError> {
-    let row: Option<(i64, i64, i64)> = sqlx::query_as(
-        "SELECT average, days_used, total_volume FROM market_data_baselines
-         WHERE subscription_id = ? AND window_days = ?",
-    )
-    .bind(subscription_id)
-    .bind(i64::from(window_days))
-    .fetch_optional(&mut *conn)
-    .await?;
-    Ok(row.map(|(average, days_used, total_volume)| BaselineView {
-        average: Isk::from_hundredths(average),
-        days_used: u32::try_from(days_used).unwrap_or(0),
-        total_volume: volume(total_volume),
-        window_days,
     }))
 }

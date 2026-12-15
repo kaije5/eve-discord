@@ -161,7 +161,7 @@ impl EsiClient {
         if_none_match: Option<&str>,
     ) -> Result<EsiResponse, EsiError> {
         let url = self.url_for(path_and_query)?;
-        if let Permit::WaitUntil(until) = self.budget.permit(group) {
+        if let Permit::WaitUntil(until) = self.budget.acquire(group) {
             let wait_ms = u64::try_from(until.as_i64() - self.clock.now().as_i64()).unwrap_or(0);
             return Err(EsiError::Throttled {
                 retry_after: Duration::from_millis(wait_ms.max(1_000)),

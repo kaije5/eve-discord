@@ -230,6 +230,21 @@ pub async fn get_enabled(
     row.map(|row| decode_row(&row)).transpose()
 }
 
+/// Changes the interval of an existing schedule and leaves its next run time alone.
+pub async fn set_interval_in(
+    conn: &mut Connection,
+    key: &str,
+    interval: Option<Duration>,
+) -> Result<(), StorageError> {
+    let interval_ms = interval.map(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX));
+    sqlx::query("UPDATE scheduled_jobs SET interval_ms = ? WHERE schedule_key = ?")
+        .bind(interval_ms)
+        .bind(key)
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
+}
+
 /// Sets the next run time. Runs in the caller's transaction.
 pub async fn advance(
     conn: &mut Connection,

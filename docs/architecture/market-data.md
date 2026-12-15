@@ -29,6 +29,9 @@ A shared market is `region_id + type_id` ([ADR 0008](../adr/0008-market-subscrip
 `sum(average x volume) / sum(volume)` over complete UTC days in the window, in exact decimals ([ADR 0009](../adr/0009-historical-average.md)).
 - Window of `N` days ends the day **before** today (today is incomplete); it holds the `N` days before today.
 - Missing days are skipped. A day with `average <= 0` is dropped. Zero total volume or no days gives no baseline, never zero.
+- `MarketReader::baseline` computes the average from the stored days for the current UTC day on every read, so a day that left the window never lingers. The stored `market_data_baselines` rows are recomputed on every history run, including a `304`, and feed the once-per-day `MarketBaselineUpdated` event.
+- `MarketReader::latest_snapshot` reads the snapshot header and its prices in one read transaction.
+- Changing `MARKET__ORDERS_REFRESH_SECS` applies to existing markets at the next start: `reconcile` updates the stored interval and keeps `next_run_at`.
 - History is regional. Alerts on `npc-stations` or `location` scope disclose a regional baseline. CCP global average prices are never substituted.
 - Result is rounded half away from zero to hundredths. Deviation: `(current - average) / average x 100`, undefined when the average is zero.
 

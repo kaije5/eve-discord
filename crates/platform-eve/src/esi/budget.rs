@@ -1,6 +1,6 @@
 //! Local view of ESI's token buckets and error limit, fed by response headers.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -12,6 +12,11 @@ const WINDOW: Duration = Duration::from_secs(15 * 60);
 const RECHECK: Duration = Duration::from_secs(60);
 /// Below this many remaining errors, every request waits (ESI bans at zero).
 const ERROR_FLOOR: u32 = 10;
+
+/// Groups ESI limits by request count in a time window instead of reporting tokens: history is
+/// 100 requests per minute per IP and its responses carry no `X-Ratelimit-Remaining`.
+const WINDOW_LIMITS: [(&str, usize, Duration); 1] =
+    [("market-history", 100, Duration::from_secs(60))];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Permit {
@@ -31,6 +36,8 @@ struct Group {
 struct State {
     groups: HashMap<String, Group>,
     error_blocked_until: Option<UnixMillis>,
+    /// Send times inside the window of each count-limited group.
+    sent: HashMap<String, VecDeque<UnixMillis>>,
 }
 
 /// Shared between every ESI caller. Cheap to clone behind an `Arc`.
@@ -86,6 +93,34 @@ impl RateBudget {
     /// Blocks every group until `until` (after a 420).
     pub fn block_all_until(&self, until: UnixMillis) {
         self.with(|s| s.error_blocked_until = Some(until));
+    }
+
+    /// Like [`permit`](Self::permit), and when the answer is `Go` the request is counted against
+    /// the group's request allowance. Call it once, right before sending, so concurrent callers
+    /// share one allowance. A refused call uses nothing up.
+    #[must_use]
+    pub fn acquire(&self, group: &str) -> Permit {
+        let permit = self.permit(group);
+        if permit != Permit::Go {
+            return permit;
+        }
+        let Some((_, max, window)) = WINDOW_LIMITS.iter().find(|(name, _, _)| *name == group)
+        else {
+            return Permit::Go;
+        };
+        let now = self.clock.now();
+        self.with(|s| {
+            let sent = s.sent.entry(group.to_owned()).or_default();
+            while sent.front().is_some_and(|at| at.plus(*window) <= now) {
+                sent.pop_front();
+            }
+            if sent.len() >= *max {
+                let oldest = sent.front().copied().unwrap_or(now);
+                return Permit::WaitUntil(oldest.plus(*window));
+            }
+            sent.push_back(now);
+            Permit::Go
+        })
     }
 
     /// May a request for `group` be sent now?
@@ -173,5 +208,36 @@ mod tests {
         );
         b.record_error_limit(80, Duration::from_secs(20));
         assert_eq!(b.permit("history"), Permit::Go);
+    }
+
+    #[test]
+    fn history_is_limited_to_100_requests_per_minute() {
+        let (clock, b) = budget(0);
+        for _ in 0..100 {
+            assert_eq!(b.acquire("market-history"), Permit::Go);
+        }
+        assert_eq!(
+            b.acquire("market-history"),
+            Permit::WaitUntil(UnixMillis(1_060_000))
+        );
+        // Other groups are not affected, and the allowance returns with the window.
+        assert_eq!(b.acquire("market-order"), Permit::Go);
+        clock.advance(Duration::from_secs(61));
+        assert_eq!(b.acquire("market-history"), Permit::Go);
+    }
+
+    #[test]
+    fn a_refused_acquire_does_not_use_up_the_allowance() {
+        let (clock, b) = budget(0);
+        for _ in 0..100 {
+            assert_eq!(b.acquire("market-history"), Permit::Go);
+        }
+        for _ in 0..50 {
+            assert!(matches!(b.acquire("market-history"), Permit::WaitUntil(_)));
+        }
+        clock.advance(Duration::from_secs(61));
+        for _ in 0..100 {
+            assert_eq!(b.acquire("market-history"), Permit::Go);
+        }
     }
 }

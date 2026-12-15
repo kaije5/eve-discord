@@ -10,8 +10,8 @@ use kernel::{
 };
 use platform_storage::Database;
 
-use crate::domain::{freshness, price_in_scope};
-use crate::sqlite::{read, subscriptions};
+use crate::domain::{baseline, freshness, price_in_scope, UnixDay};
+use crate::sqlite::{history, read, subscriptions};
 use crate::{MarketError, StoredSnapshot};
 
 pub struct MarketReader {
@@ -35,9 +35,16 @@ impl MarketReader {
         &self,
         market: MarketId,
     ) -> Result<Option<StoredSnapshot>, MarketError> {
-        let mut conn = self.db.pool().acquire().await?;
-        match subscriptions::find_id(&mut conn, market).await? {
-            Some(id) => read::snapshot(&mut conn, id).await,
+        // One read transaction, so the header and the prices belong to the same snapshot even
+        // when a collection job commits in between.
+        let mut tx = self
+            .db
+            .pool()
+            .begin()
+            .await
+            .map_err(platform_storage::StorageError::from)?;
+        match subscriptions::find_id(&mut tx, market).await? {
+            Some(id) => read::snapshot(&mut tx, id).await,
             None => Ok(None),
         }
     }
@@ -71,11 +78,16 @@ impl MarketReader {
         market: MarketId,
         window_days: u32,
     ) -> Result<Option<BaselineView>, MarketError> {
+        // Computed from the stored days for today's UTC date, so a day that left the window
+        // never lingers in a stored average, whether or not history was fetched again.
+        let today = UnixDay::containing(self.clock.now());
+        let first = i64::from(today.0) - i64::from(window_days);
         let mut conn = self.db.pool().acquire().await?;
-        match subscriptions::find_id(&mut conn, market).await? {
-            Some(id) => read::baseline(&mut conn, id, window_days).await,
-            None => Ok(None),
-        }
+        let Some(id) = subscriptions::find_id(&mut conn, market).await? else {
+            return Ok(None);
+        };
+        let days = history::days_from(&mut conn, id, first).await?;
+        Ok(baseline(&days, today, window_days))
     }
 }
 
@@ -213,22 +225,78 @@ mod tests {
         assert_eq!(stale.observed_at, Some(UnixMillis(observed)));
     }
 
+    async fn store_history(t: &TestDb, id: i64, rows: &[(i64, i64, i64)]) {
+        for (day, average, volume) in rows {
+            sqlx::query(
+                "INSERT INTO market_data_history (subscription_id, day, average, volume, order_count)
+                 VALUES (?, ?, ?, ?, 1)",
+            )
+            .bind(id)
+            .bind(day)
+            .bind(average)
+            .bind(volume)
+            .execute(t.db.pool())
+            .await
+            .unwrap();
+        }
+    }
+
     #[tokio::test]
-    async fn baseline_reads_stored_row() {
-        let (t, _c, reader, id) = setup().await;
+    async fn baseline_is_computed_for_the_current_utc_day() {
+        let (t, clock, reader, id) = setup().await;
         assert_eq!(reader.baseline(market(), 7).await.unwrap(), None);
-        sqlx::query(
-            "INSERT INTO market_data_baselines
-             (subscription_id, window_days, average, days_used, total_volume, computed_at)
-             VALUES (?, 7, 17500, 2, 4, 0)",
-        )
-        .bind(id)
-        .execute(t.db.pool())
-        .await
-        .unwrap();
+        // The test clock starts on UTC day 0.
+        clock.advance(Duration::from_secs(20 * 86_400));
+        store_history(&t, id, &[(18, 10_000, 10), (19, 20_000, 10)]).await;
         let b = reader.baseline(market(), 7).await.unwrap().unwrap();
-        assert_eq!(b.average, Isk::from_hundredths(17_500));
-        assert_eq!((b.days_used, b.total_volume, b.window_days), (2, 4, 7));
-        assert_eq!(reader.baseline(market(), 14).await.unwrap(), None);
+        assert_eq!(b.average, Isk::from_hundredths(15_000));
+        assert_eq!((b.days_used, b.total_volume, b.window_days), (2, 20, 7));
+        // Days leave the window as the UTC day moves, without any new fetch.
+        clock.advance(Duration::from_secs(7 * 86_400));
+        assert_eq!(reader.baseline(market(), 7).await.unwrap(), None);
+        let wide = reader.baseline(market(), 30).await.unwrap().unwrap();
+        assert_eq!(wide.days_used, 2);
+    }
+
+    #[tokio::test]
+    async fn snapshot_header_and_prices_come_from_one_read() {
+        let (t, _clock, reader, id) = setup().await;
+        store_snapshot(&t, id, 1).await;
+        let writer = {
+            let db = t.db.clone();
+            tokio::spawn(async move {
+                for n in 2..200_i64 {
+                    let mut tx = db.begin().await.unwrap();
+                    sqlx::query("UPDATE market_data_snapshots SET observed_at = ?")
+                        .bind(n)
+                        .execute(&mut *tx)
+                        .await
+                        .unwrap();
+                    sqlx::query("UPDATE market_data_snapshot_locations SET best_sell = ?")
+                        .bind(n)
+                        .execute(&mut *tx)
+                        .await
+                        .unwrap();
+                    tx.commit().await.unwrap();
+                    tokio::task::yield_now().await;
+                }
+            })
+        };
+        for _ in 0..400 {
+            let snapshot = reader.latest_snapshot(market()).await.unwrap().unwrap();
+            let observed = snapshot.observed_at.as_i64();
+            // Every stored price of snapshot N is N, except the first, which has fixed prices.
+            if observed > 1 {
+                assert!(
+                    snapshot
+                        .locations
+                        .iter()
+                        .all(|l| l.best_sell == Some(Isk::from_hundredths(observed))),
+                    "observed_at {observed} paired with other prices"
+                );
+            }
+            tokio::task::yield_now().await;
+        }
+        writer.await.unwrap();
     }
 }
