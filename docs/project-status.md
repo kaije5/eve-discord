@@ -1,13 +1,14 @@
 # Project status
 
-Last updated: 2026-12-15. Update this file whenever a phase task finishes or a blocker appears. Do not mark unexecuted tests as passing.
+Last updated: 2026-12-15 (Phase 2). Update this file whenever a phase task finishes or a blocker appears. Do not mark unexecuted tests as passing.
 
 ## Phases
 | Phase | State |
 |---|---|
 | 0 Research and validation | Done except the live items below |
 | 1 Specifications and foundation | Implemented on branch `phase-1-foundation`; final review done, two Important findings fixed with tests, minors deferred (see `Known defects`). Plan: `superpowers/plans/2026-12-14-phase-1-foundation.md` |
-| 2 to 8 | Not started; roadmap at the end of the Phase 1 plan |
+| 2 Persistence and workers | Implemented on branch `chore/continue-planned-work`; awaiting whole-branch review. Plan: `superpowers/plans/2026-12-15-phase-2-persistence-and-workers.md` |
+| 3 to 8 | Not started; roadmap at the end of the Phase 1 plan |
 
 ## Decisions
 See [design section 6](superpowers/specs/2026-12-14-eve-companion-mvp-design.md) and its section 10, and the decisions list in [technical validation](research/technical-validation.md).
@@ -20,6 +21,26 @@ Phase 1, clean clone of the branch, 2026-12-15 (rustc 1.99.1):
 - Container: image builds with podman (about 81 MB); runs as UID 10001; `/healthz` returns `ok`; SIGTERM stops it with exit 0 in under 1 s.
 - Phase 1 review fixes: `config_env` test (non-UTF-8 environment values no longer panic or print the value) and `APP__ENVIRONMENT` now required; both written failing first.
 - Binary smoke test: `/healthz` ok; SIGTERM exits 0; missing configuration and an occupied port each exit 1 with a message naming the problem and no secret.
+
+Phase 2, 2026-12-15 (rustc 1.99.1, Redis 7.4 in a local podman container, `REDIS_URL` set):
+- `cargo fmt --all -- --check`: pass. `cargo clippy --workspace --all-targets --all-features -- -D warnings`: pass.
+- `cargo test --workspace --all-features`: 180 passed, 0 failed. By area: kernel 16; observability 5; platform-storage 32 (migrate 4, pool 3, outbox 11, executions 8, schedule 6); platform-jobs 87 (streams 12, retry 6, delayed 4, lease 6, supervisor 26, dispatcher 11, scheduler 13, acceptance 9); companion 40 (unit 1, config 26, config_env 1, http 8, runtime 4). The acceptance and supervisor suites were run repeatedly and stayed green.
+- Whole-branch review fixes (each written failing first): a redelivery can no longer overwrite a `succeeded` execution row; storage transactions use `BEGIN IMMEDIATE`; the Redis epoch marker is set only after the outbox reset; Redis data loss while running recreates the stream groups and republishes unfinished rows without a restart; a job type at its concurrency limit no longer holds a global slot, so other types keep running; lease renewal runs beside the handler instead of inside its poll loop.
+- Review minors fixed afterwards, each with a failing-first test where one is possible: unique outbox key; poison outbox and schedule rows skipped; orphaned `running` execution rows closed at start-up; scheduler no longer stops when queue depth is unreadable; handler panics contained and dead-lettered; one stable consumer name; `XAUTOCLAIM` cursor kept between passes; entries a process already holds are not reclaimed back to it; delivery counts fetched in one pipelined call; dead-letter and ack atomic; lease-release errors logged; `LEASE_TTL_SECS <= RECLAIM_IDLE_SECS` validated; a failing front service now stops its sibling.
+- Greptile review of PR #2 (7 findings) fixed: a replayed attempt after a retry reopens its row and records success; a handler stops when its lease is lost; the dispatcher and scheduler leave full queues out of their queries so they cannot hide rows for queues with room; the in-memory wait list is bounded without pausing reads; job streams are no longer trimmed with `MAXLEN` (only the dead-letter stream is); the scheduler re-reads each schedule inside its write transaction; the dispatcher stops between batches on shutdown. Second review round: a poison schedule's disable is committed; the dead-letter copy and acknowledgement run in one script so a failed copy keeps the message; a timed-out or lease-lost handler is awaited before its retry; start-up only closes `running` rows older than the longest timeout plus lease, so a second instance's live attempts are left alone. Third round: redeliveries Redis counts while an entry only waits for a free job slot (skipped as already held, or let go past the wait-list cap) are subtracted from its delivery count, so a long backlog cannot trip the redelivery limit.
+- `cargo build --workspace --release --locked`: pass. `bash scripts/check-docs.sh`: pass.
+- `cargo tree -d --workspace`: duplicates are `syn` 2 and 3, `hashbrown` 0.16 and 0.17, and two `futures-*` crates. No duplicate TLS or HTTP stack (`reqwest` and `serenity` are not yet in the workspace).
+
+### Phase 2 not verified
+- The new Redis-backed tests have not run in GitHub CI (the `redis:7.4` service is configured but untested). Every earlier run used a local container.
+- Nothing measures throughput, latency or database growth; the performance and retention estimates belong to Phase 7.
+- Redis AOF persistence and a real Redis restart were not exercised. Connection loss was simulated by killing the client connection and by making `XADD` fail with `WRONGTYPE`.
+- `testcontainers` against podman is still untried; tests use `REDIS_URL`.
+- The dispatcher and scheduler assume a single running instance; there is no leader election.
+- Fixes without a failing-first test: lease renewal no longer stalls the handler, atomic dead-letter, lease-release logging and the batched delivery counts (existing tests cover the behavior; a Redis fault or crash between two commands cannot be injected). Reproducing the renewal stall needs a stalled Redis, and pausing the shared test server would disturb parallel tests.
+- Deliveries held back by a saturated job type wait in memory and stay pending. They are not handed back to the same process, but a second instance could reclaim them; the lease keeps that safe.
+- A handler stopped for a lost lease may already have sent a side effect; modules must make their effects idempotent by the job's idempotency key. The job system gives no fencing token.
+- Redelivery after a reclaim counts toward the redelivery limit even when the message only bounced off a held lease. Config validation (`LEASE_TTL_SECS` must not exceed `RECLAIM_IDLE_SECS`, which must exceed the execution timeout) makes that case rare; the count is not corrected.
 
 ### Phase 1 not verified
 - `.github/workflows/ci.yml` was only parsed as YAML. It has not run on GitHub; `actionlint` is not installed here. `rustup toolchain install` without arguments, the `redis:7.4` service and `taiki-e/install-action` for `cargo-audit` are untested.

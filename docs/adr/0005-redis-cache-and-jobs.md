@@ -1,7 +1,7 @@
 # ADR 0005: Redis for cache, queues, leases and temporary state
 
 ## Status
-Accepted, not yet implemented
+Accepted, implemented in Phase 2
 
 ## Context
 Workers need a shared queue, leases, scheduling coordination and short-lived OAuth state (master prompt 4.4, 13).

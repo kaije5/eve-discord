@@ -208,7 +208,7 @@
 ## Roadmap (one plan per phase, written when its predecessor is done)
 | Plan | Phase | Scope | Entry criteria |
 |---|---|---|---|
-| 2 | Persistence and workers | `kernel` (money-free primitives, `Clock`, error categories, `JobEnvelope`, `Module` trait, ports), `platform-storage` (migrations, WAL, outbox), `platform-jobs` (Redis Streams, scheduler, leases, retries, DLQ, supervisor, outbox dispatcher); each crate takes its config section from the app | Phase 1 accepted; Redis available locally or via CI service |
+| 2 | Persistence and workers (done 2026-12-15, plan `2026-12-15-phase-2-persistence-and-workers.md`) | `kernel` (money-free primitives, `Clock`, error categories, `JobEnvelope`, `Module` trait, ports), `platform-storage` (migrations, WAL, outbox), `platform-jobs` (Redis Streams, scheduler, leases, retries, DLQ, supervisor, outbox dispatcher); each crate takes its config section from the app | Phase 1 accepted; Redis available locally or via CI service |
 | 3 | Discord and EVE auth | `platform-discord`, `platform-eve` SSO, `modules/accounts`, `/eve-login`, `/eve-logout`, `/eve-profile`, `/eve-test-notification`, `/eve-help`; resolve the SSO unknowns in `docs/research/eve-sso.md`; Funnel callback on port 10000 | Plan 2 done; EVE developer app registered with the Funnel callback URL |
 | 4 | Market intelligence | SDE import, autocomplete, ESI client (limits, ETag, pagination), orders and history collection, `Isk` money type, shared subscriptions, demand-driven scheduling | Plan 3 done; `docs/architecture/market-data.md` price rules written |
 | 5 | Alert engine | `modules/market-alerts` domain: both alert types, scope selector, state machine, cooldown, hysteresis, concurrency-safe evaluation, management commands | Plan 4 done |

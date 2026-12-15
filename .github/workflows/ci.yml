@@ -40,7 +40,7 @@ jobs:
           --health-timeout 3s
           --health-retries 10
     env:
-      # Unused until Phase 2; integration tests read it.
+      # Integration tests (storage, jobs, runtime) read it and fail when it is unset.
       REDIS_URL: redis://127.0.0.1:6379
     steps:
       - uses: actions/checkout@v4

@@ -1,0 +1,140 @@
+//! Job execution records. A partial unique index allows at most one `succeeded` row per
+//! idempotency key, which is the durable duplicate guard.
+
+use kernel::{JobEnvelope, UnixMillis};
+use sqlx::Row;
+use uuid::Uuid;
+
+use crate::{Database, StorageError};
+
+const MAX_MESSAGE_LEN: usize = 500;
+
+/// How an attempt ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ExecutionOutcome {
+    Succeeded,
+    Retry { category: String, message: String },
+    Failed { category: String, message: String },
+    DeadLettered { category: String, message: String },
+    SkippedDuplicate,
+}
+
+impl ExecutionOutcome {
+    fn parts(&self) -> (&'static str, Option<&str>, Option<&str>) {
+        match self {
+            Self::Succeeded => ("succeeded", None, None),
+            Self::SkippedDuplicate => ("skipped_duplicate", None, None),
+            Self::Retry { category, message } => ("retry", Some(category), Some(message)),
+            Self::Failed { category, message } => ("failed", Some(category), Some(message)),
+            Self::DeadLettered { category, message } => {
+                ("dead_lettered", Some(category), Some(message))
+            }
+        }
+    }
+}
+
+/// Error category written on rows closed by [`abandon_running_before`].
+const ABANDONED: &str = "Abandoned";
+
+/// Records the start of an attempt. The same `(job_id, attempt)` while it is `running` or after
+/// it `succeeded` is a no-op. Any other closed row (retry, failed, abandoned, dead-lettered) is
+/// reopened: the same envelope and attempt run again after a Redis loss or a worker crash.
+pub async fn start(
+    db: &Database,
+    envelope: &JobEnvelope,
+    now: UnixMillis,
+) -> Result<(), StorageError> {
+    sqlx::query(
+        "INSERT INTO job_executions \
+         (job_id, attempt, job_type, idempotency_key, correlation_id, status, started_at) \
+         VALUES (?, ?, ?, ?, ?, 'running', ?) \
+         ON CONFLICT (job_id, attempt) DO UPDATE SET status = 'running', started_at = excluded.started_at, \
+         finished_at = NULL, error_category = NULL, error_message = NULL \
+         WHERE job_executions.status <> 'succeeded' AND job_executions.status <> 'running'",
+    )
+    .bind(envelope.job_id.to_string())
+    .bind(i64::from(envelope.attempt))
+    .bind(&envelope.job_type)
+    .bind(&envelope.idempotency_key)
+    .bind(envelope.correlation_id.to_string())
+    .bind(now.as_i64())
+    .execute(db.pool())
+    .await?;
+    Ok(())
+}
+
+/// Finishes an attempt. A second `Succeeded` for one idempotency key returns `Conflict`.
+/// Only a `running` row changes: a row that already holds a final status (above all
+/// `succeeded`, the idempotency guard) is never overwritten by a later redelivery.
+pub async fn finish(
+    db: &Database,
+    job_id: Uuid,
+    attempt: u32,
+    outcome: ExecutionOutcome,
+    now: UnixMillis,
+) -> Result<(), StorageError> {
+    let (status, category, message) = outcome.parts();
+    let message: Option<String> = message.map(|m| m.chars().take(MAX_MESSAGE_LEN).collect());
+    sqlx::query(
+        "UPDATE job_executions SET status = ?, finished_at = ?, error_category = ?, error_message = ? \
+         WHERE job_id = ? AND attempt = ? AND status = 'running'",
+    )
+    .bind(status)
+    .bind(now.as_i64())
+    .bind(category)
+    .bind(message)
+    .bind(job_id.to_string())
+    .bind(i64::from(attempt))
+    .execute(db.pool())
+    .await?;
+    Ok(())
+}
+
+/// Closes `running` rows started before `cutoff`: their worker died without finishing. Call it
+/// at startup, when no job of this process can be running yet. Returns the rows closed.
+pub async fn abandon_running_before(
+    db: &Database,
+    cutoff: UnixMillis,
+    now: UnixMillis,
+) -> Result<u64, StorageError> {
+    let result = sqlx::query(
+        "UPDATE job_executions SET status = 'failed', finished_at = ?, error_category = ?, \
+         error_message = 'worker stopped before the attempt finished' \
+         WHERE status = 'running' AND started_at < ?",
+    )
+    .bind(now.as_i64())
+    .bind(ABANDONED)
+    .bind(cutoff.as_i64())
+    .execute(db.pool())
+    .await?;
+    Ok(result.rows_affected())
+}
+
+pub async fn has_succeeded(db: &Database, idempotency_key: &str) -> Result<bool, StorageError> {
+    let n: i64 = sqlx::query(
+        "SELECT count(*) FROM job_executions WHERE idempotency_key = ? AND status = 'succeeded'",
+    )
+    .bind(idempotency_key)
+    .fetch_one(db.pool())
+    .await?
+    .try_get(0)?;
+    Ok(n > 0)
+}
+
+/// Removes up to `batch` finished rows older than `cutoff`. Running rows are kept. Rows that
+/// record a success are kept too: they are needed for idempotency.
+pub async fn delete_finished_before(
+    db: &Database,
+    cutoff: UnixMillis,
+    batch: u32,
+) -> Result<u64, StorageError> {
+    let result = sqlx::query(
+        "DELETE FROM job_executions WHERE rowid IN (SELECT rowid FROM job_executions \
+         WHERE finished_at IS NOT NULL AND finished_at < ? AND status != 'succeeded' LIMIT ?)",
+    )
+    .bind(cutoff.as_i64())
+    .bind(i64::from(batch))
+    .execute(db.pool())
+    .await?;
+    Ok(result.rows_affected())
+}

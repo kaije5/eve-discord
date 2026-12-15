@@ -2,7 +2,7 @@
 
 Authoritative source for test layers and how to run them.
 
-Status: unit and integration tests implemented in Phase 1; Redis, SQLite, mocked-API and end-to-end layers arrive with their phases.
+Status: unit, SQLite, Redis and failure-injection tests implemented in Phase 2; mocked-API and Discord end-to-end layers arrive with their phases.
 
 ## Approach
 Test-driven: write a failing test, watch it fail for the expected reason, write the minimum code, watch it pass, refactor. Never mark a test as passing that was not run. No real-time sleeps beyond short bounded waits; time-dependent logic takes an injected clock (Phase 2).
@@ -18,7 +18,7 @@ Test-driven: write a failing test, watch it fail for the expected reason, write 
 | Docs | `scripts/check-docs.sh` | `bash scripts/check-docs.sh` |
 
 ## Redis for integration tests
-CI provides a `redis:7.4` service and sets `REDIS_URL`. Locally start one and export `REDIS_URL`:
+Tests in `platform-jobs` and `companion` need Redis. They read `REDIS_URL` and **fail** when it is unset or unreachable; they never skip. Each test uses a random key namespace and removes its keys, so tests share one server. CI provides a `redis:7.4` service and sets `REDIS_URL`. Locally start one and export `REDIS_URL`:
 ```
 podman run --rm -d --name eve-test-redis -p 127.0.0.1:6379:6379 redis:7.4
 export REDIS_URL=redis://127.0.0.1:6379
@@ -29,3 +29,10 @@ Whether `testcontainers` works against podman on this host is unverified (`docs/
 - `crates/observability/tests/logging.rs`: level parsing, JSON output, double initialization.
 - `apps/companion/tests/config.rs`: defaults, required and empty keys, validation, secret redaction, `.env.example` and configuration doc coverage.
 - `apps/companion/tests/http.rs`: `/healthz`, graceful shutdown with in-flight and hanging requests, bind failure, SIGTERM.
+
+## Current tests (Phase 2)
+- `crates/kernel`: ids, clock, error categories, job envelope, queues and the registration wrapper.
+- `crates/platform-storage/tests`: pragmas, migrations, outbox, job executions, schedules.
+- `crates/platform-jobs/tests`: streams, retry policy, delayed set, leases, supervisor, dispatcher, scheduler, and `acceptance.rs` (failure injection: duplicate publish, Redis data loss, killed connections, killed workers, poison messages, stale leases).
+- `apps/companion/tests/runtime.rs`: startup, migrations, `/healthz`, dependency failures, shutdown.
+- Tests use `ManualClock`. A few polls use a bounded `wait_until` with 10 ms steps because the code under test runs in other tasks; one handler-timeout test uses a real 100 ms timeout.

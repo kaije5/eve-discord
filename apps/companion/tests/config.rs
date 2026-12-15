@@ -374,3 +374,52 @@ fn well_formed_redis_urls_are_accepted() {
         );
     }
 }
+
+#[test]
+fn new_worker_keys_have_documented_defaults() {
+    let cfg = AppConfig::from_pairs(required()).unwrap();
+    assert_eq!(cfg.workers.retry_base, Duration::from_secs(5));
+    assert_eq!(cfg.workers.retry_max, Duration::from_secs(600));
+    assert_eq!(cfg.workers.reclaim_idle, Duration::from_secs(120));
+    assert_eq!(cfg.workers.outbox_batch_size, 100);
+    assert_eq!(cfg.workers.outbox_poll_interval, Duration::from_millis(500));
+    assert_eq!(cfg.workers.backpressure_limit, 5_000);
+}
+
+#[test]
+fn reclaim_idle_must_exceed_execution_timeout() {
+    let pairs = with(required(), &k("WORKERS", "EXECUTION_TIMEOUT_SECS"), "200");
+    let err = AppConfig::from_pairs(pairs).unwrap_err();
+    assert!(
+        matches!(err, ConfigError::Invalid { ref key, .. } if key == &k("WORKERS", "RECLAIM_IDLE_SECS")),
+        "{err}"
+    );
+    let ok = with(
+        with(required(), &k("WORKERS", "EXECUTION_TIMEOUT_SECS"), "200"),
+        &k("WORKERS", "RECLAIM_IDLE_SECS"),
+        "300",
+    );
+    AppConfig::from_pairs(ok).unwrap();
+}
+
+#[test]
+fn retry_base_must_not_exceed_retry_max() {
+    let pairs = with(required(), &k("WORKERS", "RETRY_BASE_SECS"), "9999");
+    let err = AppConfig::from_pairs(pairs).unwrap_err();
+    assert!(
+        matches!(err, ConfigError::Invalid { ref key, .. } if key == &k("WORKERS", "RETRY_BASE_SECS")),
+        "{err}"
+    );
+}
+
+#[test]
+fn lease_ttl_must_not_exceed_reclaim_idle() {
+    let pairs = with(required(), &k("REDIS", "LEASE_TTL_SECS"), "300");
+    let err = AppConfig::from_pairs(pairs).unwrap_err();
+    assert!(
+        matches!(err, ConfigError::Invalid { ref key, .. } if key == &k("REDIS", "LEASE_TTL_SECS")),
+        "{err}"
+    );
+    let ok = with(required(), &k("REDIS", "LEASE_TTL_SECS"), "120");
+    AppConfig::from_pairs(ok).unwrap();
+}

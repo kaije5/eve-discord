@@ -1,7 +1,7 @@
 # ADR 0006: Redis Streams for durable job transport
 
 ## Status
-Accepted, not yet implemented
+Accepted, implemented in Phase 2
 
 ## Context
 Jobs must survive consumer crashes and be reclaimable (master prompt 13).

@@ -1,5 +1,25 @@
-# Database
+# Database architecture
 
-Authoritative source for the SQLite schema, constraints, retention and migrations.
+Authoritative source for the SQLite schema conventions, migrations and repositories.
 
-Status: planned, filled in Phase 2.
+Status: Phase 2 implemented for the platform tables. Product tables arrive with the phase that owns them.
+
+## Connection
+`platform-storage` opens one SQLx pool (`DATABASE__MAX_CONNECTIONS`). Every connection uses WAL journaling, `synchronous=NORMAL`, `foreign_keys=ON` and a busy timeout (`DATABASE__BUSY_TIMEOUT_MS`). The file and its parent directory are created when missing. The file must live on local storage ([ADR 0004](../adr/0004-sqlite-source-of-truth.md)). Only this crate imports `sqlx`.
+
+## Conventions
+- Timestamps are UTC unix milliseconds in `INTEGER` columns (`kernel::UnixMillis`).
+- Discord and EVE ids are `u64` in code. They are stored as `INTEGER` through a checked conversion; a value above `i64::MAX` is an error, never wrapped.
+- ISK is stored as integer hundredths (Phase 4).
+- SQL is parameterized; `sqlx::query` is used at runtime, not the `query!` macros, so builds need no database.
+- Transactions are short and never span a network call.
+
+## Migrations
+One shared history in `migrations/`, applied by `Database::migrate` (embedded with `sqlx::migrate!`). Applied files are never edited; changes are new files. Platform tables are unprefixed; module tables carry the module name (`accounts_*`, `market_alerts_*`). See [ADR 0017](../adr/0017-scheduling-in-sqlite-and-shared-migrations.md).
+
+## Platform tables (migration 0001)
+| Table | Purpose |
+|---|---|
+| `outbox` | Pending integration events: target queue and the job envelope, written in the producer's transaction. Statuses `pending`, `published`, `failed`. A unique index on `(queue, idempotency_key)` allows one row per key; a row that cannot be decoded is marked `failed` instead of blocking the batch. |
+| `job_executions` | One row per job attempt. A partial unique index on `idempotency_key` where `status = 'succeeded'` allows at most one success per key. At start-up, rows still `running` after longer than the longest handler timeout plus the lease lifetime are closed as `failed` with category `Abandoned`; a redelivery of the same attempt reopens its row. |
+| `scheduled_jobs` | Persisted recurring and one-shot schedules. The scheduler turns due rows into outbox rows in one transaction. A row that cannot be decoded is disabled and logged. |

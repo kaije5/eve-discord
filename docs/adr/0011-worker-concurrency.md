@@ -1,7 +1,7 @@
 # ADR 0011: Worker concurrency
 
 ## Status
-Accepted, not yet implemented
+Accepted, implemented in Phase 2
 
 ## Context
 Collection, evaluation and delivery must stay responsive without unbounded task creation (master prompt 4.3, 11).

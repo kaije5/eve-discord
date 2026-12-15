@@ -66,6 +66,12 @@ pub const KNOWN_KEYS: &[&str] = &[
     "EVE_COMPANION__WORKERS__EXECUTION_TIMEOUT_SECS",
     "EVE_COMPANION__WORKERS__MAX_ATTEMPTS",
     "EVE_COMPANION__WORKERS__SCHEDULER_INTERVAL_SECS",
+    "EVE_COMPANION__WORKERS__RETRY_BASE_SECS",
+    "EVE_COMPANION__WORKERS__RETRY_MAX_SECS",
+    "EVE_COMPANION__WORKERS__RECLAIM_IDLE_SECS",
+    "EVE_COMPANION__WORKERS__OUTBOX_BATCH_SIZE",
+    "EVE_COMPANION__WORKERS__OUTBOX_POLL_INTERVAL_MS",
+    "EVE_COMPANION__WORKERS__BACKPRESSURE_LIMIT",
     "EVE_COMPANION__MARKET__DEFAULT_REGION_ID",
     "EVE_COMPANION__MARKET__SUPPORTED_PERIODS_DAYS",
     "EVE_COMPANION__MARKET__FRESHNESS_LIMIT_SECS",
@@ -121,6 +127,14 @@ impl AppConfig {
         let workers = WorkersSection::load(&env)?;
         let market = MarketSection::load(&env)?;
         let security = SecuritySection::load(&env)?;
+        if redis.lease_ttl > workers.reclaim_idle {
+            // A lease that outlives the reclaim delay would turn every reclaim after a crash into
+            // a bounce that still counts toward the redelivery limit.
+            return Err(ConfigError::invalid(
+                Env::key("REDIS", "LEASE_TTL_SECS"),
+                "must not exceed WORKERS RECLAIM_IDLE_SECS",
+            ));
+        }
         Ok(Self {
             app,
             discord,

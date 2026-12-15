@@ -24,6 +24,18 @@ pub enum RunError {
     /// The HTTP server failed while running.
     #[error("http server failed: {0}")]
     Serve(#[source] std::io::Error),
+    /// SQLite could not be opened, migrated or used.
+    #[error("sqlite storage failed: {0}")]
+    Storage(#[from] platform_storage::StorageError),
+    /// Redis could not be reached or configured.
+    #[error("cannot use redis: {0}")]
+    Redis(#[source] platform_jobs::JobsError),
+    /// A job service was misconfigured or failed.
+    #[error("job system failed: {0}")]
+    Jobs(#[from] platform_jobs::JobsError),
+    /// A service task panicked or was cancelled unexpectedly.
+    #[error("a service task failed: {0}")]
+    Task(String),
     /// Signal handlers could not be installed.
     #[error("cannot install signal handlers: {0}")]
     Signals(#[source] std::io::Error),

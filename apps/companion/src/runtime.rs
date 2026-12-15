@@ -1,0 +1,192 @@
+//! Starts and stops the platform services: SQLite, Redis jobs, scheduler, dispatcher and HTTP.
+
+use std::net::SocketAddr;
+use std::sync::Arc;
+use std::time::Duration;
+
+use kernel::{Module, SystemClock};
+use platform_jobs::{
+    Dispatcher, JobsConfig, Keys, OsJitter, RedisPool, Registry, Scheduler, Streams, Supervisor,
+};
+use platform_storage::{Database, StorageConfig};
+use tokio::task::JoinHandle;
+use tokio_util::sync::CancellationToken;
+
+use crate::config::AppConfig;
+use crate::error::RunError;
+use crate::http;
+
+/// The modules enabled in this build. A new use case is added here and nowhere else.
+#[must_use]
+pub fn modules() -> Vec<Box<dyn Module>> {
+    Vec::new()
+}
+
+#[must_use]
+pub fn storage_config(config: &AppConfig) -> StorageConfig {
+    StorageConfig {
+        path: config.database.path.clone(),
+        max_connections: config.database.max_connections,
+        busy_timeout: config.database.busy_timeout,
+    }
+}
+
+#[must_use]
+pub fn jobs_config(config: &AppConfig) -> JobsConfig {
+    let w = &config.workers;
+    JobsConfig {
+        redis_url: config.redis.url.clone(),
+        key_namespace: config.redis.key_namespace.clone(),
+        stream_max_len: config.redis.stream_max_len,
+        lease_ttl: config.redis.lease_ttl,
+        reclaim_idle: w.reclaim_idle,
+        global_concurrency: w.global_concurrency,
+        default_timeout: w.execution_timeout,
+        default_max_attempts: w.max_attempts,
+        retry_base: w.retry_base,
+        retry_max: w.retry_max,
+        outbox_batch: w.outbox_batch_size,
+        outbox_poll_interval: w.outbox_poll_interval,
+        scheduler_interval: w.scheduler_interval,
+        backpressure_limit: w.backpressure_limit,
+        job_retention: Duration::from_secs(u64::from(config.database.job_retention_days) * 86_400),
+    }
+}
+
+/// Runs `service`, then cancels `token` however the service ended, so its siblings stop.
+async fn cancel_when_done<T>(
+    token: &CancellationToken,
+    service: impl std::future::Future<Output = T>,
+) -> T {
+    let result = service.await;
+    token.cancel();
+    result
+}
+
+/// Handle to the running services.
+pub struct Running {
+    http_addr: SocketAddr,
+    coordinator: JoinHandle<Result<(), RunError>>,
+}
+
+impl Running {
+    /// The address the HTTP server is listening on.
+    #[must_use]
+    pub fn http_addr(&self) -> SocketAddr {
+        self.http_addr
+    }
+
+    /// Returns when every service has stopped.
+    pub async fn wait(self) -> Result<(), RunError> {
+        self.coordinator
+            .await
+            .map_err(|e| RunError::Task(e.to_string()))?
+    }
+}
+
+/// Connects the dependencies and spawns the services. Fails fast, naming the dependency, when
+/// SQLite or Redis cannot be used. Everything stops when `shutdown` is cancelled.
+pub async fn start(config: &AppConfig, shutdown: CancellationToken) -> Result<Running, RunError> {
+    let db = Database::connect(&storage_config(config)).await?;
+    db.migrate().await?;
+
+    let jobs_cfg = jobs_config(config);
+    let redis = RedisPool::connect(&jobs_cfg)
+        .await
+        .map_err(RunError::Redis)?;
+    let keys = Keys::new(&jobs_cfg.key_namespace)?;
+    Streams::ensure_groups(&redis, &keys)
+        .await
+        .map_err(RunError::Redis)?;
+
+    let clock = Arc::new(SystemClock);
+    let jitter = Arc::new(OsJitter);
+    let dispatcher = Dispatcher::new(
+        db.clone(),
+        redis.clone(),
+        keys.clone(),
+        jobs_cfg.clone(),
+        clock.clone(),
+        jitter.clone(),
+    );
+    let reset = dispatcher
+        .reconcile_after_redis_loss()
+        .await
+        .map_err(RunError::Redis)?;
+    if reset > 0 {
+        tracing::warn!(
+            rows = reset,
+            "redis had no epoch marker; republishing unfinished outbox rows"
+        );
+    }
+
+    let mut registry = Registry::new();
+    for module in modules() {
+        module.register_jobs(&mut registry);
+    }
+    let ready = registry.finish()?;
+
+    let supervisor = Supervisor::new(
+        db.clone(),
+        redis.clone(),
+        keys.clone(),
+        jobs_cfg.clone(),
+        ready,
+        clock.clone(),
+        jitter.clone(),
+    );
+    let scheduler = Scheduler::new(db.clone(), redis, keys, jobs_cfg, clock, jitter);
+
+    let listener = http::bind(config.app.bind_addr).await?;
+    let http_addr = listener.local_addr().map_err(|source| RunError::Bind {
+        addr: config.app.bind_addr,
+        source,
+    })?;
+    let grace = config.app.shutdown_timeout;
+
+    let coordinator = tokio::spawn(async move {
+        // The dispatcher and scheduler outlive the front services so work finished during the
+        // drain can still be published.
+        let tail = CancellationToken::new();
+        let dispatcher_task = tokio::spawn(dispatcher.run(tail.clone()));
+        let scheduler_task = tokio::spawn(scheduler.run(tail.clone()));
+
+        // Either front service ending, for any reason, stops the other one too.
+        let (http_result, supervisor_result) = tokio::join!(
+            cancel_when_done(&shutdown, http::serve(listener, shutdown.clone(), grace)),
+            cancel_when_done(&shutdown, supervisor.run(shutdown.clone(), grace)),
+        );
+        tail.cancel();
+        let dispatcher_result = dispatcher_task.await;
+        let scheduler_result = scheduler_task.await;
+        db.close().await;
+
+        http_result?;
+        supervisor_result?;
+        dispatcher_result.map_err(|e| RunError::Task(e.to_string()))??;
+        scheduler_result.map_err(|e| RunError::Task(e.to_string()))??;
+        Ok(())
+    });
+
+    Ok(Running {
+        http_addr,
+        coordinator,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_service_that_ends_cancels_its_siblings() {
+        let token = CancellationToken::new();
+        let result: Result<(), &str> =
+            cancel_when_done(&token, async { Err("service failed") }).await;
+        assert_eq!(result, Err("service failed"));
+        assert!(
+            token.is_cancelled(),
+            "sibling services must be told to stop"
+        );
+    }
+}

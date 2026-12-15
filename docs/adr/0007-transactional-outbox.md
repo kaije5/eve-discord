@@ -1,7 +1,7 @@
 # ADR 0007: Transactional outbox
 
 ## Status
-Accepted, not yet implemented
+Accepted, implemented in Phase 2
 
 ## Context
 SQLite and Redis cannot commit atomically, yet results and follow-up jobs must not diverge (master prompt 15).

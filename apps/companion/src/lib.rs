@@ -3,6 +3,7 @@
 pub mod config;
 pub mod error;
 pub mod http;
+pub mod runtime;
 pub mod shutdown;
 
 use tokio_util::sync::CancellationToken;
@@ -10,15 +11,15 @@ use tokio_util::sync::CancellationToken;
 use crate::config::AppConfig;
 use crate::error::RunError;
 
-/// Binds the HTTP listener and serves until `shutdown` is cancelled.
+/// Starts every service and runs until `shutdown` is cancelled.
 pub async fn run(config: &AppConfig, shutdown: CancellationToken) -> Result<(), RunError> {
-    let listener = http::bind(config.app.bind_addr).await?;
+    let running = runtime::start(config, shutdown).await?;
     tracing::info!(
         environment = ?config.app.environment,
-        bind_addr = %config.app.bind_addr,
-        "http server listening"
+        bind_addr = %running.http_addr(),
+        "services started"
     );
-    http::serve(listener, shutdown, config.app.shutdown_timeout).await?;
+    running.wait().await?;
     tracing::info!("shutdown complete");
     Ok(())
 }

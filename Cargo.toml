@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["apps/companion", "crates/observability"]
+members = ["apps/companion", "crates/kernel", "crates/observability", "crates/platform-jobs", "crates/platform-storage"]
 
 [workspace.package]
 version = "0.1.0"
@@ -20,14 +20,22 @@ expect_used = "deny"
 axum = "0.8.9"
 base64 = "0.22"
 dotenvy = "0.15.7"
+futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
+rand = "0.10.5"
+redis = { version = "1.8.5", default-features = false, features = ["tokio-comp", "connection-manager", "streams", "script"] }
 secrecy = "0.10.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sqlx = { version = "0.9.1", default-features = false, features = ["sqlite", "runtime-tokio", "migrate", "macros"] }
 thiserror = "2.0.21"
 tokio = { version = "1.54.2", features = ["rt-multi-thread", "macros", "signal", "net", "time", "io-util", "sync"] }
 tokio-util = "0.7"
 tracing = "0.1.45"
 tracing-subscriber = { version = "0.3.24", features = ["json", "env-filter"] }
 url = { version = "2", features = ["serde"] }
+uuid = { version = "1.29.3", features = ["v4", "serde"] }
 # dev
-serde_json = "1"
+proptest = "1.12.0"
+tempfile = "3"
 http-body-util = "0.1"
 tower = { version = "0.5", features = ["util"] }
