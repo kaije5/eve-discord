@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["apps/companion", "crates/kernel", "crates/observability", "crates/platform-jobs", "crates/platform-storage"]
+members = ["apps/companion", "crates/kernel", "crates/observability", "crates/platform-jobs", "crates/platform-storage", "modules/accounts"]
 
 [workspace.package]
 version = "0.1.0"

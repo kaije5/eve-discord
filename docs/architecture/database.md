@@ -2,7 +2,7 @@
 
 Authoritative source for the SQLite schema conventions, migrations and repositories.
 
-Status: Phase 2 implemented for the platform tables. Product tables arrive with the phase that owns them.
+Status: Phase 2 implemented for the platform tables; Phase 3 adds the accounts tables. Product tables arrive with the phase that owns them.
 
 ## Connection
 `platform-storage` opens one SQLx pool (`DATABASE__MAX_CONNECTIONS`). Every connection uses WAL journaling, `synchronous=NORMAL`, `foreign_keys=ON` and a busy timeout (`DATABASE__BUSY_TIMEOUT_MS`). The file and its parent directory are created when missing. The file must live on local storage ([ADR 0004](../adr/0004-sqlite-source-of-truth.md)). Only this crate imports `sqlx`.
@@ -23,3 +23,11 @@ One shared history in `migrations/`, applied by `Database::migrate` (embedded wi
 | `outbox` | Pending integration events: target queue and the job envelope, written in the producer's transaction. Statuses `pending`, `published`, `failed`. A unique index on `(queue, idempotency_key)` allows one row per key; a row that cannot be decoded is marked `failed` instead of blocking the batch. |
 | `job_executions` | One row per job attempt. A partial unique index on `idempotency_key` where `status = 'succeeded'` allows at most one success per key. At start-up, rows still `running` after longer than the longest handler timeout plus the lease lifetime are closed as `failed` with category `Abandoned`; a redelivery of the same attempt reopens its row. |
 | `scheduled_jobs` | Persisted recurring and one-shot schedules. The scheduler turns due rows into outbox rows in one transaction. A row that cannot be decoded is disabled and logged. |
+
+## Accounts tables (migration 0003)
+| Table | Purpose |
+|---|---|
+| `accounts_users` | One row per Discord user the app has seen: `consent_at` (first successful opt-in), `delivery_state` (`unknown`, `ok`, `needs_attention`) with `delivery_code` (`app_uninstalled`, `blocked`, `other`), `delivery_checked_at`, `last_test_at` (used to refuse repeated test messages). |
+| `accounts_characters` | Linked EVE characters. `character_id` is the primary key, so a character belongs to at most one Discord user. A partial unique index allows one primary character per user. No OAuth token is stored ([ADR 0012](../adr/0012-oauth-credential-retention.md)). |
+
+Unlinking deletes `accounts_characters` rows only; the user row, consent and delivery state stay. The SQL lives in the accounts module's `sqlite` adapter ([ADR 0018](../adr/0018-phase-3-adapters-and-ports.md)).
