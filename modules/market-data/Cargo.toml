@@ -13,6 +13,7 @@ workspace = true
 futures-util.workspace = true
 kernel = { path = "../../crates/kernel" }
 platform-eve = { path = "../../crates/platform-eve" }
+rust_decimal.workspace = true
 platform-storage = { path = "../../crates/platform-storage" }
 serde.workspace = true
 serde_json.workspace = true

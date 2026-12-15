@@ -1519,6 +1519,7 @@ dependencies = [
  "platform-eve",
  "platform-storage",
  "proptest",
+ "rust_decimal",
  "serde",
  "serde_json",
  "sqlx",
