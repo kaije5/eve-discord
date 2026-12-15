@@ -1,7 +1,7 @@
 # ADR 0004: SQLite as the source of truth
 
 ## Status
-Accepted, not yet implemented
+Accepted, implemented in Phase 2
 
 ## Context
 A single-host deployment with modest write volume needs a durable store that is simple to back up (master prompt 4.4, 14).

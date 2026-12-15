@@ -1,13 +1,14 @@
 # Project status
 
-Last updated: 2026-12-15. Update this file whenever a phase task finishes or a blocker appears. Do not mark unexecuted tests as passing.
+Last updated: 2026-12-15 (Phase 2). Update this file whenever a phase task finishes or a blocker appears. Do not mark unexecuted tests as passing.
 
 ## Phases
 | Phase | State |
 |---|---|
 | 0 Research and validation | Done except the live items below |
 | 1 Specifications and foundation | Implemented on branch `phase-1-foundation`; final review done, two Important findings fixed with tests, minors deferred (see `Known defects`). Plan: `superpowers/plans/2026-12-14-phase-1-foundation.md` |
-| 2 to 8 | Not started; roadmap at the end of the Phase 1 plan |
+| 2 Persistence and workers | Implemented on branch `chore/continue-planned-work`; awaiting whole-branch review. Plan: `superpowers/plans/2026-12-15-phase-2-persistence-and-workers.md` |
+| 3 to 8 | Not started; roadmap at the end of the Phase 1 plan |
 
 ## Decisions
 See [design section 6](superpowers/specs/2026-12-14-eve-companion-mvp-design.md) and its section 10, and the decisions list in [technical validation](research/technical-validation.md).
@@ -20,6 +21,19 @@ Phase 1, clean clone of the branch, 2026-12-15 (rustc 1.99.1):
 - Container: image builds with podman (about 81 MB); runs as UID 10001; `/healthz` returns `ok`; SIGTERM stops it with exit 0 in under 1 s.
 - Phase 1 review fixes: `config_env` test (non-UTF-8 environment values no longer panic or print the value) and `APP__ENVIRONMENT` now required; both written failing first.
 - Binary smoke test: `/healthz` ok; SIGTERM exits 0; missing configuration and an occupied port each exit 1 with a message naming the problem and no secret.
+
+Phase 2, 2026-12-15 (rustc 1.99.1, Redis 7.4 in a local podman container, `REDIS_URL` set):
+- `cargo fmt --all -- --check`: pass. `cargo clippy --workspace --all-targets --all-features -- -D warnings`: pass.
+- `cargo test --workspace --all-features`: 148 passed, 0 failed. By area: kernel 16; observability 5; platform-storage 23 (migrate 4, pool 2, outbox 8, executions 5, schedule 4); platform-jobs 66 (streams 9, retry 6, delayed 4, lease 6, supervisor 16, dispatcher 8, scheduler 9, acceptance 8); companion 38 (config 25, config_env 1, http 8, runtime 4). The acceptance and supervisor suites were run repeatedly and stayed green.
+- `cargo build --workspace --release --locked`: pass. `bash scripts/check-docs.sh`: pass.
+- `cargo tree -d --workspace`: duplicates are `syn` 2 and 3, `hashbrown` 0.16 and 0.17, and two `futures-*` crates. No duplicate TLS or HTTP stack (`reqwest` and `serenity` are not yet in the workspace).
+
+### Phase 2 not verified
+- The new Redis-backed tests have not run in GitHub CI (the `redis:7.4` service is configured but untested). Every earlier run used a local container.
+- Nothing measures throughput, latency or database growth; the performance and retention estimates belong to Phase 7.
+- Redis AOF persistence and a real Redis restart were not exercised. Connection loss was simulated by killing the client connection and by making `XADD` fail with `WRONGTYPE`.
+- `testcontainers` against podman is still untried; tests use `REDIS_URL`.
+- The dispatcher and scheduler assume a single running instance; there is no leader election.
 
 ### Phase 1 not verified
 - `.github/workflows/ci.yml` was only parsed as YAML. It has not run on GitHub; `actionlint` is not installed here. `rustup toolchain install` without arguments, the `redis:7.4` service and `taiki-e/install-action` for `cargo-audit` are untested.
