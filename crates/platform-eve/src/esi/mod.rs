@@ -4,6 +4,7 @@
 
 mod budget;
 mod error;
+mod market;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -17,6 +18,7 @@ use crate::body::{read_limited, BodyError};
 
 pub use budget::{Permit, RateBudget};
 pub use error::EsiError;
+pub use market::{EsiOrder, HistoryDay, HistoryResult, OrderRange, OrdersFetch, OrdersResult};
 
 /// Settings for [`EsiClient`].
 #[derive(Debug, Clone)]
@@ -63,6 +65,17 @@ fn header_u32(headers: &HeaderMap, name: &str) -> Option<u32> {
     header_string(headers, name).and_then(|v| v.trim().parse().ok())
 }
 
+/// Days since 1970-01-01 for a proleptic Gregorian date (Howard Hinnant's algorithm).
+pub(crate) fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
+    let y = if month <= 2 { year - 1 } else { year };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let mp = (month + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
 /// Parses an IMF-fixdate such as `Tue, 15 Dec 2026 14:39:22 GMT`.
 pub(crate) fn parse_http_date(text: &str) -> Option<UnixMillis> {
     let parts: Vec<&str> = text.split_whitespace().collect();
@@ -85,14 +98,7 @@ pub(crate) fn parse_http_date(text: &str) -> Option<UnixMillis> {
     {
         return None;
     }
-    // Days from civil (Howard Hinnant's algorithm).
-    let y = if month <= 2 { year - 1 } else { year };
-    let era = y.div_euclid(400);
-    let yoe = y - era * 400;
-    let mp = (month + 9) % 12;
-    let doy = (153 * mp + 2) / 5 + day - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    let days = era * 146_097 + doe - 719_468;
+    let days = days_from_civil(year, month, day);
     Some(UnixMillis(
         (days * 86_400 + hour * 3_600 + minute * 60 + second) * 1_000,
     ))
