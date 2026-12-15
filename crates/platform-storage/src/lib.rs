@@ -4,6 +4,7 @@ mod error;
 pub mod executions;
 pub mod outbox;
 mod pool;
+pub mod retention;
 pub mod schedule;
 
 pub use error::StorageError;
