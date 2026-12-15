@@ -6,6 +6,7 @@ WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY apps ./apps
 COPY crates ./crates
+COPY migrations ./migrations
 RUN cargo build --release --locked -p companion
 
 FROM debian:bookworm-slim AS runtime
