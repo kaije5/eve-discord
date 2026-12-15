@@ -149,3 +149,18 @@ async fn delete_finished_before_keeps_running_rows() {
     );
     assert_eq!(status_of(&t, running.job_id, 0).await.0, "running");
 }
+
+#[tokio::test]
+async fn finish_never_overwrites_a_succeeded_row() {
+    let t = common::migrated().await;
+    let env = common::envelope("k");
+    executions::start(&t.db, &env, UnixMillis(1)).await.unwrap();
+    executions::finish(&t.db, env.job_id, 0, ExecutionOutcome::Succeeded, UnixMillis(2)).await.unwrap();
+    // A redelivery of the same envelope must not erase the success.
+    executions::start(&t.db, &env, UnixMillis(3)).await.unwrap();
+    executions::finish(&t.db, env.job_id, 0, ExecutionOutcome::SkippedDuplicate, UnixMillis(4)).await.unwrap();
+    let dead = ExecutionOutcome::DeadLettered { category: "X".into(), message: "m".into() };
+    executions::finish(&t.db, env.job_id, 0, dead, UnixMillis(5)).await.unwrap();
+    assert!(executions::has_succeeded(&t.db, "k").await.unwrap());
+    assert_eq!(status_of(&t, env.job_id, 0).await, ("succeeded".into(), Some(2)));
+}

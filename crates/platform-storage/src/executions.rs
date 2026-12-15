@@ -56,6 +56,8 @@ pub async fn start(
 }
 
 /// Finishes an attempt. A second `Succeeded` for one idempotency key returns `Conflict`.
+/// Only a `running` row changes: a row that already holds a final status (above all
+/// `succeeded`, the idempotency guard) is never overwritten by a later redelivery.
 pub async fn finish(
     db: &Database,
     job_id: Uuid,
@@ -67,7 +69,7 @@ pub async fn finish(
     let message: Option<String> = message.map(|m| m.chars().take(MAX_MESSAGE_LEN).collect());
     sqlx::query(
         "UPDATE job_executions SET status = ?, finished_at = ?, error_category = ?, error_message = ? \
-         WHERE job_id = ? AND attempt = ?",
+         WHERE job_id = ? AND attempt = ? AND status = 'running'",
     )
     .bind(status)
     .bind(now.as_i64())

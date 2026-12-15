@@ -146,18 +146,25 @@ impl Dispatcher {
     /// Returns how many rows were reset.
     pub async fn reconcile_after_redis_loss(&self) -> Result<u64, JobsError> {
         let mut conn = self.redis.connection();
-        let created: Option<String> = redis::cmd("SET")
+        // The marker is written only after the reset succeeded: a crash in between must leave
+        // the reconcile to run again on the next start.
+        let present: i64 = redis::cmd("EXISTS")
             .arg(self.keys.epoch())
-            .arg("1")
-            .arg("NX")
             .query_async(&mut conn)
             .await?;
-        if created.is_none() {
+        if present > 0 {
             return Ok(0);
         }
         let now = self.clock.now();
         let window = i64::try_from(self.cfg.job_retention.as_millis()).unwrap_or(i64::MAX);
         let since = kernel::UnixMillis(now.as_i64().saturating_sub(window));
-        Ok(outbox::reset_unfinished_published(&self.db, since).await?)
+        let reset = outbox::reset_unfinished_published(&self.db, since).await?;
+        let _: Option<String> = redis::cmd("SET")
+            .arg(self.keys.epoch())
+            .arg("1")
+            .arg("NX")
+            .query_async(&mut conn)
+            .await?;
+        Ok(reset)
     }
 }
