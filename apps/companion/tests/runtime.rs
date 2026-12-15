@@ -471,3 +471,26 @@ async fn redis_outage_makes_readyz_fail_but_metrics_and_healthz_stay_responsive(
     shutdown.cancel();
     let _ = tokio::time::timeout(Duration::from_secs(10), running.wait()).await;
 }
+
+#[tokio::test]
+async fn start_schedules_the_hourly_retention_job() {
+    let dir = TempDir::new().unwrap();
+    let db_path = dir.path().join("c.db");
+    let cfg = config(&redis_url(), db_path.to_str().unwrap());
+    let shutdown = CancellationToken::new();
+    let running = runtime::start_with(&cfg, shutdown.clone(), idle().0)
+        .await
+        .unwrap();
+    let db = platform_storage::Database::connect(&runtime::storage_config(&cfg))
+        .await
+        .unwrap();
+    let mut conn = db.pool().acquire().await.unwrap();
+    let retention = platform_storage::schedule::get_enabled(&mut conn, "retention")
+        .await
+        .unwrap()
+        .expect("retention schedule");
+    assert_eq!(retention.job_type, "RunRetention");
+    assert_eq!(retention.interval, Some(Duration::from_secs(3_600)));
+    shutdown.cancel();
+    let _ = tokio::time::timeout(Duration::from_secs(10), running.wait()).await;
+}

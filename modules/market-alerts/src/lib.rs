@@ -13,6 +13,7 @@ mod error;
 mod evaluate;
 mod jobs;
 mod model;
+pub mod retention;
 mod service;
 mod store;
 #[cfg(test)]

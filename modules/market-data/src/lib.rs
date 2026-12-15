@@ -12,6 +12,7 @@ mod history;
 mod jobs;
 mod orders;
 mod reader;
+pub mod retention;
 mod sde_source;
 mod sqlite;
 mod subscriptions;

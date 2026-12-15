@@ -143,6 +143,7 @@ pub async fn start_with(
         clock.clone(),
     );
     wiring::prepare_market_schedules(config, &db, clock.as_ref(), &market, &alerts).await?;
+    wiring::prepare_retention_schedule(&db, clock.as_ref()).await?;
 
     // Logs in and registers the commands now, so a bad Discord token stops start-up here.
     let discord = gateway
@@ -165,6 +166,12 @@ pub async fn start_with(
     for module in modules() {
         module.register_jobs(&mut registry);
     }
+    crate::retention::register_job(
+        &mut registry,
+        db.clone(),
+        clock.clone(),
+        crate::retention::Settings::from_config(config),
+    );
     let ready = registry.finish()?;
 
     let supervisor = Supervisor::new(

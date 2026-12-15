@@ -278,3 +278,21 @@ pub async fn prepare_market_schedules(
     schedule::upsert(db, &spec, clock.now()).await?;
     Ok(())
 }
+
+/// Makes sure the periodic retention run is scheduled. Safe to run at every start.
+pub async fn prepare_retention_schedule(db: &Database, clock: &dyn Clock) -> Result<(), RunError> {
+    use crate::retention::{RunRetention, INTERVAL, SCHEDULE_KEY};
+    let payload =
+        serde_json::to_value(RunRetention::default()).map_err(|e| RunError::Task(e.to_string()))?;
+    let spec = ScheduleSpec {
+        schedule_key: SCHEDULE_KEY.to_owned(),
+        queue: <RunRetention as Job>::QUEUE,
+        job_type: <RunRetention as Job>::JOB_TYPE.to_owned(),
+        schema_version: <RunRetention as Job>::SCHEMA_VERSION,
+        payload,
+        interval: Some(INTERVAL),
+        first_run_at: clock.now(),
+    };
+    schedule::upsert(db, &spec, clock.now()).await?;
+    Ok(())
+}

@@ -33,10 +33,10 @@ Rules:
 | `EVE_COMPANION__DATABASE__PATH` | path | data/companion.db | no | SQLite file; must be on local storage. |
 | `EVE_COMPANION__DATABASE__MAX_CONNECTIONS` | integer | 5 | no | Pool size (positive). |
 | `EVE_COMPANION__DATABASE__BUSY_TIMEOUT_MS` | milliseconds | 5000 | no | Writer wait for the database lock. |
-| `EVE_COMPANION__DATABASE__SNAPSHOT_RETENTION_DAYS` | days | 30 | no | Market snapshot retention. |
-| `EVE_COMPANION__DATABASE__HISTORY_RETENTION_DAYS` | days | 365 | no | Daily market history retention. |
-| `EVE_COMPANION__DATABASE__JOB_RETENTION_DAYS` | days | 14 | no | Job execution record retention. |
-| `EVE_COMPANION__DATABASE__EVENT_RETENTION_DAYS` | days | 90 | no | Alert event and notification retention. |
+| `EVE_COMPANION__DATABASE__SNAPSHOT_RETENTION_DAYS` | days | 30 | no | Snapshots of markets nobody holds are removed this long after they were fetched. See [data retention](../security/data-retention.md). |
+| `EVE_COMPANION__DATABASE__HISTORY_RETENTION_DAYS` | days | 365 | no | Daily history retention; never below the longest `MARKET__SUPPORTED_PERIODS_DAYS` window. |
+| `EVE_COMPANION__DATABASE__JOB_RETENTION_DAYS` | days | 14 | no | Finished jobs (outbox rows and execution records) are removed this long after publication. Unfinished jobs are never removed. |
+| `EVE_COMPANION__DATABASE__EVENT_RETENTION_DAYS` | days | 90 | no | Finished alert crossings, notification records and deleted alerts are removed after this. Unfinished deliveries and each live alert's newest crossing are kept. |
 | `EVE_COMPANION__REDIS__URL` | secret URL | none | yes | `redis://` or `rediss://` URL with a host and an optional numeric port; validated at startup (a malformed URL fails with the key name only). May contain a password, never logged. |
 | `EVE_COMPANION__REDIS__KEY_NAMESPACE` | string | eve | no | Prefix for all keys and streams. |
 | `EVE_COMPANION__REDIS__STREAM_MAX_LEN` | integer | 10000 | no | Approximate maximum entries kept in the dead-letter stream. Job streams are never trimmed: an entry leaves a stream only when it is acknowledged, and `WORKERS__BACKPRESSURE_LIMIT` caps how much work is published. |

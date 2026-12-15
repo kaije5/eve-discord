@@ -1,7 +1,7 @@
 # ADR 0014: Database retention
 
 ## Status
-Accepted, not yet implemented
+Accepted. Implemented in Phase 7 step 3 (hourly `RunRetention` job). Full account deletion remains open (see data retention).
 
 ## Context
 Storage must stay predictable without breaking idempotency (master prompt 14).
@@ -16,7 +16,7 @@ Keep everything (unbounded growth); store full order books (large, no requiremen
 Older observations are unavailable for debugging.
 
 ## Consequences
-A cleanup worker applies the policy; growth is estimated in Phase 7.
+The `RunRetention` job applies the policy; growth is measured in Phase 7 step 7. A job's outbox row and execution rows are removed together and only once final, so the Redis recovery rule stays sound.
 
 ## Reconsider when
 A feature needs longer history.

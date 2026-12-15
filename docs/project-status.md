@@ -12,7 +12,7 @@ Last updated: 2026-12-15 (Phase 7 planning). Update this file whenever a phase t
 | 4 Market intelligence | Merged in PR #4. Plan: `superpowers/plans/2026-12-15-phase-4-market-intelligence.md` |
 | 5 Alert engine | Merged in PR #5. Live Discord verification is blocked with Phase 3 (see `Phase 5 not verified`). Plan: `superpowers/plans/2026-12-15-phase-5-alert-engine.md` |
 | 6 Notifications | Merged in PRs #6 and #7. [Plan](superpowers/plans/2026-12-15-phase-6-notifications.md). Live Discord validation remains open. |
-| 7 Operational readiness | [Planned](superpowers/plans/2026-12-15-phase-7-operational-readiness.md). Step 1 done on `feat/phase-7-operational-readiness` (`/readyz`, full `/metrics` inventory, job lifecycle logs, alert examples). Steps 2-7 in progress. |
+| 7 Operational readiness | [Planned](superpowers/plans/2026-12-15-phase-7-operational-readiness.md). Step 1 done on `feat/phase-7-operational-readiness` (`/readyz`, full `/metrics` inventory, job lifecycle logs, alert examples). Step 2 (Redis recovery from durable records) and step 3 (retention job) done; account deletion is still a documented manual procedure. Steps 4-7 in progress. |
 | 8 Final review and release | Not started. |
 
 ## Phase 3 not verified
