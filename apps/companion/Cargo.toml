@@ -23,6 +23,7 @@ base64.workspace = true
 dotenvy.workspace = true
 futures-util.workspace = true
 kernel = { path = "../../crates/kernel" }
+market-alerts = { path = "../../modules/market-alerts" }
 market-data = { path = "../../modules/market-data" }
 observability = { path = "../../crates/observability" }
 platform-discord = { path = "../../crates/platform-discord" }
@@ -39,6 +40,9 @@ url.workspace = true
 
 [dev-dependencies]
 http-body-util.workspace = true
+rust_decimal.workspace = true
+sqlx.workspace = true
 tempfile.workspace = true
 tower.workspace = true
 uuid.workspace = true
+wiremock.workspace = true

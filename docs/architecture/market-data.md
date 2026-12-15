@@ -5,6 +5,12 @@ Authoritative source for price definitions, executable-price rules, historical a
 ## Identity
 A shared market is `region_id + type_id` ([ADR 0008](../adr/0008-market-subscription-dedup.md)). Orders are always requested with `type_id`. Scope filtering is local, on a compact per-location aggregate stored with each snapshot.
 
+## Demand ([ADR 0021](../adr/0021-idempotent-market-demand-holders.md))
+A market is collected while at least one named holder holds it (`MarketDemand::hold`, `release`, `replace_holds`). Every call is idempotent: holding twice counts once, releasing an unknown holder does nothing, and holding another market moves the hold. The first holder creates the subscription and its `market-orders:*` and `market-history:*` schedules; the last one leaving removes the schedules (stored data stays until retention). `replace_holds(prefix, holds)` sets every holder with that key prefix in one transaction; the alerts module runs it at every start for `market-alerts:`. Unknown regions and non-marketable items are `Validation` errors.
+
+## Events
+Both collectors write their event to the outbox in the same transaction as the data: `MarketSnapshotUpdated` with each new snapshot, `MarketBaselineUpdated` at most once per market and UTC day. They go to `jobs:alerts:evaluate`, which the alerts module consumes ([alert engine](alert-engine.md)). Events are only triggers; consumers read the current data.
+
 ## Scopes
 | Scope | Orders that count |
 |---|---|
@@ -34,6 +40,8 @@ A shared market is `region_id + type_id` ([ADR 0008](../adr/0008-market-subscrip
 - Changing `MARKET__ORDERS_REFRESH_SECS` applies to existing markets at the next start: `reconcile` updates the stored interval and keeps `next_run_at`.
 - History is regional. Alerts on `npc-stations` or `location` scope disclose a regional baseline. CCP global average prices are never substituted.
 - Result is rounded half away from zero to hundredths. Deviation: `(current - average) / average x 100`, undefined when the average is zero.
+
+During holder reconciliation, an invalid market loses its previous hold. The subscription is recounted and both schedules are removed when no holders remain.
 
 ## Polling cost
 One page per item-region (most items) costs 2 tokens per `200` and 1 per `304`. `market-order` group: 12,000 tokens per 15 minutes. With a 5-minute refresh a market uses 6 tokens per 15 minutes, so with a 600-token reserve about 1,900 one-page markets fit. A market with `P` pages costs `P` times as much. History is one request per market per day against 100 requests per minute per IP. The shared `RateBudget` stops requests when the bucket is at the reserve or after a `429`; jobs then retry later, which stretches the refresh interval instead of failing. Items with more than 1,000 orders need several pages; the first live check found one page for every item tried.

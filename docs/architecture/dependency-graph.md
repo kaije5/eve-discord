@@ -2,7 +2,7 @@
 
 Authoritative source for crate dependency rules and the current graph.
 
-Status: updated for Phase 3 ([ADR 0018](../adr/0018-phase-3-adapters-and-ports.md)). Rules: modules depend on `kernel` and platform crates, never on each other; `kernel` depends on no platform crate; `redis` only in `platform-jobs`; `sqlx` only in `platform-storage` and a module's `sqlite` adapter folder; `poise` and `serenity` only in `platform-discord` and a module's `discord` adapter folder; `reqwest` only in `platform-eve` (and through serenity in `platform-discord`). A module's domain and application code import none of them.
+Status: updated for Phase 5 ([ADR 0018](../adr/0018-phase-3-adapters-and-ports.md), [ADR 0022](../adr/0022-shared-discord-data-and-cross-module-ports.md)). Rules: modules depend on `kernel` and platform crates, never on each other; `kernel` depends on no platform crate; `redis` only in `platform-jobs`; `sqlx` only in `platform-storage` and a module's `sqlite` adapter folder; `poise` and `serenity` only in `platform-discord` and a module's `discord` adapter folder; `reqwest` only in `platform-eve` (and through serenity in `platform-discord`). A module's domain and application code import none of them.
 
 ```mermaid
 graph TD
@@ -24,6 +24,10 @@ graph TD
     market-data --> kernel
     market-data --> platform-storage
     market-data --> platform-eve
+    companion --> market-alerts[modules/market-alerts]
+    market-alerts --> kernel
+    market-alerts --> platform-storage
+    market-alerts --> platform-discord
     platform-eve --> kernel
     platform-discord --> kernel
 ```

@@ -1,0 +1,33 @@
+//! Market alerts module: alert configuration, the evaluation state machine, durable alert events
+//! and the alert commands. Other modules are reached only through `kernel` ports (market data,
+//! market demand, notification policy, command admission). Domain code knows no Discord or
+//! SQLite types; those live in `store` and `discord`.
+
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
+
+mod demand;
+mod discord;
+pub mod domain;
+mod error;
+mod evaluate;
+mod jobs;
+mod model;
+mod service;
+mod store;
+#[cfg(test)]
+mod testkit;
+#[cfg(test)]
+mod tests;
+
+pub use demand::DemandSync;
+pub use discord::{commands, Error as CommandError};
+pub use domain::{
+    deviation_percent, Alert, Direction, EvalState, Evaluation, InvalidAlert, Phase, Threshold,
+};
+pub use error::AlertError;
+pub use evaluate::{EvaluationReport, Evaluator};
+pub use jobs::{EvaluateMarketAlerts, MarketAlertsModule};
+pub use model::{AlertEvent, AlertId, AlertSpec, Delivery, Status, StoredAlert, HOLDER_PREFIX};
+pub use service::{
+    format_isk, AlertCounter, AlertPorts, AlertService, AlertSettings, AlertSummary,
+};

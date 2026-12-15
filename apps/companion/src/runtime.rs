@@ -13,7 +13,7 @@ use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
 use crate::config::AppConfig;
-use crate::discord::{DiscordGateway, SerenityGateway};
+use crate::discord::{CommandServices, DiscordGateway, SerenityGateway};
 use crate::error::RunError;
 use crate::{http, wiring};
 
@@ -133,18 +133,25 @@ pub async fn start_with(
 
     let accounts =
         wiring::accounts_service(config, &db, &redis, &keys, gateway.sink(), clock.clone())?;
+    let market = wiring::market_services(config, &db, clock.clone())?;
+    let alerts = wiring::alert_services(config, &db, &market, &accounts, clock.clone());
+    wiring::prepare_market_schedules(config, &db, clock.as_ref(), &market, &alerts).await?;
+
     // Logs in and registers the commands now, so a bad Discord token stops start-up here.
-    let discord = gateway.connect(accounts.clone()).await?;
+    let discord = gateway
+        .connect(CommandServices {
+            accounts: accounts.clone(),
+            alerts: alerts.service.clone(),
+        })
+        .await?;
     let router = http::router_with(::accounts::callback_router(
         accounts,
         &wiring::callback_path(config),
     ));
 
-    let market = wiring::market_services(config, &db, clock.clone())?;
-    wiring::prepare_market_schedules(config, &db, clock.as_ref(), &market).await?;
-
     let mut registry = Registry::new();
     market.module.register_jobs(&mut registry);
+    alerts.module.register_jobs(&mut registry);
     for module in modules() {
         module.register_jobs(&mut registry);
     }

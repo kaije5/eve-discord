@@ -140,7 +140,7 @@ mod tests {
                 history_interval: Duration::from_secs(86_400),
             },
         );
-        let id = service.acquire(market()).await.unwrap().0;
+        let id = service.hold("test", market()).await.unwrap().0;
         let reader = MarketReader::new(t.db.clone(), clock.clone(), Duration::from_secs(900));
         (t, clock, reader, id)
     }

@@ -4,9 +4,11 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use futures_util::future::BoxFuture;
 use kernel::{
-    ActiveAlertCount, Clock, DeliveryFailure, DirectMessage, DiscordUserId, EveCharacterId,
-    NotificationSink, OneTimeStore, UnixMillis,
+    ActiveAlertCount, Clock, CommandAdmission, DeliveryFailure, DirectMessage, DiscordUserId,
+    EveCharacterId, NotificationPermission, NotificationPolicy, NotificationSink, OneTimeStore,
+    PortError, UnixMillis,
 };
 use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
@@ -297,6 +299,44 @@ impl AccountsService {
     }
 }
 
+impl AccountsService {
+    /// Whether `user` may be sent notifications now: consent given and no permanent delivery
+    /// failure recorded (design section 10).
+    pub async fn notification_permission(
+        &self,
+        user: DiscordUserId,
+    ) -> Result<NotificationPermission, AccountsError> {
+        let record = self.store.user(user).await.map_err(store_err)?;
+        Ok(match record {
+            Some(r) if r.consent_at.is_some() => match r.delivery {
+                DeliveryState::NeedsAttention(_) => NotificationPermission::Blocked,
+                DeliveryState::Ok | DeliveryState::Unknown => NotificationPermission::Allowed,
+            },
+            _ => NotificationPermission::NoConsent,
+        })
+    }
+}
+
+impl NotificationPolicy for AccountsService {
+    fn permission(
+        &self,
+        user: DiscordUserId,
+    ) -> BoxFuture<'_, Result<NotificationPermission, PortError>> {
+        Box::pin(async move {
+            self.notification_permission(user)
+                .await
+                .map_err(|e| PortError::new(e.category(), e.to_string()))
+        })
+    }
+}
+
+/// Every module's commands share the accounts command limit.
+impl CommandAdmission for AccountsService {
+    fn admit(&self, user: DiscordUserId) -> bool {
+        self.admit_command(user).is_ok()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -341,6 +381,50 @@ mod tests {
         assert_eq!(out.name, "Test Pilot");
         assert!(out.newly_linked);
         assert_eq!(h.store.characters(u(42)).await.unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn notification_permission_needs_consent_and_no_permanent_failure() {
+        let h = harness().await;
+        assert_eq!(
+            h.svc.notification_permission(u(7)).await.unwrap(),
+            NotificationPermission::NoConsent
+        );
+        h.store.record_consent(u(7), UnixMillis(1)).await.unwrap();
+        assert_eq!(
+            h.svc.notification_permission(u(7)).await.unwrap(),
+            NotificationPermission::Allowed
+        );
+        h.store
+            .record_delivery(
+                u(7),
+                DeliveryState::NeedsAttention(DeliveryFailureCode::Blocked),
+                UnixMillis(2),
+            )
+            .await
+            .unwrap();
+        let port: &dyn NotificationPolicy = h.svc.as_ref();
+        assert_eq!(
+            port.permission(u(7)).await.unwrap(),
+            NotificationPermission::Blocked
+        );
+        h.store
+            .record_delivery(u(7), DeliveryState::Ok, UnixMillis(3))
+            .await
+            .unwrap();
+        assert_eq!(
+            port.permission(u(7)).await.unwrap(),
+            NotificationPermission::Allowed
+        );
+    }
+
+    #[tokio::test]
+    async fn command_admission_shares_the_accounts_limit() {
+        let h = harness_with_limit(2).await;
+        let gate: &dyn CommandAdmission = h.svc.as_ref();
+        assert!(gate.admit(u(1)));
+        assert!(h.svc.admit_command(u(1)).is_ok());
+        assert!(!gate.admit(u(1)));
     }
 
     #[tokio::test]

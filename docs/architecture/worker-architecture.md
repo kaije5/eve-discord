@@ -2,7 +2,7 @@
 
 Authoritative source for worker lifecycle, concurrency limits, retries and supervision.
 
-Status: implemented in Phase 2 (`crates/platform-jobs`). Module job handlers arrive with their phases.
+Status: implemented in Phase 2 (`crates/platform-jobs`). Module handlers: market data (Phase 4), alert evaluation (Phase 5, concurrency 4 per job type, timeout 60 s; see [alert engine](alert-engine.md)).
 
 ## Services and workers
 Long-running services: the **supervisor** (reads queues, reclaims abandoned messages, promotes due retries), the **dispatcher** (publishes outbox rows to Redis) and the **scheduler** (turns due schedules into outbox rows). Workers are short-lived: the supervisor spawns **one task per delivery**, never one per user or alert.

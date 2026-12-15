@@ -7,19 +7,22 @@ use std::time::Duration;
 
 use futures_util::StreamExt;
 use kernel::DiscordUserId;
-use platform_discord::{apply_contexts, ephemeral_reply};
+use platform_discord::{apply_contexts, ephemeral_reply, BotData, MissingService};
 use poise::serenity_prelude as serenity;
 
 use crate::discord::custom_id::{authorize, encode, Action, Denied};
 use crate::discord::render::{self, ReplyText};
 use crate::{AccountsError, AccountsService};
 
-pub struct BotData {
-    pub accounts: Arc<AccountsService>,
-}
-
 pub type Error = Box<dyn std::error::Error + Send + Sync>;
 type Context<'a> = poise::Context<'a, BotData, Error>;
+
+/// The accounts service registered with the Discord client.
+fn accounts(ctx: Context<'_>) -> Result<Arc<AccountsService>, Error> {
+    ctx.data()
+        .get::<AccountsService>()
+        .ok_or_else(|| Box::new(MissingService("accounts")) as Error)
+}
 
 /// How long a confirmation button stays usable.
 const CONFIRM_TIMEOUT: Duration = Duration::from_secs(60);
@@ -68,7 +71,7 @@ async fn report(ctx: Context<'_>, error: &AccountsError) -> Result<(), Error> {
 /// The shared command limit. Every command runs it first (`check = "admit"`), before it defers,
 /// creates a prompt or starts a button listener, and counts exactly once per invocation.
 async fn admit(ctx: Context<'_>) -> Result<bool, Error> {
-    match ctx.data().accounts.admit_command(caller(ctx)) {
+    match accounts(ctx)?.admit_command(caller(ctx)) {
         Ok(()) => Ok(true),
         Err(error) => {
             tracing::warn!(command = %ctx.command().name, "command refused by the rate limit");
@@ -165,7 +168,7 @@ async fn acknowledge(
 #[poise::command(slash_command, rename = "eve-login", check = "admit")]
 async fn eve_login(ctx: Context<'_>) -> Result<(), Error> {
     ctx.defer_ephemeral().await?;
-    let accounts = &ctx.data().accounts;
+    let accounts = accounts(ctx)?;
     let owner = caller(ctx);
     match accounts.begin_login(owner).await {
         Ok(url) => {
@@ -191,7 +194,7 @@ async fn eve_logout(ctx: Context<'_>) -> Result<(), Error> {
     match choice {
         Choice::Confirmed(press) => {
             acknowledge(ctx, &press).await?;
-            match ctx.data().accounts.logout(caller(ctx)).await {
+            match accounts(ctx)?.logout(caller(ctx)).await {
                 Ok(count) => finish(ctx, &handle, &render::logout_result(count)).await,
                 Err(error) => {
                     tracing::warn!(category = ?error.category(), "logout failed");
@@ -226,7 +229,7 @@ async fn eve_logout(ctx: Context<'_>) -> Result<(), Error> {
 #[poise::command(slash_command, rename = "eve-profile", check = "admit")]
 async fn eve_profile(ctx: Context<'_>) -> Result<(), Error> {
     ctx.defer_ephemeral().await?;
-    match ctx.data().accounts.profile(caller(ctx)).await {
+    match accounts(ctx)?.profile(caller(ctx)).await {
         Ok(profile) => {
             ctx.send(to_reply(
                 &render::profile_reply(&profile),
@@ -254,9 +257,7 @@ async fn eve_test_notification(ctx: Context<'_>) -> Result<(), Error> {
     match choice {
         Choice::Confirmed(press) => {
             acknowledge(ctx, &press).await?;
-            match ctx
-                .data()
-                .accounts
+            match accounts(ctx)?
                 .send_test_notification(caller(ctx), true)
                 .await
             {
@@ -302,7 +303,11 @@ async fn eve_test_notification(ctx: Context<'_>) -> Result<(), Error> {
 #[poise::command(slash_command, rename = "eve-help", check = "admit")]
 async fn eve_help(ctx: Context<'_>) -> Result<(), Error> {
     ctx.defer_ephemeral().await?;
-    let entries: Vec<(String, String)> = commands()
+    // Every command registered on the client, from every module.
+    let entries: Vec<(String, String)> = ctx
+        .framework()
+        .options()
+        .commands
         .iter()
         .map(|c| {
             (

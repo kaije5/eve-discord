@@ -1,6 +1,6 @@
 # Project status
 
-Last updated: 2026-12-15 (Phase 3). Update this file whenever a phase task finishes or a blocker appears. Do not mark unexecuted tests as passing.
+Last updated: 2026-12-15 (Phase 5). Update this file whenever a phase task finishes or a blocker appears. Do not mark unexecuted tests as passing.
 
 ## Phases
 | Phase | State |
@@ -9,8 +9,9 @@ Last updated: 2026-12-15 (Phase 3). Update this file whenever a phase task finis
 | 1 Specifications and foundation | Implemented on branch `phase-1-foundation`; final review done, two Important findings fixed with tests, minors deferred (see `Known defects`). Plan: `superpowers/plans/2026-12-14-phase-1-foundation.md` |
 | 2 Persistence and workers | Implemented on branch `chore/continue-planned-work`; awaiting whole-branch review. Plan: `superpowers/plans/2026-12-15-phase-2-persistence-and-workers.md` |
 | 3 Discord and EVE auth | Implemented on branch `chore/continue-next-step`, awaiting review. Live verification is blocked on the owner (see `Phase 3 not verified`). Plan: `superpowers/plans/2026-12-15-phase-3-discord-and-eve-auth.md` |
-| 4 Market intelligence | Implemented on branch `chore/continue-next-tasks`, awaiting review. Alert and order events stay off until Phase 5 consumes `jobs:alerts:evaluate`. Plan: `superpowers/plans/2026-12-15-phase-4-market-intelligence.md` |
-| 5 to 8 | Not started; roadmap at the end of the Phase 1 plan |
+| 4 Market intelligence | Merged in PR #4. Plan: `superpowers/plans/2026-12-15-phase-4-market-intelligence.md` |
+| 5 Alert engine | Implemented on branch `chore/plan-next-work`, awaiting review. Live Discord verification is blocked with Phase 3 (see `Phase 5 not verified`). Plan: `superpowers/plans/2026-12-15-phase-5-alert-engine.md` |
+| 6 to 8 | Not started; roadmap at the end of the Phase 1 plan |
 
 ## Phase 3 not verified
 Task 12 needs the owner's EVE developer application (callback `https://hacktop.halfmoon-justitia.ts.net:10000/auth/callback` unless changed), a Discord test application and bot token, and Tailscale Funnel on port 10000. None of them was available, so the following are **not verified live** and are classified incomplete, not passed:
@@ -70,7 +71,22 @@ Phase 4, 2026-12-15 (rustc 1.99.1, Redis 7.4 in a local podman container, `REDIS
 - Order and baseline events (`MarketSnapshotUpdated`, `MarketBaselineUpdated`) are written to the outbox only when the collectors are built with `publish_events = true`. The composition root passes `false` until Phase 5 consumes `jobs:alerts:evaluate`; the end-to-end test covers the `true` path.
 - The SDE download is tested against fixtures and the live index only; a full live import of the 6 tables into SQLite was not run in this phase.
 - ESI behavior under sustained load (rate-budget recovery, many markets) is covered by unit tests with a manual clock, not measured live.
-- The `/eve-*` market commands and alerts arrive in Phase 5.
+- The `/eve-*` market commands and alerts arrived in Phase 5; the composition root now publishes both market events.
+
+Phase 5, 2026-12-15 (rustc 1.99.1, Redis 7.4 in a local podman container, `REDIS_URL` set):
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features -- -D warnings`, `cargo build --workspace --release --locked` and `bash scripts/check-docs.sh`: clean.
+- `cargo test --workspace --all-features`: 499 passed, 0 failed, plus 6 live tests ignored by design. Phase 5 areas: market-alerts 41 (domain and property tests 10, errors 1, service and evaluator against real SQLite 21, Discord input, rendering and command list 9); market-data 72 unit plus 1 end-to-end (holders replace the demand counter); accounts 74 unit plus 1 end-to-end (notification policy, shared command limit); platform-discord 17 (shared `BotData`); companion `alerts_e2e` 1 (mocked ESI, real SQLite and Redis, real scheduler, dispatcher and supervisor: two alerts share one subscription, both fire once despite duplicate evaluations, another user is refused, pausing stops all ESI requests, reconcile after restart).
+- `cargo tree -d`: no new crate; `market-alerts` uses existing workspace dependencies.
+- Changes outside the new module: `MarketDemand` is now idempotent by holder ([ADR 0021](adr/0021-idempotent-market-demand-holders.md), migration 0006); `BotData` moved to `platform-discord` and two `kernel` ports were added ([ADR 0022](adr/0022-shared-discord-data-and-cross-module-ports.md)); `CatalogLookup` gained `region_name` and `station`; the composition root turns market events on.
+
+### Phase 5 not verified
+- The six alert commands have not run against Discord (same blocker as Phase 3): registration, autocomplete, option choices, embed length with real data and the ephemeral replies are tested only through pure functions and the command list.
+- Notifications are not sent: events with delivery `pending` wait for Phase 6, which adds the delivery job and its outbox row in the evaluation transaction.
+- Hysteresis is implemented and stored per alert (default 0) but no command sets it.
+- `/eve-delete-alert` deletes without a confirmation dialog (master prompt 8.8 lists confirmations as optional); deletion is a soft delete and keeps the event history.
+- Station autocomplete is not narrowed to the chosen region (poise autocomplete cannot read other options); a mismatch is rejected on create. Player-structure ids are accepted without verification (no authenticated structure lookup in the MVP).
+- If releasing a completed one-time alert's market fails after its commit, collection continues until the next start-up reconcile.
+- Event retention and the deleted-alert cleanup belong to Phase 7.
 
 ## Phase 1 acceptance (master prompt section 28)
 | Bullet | Delivered by | State |

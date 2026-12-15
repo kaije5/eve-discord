@@ -1,0 +1,693 @@
+//! Service and evaluator tests against a real migrated SQLite database and fake ports.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use kernel::{
+    Isk, MarketId, NotificationPermission, PriceSide, RegionId, Scope, TypeId, UnixMillis,
+};
+use rust_decimal::Decimal;
+
+use crate::testkit::{ctx, market, rig, user, Rig, FORGE, JITA, START};
+use crate::{AlertError, AlertId, AlertSpec, Direction, Evaluator, Phase, Status, Threshold};
+
+fn price_spec(threshold: i64, direction: Direction, repeat: bool) -> AlertSpec {
+    AlertSpec {
+        market: market(),
+        scope: Scope::Region,
+        side: PriceSide::Sell,
+        threshold: Threshold::absolute(Isk::from_hundredths(threshold), direction).unwrap(),
+        repeat,
+    }
+}
+
+fn average_spec(percent: i64, direction: Direction, days: u32) -> AlertSpec {
+    AlertSpec {
+        market: market(),
+        scope: Scope::Region,
+        side: PriceSide::Sell,
+        threshold: Threshold::percentage(Decimal::from(percent), direction, days).unwrap(),
+        repeat: true,
+    }
+}
+
+async fn count(r: &Rig, sql: &'static str) -> i64 {
+    sqlx::query_scalar(sql)
+        .fetch_one(r.t.db.pool())
+        .await
+        .unwrap()
+}
+
+async fn events(r: &Rig) -> Vec<(i64, String, String)> {
+    sqlx::query_as("SELECT alert_id, outcome, delivery FROM market_alerts_events ORDER BY event_id")
+        .fetch_all(r.t.db.pool())
+        .await
+        .unwrap()
+}
+
+async fn status(r: &Rig, id: AlertId) -> String {
+    sqlx::query_scalar("SELECT status FROM market_alerts_alerts WHERE alert_id = ?")
+        .bind(id.0)
+        .fetch_one(r.t.db.pool())
+        .await
+        .unwrap()
+}
+
+async fn evaluate(r: &Rig) -> crate::EvaluationReport {
+    r.evaluator
+        .evaluate_market(market(), &ctx(r.clock.clone()))
+        .await
+        .unwrap()
+}
+
+// ---- management ----
+
+#[tokio::test]
+async fn create_holds_the_market_and_queues_a_first_evaluation() {
+    let r = rig().await;
+    let id = r
+        .service
+        .create(user(1), price_spec(100, Direction::Above, true))
+        .await
+        .unwrap();
+    assert_eq!(r.demand.holders().len(), 1);
+    assert_eq!(r.demand.holders().values().next(), Some(&market()));
+    let (queue, key): (String, String) =
+        sqlx::query_as("SELECT queue, idempotency_key FROM outbox")
+            .fetch_one(r.t.db.pool())
+            .await
+            .unwrap();
+    assert_eq!(queue, "jobs:alerts:evaluate");
+    assert_eq!(key, format!("alert-created:{}", id.0));
+    assert_eq!(r.service.active_count(user(1)).await.unwrap(), 1);
+    let counter = crate::AlertCounter(r.t.db.clone());
+    assert_eq!(
+        kernel::ActiveAlertCount::active_alerts(&counter, user(1))
+            .await
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        kernel::ActiveAlertCount::active_alerts(&counter, user(2))
+            .await
+            .unwrap(),
+        0
+    );
+
+    r.view.set_price(PriceSide::Sell, Some(150), START, true);
+    let list = r.service.list(user(1)).await.unwrap();
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0].item_name, "Tritanium");
+    assert_eq!(list[0].region_name, "The Forge");
+    assert_eq!(list[0].price.price, Some(Isk::from_hundredths(150)));
+    assert_eq!(list[0].alert.status, Status::Active);
+}
+
+#[tokio::test]
+async fn invalid_input_creates_nothing() {
+    let r = rig().await;
+    let mut bad_period = average_spec(10, Direction::Above, 7);
+    bad_period.threshold = Threshold::percentage(Decimal::from(10), Direction::Above, 8).unwrap();
+    let mut unknown_item = price_spec(100, Direction::Above, true);
+    unknown_item.market.type_id = TypeId::new(999);
+    let mut not_marketable = price_spec(100, Direction::Above, true);
+    not_marketable.market.type_id = TypeId::new(25);
+    let mut unknown_station = price_spec(100, Direction::Above, true);
+    unknown_station.scope = Scope::Location(60_000_001);
+    let mut wrong_region = price_spec(100, Direction::Above, true);
+    wrong_region.market.region = RegionId::new(10_000_043);
+    wrong_region.scope = Scope::Location(JITA);
+    let mut unknown_region = price_spec(100, Direction::Above, true);
+    unknown_region.market.region = RegionId::new(1);
+    for spec in [
+        bad_period,
+        unknown_item,
+        not_marketable,
+        unknown_station,
+        wrong_region,
+        unknown_region,
+    ] {
+        let err = r.service.create(user(1), spec).await.unwrap_err();
+        assert_eq!(err.category(), kernel::ErrorCategory::Validation, "{err}");
+    }
+    assert_eq!(
+        count(&r, "SELECT COUNT(*) FROM market_alerts_alerts").await,
+        0
+    );
+    assert!(r.demand.holders().is_empty());
+}
+
+#[tokio::test]
+async fn structures_are_accepted_by_id() {
+    let r = rig().await;
+    let mut spec = price_spec(100, Direction::Above, true);
+    spec.scope = Scope::Location(1_035_466_617_946);
+    let id = r.service.create(user(1), spec).await.unwrap();
+    let list = r.service.list(user(1)).await.unwrap();
+    assert_eq!(list[0].alert.id, id);
+    assert_eq!(list[0].location_name, None);
+}
+
+#[tokio::test]
+async fn the_per_user_limit_holds_under_concurrent_creates() {
+    let r = Arc::new(rig().await);
+    let mut tasks = Vec::new();
+    for _ in 0..8 {
+        let r = Arc::clone(&r);
+        tasks.push(tokio::spawn(async move {
+            r.service
+                .create(user(1), price_spec(100, Direction::Above, true))
+                .await
+        }));
+    }
+    let mut ok = 0;
+    for t in tasks {
+        match t.await.unwrap() {
+            Ok(_) => ok += 1,
+            Err(AlertError::LimitReached(3)) => {}
+            Err(other) => panic!("unexpected {other}"),
+        }
+    }
+    assert_eq!(ok, 3);
+    assert_eq!(
+        r.demand.holders().len(),
+        3,
+        "refused creates released their hold"
+    );
+    // Other users have their own limit.
+    r.service
+        .create(user(2), price_spec(100, Direction::Above, true))
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn other_users_cannot_see_or_change_an_alert() {
+    let r = rig().await;
+    let id = r
+        .service
+        .create(user(1), price_spec(100, Direction::Above, true))
+        .await
+        .unwrap();
+    assert!(r.service.list(user(2)).await.unwrap().is_empty());
+    assert!(r.service.choices(user(2)).await.unwrap().is_empty());
+    for result in [
+        r.service.pause(user(2), id).await,
+        r.service.resume(user(2), id).await,
+        r.service.delete(user(2), id).await,
+    ] {
+        assert_eq!(result, Err(AlertError::NotFound));
+    }
+    assert_eq!(status(&r, id).await, "active");
+    assert_eq!(r.demand.holders().len(), 1);
+}
+
+#[tokio::test]
+async fn pause_resume_and_delete_follow_the_lifecycle_and_the_demand() {
+    let r = rig().await;
+    let id = r
+        .service
+        .create(user(1), price_spec(100, Direction::Above, true))
+        .await
+        .unwrap();
+    r.view.set_price(PriceSide::Sell, Some(150), START, true);
+    evaluate(&r).await;
+
+    r.service.pause(user(1), id).await.unwrap();
+    assert!(r.demand.holders().is_empty());
+    assert_eq!(
+        r.service.pause(user(1), id).await,
+        Err(AlertError::WrongState("paused"))
+    );
+    assert_eq!(r.service.active_count(user(1)).await.unwrap(), 0);
+
+    *r.demand.fail_next_hold.lock().unwrap() = true;
+    assert!(r.service.resume(user(1), id).await.is_err());
+    assert!(r.demand.holders().is_empty());
+    r.service.resume(user(1), id).await.unwrap();
+    assert_eq!(r.demand.holders().len(), 1);
+    let list = r.service.list(user(1)).await.unwrap();
+    assert_eq!(list[0].alert.state.phase, Phase::Unknown, "resume re-arms");
+    assert_eq!(
+        count(
+            &r,
+            "SELECT COUNT(*) FROM outbox WHERE idempotency_key LIKE 'alert-resumed:%'"
+        )
+        .await,
+        1
+    );
+
+    r.service.delete(user(1), id).await.unwrap();
+    assert!(r.demand.holders().is_empty());
+    assert!(r.service.list(user(1)).await.unwrap().is_empty());
+    assert_eq!(
+        r.service.delete(user(1), id).await,
+        Err(AlertError::NotFound)
+    );
+    assert_eq!(
+        count(&r, "SELECT COUNT(*) FROM market_alerts_events").await,
+        1,
+        "the event history stays after deletion"
+    );
+}
+
+#[tokio::test]
+async fn a_failed_hold_creates_nothing() {
+    let r = rig().await;
+    *r.demand.fail_next_hold.lock().unwrap() = true;
+    let err = r
+        .service
+        .create(user(1), price_spec(100, Direction::Above, true))
+        .await
+        .unwrap_err();
+    assert_eq!(err.category(), kernel::ErrorCategory::TransientInfra);
+    assert_eq!(
+        count(&r, "SELECT COUNT(*) FROM market_alerts_alerts").await,
+        0
+    );
+}
+
+#[tokio::test]
+async fn a_failed_insert_releases_the_hold() {
+    let r = rig().await;
+    sqlx::query(
+        "CREATE TRIGGER refuse_alert BEFORE INSERT ON market_alerts_alerts
+         BEGIN SELECT RAISE(ABORT, 'refused'); END",
+    )
+    .execute(r.t.db.pool())
+    .await
+    .unwrap();
+    assert!(r
+        .service
+        .create(user(1), price_spec(100, Direction::Above, true))
+        .await
+        .is_err());
+    assert!(r.demand.holders().is_empty());
+    assert_eq!(count(&r, "SELECT COUNT(*) FROM outbox").await, 0);
+}
+
+#[tokio::test]
+async fn reconcile_repairs_demand_after_a_crash_between_the_two_commits() {
+    let r = rig().await;
+    let a = r
+        .service
+        .create(user(1), price_spec(100, Direction::Above, true))
+        .await
+        .unwrap();
+    let b = r
+        .service
+        .create(user(1), price_spec(200, Direction::Above, true))
+        .await
+        .unwrap();
+    // Crash after the pause committed but before the release: the hold leaks.
+    *r.demand.fail_next_release.lock().unwrap() = true;
+    assert!(r.service.pause(user(1), a).await.is_err());
+    assert_eq!(status(&r, a).await, "paused");
+    // A hold left by a create that crashed before its insert, and a lost hold of an active alert.
+    r.demand
+        .holders
+        .lock()
+        .unwrap()
+        .insert("market-alerts:orphan".into(), market());
+    let b_holder = r
+        .service
+        .list(user(1))
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|s| s.alert.id == b)
+        .unwrap()
+        .alert
+        .holder();
+    r.demand.holders.lock().unwrap().remove(&b_holder);
+    // Another module's hold is left alone.
+    r.demand
+        .holders
+        .lock()
+        .unwrap()
+        .insert("other:1".into(), market());
+
+    let skipped = r.sync.reconcile().await.unwrap();
+    assert!(skipped.is_empty());
+    let holders: Vec<String> = r.demand.holders().into_keys().collect();
+    assert_eq!(holders, vec![b_holder, "other:1".to_owned()]);
+}
+
+#[tokio::test]
+async fn concurrent_pause_and_resume_converge_to_the_final_status() {
+    let r = Arc::new(rig().await);
+    let id = r
+        .service
+        .create(user(1), price_spec(100, Direction::Above, true))
+        .await
+        .unwrap();
+    for _ in 0..10 {
+        let (a, b) = (Arc::clone(&r), Arc::clone(&r));
+        let pause = tokio::spawn(async move { a.service.pause(user(1), id).await });
+        let resume = tokio::spawn(async move { b.service.resume(user(1), id).await });
+        let _ = pause.await.unwrap();
+        let _ = resume.await.unwrap();
+        let active = status(&r, id).await == "active";
+        assert_eq!(r.demand.holders().len(), usize::from(active));
+    }
+}
+
+// ---- evaluation ----
+
+#[tokio::test]
+async fn price_alert_triggers_once_per_crossing_with_cooldown() {
+    let r = rig().await;
+    let id = r
+        .service
+        .create(user(1), price_spec(17_500_000, Direction::Above, true))
+        .await
+        .unwrap();
+    let mut at = START;
+    let mut step = |price: i64| {
+        at += 1;
+        r.view.set_price(PriceSide::Sell, Some(price), at, true);
+    };
+    step(17_000_000);
+    assert_eq!(evaluate(&r).await.triggered, 0);
+    step(17_500_000);
+    assert_eq!(evaluate(&r).await.triggered, 1, "inclusive threshold");
+    // Duplicate delivery of the same event, then a still-met price: nothing new.
+    assert_eq!(evaluate(&r).await.triggered, 0);
+    step(18_000_000);
+    assert_eq!(evaluate(&r).await.triggered, 0);
+    // Clears, crosses again inside the 30-minute cooldown: recorded, not notified.
+    step(16_000_000);
+    evaluate(&r).await;
+    step(18_000_000);
+    assert_eq!(evaluate(&r).await.suppressed, 1);
+    // Must clear again; after the cooldown the next crossing triggers.
+    r.clock.advance(Duration::from_secs(1801));
+    step(18_000_000);
+    assert_eq!(
+        evaluate(&r).await.triggered,
+        0,
+        "still met since the suppressed crossing"
+    );
+    step(16_000_000);
+    evaluate(&r).await;
+    step(18_000_000);
+    assert_eq!(evaluate(&r).await.triggered, 1);
+    assert_eq!(
+        events(&r).await,
+        vec![
+            (id.0, "triggered".into(), "pending".into()),
+            (id.0, "cooldown".into(), "suppressed_cooldown".into()),
+            (id.0, "triggered".into(), "pending".into()),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn missing_consent_and_blocked_delivery_are_recorded_and_never_sent_later() {
+    let r = rig().await;
+    r.policy
+        .0
+        .lock()
+        .unwrap()
+        .insert(1, NotificationPermission::NoConsent);
+    r.policy
+        .0
+        .lock()
+        .unwrap()
+        .insert(2, NotificationPermission::Blocked);
+    r.service
+        .create(user(1), price_spec(100, Direction::Above, true))
+        .await
+        .unwrap();
+    r.service
+        .create(user(2), price_spec(100, Direction::Above, true))
+        .await
+        .unwrap();
+    r.view.set_price(PriceSide::Sell, Some(150), START, true);
+    evaluate(&r).await;
+    let deliveries: Vec<String> = events(&r).await.into_iter().map(|e| e.2).collect();
+    assert_eq!(
+        deliveries,
+        vec![
+            "suppressed_no_consent".to_owned(),
+            "suppressed_blocked".to_owned()
+        ]
+    );
+    // Consent arrives later: no burst of old alerts.
+    r.policy.0.lock().unwrap().clear();
+    r.view
+        .set_price(PriceSide::Sell, Some(160), START + 1, true);
+    evaluate(&r).await;
+    assert_eq!(events(&r).await.len(), 2);
+}
+
+#[tokio::test]
+async fn missing_and_stale_data_never_trigger_or_rearm() {
+    let r = rig().await;
+    r.service
+        .create(user(1), price_spec(100, Direction::Above, true))
+        .await
+        .unwrap();
+    r.view.set_price(PriceSide::Sell, None, START, true);
+    assert_eq!(evaluate(&r).await.skipped, 1);
+    r.view
+        .set_price(PriceSide::Sell, Some(150), START + 1, false);
+    assert_eq!(evaluate(&r).await.skipped, 1);
+    assert!(events(&r).await.is_empty());
+    r.view
+        .set_price(PriceSide::Sell, Some(150), START + 2, true);
+    assert_eq!(evaluate(&r).await.triggered, 1);
+    // A stale low price does not re-arm the alert.
+    r.view
+        .set_price(PriceSide::Sell, Some(50), START + 3, false);
+    evaluate(&r).await;
+    r.view
+        .set_price(PriceSide::Sell, Some(150), START + 4, true);
+    r.clock.advance(Duration::from_secs(3600));
+    assert_eq!(evaluate(&r).await.triggered, 0);
+}
+
+#[tokio::test]
+async fn older_observations_are_rejected() {
+    let r = rig().await;
+    r.service
+        .create(user(1), price_spec(100, Direction::Above, true))
+        .await
+        .unwrap();
+    r.view
+        .set_price(PriceSide::Sell, Some(150), START + 10, true);
+    assert_eq!(evaluate(&r).await.triggered, 1);
+    r.clock.advance(Duration::from_secs(3600));
+    // An older snapshot (served late) showing a clear, then the newer met one again.
+    r.view.set_price(PriceSide::Sell, Some(50), START + 5, true);
+    assert_eq!(evaluate(&r).await.skipped, 1);
+    r.view
+        .set_price(PriceSide::Sell, Some(150), START + 10, true);
+    assert_eq!(evaluate(&r).await.triggered, 0);
+}
+
+#[tokio::test]
+async fn concurrent_history_change_cannot_rearm_a_crossing() {
+    check_history_race(false).await;
+    check_history_race(true).await;
+}
+
+async fn check_history_race(already_met: bool) {
+    let r = rig().await;
+    r.service
+        .create(user(1), average_spec(15, Direction::Above, 7))
+        .await
+        .unwrap();
+    r.view.set_price(PriceSide::Sell, Some(115), START, true);
+    r.view.set_baseline(7, 110);
+    if already_met {
+        r.view.set_baseline(7, 99);
+        assert_eq!(evaluate(&r).await.triggered, 1);
+        r.view.set_baseline(7, 110);
+    }
+    let (ready, waiting) = tokio::sync::oneshot::channel();
+    let (resume, paused) = tokio::sync::oneshot::channel();
+    *r.view.pause_read.lock().unwrap() = Some((ready, paused));
+    tokio::join!(evaluate(&r), async {
+        waiting.await.unwrap();
+        r.view.set_baseline(7, 100);
+        assert_eq!(evaluate(&r).await.triggered, usize::from(!already_met));
+        resume.send(()).unwrap();
+    });
+    evaluate(&r).await;
+    assert_eq!(events(&r).await.len(), 1);
+}
+
+#[tokio::test]
+async fn a_new_baseline_reevaluates_with_the_same_snapshot() {
+    let r = rig().await;
+    r.service
+        .create(user(1), average_spec(15, Direction::Above, 7))
+        .await
+        .unwrap();
+    r.view.set_price(PriceSide::Sell, Some(115), START, true);
+    assert_eq!(evaluate(&r).await.skipped, 1, "no baseline yet");
+    r.view.set_baseline(7, 110);
+    assert_eq!(evaluate(&r).await.triggered, 0);
+    // The next day's average drops; the order snapshot is unchanged.
+    r.view.set_baseline(7, 100);
+    assert_eq!(evaluate(&r).await.triggered, 1);
+    let (baseline, deviation): (Option<i64>, Option<String>) =
+        sqlx::query_as("SELECT baseline, deviation FROM market_alerts_events")
+            .fetch_one(r.t.db.pool())
+            .await
+            .unwrap();
+    assert_eq!(baseline, Some(100));
+    assert_eq!(deviation.as_deref(), Some("15"));
+}
+
+#[tokio::test]
+async fn one_time_alert_completes_and_releases_its_market() {
+    let r = rig().await;
+    let id = r
+        .service
+        .create(user(1), price_spec(100, Direction::Below, false))
+        .await
+        .unwrap();
+    r.view.set_price(PriceSide::Sell, Some(90), START, true);
+    assert_eq!(evaluate(&r).await.triggered, 1);
+    assert_eq!(status(&r, id).await, "completed");
+    assert!(r.demand.holders().is_empty());
+    assert_eq!(r.service.active_count(user(1)).await.unwrap(), 0);
+    r.view
+        .set_price(PriceSide::Sell, Some(200), START + 1, true);
+    evaluate(&r).await;
+    r.view.set_price(PriceSide::Sell, Some(90), START + 2, true);
+    assert_eq!(
+        evaluate(&r).await.evaluated,
+        0,
+        "completed alerts are not evaluated"
+    );
+    assert_eq!(
+        r.service.resume(user(1), id).await,
+        Err(AlertError::WrongState("completed"))
+    );
+    r.service.delete(user(1), id).await.unwrap();
+}
+
+#[tokio::test]
+async fn paused_alerts_are_not_evaluated() {
+    let r = rig().await;
+    let id = r
+        .service
+        .create(user(1), price_spec(100, Direction::Above, true))
+        .await
+        .unwrap();
+    r.service.pause(user(1), id).await.unwrap();
+    r.view.set_price(PriceSide::Sell, Some(150), START, true);
+    assert_eq!(evaluate(&r).await, crate::EvaluationReport::default());
+    assert!(events(&r).await.is_empty());
+}
+
+#[tokio::test]
+async fn concurrent_evaluations_record_one_event() {
+    let r = Arc::new(rig().await);
+    for n in 0..5 {
+        r.service
+            .create(user(n), price_spec(100, Direction::Above, true))
+            .await
+            .unwrap();
+    }
+    r.view.set_price(PriceSide::Sell, Some(150), START, true);
+    let mut tasks = Vec::new();
+    for _ in 0..12 {
+        let r = Arc::clone(&r);
+        tasks.push(tokio::spawn(async move {
+            r.evaluator
+                .evaluate_market(market(), &ctx(r.clock.clone()))
+                .await
+        }));
+    }
+    for t in tasks {
+        t.await.unwrap().unwrap();
+    }
+    assert_eq!(events(&r).await.len(), 5, "one event per alert");
+}
+
+#[tokio::test]
+async fn state_survives_a_restart() {
+    let r = rig().await;
+    r.service
+        .create(user(1), price_spec(100, Direction::Above, true))
+        .await
+        .unwrap();
+    r.view.set_price(PriceSide::Sell, Some(150), START, true);
+    assert_eq!(evaluate(&r).await.triggered, 1);
+    // A new evaluator on the same database (as after a restart) sees the met state.
+    let restarted = Evaluator::new(
+        r.t.db.clone(),
+        r.view.clone(),
+        r.policy.clone(),
+        r.sync.clone(),
+        r.clock.clone(),
+    );
+    r.view
+        .set_price(PriceSide::Sell, Some(160), START + 1, true);
+    let report = restarted
+        .evaluate_market(market(), &ctx(r.clock.clone()))
+        .await
+        .unwrap();
+    assert_eq!(report.triggered, 0);
+    assert_eq!(events(&r).await.len(), 1);
+}
+
+#[tokio::test]
+async fn a_failed_event_write_rolls_back_the_state_and_the_retry_records_it() {
+    let r = rig().await;
+    r.service
+        .create(user(1), price_spec(100, Direction::Above, true))
+        .await
+        .unwrap();
+    sqlx::query(
+        "CREATE TRIGGER refuse_event BEFORE INSERT ON market_alerts_events
+         BEGIN SELECT RAISE(ABORT, 'refused'); END",
+    )
+    .execute(r.t.db.pool())
+    .await
+    .unwrap();
+    r.view.set_price(PriceSide::Sell, Some(150), START, true);
+    assert!(r
+        .evaluator
+        .evaluate_market(market(), &ctx(r.clock.clone()))
+        .await
+        .is_err());
+    let phase: String = sqlx::query_scalar("SELECT phase FROM market_alerts_alerts")
+        .fetch_one(r.t.db.pool())
+        .await
+        .unwrap();
+    assert_eq!(
+        phase, "unknown",
+        "the state write rolled back with the event"
+    );
+    sqlx::query("DROP TRIGGER refuse_event")
+        .execute(r.t.db.pool())
+        .await
+        .unwrap();
+    assert_eq!(evaluate(&r).await.triggered, 1);
+}
+
+#[tokio::test]
+async fn other_markets_are_not_touched() {
+    let r = rig().await;
+    r.service
+        .create(user(1), price_spec(100, Direction::Above, true))
+        .await
+        .unwrap();
+    r.view.set_price(PriceSide::Sell, Some(150), START, true);
+    let other = MarketId {
+        region: RegionId::new(FORGE),
+        type_id: TypeId::new(35),
+    };
+    let report = r
+        .evaluator
+        .evaluate_market(other, &ctx(r.clock.clone()))
+        .await
+        .unwrap();
+    assert_eq!(report, crate::EvaluationReport::default());
+    let _ = UnixMillis(0);
+}

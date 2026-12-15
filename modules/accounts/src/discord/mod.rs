@@ -5,4 +5,4 @@ mod commands;
 mod custom_id;
 mod render;
 
-pub use commands::{commands, BotData, Error};
+pub use commands::{commands, Error};

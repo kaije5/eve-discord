@@ -2,7 +2,7 @@
 
 Authoritative source for the SQLite schema conventions, migrations and repositories.
 
-Status: Phase 2 implemented for the platform tables; Phase 3 adds the accounts tables; Phase 4 adds the `market_data_*` tables. Product tables arrive with the phase that owns them.
+Status: Phase 2 implemented for the platform tables; Phase 3 adds the accounts tables; Phase 4 adds the `market_data_*` tables; Phase 5 adds the demand holders and the `market_alerts_*` tables.
 
 ## Connection
 `platform-storage` opens one SQLx pool (`DATABASE__MAX_CONNECTIONS`). Every connection uses WAL journaling, `synchronous=NORMAL`, `foreign_keys=ON` and a busy timeout (`DATABASE__BUSY_TIMEOUT_MS`). The file and its parent directory are created when missing. The file must live on local storage ([ADR 0004](../adr/0004-sqlite-source-of-truth.md)). Only this crate imports `sqlx`.
@@ -45,9 +45,17 @@ The import replaces all four in one transaction. The SQL lives in the market-dat
 Migration `0005`: collection state, all keyed by `market_data_subscriptions.id`.
 | Table | Purpose |
 |---|---|
-| `market_data_subscriptions` | One row per `region_id + type_id`; `demand` counts interested callers (never below 0). Collection runs while demand is above zero. |
+| `market_data_subscriptions` | One row per `region_id + type_id`; `demand` is the number of holders in `market_data_demand_holders` (migration 0006), recomputed with every holder change. Collection runs while demand is above zero. |
 | `market_data_snapshots` | The latest complete order snapshot: `observed_at` (ESI `Last-Modified`), `fetched_at`, `etag`, `expires_at`, `order_count`. |
 | `market_data_snapshot_locations` | Best sell and best buy (integer hundredths) and volumes per `location_id` for that snapshot. Region and NPC-station prices are derived from these rows. |
 | `market_data_history` | Daily rows: `day` (days since epoch, UTC), `average`, `volume`, `order_count`. |
 | `market_data_history_state` | `etag`, `expires_at`, `fetched_at` of the last history fetch. |
 | `market_data_baselines` | Volume-weighted average per window (`window_days`), with `days_used` and `total_volume`. |
+
+Migration `0006`: `market_data_demand_holders (holder, subscription_id, created_at)`, one row per named holder ([ADR 0021](../adr/0021-idempotent-market-demand-holders.md)). It also resets `demand` to 0, since no production caller had raised it.
+
+## Market alerts tables (migration 0007, Phase 5)
+| Table | Purpose |
+|---|---|
+| `market_alerts_alerts` | One row per alert: owner, `region_id`, `type_id`, `scope` with `location_id`, `side`, `kind` (`price` with `price_threshold` in hundredths, or `average` with `percent_threshold` as an exact decimal string and `window_days`), `direction`, `repeat`, `cooldown_ms`, `hysteresis`, `status` (`active`, `paused`, `completed`, `deleted`), `phase` (`unknown`, `armed`, `met`, `waiting`), `version` (compare-and-set), `last_observed_at`, `last_evaluated_at`, `last_trigger_at`, `demand_key` (unique; its demand holder). `CHECK` constraints tie scope to location and kind to its threshold columns. Partial index on `(region_id, type_id)` for active alerts, index on `(owner_id, status)`. |
+| `market_alerts_events` | One row per crossing: unique `event_key`, `alert_id`, `owner_id`, `outcome` (`triggered`, `cooldown`), `price`, `baseline`, `deviation`, `observed_at`, `delivery` (`pending`, `suppressed_cooldown`, `suppressed_no_consent`, `suppressed_blocked`). Deleting an alert is a status change, so its events stay until retention (Phase 7). |

@@ -83,6 +83,30 @@ pub trait NotificationSink: Send + Sync {
     ) -> BoxFuture<'_, Result<(), DeliveryFailure>>;
 }
 
+/// Whether a user may be sent notifications now (design section 10: consent and "needs attention").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NotificationPermission {
+    Allowed,
+    /// The user never confirmed notifications with `/eve-test-notification`.
+    NoConsent,
+    /// A permanent delivery failure is recorded; the user must clear it first.
+    Blocked,
+}
+
+/// Answers [`NotificationPermission`] for a user. Implemented by the accounts module.
+pub trait NotificationPolicy: Send + Sync {
+    fn permission(
+        &self,
+        user: DiscordUserId,
+    ) -> BoxFuture<'_, Result<NotificationPermission, PortError>>;
+}
+
+/// The shared per-user command limit, so every module's commands draw on one budget.
+pub trait CommandAdmission: Send + Sync {
+    /// Counts one command invocation. `false` means the user is over the limit.
+    fn admit(&self, user: DiscordUserId) -> bool;
+}
+
 /// How many alerts a user has active. Lets account screens show the count before and after the
 /// alert module exists.
 pub trait ActiveAlertCount: Send + Sync {
