@@ -2,7 +2,7 @@
 //! stream's length is the outstanding work and backpressure can read it directly.
 
 use kernel::{JobEnvelope, Queue};
-use redis::Value;
+use redis::{Script, Value};
 use std::time::Duration;
 
 use crate::{JobsError, Keys, RedisPool};
@@ -27,6 +27,13 @@ pub struct Reclaimed {
     /// Pass this to the next call. `0-0` means the scan reached the end and starts over.
     pub next_cursor: String,
 }
+
+/// Copies a message to the dead-letter stream, then acknowledges and deletes it.
+const DEAD_LETTER: &str = r"
+redis.call('XADD', KEYS[1], 'MAXLEN', '~', ARGV[1], '*', 'queue', ARGV[2], 'reason', ARGV[3], 'raw', ARGV[4])
+redis.call('XACK', KEYS[2], ARGV[5], ARGV[6])
+return redis.call('XDEL', KEYS[2], ARGV[6])
+";
 
 pub struct Streams;
 
@@ -288,33 +295,19 @@ impl Streams {
         max_len: u64,
     ) -> Result<(), JobsError> {
         let mut conn = pool.connection();
-        let stream = keys.stream(queue);
-        // One MULTI: a crash cannot leave the message both dead-lettered and still pending.
-        redis::pipe()
-            .atomic()
-            .cmd("XADD")
-            .arg(keys.dead_letter())
-            .arg("MAXLEN")
-            .arg("~")
+        // A script, not MULTI: when the copy fails (wrong key type, memory limit) Redis stops
+        // the script before the acknowledgement, so the message stays pending. A MULTI would
+        // still run the XACK and XDEL and lose the job.
+        let _: i64 = Script::new(DEAD_LETTER)
+            .key(keys.dead_letter())
+            .key(keys.stream(queue))
             .arg(max_len)
-            .arg("*")
-            .arg("queue")
             .arg(queue.stream_suffix())
-            .arg("reason")
             .arg(reason)
-            .arg("raw")
             .arg(raw)
-            .ignore()
-            .cmd("XACK")
-            .arg(&stream)
             .arg(CONSUMER_GROUP)
             .arg(entry_id)
-            .ignore()
-            .cmd("XDEL")
-            .arg(&stream)
-            .arg(entry_id)
-            .ignore()
-            .query_async::<()>(&mut conn)
+            .invoke_async(&mut conn)
             .await?;
         Ok(())
     }

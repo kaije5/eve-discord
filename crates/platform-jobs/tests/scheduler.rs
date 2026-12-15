@@ -248,3 +248,23 @@ async fn a_schedule_replaced_after_it_was_read_is_not_fired_from_stale_data() {
     );
     h.t.cleanup().await;
 }
+
+#[tokio::test]
+async fn a_poison_schedule_is_disabled_for_good_by_a_tick() {
+    let h = Harness::new(|_| {}).await;
+    sqlx::query(
+        "INSERT INTO scheduled_jobs (schedule_key, queue, job_type, schema_version, payload, next_run_at, updated_at) \
+         VALUES ('poison', 'jobs:maintenance', 'T', 1, '{not json', 1, 1)",
+    )
+    .execute(h.db.pool())
+    .await
+    .unwrap();
+    scheduler(&h).tick().await.unwrap();
+    let enabled: i64 =
+        sqlx::query_scalar("SELECT enabled FROM scheduled_jobs WHERE schedule_key = 'poison'")
+            .fetch_one(h.db.pool())
+            .await
+            .unwrap();
+    assert_eq!(enabled, 0, "the disable must be committed, not rolled back");
+    h.t.cleanup().await;
+}

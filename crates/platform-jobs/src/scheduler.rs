@@ -75,9 +75,15 @@ impl Scheduler {
         }
         let mut read = self.db.begin().await?;
         let due = schedule::due_in(&mut read, now, DUE_BATCH, &open).await;
-        read.rollback()
-            .await
-            .map_err(platform_storage::StorageError::from)?;
+        if due.is_err() {
+            let _ = read.rollback().await;
+        } else {
+            // Commit, not roll back: reading also disables undecodable schedules, and that
+            // must stick or the same bad rows would be logged and re-read every tick.
+            read.commit()
+                .await
+                .map_err(platform_storage::StorageError::from)?;
+        }
         Ok(due?)
     }
 

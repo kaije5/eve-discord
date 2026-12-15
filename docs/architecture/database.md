@@ -21,5 +21,5 @@ One shared history in `migrations/`, applied by `Database::migrate` (embedded wi
 | Table | Purpose |
 |---|---|
 | `outbox` | Pending integration events: target queue and the job envelope, written in the producer's transaction. Statuses `pending`, `published`, `failed`. A unique index on `(queue, idempotency_key)` allows one row per key; a row that cannot be decoded is marked `failed` instead of blocking the batch. |
-| `job_executions` | One row per job attempt. A partial unique index on `idempotency_key` where `status = 'succeeded'` allows at most one success per key. At start-up, rows still `running` are closed as `failed` with category `Abandoned`; a redelivery of the same attempt reopens its row. |
+| `job_executions` | One row per job attempt. A partial unique index on `idempotency_key` where `status = 'succeeded'` allows at most one success per key. At start-up, rows still `running` after longer than the longest handler timeout plus the lease lifetime are closed as `failed` with category `Abandoned`; a redelivery of the same attempt reopens its row. |
 | `scheduled_jobs` | Persisted recurring and one-shot schedules. The scheduler turns due rows into outbox rows in one transaction. A row that cannot be decoded is disabled and logged. |

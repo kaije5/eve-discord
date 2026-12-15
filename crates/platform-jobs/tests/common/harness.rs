@@ -37,12 +37,21 @@ pub struct Harness {
     _dir: TempDir,
 }
 
-pub async fn wait_until<F, Fut>(what: &str, mut check: F)
+pub async fn wait_until<F, Fut>(what: &str, check: F)
 where
     F: FnMut() -> Fut,
     Fut: Future<Output = bool>,
 {
-    for _ in 0..500 {
+    wait_until_for(what, 5, check).await;
+}
+
+/// Like [`wait_until`] with a custom limit in seconds, for slow shared CI runners.
+pub async fn wait_until_for<F, Fut>(what: &str, seconds: u64, mut check: F)
+where
+    F: FnMut() -> Fut,
+    Fut: Future<Output = bool>,
+{
+    for _ in 0..(seconds * 100) {
         if check().await {
             return;
         }

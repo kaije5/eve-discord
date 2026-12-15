@@ -188,3 +188,29 @@ async fn publishing_never_trims_unfinished_entries() {
     assert_eq!(Streams::depth(&t.pool, &t.keys, Q).await.unwrap(), 250);
     t.cleanup().await;
 }
+
+#[tokio::test]
+async fn a_failed_dead_letter_copy_keeps_the_message_pending() {
+    let t = ready().await;
+    Streams::publish(&t.pool, &t.keys, Q, &common::envelope("k"))
+        .await
+        .unwrap();
+    let d = Streams::read(&t.pool, &t.keys, Q, "c1", 10).await.unwrap();
+    // The dead-letter key holds the wrong type, so the copy fails when it runs.
+    let mut conn = t.pool.connection();
+    let _: () = redis::cmd("SET")
+        .arg(t.keys.dead_letter())
+        .arg("not-a-stream")
+        .query_async(&mut conn)
+        .await
+        .unwrap();
+    let result =
+        Streams::dead_letter(&t.pool, &t.keys, Q, &d[0].entry_id, &d[0].raw, "why", 100).await;
+    assert!(result.is_err());
+    assert_eq!(
+        Streams::depth(&t.pool, &t.keys, Q).await.unwrap(),
+        1,
+        "a message that could not be copied must not be acknowledged"
+    );
+    t.cleanup().await;
+}

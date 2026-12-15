@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use common::harness::{wait_until, Echo, Harness};
+use common::harness::{wait_until, wait_until_for, Echo, Harness};
 use kernel::{register, ErrorCategory, JobError, Queue, UnixMillis, WorkerOptions};
 use platform_jobs::{DelayedSet, Registry, Streams};
 use platform_storage::executions;
@@ -626,34 +626,55 @@ async fn a_panicking_handler_is_dead_lettered_and_acked() {
 }
 
 #[tokio::test]
-async fn startup_closes_execution_rows_left_running_by_a_dead_worker() {
+async fn startup_closes_only_running_rows_too_old_to_be_alive() {
     let mut h = Harness::new(|_| {}).await;
-    // A row whose message is gone: nothing will ever run it again.
-    let orphan = kernel::JobEnvelope::new(
-        &Echo { n: 1 },
-        "orphan-exec",
-        uuid::Uuid::new_v4(),
-        UnixMillis(common::harness::START),
-        UnixMillis(common::harness::START),
+    let env = |key: &str| {
+        kernel::JobEnvelope::new(
+            &Echo { n: 1 },
+            key,
+            uuid::Uuid::new_v4(),
+            UnixMillis(common::harness::START),
+            UnixMillis(common::harness::START),
+        )
+        .unwrap()
+    };
+    // Timeout 5 s plus lease 30 s in the test config: ten minutes is long dead, one second
+    // could still be a live attempt of another instance.
+    executions::start(
+        &h.db,
+        &env("dead"),
+        UnixMillis(common::harness::START - 600_000),
     )
+    .await
     .unwrap();
-    executions::start(&h.db, &orphan, UnixMillis(common::harness::START - 1_000))
-        .await
-        .unwrap();
+    executions::start(
+        &h.db,
+        &env("maybe-live"),
+        UnixMillis(common::harness::START - 1_000),
+    )
+    .await
+    .unwrap();
     h.start(
         counting_registry(Arc::default(), WorkerOptions::default()),
         GRACE,
     );
-    wait_until("orphan row no longer running", || async {
-        let status: String = sqlx::query_scalar(
-            "SELECT status FROM job_executions WHERE idempotency_key = 'orphan-exec'",
-        )
-        .fetch_one(h.db.pool())
-        .await
-        .unwrap();
-        status != "running"
+    let status = |key: &'static str| {
+        let db = h.db.clone();
+        async move {
+            sqlx::query_scalar::<_, String>(
+                "SELECT status FROM job_executions WHERE idempotency_key = ?",
+            )
+            .bind(key)
+            .fetch_one(db.pool())
+            .await
+            .unwrap()
+        }
+    };
+    wait_until("dead row closed", || async {
+        status("dead").await != "running"
     })
     .await;
+    assert_eq!(status("maybe-live").await, "running");
     h.stop().await;
 }
 
@@ -820,9 +841,46 @@ async fn a_backlog_of_one_type_does_not_stop_other_types_from_being_read() {
     })
     .await;
     gate.add_permits(1_000);
-    wait_until("backlog drained", || async {
+    wait_until_for("backlog drained", 30, || async {
         g.started.load(Ordering::SeqCst) == 100 && h.depth().await == 0
     })
     .await;
+    h.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_timed_out_handler_has_stopped_before_its_retry_is_scheduled() {
+    let mut h = Harness::new(|_| {}).await;
+    let ended = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let mut registry = Registry::new();
+    {
+        let ended = ended.clone();
+        register::<Echo, _, _>(
+            &mut registry,
+            WorkerOptions {
+                timeout: Some(Duration::from_millis(100)),
+                ..WorkerOptions::default()
+            },
+            move |_c, _j| {
+                let ended = ended.clone();
+                async move {
+                    // Synchronous work cannot be interrupted by abort until it returns.
+                    std::thread::sleep(Duration::from_millis(600));
+                    ended.store(true, Ordering::SeqCst);
+                    Ok(())
+                }
+            },
+        );
+    }
+    h.start(registry, GRACE);
+    h.publish(1, "slow-sync").await;
+    wait_until("retry scheduled", || async {
+        h.metrics.snapshot().retried == 1
+    })
+    .await;
+    assert!(
+        ended.load(Ordering::SeqCst),
+        "the retry must wait until the old handler has returned"
+    );
     h.stop().await;
 }

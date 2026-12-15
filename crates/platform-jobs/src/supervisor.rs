@@ -52,17 +52,41 @@ pub struct Supervisor {
 }
 
 /// Aborts the wrapped task when dropped, so a timed-out or cancelled handler stops running.
-struct AbortOnDrop<T>(tokio::task::JoinHandle<T>);
+struct AbortOnDrop<T> {
+    handle: tokio::task::JoinHandle<T>,
+    finished: bool,
+}
 
 impl<T> AbortOnDrop<T> {
-    async fn join(mut self) -> Result<T, tokio::task::JoinError> {
-        (&mut self.0).await
+    fn new(handle: tokio::task::JoinHandle<T>) -> Self {
+        Self {
+            handle,
+            finished: false,
+        }
+    }
+
+    /// Waits for the task to end. Safe to drop mid-wait.
+    async fn join(&mut self) -> Result<T, tokio::task::JoinError> {
+        let result = (&mut self.handle).await;
+        self.finished = true;
+        result
+    }
+
+    /// Aborts the task and waits until it has really stopped. A task in synchronous code
+    /// stops only when it next yields, so the wait can outlast the abort request; the caller
+    /// must not start a retry before this returns.
+    async fn stop(&mut self) {
+        if !self.finished {
+            self.handle.abort();
+            let _ = (&mut self.handle).await;
+            self.finished = true;
+        }
     }
 }
 
 impl<T> Drop for AbortOnDrop<T> {
     fn drop(&mut self) {
-        self.0.abort();
+        self.handle.abort();
     }
 }
 
@@ -130,9 +154,23 @@ impl Supervisor {
         let mut tasks: JoinSet<()> = JoinSet::new();
         let mut in_outage = false;
         let mut cursors: HashMap<Queue, String> = HashMap::new();
-        // No job of this process runs yet, so any `running` row belongs to a dead worker.
-        match executions::abandon_running_before(&inner.db, inner.clock.now(), inner.clock.now())
-            .await
+        // No job of this process runs yet; rows left `running` long ago belong to a dead worker.
+        // Only rows too old to belong to a live attempt (another instance's included): the
+        // longest handler timeout plus the lease lifetime.
+        let longest = inner
+            .registry
+            .by_type
+            .values()
+            .filter_map(|r| r.options.timeout)
+            .fold(inner.cfg.default_timeout, Duration::max);
+        let window = i64::try_from((longest + inner.cfg.lease_ttl).as_millis()).unwrap_or(i64::MAX);
+        let now = inner.clock.now();
+        match executions::abandon_running_before(
+            &inner.db,
+            kernel::UnixMillis(now.as_i64().saturating_sub(window)),
+            now,
+        )
+        .await
         {
             Ok(0) => {}
             Ok(rows) => tracing::warn!(rows, "closed execution rows left running by a dead worker"),
@@ -452,28 +490,9 @@ impl Inner {
         let handler = Arc::clone(&registration.handler);
         // The handler runs in its own task so a panic is contained and reported. Dropping the
         // guard (timeout, shutdown) aborts it.
-        let running = AbortOnDrop(tokio::spawn(handler(ctx, envelope.clone())));
-        let log_envelope = envelope.clone();
+        let mut running = AbortOnDrop::new(tokio::spawn(handler(ctx, envelope.clone())));
         let result = self
-            .run_with_heartbeat(&lease, timeout, async move {
-                match running.join().await {
-                    Ok(result) => result,
-                    Err(error) if error.is_panic() => {
-                        tracing::error!(
-                            job_type = %log_envelope.job_type, job_id = %log_envelope.job_id,
-                            correlation_id = %log_envelope.correlation_id, "job handler panicked"
-                        );
-                        Err(JobError::new(
-                            ErrorCategory::PermanentInfra,
-                            "handler panicked",
-                        ))
-                    }
-                    Err(_) => Err(JobError::new(
-                        ErrorCategory::TransientInfra,
-                        "handler was cancelled",
-                    )),
-                }
-            })
+            .run_with_heartbeat(&lease, timeout, &mut running, &envelope)
             .await;
         drop(in_flight);
         drop(type_permit);
@@ -534,12 +553,15 @@ impl Inner {
         }
     }
 
-    /// Runs the handler under the timeout, renewing the lease while it runs.
+    /// Runs the handler task under the timeout, renewing the lease while it runs. When the
+    /// timeout or a lost lease ends the wait, the handler is stopped and awaited first, so
+    /// the retry that follows can never overlap it.
     async fn run_with_heartbeat(
         &self,
         lease: &crate::Lease,
         timeout: Duration,
-        handler: impl std::future::Future<Output = Result<(), JobError>>,
+        running: &mut AbortOnDrop<Result<(), JobError>>,
+        envelope: &JobEnvelope,
     ) -> Result<(), JobError> {
         let heartbeat = (self.cfg.lease_ttl / 3).max(Duration::from_millis(10));
         // The renewal loop is its own future inside `select!`: a slow Redis call delays the
@@ -547,20 +569,35 @@ impl Inner {
         let renew = self.renew_loop(lease, heartbeat);
         let guarded = async {
             tokio::select! {
-                result = handler => result,
+                joined = running.join() => match joined {
+                    Ok(result) => result,
+                    Err(error) if error.is_panic() => {
+                        tracing::error!(
+                            job_type = %envelope.job_type, job_id = %envelope.job_id,
+                            correlation_id = %envelope.correlation_id, "job handler panicked"
+                        );
+                        Err(JobError::new(ErrorCategory::PermanentInfra, "handler panicked"))
+                    }
+                    Err(_) => Err(JobError::new(
+                        ErrorCategory::TransientInfra,
+                        "handler was cancelled",
+                    )),
+                },
                 () = renew => {
                     tracing::warn!("job lease lost while the handler was running; stopping it");
                     Err(JobError::new(ErrorCategory::TransientInfra, "job lease lost"))
                 }
             }
         };
-        match tokio::time::timeout(timeout, guarded).await {
+        let result = match tokio::time::timeout(timeout, guarded).await {
             Ok(result) => result,
             Err(_) => Err(JobError::new(
                 ErrorCategory::TransientInfra,
                 "handler timed out",
             )),
-        }
+        };
+        running.stop().await;
+        result
     }
 
     async fn finish(

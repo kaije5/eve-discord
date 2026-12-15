@@ -25,10 +25,10 @@ A job is a `kernel::Job` (type name, schema version range, queue) carried in a `
 `kernel::ErrorCategory::retry_class` decides: `TransientInfra` and `StaleData` retry; `RateLimited` retries after the hinted delay (capped); everything else is permanent. A timeout counts as `TransientInfra`. Delays are `base * 2^(attempt-1)` capped at `RETRY_MAX_SECS`, scaled by 0.5 to 1.0 jitter, and wait in the Redis sorted set `jobs:delayed`, never in a sleeping task.
 
 ## Dead letters
-A message is copied to `jobs:dead-letter` with a reason and acknowledged in one atomic step. Reasons: `invalid_envelope`, `unknown_job_type`, `unsupported_schema`, `redelivery_limit` (more than twice the maximum attempts of redeliveries, which catches a crash loop), `permanent_failure`, `attempts_exhausted`. Each dead letter is logged at error level with job id, type, correlation id and category, never the payload.
+A message is copied to `jobs:dead-letter` with a reason and acknowledged in one Lua script: if the copy fails, the message stays pending. Reasons: `invalid_envelope`, `unknown_job_type`, `unsupported_schema`, `redelivery_limit` (more than twice the maximum attempts of redeliveries, which catches a crash loop), `permanent_failure`, `attempts_exhausted`. Each dead letter is logged at error level with job id, type, correlation id and category, never the payload.
 
 ## Supervision and failure
-- A handler runs in its own task. A panic is logged at error level and handled as a permanent failure (dead-lettered); a timeout or shutdown aborts the task.
+- A handler runs in its own task. A panic is logged at error level and handled as a permanent failure (dead-lettered). A timeout or lost lease aborts the task and waits until it has stopped before the retry is scheduled; synchronous code stops only when it returns. Shutdown aborts the task.
 - The lease is renewed beside the handler. When Redis reports the lease gone, the handler task is aborted and the attempt ends as a transient failure; the retry is idempotent by key. A write a handler already sent cannot be recalled, so handlers still need their own idempotency (the key is in `JobContext`).
 - A failed lease release is logged and never hides the job's outcome; the lease expires on its own.
 - A worker that dies leaves its message pending; after `WORKERS__RECLAIM_IDLE_SECS` another consumer takes it over.
