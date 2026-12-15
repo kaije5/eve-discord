@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use kernel::{ErrorCategory, PortError};
 use platform_storage::StorageError;
 use thiserror::Error;
@@ -13,6 +15,7 @@ pub enum MarketError {
     Upstream {
         category: ErrorCategory,
         message: String,
+        retry_after: Option<Duration>,
     },
 }
 
@@ -23,6 +26,22 @@ impl MarketError {
             Self::Validation(_) => ErrorCategory::Validation,
             Self::Storage(_) => ErrorCategory::TransientInfra,
             Self::Upstream { category, .. } => *category,
+        }
+    }
+}
+
+impl MarketError {
+    /// The job-system error for this failure, keeping any `retry_after`.
+    #[must_use]
+    pub fn into_job_error(self) -> kernel::JobError {
+        let retry_after = match &self {
+            Self::Upstream { retry_after, .. } => *retry_after,
+            _ => None,
+        };
+        let error = kernel::JobError::new(self.category(), self.to_string());
+        match retry_after {
+            Some(after) => error.with_retry_after(after),
+            None => error,
         }
     }
 }
@@ -44,6 +63,7 @@ impl From<PortError> for MarketError {
         Self::Upstream {
             category: error.category,
             message: error.message,
+            retry_after: None,
         }
     }
 }

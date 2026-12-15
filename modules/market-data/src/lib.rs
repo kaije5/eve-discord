@@ -9,6 +9,7 @@ pub mod catalog;
 pub mod domain;
 mod error;
 mod jobs;
+mod orders;
 mod reader;
 mod sde_source;
 mod sqlite;
@@ -18,6 +19,7 @@ mod testkit;
 
 pub use error::MarketError;
 pub use jobs::{FetchMarketHistory, FetchMarketOrders, MarketDataModule, SyncStaticData};
+pub use orders::{CollectOutcome, EsiOrdersSource, OrdersCollector, OrdersOutcome, OrdersSource};
 pub use reader::MarketReader;
 pub use sde_source::SdeCatalogSource;
 pub use sqlite::read::StoredSnapshot;

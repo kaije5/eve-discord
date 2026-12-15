@@ -26,4 +26,5 @@ uuid.workspace = true
 proptest.workspace = true
 tempfile.workspace = true
 tokio.workspace = true
+tokio-util.workspace = true
 wiremock.workspace = true

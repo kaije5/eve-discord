@@ -20,8 +20,8 @@ pub use event::DomainEvent;
 pub use ids::{DiscordUserId, EveCharacterId, IdError, RegionId, TypeId};
 pub use job::{DecodeError, Job, JobEnvelope};
 pub use market::{
-    BaselineView, CatalogLookup, Freshness, ItemHit, MarketDemand, MarketId, MarketView,
-    PriceObservation, PriceSide, RegionHit, Scope, StationHit,
+    BaselineView, CatalogLookup, Freshness, ItemHit, MarketBaselineUpdated, MarketDemand, MarketId,
+    MarketSnapshotUpdated, MarketView, PriceObservation, PriceSide, RegionHit, Scope, StationHit,
 };
 pub use module::{
     register, BoxedJobRegistration, JobContext, JobError, JobRegistrar, Module, WorkerOptions,

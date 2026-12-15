@@ -4,11 +4,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use kernel::{
-    register, Job, JobError, JobRegistrar, MarketId, Module, Queue, RegionId, TypeId, WorkerOptions,
+    register, Job, JobRegistrar, MarketId, Module, Queue, RegionId, TypeId, WorkerOptions,
 };
 use serde::{Deserialize, Serialize};
 
 use crate::catalog::CatalogImporter;
+use crate::orders::OrdersCollector;
+use crate::MarketError;
 
 /// Refreshes the SDE catalog when a new release exists.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -73,12 +75,23 @@ market_job!(
 /// The market data module: catalog, subscriptions and collection jobs.
 pub struct MarketDataModule {
     importer: Arc<CatalogImporter>,
+    orders: Option<Arc<OrdersCollector>>,
 }
 
 impl MarketDataModule {
     #[must_use]
     pub fn new(importer: Arc<CatalogImporter>) -> Self {
-        Self { importer }
+        Self {
+            importer,
+            orders: None,
+        }
+    }
+
+    /// Adds the `FetchMarketOrders` handler.
+    #[must_use]
+    pub fn with_orders(mut self, collector: Arc<OrdersCollector>) -> Self {
+        self.orders = Some(collector);
+        self
     }
 }
 
@@ -103,10 +116,31 @@ impl Module for MarketDataModule {
                         .import()
                         .await
                         .map(|_| ())
-                        .map_err(|e| JobError::new(e.category(), e.to_string()))
+                        .map_err(MarketError::into_job_error)
                 }
             },
         );
+        if let Some(collector) = &self.orders {
+            let collector = Arc::clone(collector);
+            register::<FetchMarketOrders, _, _>(
+                registrar,
+                WorkerOptions {
+                    timeout: Some(Duration::from_secs(120)),
+                    max_attempts: None,
+                    concurrency: 4,
+                },
+                move |ctx, job| {
+                    let collector = Arc::clone(&collector);
+                    async move {
+                        collector
+                            .collect(&job, &ctx)
+                            .await
+                            .map(|_| ())
+                            .map_err(MarketError::into_job_error)
+                    }
+                },
+            );
+        }
     }
 }
 

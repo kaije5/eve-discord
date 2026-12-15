@@ -5,7 +5,7 @@ use kernel::{Isk, RegionId, TypeId, UnixMillis};
 use serde::Deserialize;
 use serde_json::value::RawValue;
 
-use super::{days_from_civil, EsiClient, EsiError, EsiResponse};
+use super::{days_from_civil, parse_http_date, EsiClient, EsiError, EsiResponse};
 
 /// Most pages one market may span; a larger `X-Pages` is treated as a protocol error.
 const MAX_PAGES: u32 = 50;
@@ -47,6 +47,8 @@ pub struct EsiOrder {
 pub struct OrdersFetch {
     pub orders: Vec<EsiOrder>,
     pub last_modified: String,
+    /// `last_modified` as a timestamp: when ESI generated this order book.
+    pub observed_at: UnixMillis,
     pub etag: Option<String>,
     pub expires: Option<UnixMillis>,
     /// Orders dropped for an unusable price or range.
@@ -181,6 +183,8 @@ impl EsiClient {
             .last_modified
             .clone()
             .ok_or_else(|| protocol("orders response has no Last-Modified"))?;
+        let observed_at = parse_http_date(&last_modified)
+            .ok_or_else(|| protocol("Last-Modified is not a valid date"))?;
         let pages = first.pages.unwrap_or(1);
         if pages == 0 || pages > MAX_PAGES {
             return Err(protocol("unexpected number of pages"));
@@ -213,6 +217,7 @@ impl EsiClient {
         Ok(OrdersResult::Complete(OrdersFetch {
             orders,
             last_modified,
+            observed_at,
             etag: first.etag,
             expires: first.expires,
             skipped_invalid,
@@ -329,6 +334,7 @@ mod tests {
         let ids: Vec<u64> = done.orders.iter().map(|o| o.order_id).collect();
         assert_eq!(ids, vec![1, 2]);
         assert_eq!(done.last_modified, LM);
+        assert_eq!(done.observed_at, UnixMillis(1_797_345_262_000));
         assert_eq!(done.etag.as_deref(), Some("\"e1\""));
         assert_eq!(done.skipped_invalid, 0);
         assert_eq!(done.orders[0].price, Isk::from_hundredths(380));

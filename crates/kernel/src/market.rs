@@ -167,3 +167,68 @@ mod tests {
         assert_eq!(obs.freshness, Freshness::Unavailable);
     }
 }
+
+/// Published (through the outbox) when a market has a new complete snapshot. Consumers evaluate
+/// against it and must tolerate duplicates.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct MarketSnapshotUpdated {
+    pub region_id: u32,
+    pub type_id: u32,
+    pub observed_at: UnixMillis,
+}
+
+impl crate::Job for MarketSnapshotUpdated {
+    const JOB_TYPE: &'static str = "MarketSnapshotUpdated";
+    const SCHEMA_VERSION: u16 = 1;
+    const QUEUE: crate::Queue = crate::Queue::AlertsEvaluate;
+}
+
+/// Published when a market's historical baselines were recomputed (at most once per UTC day).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct MarketBaselineUpdated {
+    pub region_id: u32,
+    pub type_id: u32,
+    pub utc_day: i32,
+}
+
+impl crate::Job for MarketBaselineUpdated {
+    const JOB_TYPE: &'static str = "MarketBaselineUpdated";
+    const SCHEMA_VERSION: u16 = 1;
+    const QUEUE: crate::Queue = crate::Queue::AlertsEvaluate;
+}
+
+#[cfg(test)]
+mod event_tests {
+    use super::*;
+    use crate::{JobEnvelope, ManualClock, Queue};
+    use uuid::Uuid;
+
+    #[test]
+    fn events_round_trip_through_an_envelope_on_the_evaluation_queue() {
+        let event = MarketSnapshotUpdated {
+            region_id: 10_000_002,
+            type_id: 34,
+            observed_at: UnixMillis(5),
+        };
+        let now = ManualClock::new(UnixMillis(1));
+        let envelope = JobEnvelope::new(
+            &event,
+            "snapshot:1:5",
+            Uuid::new_v4(),
+            crate::Clock::now(&now),
+            UnixMillis(1),
+        )
+        .unwrap();
+        assert_eq!(envelope.job_type, "MarketSnapshotUpdated");
+        assert_eq!(envelope.decode::<MarketSnapshotUpdated>().unwrap(), event);
+        assert_eq!(
+            <MarketSnapshotUpdated as crate::Job>::QUEUE,
+            Queue::AlertsEvaluate
+        );
+        assert_eq!(
+            <MarketBaselineUpdated as crate::Job>::QUEUE,
+            Queue::AlertsEvaluate
+        );
+        assert!(envelope.decode::<MarketBaselineUpdated>().is_err());
+    }
+}
