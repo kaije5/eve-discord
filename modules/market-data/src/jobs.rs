@@ -9,6 +9,7 @@ use kernel::{
 use serde::{Deserialize, Serialize};
 
 use crate::catalog::CatalogImporter;
+use crate::history::HistoryCollector;
 use crate::orders::OrdersCollector;
 use crate::MarketError;
 
@@ -76,6 +77,7 @@ market_job!(
 pub struct MarketDataModule {
     importer: Arc<CatalogImporter>,
     orders: Option<Arc<OrdersCollector>>,
+    history: Option<Arc<HistoryCollector>>,
 }
 
 impl MarketDataModule {
@@ -84,7 +86,15 @@ impl MarketDataModule {
         Self {
             importer,
             orders: None,
+            history: None,
         }
+    }
+
+    /// Adds the `FetchMarketHistory` handler.
+    #[must_use]
+    pub fn with_history(mut self, collector: Arc<HistoryCollector>) -> Self {
+        self.history = Some(collector);
+        self
     }
 
     /// Adds the `FetchMarketOrders` handler.
@@ -128,6 +138,27 @@ impl Module for MarketDataModule {
                     timeout: Some(Duration::from_secs(120)),
                     max_attempts: None,
                     concurrency: 4,
+                },
+                move |ctx, job| {
+                    let collector = Arc::clone(&collector);
+                    async move {
+                        collector
+                            .collect(&job, &ctx)
+                            .await
+                            .map(|_| ())
+                            .map_err(MarketError::into_job_error)
+                    }
+                },
+            );
+        }
+        if let Some(collector) = &self.history {
+            let collector = Arc::clone(collector);
+            register::<FetchMarketHistory, _, _>(
+                registrar,
+                WorkerOptions {
+                    timeout: Some(Duration::from_secs(60)),
+                    max_attempts: None,
+                    concurrency: 2,
                 },
                 move |ctx, job| {
                     let collector = Arc::clone(&collector);

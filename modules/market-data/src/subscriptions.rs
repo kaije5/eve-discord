@@ -40,7 +40,7 @@ fn orders_key(market: MarketId) -> String {
     )
 }
 
-fn history_key(market: MarketId) -> String {
+pub(crate) fn history_key(market: MarketId) -> String {
     format!(
         "{HISTORY_PREFIX}{}:{}",
         market.region.get(),

@@ -8,6 +8,7 @@
 pub mod catalog;
 pub mod domain;
 mod error;
+mod history;
 mod jobs;
 mod orders;
 mod reader;
@@ -18,6 +19,9 @@ mod subscriptions;
 mod testkit;
 
 pub use error::MarketError;
+pub use history::{
+    EsiHistorySource, HistoryCollectOutcome, HistoryCollector, HistoryOutcome, HistorySource,
+};
 pub use jobs::{FetchMarketHistory, FetchMarketOrders, MarketDataModule, SyncStaticData};
 pub use orders::{CollectOutcome, EsiOrdersSource, OrdersCollector, OrdersOutcome, OrdersSource};
 pub use reader::MarketReader;
