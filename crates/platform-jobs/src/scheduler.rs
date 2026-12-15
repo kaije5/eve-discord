@@ -70,10 +70,17 @@ impl Scheduler {
             if overloaded.contains(&job.queue) {
                 continue;
             }
-            let depth = Streams::depth(&self.redis, &self.keys, job.queue).await?;
-            if depth >= self.cfg.backpressure_limit {
-                overloaded.push(job.queue);
-                continue;
+            // Backpressure is a soft guard. When the depth cannot be read the job is still
+            // admitted: it only enters SQLite, and the dispatcher applies its own limit.
+            match Streams::depth(&self.redis, &self.keys, job.queue).await {
+                Ok(depth) if depth >= self.cfg.backpressure_limit => {
+                    overloaded.push(job.queue);
+                    continue;
+                }
+                Ok(_) => {}
+                Err(error) => {
+                    tracing::warn!(%error, queue = ?job.queue, "queue depth unreadable; scheduling anyway");
+                }
             }
             admitted.push(job);
         }

@@ -4,17 +4,16 @@
 //! Delivery is at-least-once. A job whose idempotency key already succeeded is never rerun,
 //! and a lease keyed by the idempotency key stops two workers running the same job at once.
 
-use std::collections::{HashMap, VecDeque};
-use std::sync::Arc;
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use kernel::{Clock, ErrorCategory, JobContext, JobEnvelope, JobError};
+use kernel::{Clock, ErrorCategory, JobContext, JobEnvelope, JobError, Queue};
 use platform_storage::executions::{self, ExecutionOutcome};
 use platform_storage::{Database, StorageError};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
-use uuid::Uuid;
 
 use crate::registry::RegistryReady;
 use crate::{
@@ -24,6 +23,7 @@ use crate::{
 
 const IDLE_POLL: Duration = Duration::from_millis(50);
 const READ_BATCH: usize = 16;
+const CONSUMER_NAME: &str = "worker";
 /// Deliveries held back because their job type is at its concurrency limit. Reading pauses
 /// above this, so a saturated type cannot make the consumer hoard messages.
 const MAX_DEFERRED: usize = 64;
@@ -42,10 +42,28 @@ struct Inner {
     per_type: HashMap<&'static str, Arc<Semaphore>>,
     /// Cancelled when the shutdown grace period ends.
     inflight_cancel: CancellationToken,
+    /// Entries this process holds (running or waiting for a slot), so a reclaim pass does not
+    /// hand them back to it a second time.
+    active: Mutex<HashSet<String>>,
 }
 
 pub struct Supervisor {
     inner: Arc<Inner>,
+}
+
+/// Aborts the wrapped task when dropped, so a timed-out or cancelled handler stops running.
+struct AbortOnDrop<T>(tokio::task::JoinHandle<T>);
+
+impl<T> AbortOnDrop<T> {
+    async fn join(mut self) -> Result<T, tokio::task::JoinError> {
+        (&mut self.0).await
+    }
+}
+
+impl<T> Drop for AbortOnDrop<T> {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
 }
 
 /// Decrements the in-flight gauge when a handler stops, however it stops.
@@ -90,6 +108,7 @@ impl Supervisor {
                 global: Arc::new(Semaphore::new(global_permits)),
                 per_type,
                 inflight_cancel: CancellationToken::new(),
+                active: Mutex::new(HashSet::new()),
             }),
         }
     }
@@ -103,21 +122,40 @@ impl Supervisor {
     /// running after that are aborted; their messages stay pending and are reclaimed later.
     pub async fn run(self, shutdown: CancellationToken, grace: Duration) -> Result<(), JobsError> {
         let inner = self.inner;
-        let consumer = format!("c-{}", Uuid::new_v4());
+        // One name for every run: restarts must not leave a new consumer behind each time. A
+        // second instance would share the name, which Redis allows.
+        let consumer = CONSUMER_NAME;
         let reclaim_every = (inner.cfg.reclaim_idle / 2).max(IDLE_POLL);
         let mut last_reclaim: Option<tokio::time::Instant> = None;
         let mut tasks: JoinSet<()> = JoinSet::new();
         let mut in_outage = false;
+        let mut cursors: HashMap<Queue, String> = HashMap::new();
+        // No job of this process runs yet, so any `running` row belongs to a dead worker.
+        match executions::abandon_running_before(&inner.db, inner.clock.now(), inner.clock.now())
+            .await
+        {
+            Ok(0) => {}
+            Ok(rows) => tracing::warn!(rows, "closed execution rows left running by a dead worker"),
+            Err(error) => tracing::warn!(%error, "could not close orphaned execution rows"),
+        }
         let mut deferred: VecDeque<Delivery> = VecDeque::new();
 
         while !shutdown.is_cancelled() {
-            while tasks.try_join_next().is_some() {}
+            while let Some(joined) = tasks.try_join_next() {
+                log_task_end(joined);
+            }
             let reclaim_due = last_reclaim.is_none_or(|t| t.elapsed() >= reclaim_every);
             if reclaim_due {
                 last_reclaim = Some(tokio::time::Instant::now());
             }
             match inner
-                .tick(&consumer, reclaim_due, &mut tasks, &mut deferred)
+                .tick(
+                    consumer,
+                    reclaim_due,
+                    &mut tasks,
+                    &mut deferred,
+                    &mut cursors,
+                )
                 .await
             {
                 Ok(spawned) => {
@@ -149,8 +187,12 @@ impl Supervisor {
             }
         }
 
-        let drained =
-            tokio::time::timeout(grace, async { while tasks.join_next().await.is_some() {} }).await;
+        let drained = tokio::time::timeout(grace, async {
+            while let Some(joined) = tasks.join_next().await {
+                log_task_end(joined);
+            }
+        })
+        .await;
         if drained.is_err() {
             tracing::warn!("shutdown grace ended with jobs still running; aborting them");
             inner.inflight_cancel.cancel();
@@ -169,6 +211,7 @@ impl Inner {
         reclaim: bool,
         tasks: &mut JoinSet<()>,
         deferred: &mut VecDeque<Delivery>,
+        cursors: &mut HashMap<Queue, String>,
     ) -> Result<usize, JobsError> {
         let now = self.clock.now();
         DelayedSet::promote_due(
@@ -200,17 +243,18 @@ impl Inner {
             }
             let mut deliveries = Vec::new();
             if reclaim {
-                deliveries.extend(
-                    Streams::reclaim(
-                        &self.redis,
-                        &self.keys,
-                        queue,
-                        consumer,
-                        self.cfg.reclaim_idle,
-                        budget.min(READ_BATCH),
-                    )
-                    .await?,
-                );
+                let page = Streams::reclaim_from(
+                    &self.redis,
+                    &self.keys,
+                    queue,
+                    consumer,
+                    self.cfg.reclaim_idle,
+                    cursors.get(&queue).map_or("0-0", String::as_str),
+                    budget.min(READ_BATCH),
+                )
+                .await?;
+                cursors.insert(queue, page.next_cursor);
+                deliveries.extend(page.deliveries);
             }
             let room = budget.saturating_sub(deliveries.len()).min(READ_BATCH);
             if room > 0 {
@@ -218,6 +262,9 @@ impl Inner {
                     .extend(Streams::read(&self.redis, &self.keys, queue, consumer, room).await?);
             }
             for delivery in deliveries {
+                if !self.mark_active(&delivery) {
+                    continue; // Reclaimed from ourselves: already running or waiting here.
+                }
                 match self.try_spawn(delivery, tasks) {
                     Ok(()) => {
                         budget = budget.saturating_sub(1);
@@ -256,8 +303,28 @@ impl Inner {
             if let Err(error) = inner.process(&delivery, type_permit).await {
                 tracing::warn!(%error, entry = %delivery.entry_id, "job processing failed; message stays pending");
             }
+            inner.unmark_active(&delivery);
         });
         Ok(())
+    }
+
+    fn active_key(delivery: &Delivery) -> String {
+        format!("{}:{}", delivery.queue.stream_suffix(), delivery.entry_id)
+    }
+
+    /// Records that this process holds `delivery`. False when it already did.
+    fn mark_active(&self, delivery: &Delivery) -> bool {
+        self.active
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(Self::active_key(delivery))
+    }
+
+    fn unmark_active(&self, delivery: &Delivery) {
+        self.active
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&Self::active_key(delivery));
     }
 
     async fn dead_letter(
@@ -365,7 +432,7 @@ impl Inner {
 
         // The key may have succeeded while we waited for the permit and lease.
         if executions::has_succeeded(&self.db, &envelope.idempotency_key).await? {
-            lease.release(&self.redis, &self.keys).await?;
+            self.release_lease(lease).await;
             return self.skip_duplicate(delivery, &envelope).await;
         }
 
@@ -386,8 +453,30 @@ impl Inner {
             cancel,
         };
         let handler = Arc::clone(&registration.handler);
+        // The handler runs in its own task so a panic is contained and reported. Dropping the
+        // guard (timeout, shutdown) aborts it.
+        let running = AbortOnDrop(tokio::spawn(handler(ctx, envelope.clone())));
+        let log_envelope = envelope.clone();
         let result = self
-            .run_with_heartbeat(&lease, timeout, handler(ctx, envelope.clone()))
+            .run_with_heartbeat(&lease, timeout, async move {
+                match running.join().await {
+                    Ok(result) => result,
+                    Err(error) if error.is_panic() => {
+                        tracing::error!(
+                            job_type = %log_envelope.job_type, job_id = %log_envelope.job_id,
+                            correlation_id = %log_envelope.correlation_id, "job handler panicked"
+                        );
+                        Err(JobError::new(
+                            ErrorCategory::PermanentInfra,
+                            "handler panicked",
+                        ))
+                    }
+                    Err(_) => Err(JobError::new(
+                        ErrorCategory::TransientInfra,
+                        "handler was cancelled",
+                    )),
+                }
+            })
             .await;
         drop(in_flight);
         drop(type_permit);
@@ -400,8 +489,16 @@ impl Inner {
                 result,
             )
             .await;
-        lease.release(&self.redis, &self.keys).await?;
+        self.release_lease(lease).await;
         outcome
+    }
+
+    /// A failed release only delays the next owner until the lease expires; it must never hide
+    /// the job's own outcome.
+    async fn release_lease(&self, lease: crate::Lease) {
+        if let Err(error) = lease.release(&self.redis, &self.keys).await {
+            tracing::warn!(%error, "could not release job lease; it will expire");
+        }
     }
 
     async fn skip_duplicate(
@@ -562,6 +659,15 @@ impl Inner {
                     }
                 }
             }
+        }
+    }
+}
+
+/// Logs a service task that ended in a panic or was cancelled; a normal end needs no log.
+fn log_task_end(joined: Result<(), tokio::task::JoinError>) {
+    if let Err(error) = joined {
+        if error.is_panic() {
+            tracing::error!("a job task panicked; its message stays pending");
         }
     }
 }

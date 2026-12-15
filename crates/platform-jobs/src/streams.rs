@@ -20,6 +20,14 @@ pub struct Delivery {
     pub delivery_count: u64,
 }
 
+/// One page of reclaimed deliveries and where the next page starts.
+#[derive(Debug)]
+pub struct Reclaimed {
+    pub deliveries: Vec<Delivery>,
+    /// Pass this to the next call. `0-0` means the scan reached the end and starts over.
+    pub next_cursor: String,
+}
+
 pub struct Streams;
 
 fn text(value: &Value) -> Option<String> {
@@ -143,7 +151,7 @@ impl Streams {
         Self::with_counts(pool, keys, queue, parsed).await
     }
 
-    /// Takes over messages idle for at least `min_idle`, from any consumer.
+    /// Takes over messages idle for at least `min_idle`, from any consumer. Scans from the start.
     pub async fn reclaim(
         pool: &RedisPool,
         keys: &Keys,
@@ -152,6 +160,23 @@ impl Streams {
         min_idle: Duration,
         count: usize,
     ) -> Result<Vec<Delivery>, JobsError> {
+        Ok(
+            Self::reclaim_from(pool, keys, queue, consumer, min_idle, "0-0", count)
+                .await?
+                .deliveries,
+        )
+    }
+
+    /// Like [`Streams::reclaim`], starting at `cursor` (from the previous page, or `0-0`).
+    pub async fn reclaim_from(
+        pool: &RedisPool,
+        keys: &Keys,
+        queue: Queue,
+        consumer: &str,
+        min_idle: Duration,
+        cursor: &str,
+        count: usize,
+    ) -> Result<Reclaimed, JobsError> {
         let mut conn = pool.connection();
         let idle_ms = u64::try_from(min_idle.as_millis()).unwrap_or(u64::MAX);
         let reply: Value = redis::cmd("XAUTOCLAIM")
@@ -159,38 +184,54 @@ impl Streams {
             .arg(CONSUMER_GROUP)
             .arg(consumer)
             .arg(idle_ms)
-            .arg("0-0")
+            .arg(cursor)
             .arg("COUNT")
             .arg(count)
             .query_async(&mut conn)
             .await?;
         // Reply: [next-cursor, [[id, fields], ...], [deleted ids]].
-        let parsed = match &reply {
-            Value::Array(parts) => parts.get(1).map(parse_entries).unwrap_or_default(),
-            _ => Vec::new(),
+        let (next_cursor, parsed) = match &reply {
+            Value::Array(parts) => (
+                parts
+                    .first()
+                    .and_then(text)
+                    .unwrap_or_else(|| "0-0".to_owned()),
+                parts.get(1).map(parse_entries).unwrap_or_default(),
+            ),
+            _ => ("0-0".to_owned(), Vec::new()),
         };
-        Self::with_counts(pool, keys, queue, parsed).await
+        Ok(Reclaimed {
+            deliveries: Self::with_counts(pool, keys, queue, parsed).await?,
+            next_cursor,
+        })
     }
 
+    /// Attaches Redis's delivery count to each entry with one pipelined round trip. An entry
+    /// that is no longer pending (acknowledged or deleted meanwhile) is dropped.
     async fn with_counts(
         pool: &RedisPool,
         keys: &Keys,
         queue: Queue,
         entries: Vec<(String, String)>,
     ) -> Result<Vec<Delivery>, JobsError> {
+        if entries.is_empty() {
+            return Ok(Vec::new());
+        }
         let mut conn = pool.connection();
-        let mut out = Vec::with_capacity(entries.len());
-        for (entry_id, raw) in entries {
+        let mut pipe = redis::pipe();
+        for (entry_id, _) in &entries {
             // XPENDING key group id id 1 -> [[id, consumer, idle, deliveries]]
-            let pending: Value = redis::cmd("XPENDING")
+            pipe.cmd("XPENDING")
                 .arg(keys.stream(queue))
                 .arg(CONSUMER_GROUP)
-                .arg(&entry_id)
-                .arg(&entry_id)
-                .arg(1)
-                .query_async(&mut conn)
-                .await?;
-            let delivery_count = match &pending {
+                .arg(entry_id)
+                .arg(entry_id)
+                .arg(1);
+        }
+        let replies: Vec<Value> = pipe.query_async(&mut conn).await?;
+        let mut out = Vec::with_capacity(entries.len());
+        for ((entry_id, raw), pending) in entries.into_iter().zip(replies) {
+            let count = match &pending {
                 Value::Array(rows) => rows.first().and_then(|row| match row {
                     Value::Array(cols) => match cols.get(3) {
                         Some(Value::Int(n)) => u64::try_from(*n).ok(),
@@ -199,8 +240,10 @@ impl Streams {
                     _ => None,
                 }),
                 _ => None,
-            }
-            .unwrap_or(1);
+            };
+            let Some(delivery_count) = count else {
+                continue;
+            };
             out.push(Delivery {
                 entry_id,
                 queue,
@@ -236,7 +279,8 @@ impl Streams {
         Ok(())
     }
 
-    /// Copies the raw message to the dead-letter stream with a reason, then acknowledges it.
+    /// Copies the raw message to the dead-letter stream with a reason and acknowledges it, in one
+    /// atomic step.
     pub async fn dead_letter(
         pool: &RedisPool,
         keys: &Keys,
@@ -247,7 +291,11 @@ impl Streams {
         max_len: u64,
     ) -> Result<(), JobsError> {
         let mut conn = pool.connection();
-        let _: String = redis::cmd("XADD")
+        let stream = keys.stream(queue);
+        // One MULTI: a crash cannot leave the message both dead-lettered and still pending.
+        redis::pipe()
+            .atomic()
+            .cmd("XADD")
             .arg(keys.dead_letter())
             .arg("MAXLEN")
             .arg("~")
@@ -259,9 +307,19 @@ impl Streams {
             .arg(reason)
             .arg("raw")
             .arg(raw)
-            .query_async(&mut conn)
+            .ignore()
+            .cmd("XACK")
+            .arg(&stream)
+            .arg(CONSUMER_GROUP)
+            .arg(entry_id)
+            .ignore()
+            .cmd("XDEL")
+            .arg(&stream)
+            .arg(entry_id)
+            .ignore()
+            .query_async::<()>(&mut conn)
             .await?;
-        Self::ack(pool, keys, queue, entry_id).await
+        Ok(())
     }
 
     /// Outstanding entries (undelivered plus pending).

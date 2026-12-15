@@ -593,3 +593,139 @@ fn duplicate_registration_is_an_error() {
     assert!(registry.finish().is_err());
     let _ = UnixMillis(0);
 }
+
+#[tokio::test]
+async fn a_panicking_handler_is_dead_lettered_and_acked() {
+    let mut h = Harness::new(|_| {}).await;
+    let mut registry = Registry::new();
+    register::<Echo, _, _>(
+        &mut registry,
+        WorkerOptions::default(),
+        |_ctx, _job| async {
+            panic!("handler bug");
+            #[allow(unreachable_code)]
+            Ok(())
+        },
+    );
+    h.start(registry, GRACE);
+    h.publish(1, "boom").await;
+    wait_until("dead lettered", || async {
+        h.dead_letters().await.len() == 1
+    })
+    .await;
+    assert!(h.dead_letters().await[0].contains("permanent_failure"));
+    wait_until("acked", || async { h.depth().await == 0 }).await;
+    assert_eq!(h.metrics.snapshot().dead_lettered, 1);
+    let status: String =
+        sqlx::query_scalar("SELECT status FROM job_executions WHERE idempotency_key = 'boom'")
+            .fetch_one(h.db.pool())
+            .await
+            .unwrap();
+    assert_eq!(status, "dead_lettered");
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn startup_closes_execution_rows_left_running_by_a_dead_worker() {
+    let mut h = Harness::new(|_| {}).await;
+    // A row whose message is gone: nothing will ever run it again.
+    let orphan = kernel::JobEnvelope::new(
+        &Echo { n: 1 },
+        "orphan-exec",
+        uuid::Uuid::new_v4(),
+        UnixMillis(common::harness::START),
+        UnixMillis(common::harness::START),
+    )
+    .unwrap();
+    executions::start(&h.db, &orphan, UnixMillis(common::harness::START - 1_000))
+        .await
+        .unwrap();
+    h.start(
+        counting_registry(Arc::default(), WorkerOptions::default()),
+        GRACE,
+    );
+    wait_until("orphan row no longer running", || async {
+        let status: String = sqlx::query_scalar(
+            "SELECT status FROM job_executions WHERE idempotency_key = 'orphan-exec'",
+        )
+        .fetch_one(h.db.pool())
+        .await
+        .unwrap();
+        status != "running"
+    })
+    .await;
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn restarts_reuse_one_consumer_name() {
+    let mut h = Harness::new(|_| {}).await;
+    for round in 0..2 {
+        h.start(
+            counting_registry(Arc::default(), WorkerOptions::default()),
+            GRACE,
+        );
+        let key = format!("restart-{round}");
+        h.publish(1, &key).await;
+        wait_until("job ran", || async {
+            executions::has_succeeded(&h.db, &key).await.unwrap()
+        })
+        .await;
+        h.shutdown.cancel();
+        h.handle.take().unwrap().await.unwrap().unwrap();
+        h.shutdown = tokio_util::sync::CancellationToken::new();
+    }
+    let mut conn = h.t.pool.connection();
+    let consumers: redis::Value = redis::cmd("XINFO")
+        .arg("CONSUMERS")
+        .arg(h.t.keys.stream(Queue::Maintenance))
+        .arg(platform_jobs::CONSUMER_GROUP)
+        .query_async(&mut conn)
+        .await
+        .unwrap();
+    let redis::Value::Array(list) = consumers else {
+        panic!("unexpected XINFO reply");
+    };
+    assert_eq!(list.len(), 1, "every restart added a consumer: {list:?}");
+    h.stop().await;
+}
+
+#[tokio::test]
+async fn held_back_and_running_entries_are_not_redelivered_to_the_same_process() {
+    let mut h = Harness::new(|_| {}).await; // reclaim_idle is 300 ms.
+    let (g, gate) = (gauge(), Arc::new(Semaphore::new(0)));
+    h.start(
+        gated_registry(
+            g.clone(),
+            gate.clone(),
+            WorkerOptions {
+                concurrency: 1,
+                ..WorkerOptions::default()
+            },
+        ),
+        GRACE,
+    );
+    for i in 0..3 {
+        h.publish(i, &format!("held{i}")).await;
+    }
+    // Let several reclaim passes go by while one job runs and two wait for the type slot.
+    let until = tokio::time::Instant::now() + Duration::from_millis(1_200);
+    wait_until("reclaim passes elapsed", || async {
+        tokio::time::Instant::now() >= until
+    })
+    .await;
+    gate.add_permits(100);
+    wait_until("all ran", || async {
+        g.started.load(Ordering::SeqCst) == 3 && h.depth().await == 0
+    })
+    .await;
+    // Copies of the entries, if any were taken, would be processed on the next passes.
+    let settle = tokio::time::Instant::now() + Duration::from_millis(800);
+    wait_until("settled", || async {
+        tokio::time::Instant::now() >= settle
+    })
+    .await;
+    assert_eq!(h.metrics.snapshot().skipped_duplicate, 0);
+    assert_eq!(g.started.load(Ordering::SeqCst), 3);
+    h.stop().await;
+}

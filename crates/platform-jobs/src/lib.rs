@@ -25,5 +25,5 @@ pub use redis_conn::RedisPool;
 pub use registry::{Registry, RegistryReady};
 pub use retry::{FixedJitter, Jitter, OsJitter, RetryDecision, RetryPolicy};
 pub use scheduler::Scheduler;
-pub use streams::{Delivery, Streams, CONSUMER_GROUP};
+pub use streams::{Delivery, Reclaimed, Streams, CONSUMER_GROUP};
 pub use supervisor::Supervisor;

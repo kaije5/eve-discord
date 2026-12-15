@@ -144,3 +144,50 @@ async fn connect_error_does_not_contain_password() {
     let text = format!("{err} {err:?}");
     assert!(!text.contains("hunter2secret"), "{text}");
 }
+
+#[tokio::test]
+async fn reclaim_resumes_from_the_returned_cursor() {
+    let t = ready().await;
+    for key in ["a", "b", "c"] {
+        Streams::publish(&t.pool, &t.keys, Q, &common::envelope(key), 100)
+            .await
+            .unwrap();
+    }
+    Streams::read(&t.pool, &t.keys, Q, "dead", 10)
+        .await
+        .unwrap();
+    let mut seen = Vec::new();
+    let mut cursor = "0-0".to_owned();
+    for _ in 0..3 {
+        let page = Streams::reclaim_from(&t.pool, &t.keys, Q, "alive", Duration::ZERO, &cursor, 1)
+            .await
+            .unwrap();
+        assert_eq!(page.deliveries.len(), 1);
+        seen.push(page.deliveries[0].entry_id.clone());
+        cursor = page.next_cursor;
+    }
+    seen.sort();
+    seen.dedup();
+    assert_eq!(seen.len(), 3, "each page must advance to a new entry");
+    assert_eq!(cursor, "0-0", "the scan wraps when it reaches the end");
+    t.cleanup().await;
+}
+
+#[tokio::test]
+async fn delivery_counts_come_back_for_every_entry_in_one_batch() {
+    let t = ready().await;
+    for key in ["a", "b", "c"] {
+        Streams::publish(&t.pool, &t.keys, Q, &common::envelope(key), 100)
+            .await
+            .unwrap();
+    }
+    let first = Streams::read(&t.pool, &t.keys, Q, "c1", 10).await.unwrap();
+    assert_eq!(first.len(), 3);
+    assert!(first.iter().all(|d| d.delivery_count == 1));
+    let again = Streams::reclaim(&t.pool, &t.keys, Q, "c2", Duration::ZERO, 10)
+        .await
+        .unwrap();
+    assert_eq!(again.len(), 3);
+    assert!(again.iter().all(|d| d.delivery_count == 2));
+    t.cleanup().await;
+}

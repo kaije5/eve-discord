@@ -182,3 +182,21 @@ async fn same_slot_idempotency_key_is_stable() {
     assert_eq!(outbox::pending_count(&h.db).await.unwrap(), 1);
     h.t.cleanup().await;
 }
+
+#[tokio::test]
+async fn unreadable_stream_depth_does_not_stop_the_schedule() {
+    let h = Harness::new(|_| {}).await;
+    // XLEN on a string key fails like a Redis fault would.
+    let mut conn = h.t.pool.connection();
+    let _: () = redis::cmd("SET")
+        .arg(h.t.keys.stream(Queue::Maintenance))
+        .arg("not-a-stream")
+        .query_async(&mut conn)
+        .await
+        .unwrap();
+    schedule::upsert(&h.db, &spec("s1", 0, Some(60)), h.clock.now())
+        .await
+        .unwrap();
+    assert_eq!(scheduler(&h).tick().await.unwrap(), 1);
+    h.t.cleanup().await;
+}
