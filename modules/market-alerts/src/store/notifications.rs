@@ -196,7 +196,7 @@ pub(crate) async fn finish(
     db: &Database,
     job: &SendNotification,
     correlation: Uuid,
-    now: UnixMillis,
+    (started, now): (UnixMillis, UnixMillis),
     state: &str,
     code: Option<&str>,
     due: Option<UnixMillis>,
@@ -209,7 +209,7 @@ pub(crate) async fn finish(
     .bind(state)
     .bind(state)
     .bind(code)
-    .bind(now.0)
+    .bind(started.0)
     .bind(due.map(|t| t.0))
     .bind(job.event_id)
     .bind(job.attempt)

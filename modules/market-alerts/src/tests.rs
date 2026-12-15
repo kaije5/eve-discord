@@ -1157,3 +1157,110 @@ async fn notification_rejects_mismatched_event_owner() {
     );
     assert!(sink.calls.lock().unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn notification_result_save_retries_before_giving_up() {
+    let calls = std::sync::atomic::AtomicUsize::new(0);
+    let value = crate::delivery::retry_save(|| async {
+        if calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) < 2 {
+            Err(AlertError::Storage("busy".into()))
+        } else {
+            Ok("sent")
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        (value, calls.load(std::sync::atomic::Ordering::SeqCst)),
+        ("sent", 3)
+    );
+    let calls = std::sync::atomic::AtomicUsize::new(0);
+    let failed: Result<(), _> = crate::delivery::retry_save(|| async {
+        calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Err(AlertError::Storage("busy".into()))
+    })
+    .await;
+    assert!(failed.is_err());
+    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 3);
+}
+
+#[tokio::test]
+async fn notification_unsaved_result_is_an_error_and_never_resent() {
+    let r = firing().await;
+    // Ignore every save of the result, as if the database kept failing.
+    sqlx::query(
+        "CREATE TRIGGER fail_save BEFORE UPDATE ON market_alerts_notifications
+         WHEN NEW.state='blocking' BEGIN SELECT RAISE(IGNORE); END",
+    )
+    .execute(r.t.db.pool())
+    .await
+    .unwrap();
+    let sink = Arc::new(Inbox {
+        error: Some(kernel::DeliveryFailure::Blocked),
+        ..Default::default()
+    });
+    assert!(worker(&r, sink.clone())
+        .run(&ctx(r.clock.clone()), dm(1))
+        .await
+        .is_err());
+    assert_eq!(sink.calls.lock().unwrap().len(), 1);
+    assert_eq!(
+        count(
+            &r,
+            "SELECT COUNT(*) FROM market_alerts_notifications WHERE state='sending'"
+        )
+        .await,
+        1
+    );
+}
+
+#[derive(Default)]
+struct StampPolicy(std::sync::Mutex<Vec<i64>>);
+impl kernel::NotificationPolicy for StampPolicy {
+    fn block(
+        &self,
+        _: kernel::DiscordUserId,
+        _: kernel::DeliveryBlock,
+        at: UnixMillis,
+    ) -> futures_util::future::BoxFuture<'_, Result<(), kernel::PortError>> {
+        self.0.lock().unwrap().push(at.0);
+        Box::pin(async { Ok(()) })
+    }
+    fn permission(
+        &self,
+        _: kernel::DiscordUserId,
+    ) -> futures_util::future::BoxFuture<
+        '_,
+        Result<kernel::NotificationPermission, kernel::PortError>,
+    > {
+        Box::pin(async { Ok(kernel::NotificationPermission::Allowed) })
+    }
+}
+
+struct SlowRejection(Arc<kernel::ManualClock>);
+impl kernel::NotificationSink for SlowRejection {
+    fn send_direct(
+        &self,
+        _: kernel::DiscordUserId,
+        _: &kernel::DirectMessage,
+    ) -> futures_util::future::BoxFuture<'_, Result<(), kernel::DeliveryFailure>> {
+        // The rejection arrives long after the request started.
+        self.0.advance(Duration::from_secs(30));
+        Box::pin(async { Err(kernel::DeliveryFailure::Blocked) })
+    }
+}
+
+#[tokio::test]
+async fn notification_block_is_stamped_with_request_start_not_completion() {
+    let r = firing().await;
+    let policy = Arc::new(StampPolicy::default());
+    let w = crate::NotificationWorker::new(
+        r.t.db.clone(),
+        Arc::new(crate::testkit::FakeCatalog),
+        policy.clone(),
+        Arc::new(SlowRejection(r.clock.clone())),
+    );
+    let started = kernel::Clock::now(r.clock.as_ref()).0;
+    w.run(&ctx(r.clock.clone()), dm(1)).await.unwrap();
+    assert_eq!(*policy.0.lock().unwrap(), vec![started]);
+}

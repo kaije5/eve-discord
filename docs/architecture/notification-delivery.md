@@ -21,4 +21,6 @@ The observation appears as both an absolute Discord timestamp and a relative tim
 
 A process crash after a claim can leave the result unknown, including when the process stopped before the request. Startup and redelivery mark claims at least 45 seconds old as failed with reason `unconfirmed`. Younger claims remain visible as in progress or unconfirmed. The worker never resends an abandoned claim. If Discord accepts a message but the HTTP call times out, a scheduled retry uses the same nonce. Discord only checks recent nonces, so a delayed retry can still duplicate a DM. A crash before storing a permanent rejection can also lose the account-level reason.
 
+When Discord has answered but saving the result fails, the worker retries the save up to three times without sending again. If every try fails the job errors and the row stays `sending` until it is marked `unconfirmed`. A stored result and any account block carry the time the request started, the same marker explicit test messages use. An older delayed rejection therefore cannot overwrite a newer successful test.
+
 The worker counts sends, terminal failures and scheduled retries in process and traces the correlation id, attempt, outcome and safe failure category. Prometheus export belongs to Phase 7. See [Discord integration](../integrations/discord.md) for user controls.

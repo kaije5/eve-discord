@@ -23,6 +23,7 @@ impl Job for SendNotification {
 
 pub(crate) const WORKER_TIMEOUT_MS: i64 = 45_000;
 const MAX_SENDS: u32 = 4;
+const SAVE_ATTEMPTS: usize = 3;
 const SEND_TIMEOUT: Duration = Duration::from_secs(20);
 
 #[derive(Debug, Default, Clone, Copy)]
@@ -151,7 +152,8 @@ impl NotificationWorker {
         };
         // Claim and count exactly one network attempt. A concurrent pause or delete wins if
         // committed before this statement. Never hold the write lock over HTTP.
-        let claimed = notifications::claim(&self.db, &job, ctx.clock.now(), state).await?;
+        let started = ctx.clock.now();
+        let claimed = notifications::claim(&self.db, &job, started, state).await?;
         if !claimed || state != "sending" {
             return Ok(());
         }
@@ -160,7 +162,7 @@ impl NotificationWorker {
             self.sink.send_direct(alert.owner, &message),
         )
         .await;
-        self.finish(ctx, job, alert.owner, result).await
+        self.finish(ctx, job, alert.owner, started, result).await
     }
 
     async fn finish(
@@ -168,6 +170,7 @@ impl NotificationWorker {
         ctx: &JobContext,
         job: SendNotification,
         user: DiscordUserId,
+        started: UnixMillis,
         result: Result<Result<(), DeliveryFailure>, tokio::time::error::Elapsed>,
     ) -> Result<(), AlertError> {
         let now = ctx.clock.now();
@@ -205,9 +208,22 @@ impl NotificationWorker {
         } else {
             "sent"
         };
-        let outcome =
-            notifications::finish(&self.db, &job, ctx.correlation_id, now, state, code, due)
-                .await?;
+        // The result is known and the message must not be sent again, so retry the save here.
+        // The row stays `sending` until it succeeds, and a replay skips that state.
+        // Stamp the row, and any block, with the request start. Explicit tests use their start
+        // time too, so an older delayed rejection cannot overwrite a newer successful test.
+        let outcome = retry_save(|| {
+            notifications::finish(
+                &self.db,
+                &job,
+                ctx.correlation_id,
+                (started, now),
+                state,
+                code,
+                due,
+            )
+        })
+        .await?;
         match outcome.as_str() {
             "sent" => &self.sent,
             "pending" => &self.retried,
@@ -216,8 +232,25 @@ impl NotificationWorker {
         .fetch_add(1, Ordering::Relaxed);
         tracing::info!(correlation_id=%ctx.correlation_id,attempt=job.attempt,%outcome,code,"market notification attempt");
         if let Some(reason) = block {
-            self.block(job.event_id, user, reason, now).await?;
+            self.block(job.event_id, user, reason, started).await?;
         }
         Ok(())
     }
+}
+
+/// Run `save` up to `SAVE_ATTEMPTS` times and return the first success or the last error.
+/// Attempts run back to back: a failed save is a database error, not a rate limit.
+pub(crate) async fn retry_save<T, F, Fut>(mut save: F) -> Result<T, AlertError>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Result<T, AlertError>>,
+{
+    let mut last = None;
+    for _ in 0..SAVE_ATTEMPTS {
+        match save().await {
+            Ok(value) => return Ok(value),
+            Err(error) => last = Some(error),
+        }
+    }
+    Err(last.unwrap_or_else(|| AlertError::Storage("no save attempt".into())))
 }
