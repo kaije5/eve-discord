@@ -1,0 +1,10 @@
+//! Discord transport: command registration helpers, private-message delivery and the gateway
+//! service. Only this crate and module `discord` adapters import `poise` and `serenity` (ADR 0018).
+
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
+
+mod contexts;
+mod delivery;
+
+pub use contexts::{apply_contexts, ephemeral_reply};
+pub use delivery::{classify_send_failure, failure_from_error, DiscordDirectSink};
