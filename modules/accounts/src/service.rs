@@ -1,0 +1,654 @@
+//! Account use cases: login, logout, profile and the delivery test. Knows no Discord, Redis, HTTP
+//! or SQLite types; everything arrives through ports.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use kernel::{
+    ActiveAlertCount, Clock, DeliveryFailure, DirectMessage, DiscordUserId, EveCharacterId,
+    NotificationSink, OneTimeStore, UnixMillis,
+};
+use secrecy::{ExposeSecret, SecretString};
+use serde::{Deserialize, Serialize};
+use url::Url;
+
+use crate::{
+    AccountStore, AccountsError, AccountsStoreError, DeliveryFailureCode, DeliveryState,
+    IdentityProvider, LinkResult, LinkedCharacter, LoginSecrets, RateLimiter,
+};
+
+/// Least time between two test messages to one user.
+pub const TEST_COOLDOWN: Duration = Duration::from_secs(60);
+
+/// Longest `state` accepted from a callback; ours are 43 characters.
+const MAX_STATE_LEN: usize = 128;
+
+#[derive(Debug, Clone, Copy)]
+pub struct AccountsConfig {
+    /// How long a login link stays valid.
+    pub state_ttl: Duration,
+    pub rate_limit_per_minute: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LinkOutcome {
+    pub user: DiscordUserId,
+    pub character_id: EveCharacterId,
+    pub name: String,
+    pub newly_linked: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Profile {
+    pub user: DiscordUserId,
+    pub character: Option<LinkedCharacter>,
+    pub delivery: DeliveryState,
+    pub consent_at: Option<UnixMillis>,
+    pub active_alerts: u32,
+    pub member_since: Option<UnixMillis>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TestOutcome {
+    Delivered,
+    /// A permanent failure: do not contact the user again until they run the test.
+    NeedsAttention(DeliveryFailureCode),
+    /// A temporary failure: nothing about the user's state was learned.
+    TransientFailure,
+}
+
+/// What `begin_login` keeps in the one-time store, bound to the Discord user.
+#[derive(Serialize, Deserialize)]
+struct PendingLogin {
+    user: u64,
+    verifier: String,
+}
+
+pub struct AccountsService {
+    store: Arc<dyn AccountStore>,
+    one_time: Arc<dyn OneTimeStore>,
+    identity: Arc<dyn IdentityProvider>,
+    secrets: Arc<dyn LoginSecrets>,
+    sink: Arc<dyn NotificationSink>,
+    alerts: Arc<dyn ActiveAlertCount>,
+    clock: Arc<dyn Clock>,
+    config: AccountsConfig,
+    limiter: RateLimiter,
+}
+
+fn login_key(state: &str) -> String {
+    format!("login:{state}")
+}
+
+fn store_err(error: AccountsStoreError) -> AccountsError {
+    match error {
+        AccountsStoreError::Conflict => AccountsError::CharacterOwnedByAnotherUser,
+        AccountsStoreError::Storage(message) => AccountsError::Store(message),
+    }
+}
+
+fn port_err(error: kernel::PortError) -> AccountsError {
+    AccountsError::Store(error.message)
+}
+
+impl AccountsService {
+    #[allow(clippy::too_many_arguments)]
+    #[must_use]
+    pub fn new(
+        store: Arc<dyn AccountStore>,
+        one_time: Arc<dyn OneTimeStore>,
+        identity: Arc<dyn IdentityProvider>,
+        secrets: Arc<dyn LoginSecrets>,
+        sink: Arc<dyn NotificationSink>,
+        alerts: Arc<dyn ActiveAlertCount>,
+        clock: Arc<dyn Clock>,
+        config: AccountsConfig,
+    ) -> Self {
+        Self {
+            limiter: RateLimiter::new(config.rate_limit_per_minute),
+            store,
+            one_time,
+            identity,
+            secrets,
+            sink,
+            alerts,
+            clock,
+            config,
+        }
+    }
+
+    fn check_rate(&self, user: DiscordUserId) -> Result<(), AccountsError> {
+        if self.limiter.allow(user, self.clock.now()) {
+            Ok(())
+        } else {
+            Err(AccountsError::RateLimited)
+        }
+    }
+
+    /// Starts a login: returns the EVE URL for this user. The state and PKCE verifier are kept
+    /// for `state_ttl`, bound to `user`, and can be read once.
+    pub async fn begin_login(&self, user: DiscordUserId) -> Result<Url, AccountsError> {
+        self.check_rate(user)?;
+        let state = self.secrets.state()?;
+        let (verifier, challenge) = self.secrets.pkce()?;
+        let url = self.identity.authorize_url(&state, &challenge).await?;
+        let pending = serde_json::to_string(&PendingLogin {
+            user: user.get(),
+            verifier: verifier.expose_secret().to_owned(),
+        })
+        .map_err(|e| AccountsError::Store(e.to_string()))?;
+        let stored = self
+            .one_time
+            .put(&login_key(&state), &pending, self.config.state_ttl)
+            .await
+            .map_err(port_err)?;
+        if !stored {
+            return Err(AccountsError::Store("login state collision".into()));
+        }
+        Ok(url)
+    }
+
+    /// Finishes a login from the OAuth callback. The state is consumed first, so a replay, an
+    /// unknown or an expired state never reaches EVE.
+    pub async fn complete_login(
+        &self,
+        state: &str,
+        code: &str,
+    ) -> Result<LinkOutcome, AccountsError> {
+        if state.is_empty() || state.len() > MAX_STATE_LEN {
+            return Err(AccountsError::InvalidOrExpiredLogin);
+        }
+        let raw = self
+            .one_time
+            .take(&login_key(state))
+            .await
+            .map_err(port_err)?
+            .ok_or(AccountsError::InvalidOrExpiredLogin)?;
+        let pending: PendingLogin = serde_json::from_str(&raw).map_err(|_| {
+            tracing::warn!("stored login state could not be read");
+            AccountsError::InvalidOrExpiredLogin
+        })?;
+        let user = DiscordUserId::new(pending.user);
+        let verifier = SecretString::from(pending.verifier);
+        let claim = self.identity.exchange(code, &verifier).await?;
+        let result = self
+            .store
+            .link_character(user, claim.character_id, &claim.name, self.clock.now())
+            .await
+            .map_err(store_err)?;
+        Ok(LinkOutcome {
+            user,
+            character_id: claim.character_id,
+            name: claim.name,
+            newly_linked: result == LinkResult::Linked,
+        })
+    }
+
+    /// Unlinks every character. Consent and delivery state stay; no credentials exist to revoke.
+    pub async fn logout(&self, user: DiscordUserId) -> Result<u32, AccountsError> {
+        self.check_rate(user)?;
+        self.store.unlink_all(user).await.map_err(store_err)
+    }
+
+    pub async fn profile(&self, user: DiscordUserId) -> Result<Profile, AccountsError> {
+        self.check_rate(user)?;
+        let characters = self.store.characters(user).await.map_err(store_err)?;
+        let record = self.store.user(user).await.map_err(store_err)?;
+        let active_alerts = match self.alerts.active_alerts(user).await {
+            Ok(count) => count,
+            Err(error) => {
+                tracing::warn!(category = ?error.category, "alert count unavailable for profile");
+                0
+            }
+        };
+        let character = characters
+            .iter()
+            .find(|c| c.is_primary)
+            .or(characters.first())
+            .cloned();
+        Ok(Profile {
+            user,
+            character,
+            delivery: record
+                .as_ref()
+                .map_or(DeliveryState::Unknown, |r| r.delivery),
+            consent_at: record.as_ref().and_then(|r| r.consent_at),
+            active_alerts,
+            member_since: record.map(|r| r.created_at),
+        })
+    }
+
+    /// Sends one test message after the user confirmed consent, and records what happened.
+    /// Permanent failures set "needs attention" and are never retried here.
+    pub async fn send_test_notification(
+        &self,
+        user: DiscordUserId,
+        consent: bool,
+    ) -> Result<TestOutcome, AccountsError> {
+        self.check_rate(user)?;
+        if !consent {
+            return Err(AccountsError::ConsentRequired);
+        }
+        let now = self.clock.now();
+        if let Some(last) = self
+            .store
+            .user(user)
+            .await
+            .map_err(store_err)?
+            .and_then(|r| r.last_test_at)
+        {
+            let elapsed = u64::try_from(now.as_i64() - last.as_i64()).unwrap_or(0);
+            let cooldown = u64::try_from(TEST_COOLDOWN.as_millis()).unwrap_or(u64::MAX);
+            if elapsed < cooldown {
+                return Err(AccountsError::TestTooSoon {
+                    retry_in: Duration::from_millis(cooldown - elapsed),
+                });
+            }
+        }
+        self.store
+            .record_consent(user, now)
+            .await
+            .map_err(store_err)?;
+        // Stamp before sending so a crash or a failure still counts toward the cooldown.
+        self.store
+            .set_last_test(user, now)
+            .await
+            .map_err(store_err)?;
+        let message = DirectMessage {
+            title: "EVE Companion test message".into(),
+            body: "Private notifications from EVE Companion are working. You will get alert messages here.".into(),
+        };
+        match self.sink.send_direct(user, &message).await {
+            Ok(()) => {
+                self.store
+                    .record_delivery(user, DeliveryState::Ok, now)
+                    .await
+                    .map_err(store_err)?;
+                Ok(TestOutcome::Delivered)
+            }
+            Err(failure) if failure.is_permanent() => {
+                let code = match failure {
+                    DeliveryFailure::AppUninstalled => DeliveryFailureCode::AppUninstalled,
+                    DeliveryFailure::Blocked => DeliveryFailureCode::Blocked,
+                    _ => DeliveryFailureCode::Other,
+                };
+                self.store
+                    .record_delivery(user, DeliveryState::NeedsAttention(code), now)
+                    .await
+                    .map_err(store_err)?;
+                Ok(TestOutcome::NeedsAttention(code))
+            }
+            Err(_) => Ok(TestOutcome::TransientFailure),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testkit::*;
+    use crate::{AccountStore, DeliveryFailureCode, DeliveryState};
+    use kernel::{DeliveryFailure, DiscordUserId, ErrorCategory, EveCharacterId, UnixMillis};
+    use std::time::Duration;
+
+    fn u(n: u64) -> DiscordUserId {
+        DiscordUserId::new(n)
+    }
+
+    fn state_of(url: &url::Url) -> String {
+        url.query_pairs()
+            .find(|(k, _)| k == "state")
+            .unwrap()
+            .1
+            .into_owned()
+    }
+
+    #[tokio::test]
+    async fn begin_login_stores_bound_state_with_ttl_and_returns_url() {
+        let h = harness().await;
+        let url = h.svc.begin_login(u(42)).await.unwrap();
+        let state = state_of(&url);
+        let entries = h.one_time.entries.lock().unwrap();
+        let (value, ttl) = entries.get(&format!("login:{state}")).unwrap();
+        assert_eq!(*ttl, Duration::from_secs(600));
+        let v: serde_json::Value = serde_json::from_str(value).unwrap();
+        assert_eq!(v["user"], 42);
+        assert!(v["verifier"].as_str().unwrap().starts_with("verifier-"));
+        assert!(url.as_str().contains("code_challenge=challenge-"));
+    }
+
+    #[tokio::test]
+    async fn complete_login_links_character_for_the_state_user() {
+        let h = harness().await;
+        let state = state_of(&h.svc.begin_login(u(42)).await.unwrap());
+        let out = h.svc.complete_login(&state, "code").await.unwrap();
+        assert_eq!(out.user, u(42));
+        assert_eq!(out.character_id, EveCharacterId::new(2_112_625_428));
+        assert_eq!(out.name, "Test Pilot");
+        assert!(out.newly_linked);
+        assert_eq!(h.store.characters(u(42)).await.unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn state_is_single_use() {
+        let h = harness().await;
+        let state = state_of(&h.svc.begin_login(u(1)).await.unwrap());
+        h.svc.complete_login(&state, "code").await.unwrap();
+        assert_eq!(
+            h.svc.complete_login(&state, "code").await.unwrap_err(),
+            AccountsError::InvalidOrExpiredLogin
+        );
+        assert_eq!(h.identity.calls(), 1);
+    }
+
+    #[tokio::test]
+    async fn unknown_state_never_calls_identity() {
+        let h = harness().await;
+        assert_eq!(
+            h.svc.complete_login("nope", "code").await.unwrap_err(),
+            AccountsError::InvalidOrExpiredLogin
+        );
+        assert_eq!(h.identity.calls(), 0);
+    }
+
+    #[tokio::test]
+    async fn corrupt_stored_state_is_refused_without_calling_identity() {
+        let h = harness().await;
+        h.one_time
+            .put("login:bad", "{not json", Duration::from_secs(5))
+            .await
+            .unwrap();
+        assert_eq!(
+            h.svc.complete_login("bad", "code").await.unwrap_err(),
+            AccountsError::InvalidOrExpiredLogin
+        );
+        assert_eq!(h.identity.calls(), 0);
+    }
+
+    #[tokio::test]
+    async fn state_for_user_a_never_links_to_user_b() {
+        let h = harness().await;
+        let state_a = state_of(&h.svc.begin_login(u(1)).await.unwrap());
+        let _state_b = state_of(&h.svc.begin_login(u(2)).await.unwrap());
+        h.svc.complete_login(&state_a, "code").await.unwrap();
+        assert_eq!(h.store.characters(u(1)).await.unwrap().len(), 1);
+        assert!(h.store.characters(u(2)).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn character_owned_by_another_user_is_refused_and_not_overwritten() {
+        let h = harness().await;
+        let a = state_of(&h.svc.begin_login(u(1)).await.unwrap());
+        h.svc.complete_login(&a, "c").await.unwrap();
+        let b = state_of(&h.svc.begin_login(u(2)).await.unwrap());
+        assert_eq!(
+            h.svc.complete_login(&b, "c").await.unwrap_err(),
+            AccountsError::CharacterOwnedByAnotherUser
+        );
+        assert_eq!(h.store.characters(u(1)).await.unwrap().len(), 1);
+        assert!(h.store.characters(u(2)).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn relink_same_character_reports_not_new() {
+        let h = harness().await;
+        for expect_new in [true, false] {
+            let s = state_of(&h.svc.begin_login(u(1)).await.unwrap());
+            assert_eq!(
+                h.svc.complete_login(&s, "c").await.unwrap().newly_linked,
+                expect_new
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn identity_failure_after_state_consumed_requires_new_login() {
+        let h = harness().await;
+        let s = state_of(&h.svc.begin_login(u(1)).await.unwrap());
+        h.identity
+            .set(Err(AccountsError::Identity(ErrorCategory::TransientInfra)));
+        assert_eq!(
+            h.svc.complete_login(&s, "c").await.unwrap_err(),
+            AccountsError::Identity(ErrorCategory::TransientInfra)
+        );
+        h.identity.set(Ok(crate::IdentityClaim {
+            character_id: EveCharacterId::new(5),
+            name: "X".into(),
+        }));
+        assert_eq!(
+            h.svc.complete_login(&s, "c").await.unwrap_err(),
+            AccountsError::InvalidOrExpiredLogin
+        );
+    }
+
+    #[tokio::test]
+    async fn logout_unlinks_reports_count_and_is_idempotent() {
+        let h = harness().await;
+        let s = state_of(&h.svc.begin_login(u(1)).await.unwrap());
+        h.svc.complete_login(&s, "c").await.unwrap();
+        assert_eq!(h.svc.logout(u(1)).await.unwrap(), 1);
+        assert_eq!(h.svc.logout(u(1)).await.unwrap(), 0);
+        assert!(h.store.characters(u(1)).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn profile_for_unknown_user_is_empty_not_error() {
+        let h = harness().await;
+        let p = h.svc.profile(u(9)).await.unwrap();
+        assert_eq!(p.character, None);
+        assert_eq!(p.delivery, DeliveryState::Unknown);
+        assert_eq!(
+            (p.consent_at, p.member_since, p.active_alerts),
+            (None, None, 0)
+        );
+    }
+
+    #[tokio::test]
+    async fn profile_shows_character_and_alert_count() {
+        let h = harness().await;
+        let s = state_of(&h.svc.begin_login(u(1)).await.unwrap());
+        h.svc.complete_login(&s, "c").await.unwrap();
+        *h.alerts.0.lock().unwrap() = Ok(3);
+        let p = h.svc.profile(u(1)).await.unwrap();
+        assert_eq!(p.character.unwrap().name, "Test Pilot");
+        assert_eq!(p.active_alerts, 3);
+        assert_eq!(p.member_since, Some(UnixMillis(START_MS)));
+    }
+
+    #[tokio::test]
+    async fn profile_survives_alert_count_failure() {
+        let h = harness().await;
+        *h.alerts.0.lock().unwrap() = Err(());
+        assert_eq!(h.svc.profile(u(1)).await.unwrap().active_alerts, 0);
+    }
+
+    #[tokio::test]
+    async fn test_notification_requires_consent_flag() {
+        let h = harness().await;
+        assert_eq!(
+            h.svc.send_test_notification(u(1), false).await.unwrap_err(),
+            AccountsError::ConsentRequired
+        );
+        assert_eq!(h.sink.calls(), 0);
+        assert!(
+            h.store.user(u(1)).await.unwrap().is_none()
+                || h.store
+                    .user(u(1))
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .consent_at
+                    .is_none()
+        );
+    }
+
+    #[tokio::test]
+    async fn delivered_sets_ok_and_records_consent() {
+        let h = harness().await;
+        assert_eq!(
+            h.svc.send_test_notification(u(1), true).await.unwrap(),
+            TestOutcome::Delivered
+        );
+        let user = h.store.user(u(1)).await.unwrap().unwrap();
+        assert_eq!(user.delivery, DeliveryState::Ok);
+        assert_eq!(user.consent_at, Some(UnixMillis(START_MS)));
+        assert_eq!(user.last_test_at, Some(UnixMillis(START_MS)));
+    }
+
+    #[tokio::test]
+    async fn app_uninstalled_sets_needs_attention_and_is_not_retried() {
+        let h = harness().await;
+        h.sink.set(Err(DeliveryFailure::AppUninstalled));
+        assert_eq!(
+            h.svc.send_test_notification(u(1), true).await.unwrap(),
+            TestOutcome::NeedsAttention(DeliveryFailureCode::AppUninstalled)
+        );
+        assert_eq!(h.sink.calls(), 1);
+        assert_eq!(
+            h.store.user(u(1)).await.unwrap().unwrap().delivery,
+            DeliveryState::NeedsAttention(DeliveryFailureCode::AppUninstalled)
+        );
+    }
+
+    #[tokio::test]
+    async fn blocked_sets_needs_attention() {
+        let h = harness().await;
+        h.sink.set(Err(DeliveryFailure::Blocked));
+        assert_eq!(
+            h.svc.send_test_notification(u(1), true).await.unwrap(),
+            TestOutcome::NeedsAttention(DeliveryFailureCode::Blocked)
+        );
+    }
+
+    #[tokio::test]
+    async fn other_permanent_failure_sets_needs_attention_other() {
+        let h = harness().await;
+        h.sink.set(Err(DeliveryFailure::Permanent("x".into())));
+        assert_eq!(
+            h.svc.send_test_notification(u(1), true).await.unwrap(),
+            TestOutcome::NeedsAttention(DeliveryFailureCode::Other)
+        );
+    }
+
+    #[tokio::test]
+    async fn transient_failure_changes_no_state() {
+        let h = harness().await;
+        h.svc.send_test_notification(u(1), true).await.unwrap();
+        h.clock.advance(TEST_COOLDOWN + Duration::from_secs(1));
+        h.sink.set(Err(DeliveryFailure::Transient("net".into())));
+        assert_eq!(
+            h.svc.send_test_notification(u(1), true).await.unwrap(),
+            TestOutcome::TransientFailure
+        );
+        assert_eq!(
+            h.store.user(u(1)).await.unwrap().unwrap().delivery,
+            DeliveryState::Ok
+        );
+        h.sink
+            .set(Err(DeliveryFailure::RateLimited { retry_after: None }));
+        h.clock.advance(TEST_COOLDOWN + Duration::from_secs(1));
+        assert_eq!(
+            h.svc.send_test_notification(u(1), true).await.unwrap(),
+            TestOutcome::TransientFailure
+        );
+        assert_eq!(
+            h.store.user(u(1)).await.unwrap().unwrap().delivery,
+            DeliveryState::Ok
+        );
+    }
+
+    #[tokio::test]
+    async fn second_test_within_60s_is_refused_without_calling_sink() {
+        let h = harness().await;
+        h.svc.send_test_notification(u(1), true).await.unwrap();
+        h.clock.advance(Duration::from_secs(20));
+        let err = h.svc.send_test_notification(u(1), true).await.unwrap_err();
+        assert_eq!(
+            err,
+            AccountsError::TestTooSoon {
+                retry_in: Duration::from_secs(40)
+            }
+        );
+        assert_eq!(h.sink.calls(), 1);
+        h.clock.advance(Duration::from_secs(40));
+        h.svc.send_test_notification(u(1), true).await.unwrap();
+        assert_eq!(h.sink.calls(), 2);
+    }
+
+    #[tokio::test]
+    async fn failed_test_still_counts_toward_the_cooldown() {
+        let h = harness().await;
+        h.sink.set(Err(DeliveryFailure::Blocked));
+        h.svc.send_test_notification(u(1), true).await.unwrap();
+        assert!(matches!(
+            h.svc.send_test_notification(u(1), true).await.unwrap_err(),
+            AccountsError::TestTooSoon { .. }
+        ));
+        assert_eq!(h.sink.calls(), 1);
+    }
+
+    #[tokio::test]
+    async fn successful_test_after_needs_attention_clears_it() {
+        let h = harness().await;
+        h.sink.set(Err(DeliveryFailure::Blocked));
+        h.svc.send_test_notification(u(1), true).await.unwrap();
+        h.clock.advance(TEST_COOLDOWN);
+        h.sink.set(Ok(()));
+        h.svc.send_test_notification(u(1), true).await.unwrap();
+        assert_eq!(
+            h.store.user(u(1)).await.unwrap().unwrap().delivery,
+            DeliveryState::Ok
+        );
+    }
+
+    #[tokio::test]
+    async fn commands_are_rate_limited_per_user() {
+        let h = harness_with_limit(2).await;
+        h.svc.profile(u(1)).await.unwrap();
+        h.svc.logout(u(1)).await.unwrap();
+        assert_eq!(
+            h.svc.profile(u(1)).await.unwrap_err(),
+            AccountsError::RateLimited
+        );
+        assert_eq!(
+            h.svc.begin_login(u(1)).await.unwrap_err(),
+            AccountsError::RateLimited
+        );
+        assert_eq!(
+            h.svc.send_test_notification(u(1), true).await.unwrap_err(),
+            AccountsError::RateLimited
+        );
+        h.svc.profile(u(2)).await.unwrap();
+        h.clock.advance(Duration::from_secs(60));
+        h.svc.profile(u(1)).await.unwrap();
+    }
+
+    #[test]
+    fn user_messages_contain_no_long_digit_runs_and_no_internal_text() {
+        let all = [
+            AccountsError::RateLimited,
+            AccountsError::InvalidOrExpiredLogin,
+            AccountsError::CharacterOwnedByAnotherUser,
+            AccountsError::ConsentRequired,
+            AccountsError::TestTooSoon {
+                retry_in: Duration::from_secs(40),
+            },
+            AccountsError::Identity(ErrorCategory::Authentication),
+            AccountsError::Identity(ErrorCategory::TransientInfra),
+            AccountsError::Store("SQLITE_BUSY at 1234567".into()),
+        ];
+        for e in all {
+            let m = e.user_message();
+            assert!(
+                !m.contains("Store") && !m.contains("SQLITE") && !m.contains("Identity("),
+                "{m}"
+            );
+            let mut run = 0;
+            for ch in m.chars() {
+                run = if ch.is_ascii_digit() { run + 1 } else { 0 };
+                assert!(run < 6, "long digit run in {m}");
+            }
+            assert!(!m.is_empty());
+        }
+    }
+}

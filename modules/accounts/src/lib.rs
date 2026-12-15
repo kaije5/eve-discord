@@ -5,9 +5,21 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
 mod domain;
+mod error;
 mod ports;
+mod rate_limit;
+mod service;
 mod sqlite;
+#[cfg(test)]
+mod testkit;
 
 pub use domain::{DeliveryFailureCode, DeliveryState, LinkedCharacter, UserRecord};
-pub use ports::{AccountStore, AccountsStoreError, LinkResult};
+pub use error::AccountsError;
+pub use ports::{
+    AccountStore, AccountsStoreError, IdentityClaim, IdentityProvider, LinkResult, LoginSecrets,
+};
+pub use rate_limit::RateLimiter;
+pub use service::{
+    AccountsConfig, AccountsService, LinkOutcome, Profile, TestOutcome, TEST_COOLDOWN,
+};
 pub use sqlite::SqliteAccountStore;
