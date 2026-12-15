@@ -6,9 +6,9 @@ use secrecy::{ExposeSecret, SecretString};
 use serde::Deserialize;
 use serde_json::Value;
 
+use crate::body::{read_limited, BodyError, MAX_BODY};
 use crate::{SsoClient, SsoError};
 
-const MAX_BODY: usize = 256 * 1024;
 const EVE_AUDIENCE: &str = "EVE Online";
 const SUB_PREFIX: &str = "CHARACTER:EVE:";
 const MAX_NAME_CHARS: usize = 100;
@@ -116,13 +116,12 @@ impl SsoClient {
                 status: status.as_u16(),
             });
         }
-        let bytes = response
-            .bytes()
+        let bytes = read_limited(response, MAX_BODY)
             .await
-            .map_err(|_| SsoError::Transport("token response was cut off"))?;
-        if bytes.len() > MAX_BODY {
-            return Err(SsoError::UpstreamProtocol("token response is too large"));
-        }
+            .map_err(|e| match e {
+                BodyError::TooLarge => SsoError::UpstreamProtocol("token response is too large"),
+                BodyError::CutOff => SsoError::Transport("token response was cut off"),
+            })?;
         let token: TokenResponse = serde_json::from_slice(&bytes)
             .map_err(|_| SsoError::UpstreamProtocol("token response is not valid"))?;
         self.validate(&token.access_token, &metadata.jwks_uri).await

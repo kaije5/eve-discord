@@ -35,14 +35,22 @@ fn discord_date(at: kernel::UnixMillis) -> String {
     format!("<t:{}:D>", at.as_i64().div_euclid(1000))
 }
 
-pub fn login_reply(url: &Url, ttl: Duration) -> ReplyText {
+pub fn login_reply(url: &Url, ttl: Duration, scopes: &[String]) -> ReplyText {
     let minutes = (ttl.as_secs() / 60).max(1);
+    let access = if scopes.is_empty() {
+        "You only share your character name and ID. No other access is requested.".to_owned()
+    } else {
+        format!(
+            "Besides your character name and ID, this login asks EVE for: {}. The app discards the access it receives and does not store it.",
+            scopes.join(", ")
+        )
+    };
     reply(
         "Link your EVE character",
         vec![
             format!("Open this link and log in with the character you want to link:\n{url}"),
             format!("Only you can see this link, and it works for {minutes} minutes. If it expires, run /eve-login again."),
-            "You only share your character name and ID. No other access is requested.".into(),
+            access,
         ],
     )
 }
@@ -259,12 +267,29 @@ mod tests {
     #[test]
     fn login_render_says_link_is_private_and_expires_in_minutes() {
         let url = url::Url::parse("https://login.example.test/authorize?x=1").unwrap();
-        let r = login_reply(&url, Duration::from_secs(600));
+        let r = login_reply(&url, Duration::from_secs(600), &[]);
         let shown = text(&r);
         assert!(shown.contains("https://login.example.test/authorize?x=1"));
         assert!(shown.contains("10 minutes"));
         assert!(shown.to_lowercase().contains("only you"));
         assert!(r.buttons.is_empty());
+        assert!(shown.contains("No other access is requested"), "{shown}");
+    }
+
+    #[test]
+    fn login_render_names_every_requested_scope_and_makes_no_blanket_claim() {
+        let url = url::Url::parse("https://login.example.test/authorize?x=1").unwrap();
+        let scopes = vec![
+            "esi-wallet.read_character_wallet.v1".to_owned(),
+            "publicData".to_owned(),
+        ];
+        let shown = text(&login_reply(&url, Duration::from_secs(600), &scopes));
+        assert!(
+            shown.contains("esi-wallet.read_character_wallet.v1"),
+            "{shown}"
+        );
+        assert!(shown.contains("publicData"), "{shown}");
+        assert!(!shown.contains("No other access"), "{shown}");
     }
 
     #[test]

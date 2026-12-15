@@ -197,6 +197,7 @@ pub async fn harness_with_limit(limit: u32) -> Harness {
         AccountsConfig {
             state_ttl: Duration::from_secs(600),
             rate_limit_per_minute: limit,
+            scopes: Vec::new(),
         },
     ));
     Harness {

@@ -65,6 +65,19 @@ async fn report(ctx: Context<'_>, error: &AccountsError) -> Result<(), Error> {
     Ok(())
 }
 
+/// The shared command limit. Every command runs it first (`check = "admit"`), before it defers,
+/// creates a prompt or starts a button listener, and counts exactly once per invocation.
+async fn admit(ctx: Context<'_>) -> Result<bool, Error> {
+    match ctx.data().accounts.admit_command(caller(ctx)) {
+        Ok(()) => Ok(true),
+        Err(error) => {
+            tracing::warn!(command = %ctx.command().name, "command refused by the rate limit");
+            ctx.send(ephemeral_reply(&error.user_message())).await?;
+            Ok(false)
+        }
+    }
+}
+
 enum Choice {
     Confirmed(serenity::ComponentInteraction),
     Cancelled(serenity::ComponentInteraction),
@@ -149,14 +162,14 @@ async fn acknowledge(
 }
 
 /// Link your EVE character to your Discord account
-#[poise::command(slash_command, rename = "eve-login")]
+#[poise::command(slash_command, rename = "eve-login", check = "admit")]
 async fn eve_login(ctx: Context<'_>) -> Result<(), Error> {
     ctx.defer_ephemeral().await?;
     let accounts = &ctx.data().accounts;
     let owner = caller(ctx);
     match accounts.begin_login(owner).await {
         Ok(url) => {
-            let text = render::login_reply(&url, accounts.login_ttl());
+            let text = render::login_reply(&url, accounts.login_ttl(), accounts.requested_scopes());
             ctx.send(to_reply(&text, owner, "login")).await?;
             Ok(())
         }
@@ -165,7 +178,7 @@ async fn eve_login(ctx: Context<'_>) -> Result<(), Error> {
 }
 
 /// Unlink your EVE character
-#[poise::command(slash_command, rename = "eve-logout")]
+#[poise::command(slash_command, rename = "eve-logout", check = "admit")]
 async fn eve_logout(ctx: Context<'_>) -> Result<(), Error> {
     ctx.defer_ephemeral().await?;
     let (handle, choice) = ask(
@@ -210,7 +223,7 @@ async fn eve_logout(ctx: Context<'_>) -> Result<(), Error> {
 }
 
 /// Show your linked EVE character and notification status
-#[poise::command(slash_command, rename = "eve-profile")]
+#[poise::command(slash_command, rename = "eve-profile", check = "admit")]
 async fn eve_profile(ctx: Context<'_>) -> Result<(), Error> {
     ctx.defer_ephemeral().await?;
     match ctx.data().accounts.profile(caller(ctx)).await {
@@ -228,7 +241,7 @@ async fn eve_profile(ctx: Context<'_>) -> Result<(), Error> {
 }
 
 /// Turn on private notifications and send yourself a test message
-#[poise::command(slash_command, rename = "eve-test-notification")]
+#[poise::command(slash_command, rename = "eve-test-notification", check = "admit")]
 async fn eve_test_notification(ctx: Context<'_>) -> Result<(), Error> {
     ctx.defer_ephemeral().await?;
     let (handle, choice) = ask(
@@ -286,7 +299,7 @@ async fn eve_test_notification(ctx: Context<'_>) -> Result<(), Error> {
 }
 
 /// Show the commands and how to get started
-#[poise::command(slash_command, rename = "eve-help")]
+#[poise::command(slash_command, rename = "eve-help", check = "admit")]
 async fn eve_help(ctx: Context<'_>) -> Result<(), Error> {
     ctx.defer_ephemeral().await?;
     let entries: Vec<(String, String)> = commands()
@@ -322,6 +335,18 @@ pub fn commands() -> Vec<poise::Command<BotData, Error>> {
 mod tests {
     use super::*;
     use poise::serenity_prelude::{InstallationContext, InteractionContext};
+
+    #[test]
+    fn every_command_runs_the_shared_rate_check_before_its_body() {
+        for command in commands() {
+            assert_eq!(
+                command.checks.len(),
+                1,
+                "{} must run the shared command limit",
+                command.name
+            );
+        }
+    }
 
     #[test]
     fn commands_have_the_five_names_and_descriptions_within_discord_limits() {

@@ -69,6 +69,7 @@ pub fn accounts_service(
         AccountsConfig {
             state_ttl: config.security.oauth_state_ttl,
             rate_limit_per_minute: config.security.command_rate_limit_per_minute,
+            scopes: config.eve.scopes.clone(),
         },
     )))
 }

@@ -91,6 +91,7 @@ async fn login_end_to_end_with_mock_eve_and_real_sqlite() {
         AccountsConfig {
             state_ttl: Duration::from_secs(600),
             rate_limit_per_minute: 30,
+            scopes: Vec::new(),
         },
     ));
     let app = callback_router(service.clone(), "/auth/callback");

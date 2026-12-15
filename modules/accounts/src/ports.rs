@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use futures_util::future::BoxFuture;
 use kernel::{DiscordUserId, EveCharacterId, UnixMillis};
 use secrecy::SecretString;
@@ -18,6 +20,16 @@ pub enum AccountsStoreError {
 pub enum LinkResult {
     Linked,
     AlreadyLinked,
+}
+
+/// The result of [`AccountStore::claim_test_slot`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TestClaim {
+    Claimed,
+    /// The last test was too recent; try again after `retry_in`.
+    TooSoon {
+        retry_in: Duration,
+    },
 }
 
 type Reply<'a, T> = BoxFuture<'a, Result<T, AccountsStoreError>>;
@@ -43,7 +55,14 @@ pub trait AccountStore: Send + Sync {
         state: DeliveryState,
         now: UnixMillis,
     ) -> Reply<'_, ()>;
-    fn set_last_test(&self, user: DiscordUserId, now: UnixMillis) -> Reply<'_, ()>;
+    /// Checks the cooldown and stamps `last_test_at` in one transaction, so two concurrent
+    /// callers cannot both pass. A refused claim changes nothing.
+    fn claim_test_slot(
+        &self,
+        user: DiscordUserId,
+        now: UnixMillis,
+        cooldown: Duration,
+    ) -> Reply<'_, TestClaim>;
 }
 
 /// An identity proven by EVE SSO.

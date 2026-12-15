@@ -7,13 +7,13 @@ use serde::Deserialize;
 use tokio::sync::Mutex;
 use url::Url;
 
+use crate::body::{read_limited, BodyError, MAX_BODY};
 use crate::SsoError;
 
 /// How long a fetched key set is trusted.
 const JWKS_TTL: Duration = Duration::from_secs(5 * 60);
 /// An unknown `kid` triggers a refetch at most this often, so forged tokens cannot make us hammer EVE.
 const MIN_REFETCH: Duration = Duration::from_secs(30);
-const MAX_BODY: usize = 256 * 1024;
 
 #[derive(Debug, Deserialize)]
 struct JwkSet {
@@ -91,13 +91,12 @@ impl JwksCache {
         if !status.is_success() {
             return Err(SsoError::Jwks("key set endpoint refused the request"));
         }
-        let bytes = response
-            .bytes()
+        let bytes = read_limited(response, MAX_BODY)
             .await
-            .map_err(|_| SsoError::Transport("key set response was cut off"))?;
-        if bytes.len() > MAX_BODY {
-            return Err(SsoError::Jwks("key set is too large"));
-        }
+            .map_err(|e| match e {
+                BodyError::TooLarge => SsoError::Jwks("key set is too large"),
+                BodyError::CutOff => SsoError::Transport("key set response was cut off"),
+            })?;
         let set: JwkSet = serde_json::from_slice(&bytes)
             .map_err(|_| SsoError::Jwks("key set is not valid JSON"))?;
         Ok(set

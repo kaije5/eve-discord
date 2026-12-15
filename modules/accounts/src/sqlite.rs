@@ -6,9 +6,11 @@ use kernel::{DiscordUserId, EveCharacterId, IdError, UnixMillis};
 use platform_storage::{Connection, Database, StorageError};
 use sqlx::Row;
 
+use std::time::Duration;
+
 use crate::{
     AccountStore, AccountsStoreError, DeliveryFailureCode, DeliveryState, LinkResult,
-    LinkedCharacter, UserRecord,
+    LinkedCharacter, TestClaim, UserRecord,
 };
 
 pub struct SqliteAccountStore {
@@ -264,22 +266,44 @@ impl AccountStore for SqliteAccountStore {
         })
     }
 
-    fn set_last_test(
+    fn claim_test_slot(
         &self,
         user: DiscordUserId,
         now: UnixMillis,
-    ) -> BoxFuture<'_, Result<(), AccountsStoreError>> {
+        cooldown: Duration,
+    ) -> BoxFuture<'_, Result<TestClaim, AccountsStoreError>> {
         Box::pin(async move {
             let user = user.to_db().map_err(id_err)?;
+            let cooldown_ms = i64::try_from(cooldown.as_millis()).unwrap_or(i64::MAX);
+            // `begin` takes the write lock (BEGIN IMMEDIATE), so the read and the write below
+            // cannot interleave with another claim.
             let mut tx = self.db.begin().await.map_err(store_err)?;
             ensure_user(&mut tx, user, now).await?;
+            let last: Option<i64> = sqlx::query_scalar(
+                "SELECT last_test_at FROM accounts_users WHERE discord_user_id = ?",
+            )
+            .bind(user)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(sql_err)?;
+            if let Some(last) = last {
+                let elapsed = now.as_i64().saturating_sub(last).max(0);
+                if elapsed < cooldown_ms {
+                    let remaining = u64::try_from(cooldown_ms - elapsed).unwrap_or(0);
+                    // Dropping the transaction rolls it back; nothing was written.
+                    return Ok(TestClaim::TooSoon {
+                        retry_in: Duration::from_millis(remaining),
+                    });
+                }
+            }
             sqlx::query("UPDATE accounts_users SET last_test_at = ? WHERE discord_user_id = ?")
                 .bind(now.as_i64())
                 .bind(user)
                 .execute(&mut *tx)
                 .await
                 .map_err(sql_err)?;
-            tx.commit().await.map_err(sql_err)
+            tx.commit().await.map_err(sql_err)?;
+            Ok(TestClaim::Claimed)
         })
     }
 }
@@ -287,7 +311,9 @@ impl AccountStore for SqliteAccountStore {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{AccountStore, AccountsStoreError, DeliveryFailureCode, DeliveryState, LinkResult};
+    use crate::{
+        AccountStore, AccountsStoreError, DeliveryFailureCode, DeliveryState, LinkResult, TestClaim,
+    };
     use kernel::{DiscordUserId, EveCharacterId, UnixMillis};
     use platform_storage::{Database, StorageConfig};
     use std::time::Duration;
@@ -445,11 +471,57 @@ mod tests {
             s.record_delivery(u(7), state, t(10)).await.unwrap();
             assert_eq!(s.user(u(7)).await.unwrap().unwrap().delivery, state);
         }
-        s.set_last_test(u(7), t(99)).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn claim_test_slot_stamps_then_refuses_inside_the_cooldown() {
+        let (s, _db, _d) = store().await;
+        let cd = Duration::from_secs(60);
+        assert_eq!(
+            s.claim_test_slot(u(7), t(1_000), cd).await.unwrap(),
+            TestClaim::Claimed
+        );
         assert_eq!(
             s.user(u(7)).await.unwrap().unwrap().last_test_at,
-            Some(t(99))
+            Some(t(1_000))
         );
+        assert_eq!(
+            s.claim_test_slot(u(7), t(21_000), cd).await.unwrap(),
+            TestClaim::TooSoon {
+                retry_in: Duration::from_secs(40)
+            }
+        );
+        // A refusal does not move the stamp.
+        assert_eq!(
+            s.user(u(7)).await.unwrap().unwrap().last_test_at,
+            Some(t(1_000))
+        );
+        assert_eq!(
+            s.claim_test_slot(u(7), t(61_000), cd).await.unwrap(),
+            TestClaim::Claimed
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn concurrent_claims_admit_exactly_one() {
+        let (s, _db, _d) = store().await;
+        let s = std::sync::Arc::new(s);
+        let mut tasks = Vec::new();
+        for _ in 0..8 {
+            let s = s.clone();
+            tasks.push(tokio::spawn(async move {
+                s.claim_test_slot(u(7), t(1_000), Duration::from_secs(60))
+                    .await
+                    .unwrap()
+            }));
+        }
+        let mut claimed = 0;
+        for task in tasks {
+            if task.await.unwrap() == TestClaim::Claimed {
+                claimed += 1;
+            }
+        }
+        assert_eq!(claimed, 1);
     }
 
     #[tokio::test]

@@ -27,7 +27,7 @@ The permanent codes decide before the status, because a repeated send would coun
 | `/eve-test-notification` | Explains what will happen and asks for confirmation (this is the opt-in), then sends one private message and records the result. At most one send per user per 60 s; a refused send does not contact Discord. |
 | `/eve-help` | Lists the commands (derived from the command list) and how to start. |
 
-Buttons are checked against the user who pressed them. A press by someone else is refused privately. Every command is limited to `SECURITY__COMMAND_RATE_LIMIT_PER_MINUTE` calls per user per minute.
+Buttons are checked against the user who pressed them. A press by someone else is refused privately. Every command runs one shared check first (`check = "admit"`), before it defers, shows a prompt or starts a button listener, and counts once per invocation against `SECURITY__COMMAND_RATE_LIMIT_PER_MINUTE` calls per user per minute. The login reply lists the ESI scopes it requests (it says "No other access is requested" only when `EVE__SCOPES` is empty).
 
 ## Gateway and registration
 At start-up `DiscordService` registers the commands over REST first (globally, or in `DISCORD__DEV_GUILD_ID` when set; guild registration appears at once, global registration can take up to an hour), then connects the gateway. A refused token stops the app. Shutdown closes the shards. Command errors reach the user as an ephemeral, actionable message that exposes no internals.

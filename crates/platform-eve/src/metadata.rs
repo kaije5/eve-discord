@@ -7,6 +7,7 @@ use serde::Deserialize;
 use tokio::sync::Mutex;
 use url::Url;
 
+use crate::body::{read_limited, BodyError, MAX_BODY};
 use crate::{SsoConfig, SsoError};
 
 const METADATA_TTL: Duration = Duration::from_secs(60 * 60);
@@ -123,9 +124,13 @@ impl MetadataCache {
         if !status.is_success() {
             return Err(SsoError::Metadata("metadata endpoint refused the request"));
         }
-        let raw: Raw = response
-            .json()
+        let bytes = read_limited(response, MAX_BODY)
             .await
+            .map_err(|e| match e {
+                BodyError::TooLarge => SsoError::Metadata("metadata is too large"),
+                BodyError::CutOff => SsoError::Transport("metadata response was cut off"),
+            })?;
+        let raw: Raw = serde_json::from_slice(&bytes)
             .map_err(|_| SsoError::Metadata("metadata is not valid JSON"))?;
         let metadata = raw.validate(&self.base)?;
         *cached = Some((metadata.clone(), now));

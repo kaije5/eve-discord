@@ -23,6 +23,7 @@ pub use eve_adapter::{EveIdentityProvider, OsLoginSecrets};
 pub use http::callback_router;
 pub use ports::{
     AccountStore, AccountsStoreError, IdentityClaim, IdentityProvider, LinkResult, LoginSecrets,
+    TestClaim,
 };
 pub use rate_limit::RateLimiter;
 pub use service::{

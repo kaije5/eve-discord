@@ -14,7 +14,7 @@ use url::Url;
 
 use crate::{
     AccountStore, AccountsError, AccountsStoreError, DeliveryFailureCode, DeliveryState,
-    IdentityProvider, LinkResult, LinkedCharacter, LoginSecrets, RateLimiter,
+    IdentityProvider, LinkResult, LinkedCharacter, LoginSecrets, RateLimiter, TestClaim,
 };
 
 /// Least time between two test messages to one user.
@@ -23,11 +23,13 @@ pub const TEST_COOLDOWN: Duration = Duration::from_secs(60);
 /// Longest `state` accepted from a callback; ours are 43 characters.
 const MAX_STATE_LEN: usize = 128;
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct AccountsConfig {
     /// How long a login link stays valid.
     pub state_ttl: Duration,
     pub rate_limit_per_minute: u32,
+    /// The ESI scopes the login asks for (empty means identity only); shown to the user.
+    pub scopes: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -117,13 +119,22 @@ impl AccountsService {
         }
     }
 
+    /// The scopes the login link requests, for the message shown to the user.
+    #[must_use]
+    pub fn requested_scopes(&self) -> &[String] {
+        &self.config.scopes
+    }
+
     /// How long a login link stays valid.
     #[must_use]
     pub fn login_ttl(&self) -> Duration {
         self.config.state_ttl
     }
 
-    fn check_rate(&self, user: DiscordUserId) -> Result<(), AccountsError> {
+    /// Counts one command invocation against the per-user limit. The Discord commands call this
+    /// once, first, so prompts and button listeners are covered; the use-case methods below do
+    /// not count again.
+    pub fn admit_command(&self, user: DiscordUserId) -> Result<(), AccountsError> {
         if self.limiter.allow(user, self.clock.now()) {
             Ok(())
         } else {
@@ -134,7 +145,6 @@ impl AccountsService {
     /// Starts a login: returns the EVE URL for this user. The state and PKCE verifier are kept
     /// for `state_ttl`, bound to `user`, and can be read once.
     pub async fn begin_login(&self, user: DiscordUserId) -> Result<Url, AccountsError> {
-        self.check_rate(user)?;
         let state = self.secrets.state()?;
         let (verifier, challenge) = self.secrets.pkce()?;
         let url = self.identity.authorize_url(&state, &challenge).await?;
@@ -202,12 +212,10 @@ impl AccountsService {
 
     /// Unlinks every character. Consent and delivery state stay; no credentials exist to revoke.
     pub async fn logout(&self, user: DiscordUserId) -> Result<u32, AccountsError> {
-        self.check_rate(user)?;
         self.store.unlink_all(user).await.map_err(store_err)
     }
 
     pub async fn profile(&self, user: DiscordUserId) -> Result<Profile, AccountsError> {
-        self.check_rate(user)?;
         let characters = self.store.characters(user).await.map_err(store_err)?;
         let record = self.store.user(user).await.map_err(store_err)?;
         let active_alerts = match self.alerts.active_alerts(user).await {
@@ -241,33 +249,23 @@ impl AccountsService {
         user: DiscordUserId,
         consent: bool,
     ) -> Result<TestOutcome, AccountsError> {
-        self.check_rate(user)?;
         if !consent {
             return Err(AccountsError::ConsentRequired);
         }
         let now = self.clock.now();
-        if let Some(last) = self
+        // Check and stamp the cooldown in one transaction before sending, so concurrent
+        // confirmations cannot both pass, and a crash or a failure still counts.
+        match self
             .store
-            .user(user)
+            .claim_test_slot(user, now, TEST_COOLDOWN)
             .await
             .map_err(store_err)?
-            .and_then(|r| r.last_test_at)
         {
-            let elapsed = u64::try_from(now.as_i64() - last.as_i64()).unwrap_or(0);
-            let cooldown = u64::try_from(TEST_COOLDOWN.as_millis()).unwrap_or(u64::MAX);
-            if elapsed < cooldown {
-                return Err(AccountsError::TestTooSoon {
-                    retry_in: Duration::from_millis(cooldown - elapsed),
-                });
-            }
+            TestClaim::Claimed => {}
+            TestClaim::TooSoon { retry_in } => return Err(AccountsError::TestTooSoon { retry_in }),
         }
         self.store
             .record_consent(user, now)
-            .await
-            .map_err(store_err)?;
-        // Stamp before sending so a crash or a failure still counts toward the cooldown.
-        self.store
-            .set_last_test(user, now)
             .await
             .map_err(store_err)?;
         let message = DirectMessage {
@@ -609,6 +607,27 @@ mod tests {
         assert_eq!(h.sink.calls(), 2);
     }
 
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn concurrent_confirmations_send_only_one_message() {
+        let h = std::sync::Arc::new(harness().await);
+        let mut tasks = Vec::new();
+        for _ in 0..8 {
+            let h = h.clone();
+            tasks.push(tokio::spawn(async move {
+                h.svc.send_test_notification(u(1), true).await
+            }));
+        }
+        let mut delivered = 0;
+        for t in tasks {
+            match t.await.unwrap() {
+                Ok(_) => delivered += 1,
+                Err(e) => assert!(matches!(e, AccountsError::TestTooSoon { .. }), "{e:?}"),
+            }
+        }
+        assert_eq!(delivered, 1);
+        assert_eq!(h.sink.calls(), 1);
+    }
+
     #[tokio::test]
     async fn failed_test_still_counts_toward_the_cooldown() {
         let h = harness().await;
@@ -638,23 +657,30 @@ mod tests {
     #[tokio::test]
     async fn commands_are_rate_limited_per_user() {
         let h = harness_with_limit(2).await;
-        h.svc.profile(u(1)).await.unwrap();
-        h.svc.logout(u(1)).await.unwrap();
+        h.svc.admit_command(u(1)).unwrap();
+        h.svc.admit_command(u(1)).unwrap();
         assert_eq!(
-            h.svc.profile(u(1)).await.unwrap_err(),
+            h.svc.admit_command(u(1)).unwrap_err(),
             AccountsError::RateLimited
         );
-        assert_eq!(
-            h.svc.begin_login(u(1)).await.unwrap_err(),
-            AccountsError::RateLimited
-        );
-        assert_eq!(
-            h.svc.send_test_notification(u(1), true).await.unwrap_err(),
-            AccountsError::RateLimited
-        );
-        h.svc.profile(u(2)).await.unwrap();
+        h.svc.admit_command(u(2)).unwrap();
         h.clock.advance(Duration::from_secs(60));
+        h.svc.admit_command(u(1)).unwrap();
+    }
+
+    #[tokio::test]
+    async fn use_case_methods_do_not_count_again_after_admission() {
+        let h = harness_with_limit(1).await;
+        h.svc.admit_command(u(1)).unwrap();
+        // One command invocation uses one unit of budget, however many calls it makes.
         h.svc.profile(u(1)).await.unwrap();
+        h.svc.begin_login(u(1)).await.unwrap();
+        h.svc.logout(u(1)).await.unwrap();
+        h.svc.send_test_notification(u(1), true).await.unwrap();
+        assert_eq!(
+            h.svc.admit_command(u(1)).unwrap_err(),
+            AccountsError::RateLimited
+        );
     }
 
     #[test]

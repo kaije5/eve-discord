@@ -155,3 +155,51 @@ async fn sso_config_debug_hides_secret() {
     let cfg = config(&server, &[]);
     assert!(!format!("{cfg:?}").contains(common::CLIENT_SECRET));
 }
+
+#[tokio::test]
+async fn metadata_that_streams_forever_is_cut_at_the_size_limit() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let mut buf = [0u8; 2048];
+        let _ = socket.read(&mut buf).await;
+        let _ = socket
+            .write_all(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n")
+            .await;
+        // 4 MiB in 64 KiB chunks, never terminated.
+        for _ in 0..64 {
+            let chunk = vec![b'x'; 64 * 1024];
+            if socket
+                .write_all(format!("{:x}\r\n", chunk.len()).as_bytes())
+                .await
+                .is_err()
+                || socket.write_all(&chunk).await.is_err()
+                || socket.write_all(b"\r\n").await.is_err()
+            {
+                return;
+            }
+        }
+        tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+    });
+    let server_uri = format!("http://{addr}");
+    let mut cfg = platform_eve::SsoConfig {
+        client_id: "c".into(),
+        client_secret: secrecy::SecretString::from("s".to_owned()),
+        redirect_uri: url::Url::parse(common::REDIRECT).unwrap(),
+        scopes: Vec::new(),
+        base_url: url::Url::parse(&server_uri).unwrap(),
+        timeout: std::time::Duration::from_secs(10),
+        user_agent: "t".into(),
+    };
+    cfg.timeout = std::time::Duration::from_secs(10);
+    let sso = platform_eve::SsoClient::new(cfg, common::clock()).unwrap();
+    let started = std::time::Instant::now();
+    let err = sso.authorize_url("s", "c").await.unwrap_err();
+    assert!(
+        matches!(err, platform_eve::SsoError::Metadata(m) if m.contains("too large")),
+        "{err:?}"
+    );
+    assert!(started.elapsed() < std::time::Duration::from_secs(5));
+}
