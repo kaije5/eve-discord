@@ -33,16 +33,23 @@ impl ExecutionOutcome {
     }
 }
 
-/// Records the start of an attempt. The same `(job_id, attempt)` twice is a no-op.
+/// Error category written on rows closed by [`abandon_running_before`].
+const ABANDONED: &str = "Abandoned";
+
+/// Records the start of an attempt. The same `(job_id, attempt)` twice is a no-op, except that
+/// a row closed as abandoned (its worker died) is reopened when the message runs again.
 pub async fn start(
     db: &Database,
     envelope: &JobEnvelope,
     now: UnixMillis,
 ) -> Result<(), StorageError> {
     sqlx::query(
-        "INSERT OR IGNORE INTO job_executions \
+        "INSERT INTO job_executions \
          (job_id, attempt, job_type, idempotency_key, correlation_id, status, started_at) \
-         VALUES (?, ?, ?, ?, ?, 'running', ?)",
+         VALUES (?, ?, ?, ?, ?, 'running', ?) \
+         ON CONFLICT (job_id, attempt) DO UPDATE SET status = 'running', started_at = excluded.started_at, \
+         finished_at = NULL, error_category = NULL, error_message = NULL \
+         WHERE job_executions.status = 'failed' AND job_executions.error_category = 'Abandoned'",
     )
     .bind(envelope.job_id.to_string())
     .bind(i64::from(envelope.attempt))
@@ -80,6 +87,26 @@ pub async fn finish(
     .execute(db.pool())
     .await?;
     Ok(())
+}
+
+/// Closes `running` rows started before `cutoff`: their worker died without finishing. Call it
+/// at startup, when no job of this process can be running yet. Returns the rows closed.
+pub async fn abandon_running_before(
+    db: &Database,
+    cutoff: UnixMillis,
+    now: UnixMillis,
+) -> Result<u64, StorageError> {
+    let result = sqlx::query(
+        "UPDATE job_executions SET status = 'failed', finished_at = ?, error_category = ?, \
+         error_message = 'worker stopped before the attempt finished' \
+         WHERE status = 'running' AND started_at < ?",
+    )
+    .bind(now.as_i64())
+    .bind(ABANDONED)
+    .bind(cutoff.as_i64())
+    .execute(db.pool())
+    .await?;
+    Ok(result.rows_affected())
 }
 
 pub async fn has_succeeded(db: &Database, idempotency_key: &str) -> Result<bool, StorageError> {

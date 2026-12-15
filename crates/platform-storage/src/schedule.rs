@@ -105,30 +105,45 @@ pub async fn due(
     .bind(i64::from(limit))
     .fetch_all(&mut *conn)
     .await?;
-    rows.into_iter()
-        .map(|row| {
-            let queue_name: String = row.try_get("queue")?;
-            let queue = Queue::from_suffix(&queue_name)
-                .ok_or_else(|| query_err("unknown queue in schedule row"))?;
-            let payload_json: String = row.try_get("payload")?;
-            let payload = serde_json::from_str(&payload_json)
-                .map_err(|e| query_err(format!("bad schedule payload: {e}")))?;
-            let schema: i64 = row.try_get("schema_version")?;
-            let interval_ms: Option<i64> = row.try_get("interval_ms")?;
-            Ok(ScheduledJob {
-                schedule_key: row.try_get("schedule_key")?,
-                queue,
-                job_type: row.try_get("job_type")?,
-                schema_version: u16::try_from(schema)
-                    .map_err(|_| query_err("schema version out of range"))?,
-                payload,
-                interval: interval_ms
-                    .and_then(|ms| u64::try_from(ms).ok())
-                    .map(Duration::from_millis),
-                next_run_at: UnixMillis(row.try_get("next_run_at")?),
-            })
-        })
-        .collect()
+    let mut out = Vec::with_capacity(rows.len());
+    for row in rows {
+        let key: String = row.try_get("schedule_key")?;
+        match decode_row(&row) {
+            Ok(job) => out.push(job),
+            Err(error) => {
+                // A schedule that can never decode must not block the others every tick.
+                tracing::error!(schedule_key = %key, %error, "undecodable schedule disabled");
+                sqlx::query("UPDATE scheduled_jobs SET enabled = 0 WHERE schedule_key = ?")
+                    .bind(&key)
+                    .execute(&mut *conn)
+                    .await?;
+            }
+        }
+    }
+    Ok(out)
+}
+
+fn decode_row(row: &sqlx::sqlite::SqliteRow) -> Result<ScheduledJob, StorageError> {
+    let queue_name: String = row.try_get("queue")?;
+    let queue = Queue::from_suffix(&queue_name)
+        .ok_or_else(|| query_err("unknown queue in schedule row"))?;
+    let payload_json: String = row.try_get("payload")?;
+    let payload = serde_json::from_str(&payload_json)
+        .map_err(|e| query_err(format!("bad schedule payload: {e}")))?;
+    let schema: i64 = row.try_get("schema_version")?;
+    let interval_ms: Option<i64> = row.try_get("interval_ms")?;
+    Ok(ScheduledJob {
+        schedule_key: row.try_get("schedule_key")?,
+        queue,
+        job_type: row.try_get("job_type")?,
+        schema_version: u16::try_from(schema)
+            .map_err(|_| query_err("schema version out of range"))?,
+        payload,
+        interval: interval_ms
+            .and_then(|ms| u64::try_from(ms).ok())
+            .map(Duration::from_millis),
+        next_run_at: UnixMillis(row.try_get("next_run_at")?),
+    })
 }
 
 /// Sets the next run time. Runs in the caller's transaction.

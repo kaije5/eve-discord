@@ -33,18 +33,10 @@ pub async fn enqueue(
     envelope: &JobEnvelope,
     now: UnixMillis,
 ) -> Result<i64, StorageError> {
-    if let Some(row) = sqlx::query("SELECT id FROM outbox WHERE queue = ? AND idempotency_key = ?")
-        .bind(queue.stream_suffix())
-        .bind(&envelope.idempotency_key)
-        .fetch_optional(&mut *conn)
-        .await?
-    {
-        return Ok(row.try_get(0)?);
-    }
     let json = serde_json::to_string(envelope).map_err(|e| query_err(e.to_string()))?;
-    let result = sqlx::query(
+    sqlx::query(
         "INSERT INTO outbox (event_id, event_type, queue, envelope, idempotency_key, status, available_at, created_at) \
-         VALUES (?, ?, ?, ?, ?, 'pending', ?, ?)",
+         VALUES (?, ?, ?, ?, ?, 'pending', ?, ?) ON CONFLICT (queue, idempotency_key) DO NOTHING",
     )
     .bind(envelope.job_id.to_string())
     .bind(event_type)
@@ -55,7 +47,13 @@ pub async fn enqueue(
     .bind(now.as_i64())
     .execute(&mut *conn)
     .await?;
-    Ok(result.last_insert_rowid())
+    let id: i64 = sqlx::query("SELECT id FROM outbox WHERE queue = ? AND idempotency_key = ?")
+        .bind(queue.stream_suffix())
+        .bind(&envelope.idempotency_key)
+        .fetch_one(&mut *conn)
+        .await?
+        .try_get(0)?;
+    Ok(id)
 }
 
 /// Pending rows with `available_at <= now`, oldest first.
@@ -72,25 +70,37 @@ pub async fn claim_batch(
     .bind(i64::from(limit))
     .fetch_all(db.pool())
     .await?;
-    rows.into_iter()
-        .map(|row| {
-            let queue_name: String = row.try_get("queue")?;
-            let queue = Queue::from_suffix(&queue_name)
-                .ok_or_else(|| query_err("unknown queue in outbox row"))?;
-            let envelope_json: String = row.try_get("envelope")?;
-            let envelope = serde_json::from_str(&envelope_json)
-                .map_err(|e| query_err(format!("bad envelope: {e}")))?;
-            let attempts: i64 = row.try_get("attempts")?;
-            Ok(OutboxRow {
-                id: row.try_get("id")?,
-                event_type: row.try_get("event_type")?,
-                queue,
-                envelope,
-                idempotency_key: row.try_get("idempotency_key")?,
-                attempts: u32::try_from(attempts).unwrap_or(u32::MAX),
-            })
-        })
-        .collect()
+    let mut out = Vec::with_capacity(rows.len());
+    for row in rows {
+        let id: i64 = row.try_get("id")?;
+        match decode_row(&row) {
+            Ok(decoded) => out.push(decoded),
+            Err(error) => {
+                // A row that can never decode must not block the rows behind it.
+                tracing::error!(outbox_id = id, %error, "undecodable outbox row marked failed");
+                mark_attempt_failed(db, id, now, &error.to_string(), 1).await?;
+            }
+        }
+    }
+    Ok(out)
+}
+
+fn decode_row(row: &sqlx::sqlite::SqliteRow) -> Result<OutboxRow, StorageError> {
+    let queue_name: String = row.try_get("queue")?;
+    let queue =
+        Queue::from_suffix(&queue_name).ok_or_else(|| query_err("unknown queue in outbox row"))?;
+    let envelope_json: String = row.try_get("envelope")?;
+    let envelope = serde_json::from_str(&envelope_json)
+        .map_err(|e| query_err(format!("bad envelope: {e}")))?;
+    let attempts: i64 = row.try_get("attempts")?;
+    Ok(OutboxRow {
+        id: row.try_get("id")?,
+        event_type: row.try_get("event_type")?,
+        queue,
+        envelope,
+        idempotency_key: row.try_get("idempotency_key")?,
+        attempts: u32::try_from(attempts).unwrap_or(u32::MAX),
+    })
 }
 
 pub async fn mark_published(db: &Database, id: i64, now: UnixMillis) -> Result<(), StorageError> {

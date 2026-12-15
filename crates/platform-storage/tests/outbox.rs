@@ -179,3 +179,55 @@ async fn delete_published_before_deletes_in_bounded_batches() {
     assert_eq!(outbox::pending_count(&t.db).await.unwrap(), 1);
     let _ = still_pending;
 }
+
+const RAW_ROW: &str = "INSERT INTO outbox (event_id, event_type, queue, envelope, idempotency_key, status, available_at, created_at) \
+     VALUES (?, 'Evt', ?, ?, ?, 'pending', 1, 1)";
+
+#[tokio::test]
+async fn database_rejects_a_second_row_for_the_same_queue_and_key() {
+    let t = common::migrated().await;
+    let json = serde_json::to_string(&common::envelope("dup")).unwrap();
+    for (n, expect_ok) in [(1, true), (2, false)] {
+        let result = sqlx::query(RAW_ROW)
+            .bind(format!("event-{n}"))
+            .bind("jobs:maintenance")
+            .bind(&json)
+            .bind("dup")
+            .execute(t.db.pool())
+            .await;
+        assert_eq!(result.is_ok(), expect_ok, "row {n}: {result:?}");
+    }
+}
+
+#[tokio::test]
+async fn claim_batch_fails_an_undecodable_row_and_still_returns_the_good_ones() {
+    let t = common::migrated().await;
+    sqlx::query(RAW_ROW)
+        .bind("bad-event")
+        .bind("jobs:maintenance")
+        .bind("{not json")
+        .bind("bad")
+        .execute(t.db.pool())
+        .await
+        .unwrap();
+    let good = put(&t, "good", 1).await;
+    let rows = outbox::claim_batch(&t.db, UnixMillis(10), 10)
+        .await
+        .unwrap();
+    assert_eq!(rows.iter().map(|r| r.id).collect::<Vec<_>>(), vec![good]);
+    let (status, error): (String, Option<String>) =
+        sqlx::query_as("SELECT status, last_error FROM outbox WHERE event_id = 'bad-event'")
+            .fetch_one(t.db.pool())
+            .await
+            .unwrap();
+    assert_eq!(status, "failed");
+    assert!(error.unwrap().contains("bad envelope"));
+    // The poison row is out of the way for good.
+    assert_eq!(
+        outbox::claim_batch(&t.db, UnixMillis(10), 10)
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+}

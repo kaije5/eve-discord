@@ -99,3 +99,34 @@ async fn advance_moves_next_run_and_one_shot_is_removed_in_tx() {
     schedule::remove(&t.db, "rec").await.unwrap();
     assert!(due(&t, 9_999).await.is_empty());
 }
+
+#[tokio::test]
+async fn due_disables_an_undecodable_row_and_still_returns_the_good_ones() {
+    let t = common::migrated().await;
+    sqlx::query(
+        "INSERT INTO scheduled_jobs (schedule_key, queue, job_type, schema_version, payload, next_run_at, updated_at) \
+         VALUES ('poison', 'jobs:maintenance', 'T', 1, '{not json', 1, 1)",
+    )
+    .execute(t.db.pool())
+    .await
+    .unwrap();
+    schedule::upsert(&t.db, &spec("good", 1, None), UnixMillis(1))
+        .await
+        .unwrap();
+    let rows = due(&t, 100).await;
+    assert_eq!(
+        rows.iter()
+            .map(|r| r.schedule_key.as_str())
+            .collect::<Vec<_>>(),
+        vec!["good"]
+    );
+    let enabled: i64 =
+        sqlx::query_scalar("SELECT enabled FROM scheduled_jobs WHERE schedule_key = 'poison'")
+            .fetch_one(t.db.pool())
+            .await
+            .unwrap();
+    assert_eq!(
+        enabled, 0,
+        "a poison schedule must be disabled, not retried every tick"
+    );
+}

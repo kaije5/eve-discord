@@ -188,3 +188,40 @@ async fn finish_never_overwrites_a_succeeded_row() {
         ("succeeded".into(), Some(2))
     );
 }
+
+#[tokio::test]
+async fn abandon_running_closes_old_running_rows_and_a_new_start_reopens_them() {
+    let t = common::migrated().await;
+    let orphan = common::envelope("orphan");
+    let fresh = common::envelope("fresh");
+    executions::start(&t.db, &orphan, UnixMillis(1))
+        .await
+        .unwrap();
+    executions::start(&t.db, &fresh, UnixMillis(500))
+        .await
+        .unwrap();
+    let closed = executions::abandon_running_before(&t.db, UnixMillis(100), UnixMillis(600))
+        .await
+        .unwrap();
+    assert_eq!(closed, 1);
+    assert_eq!(
+        status_of(&t, orphan.job_id, 0).await,
+        ("failed".into(), Some(600))
+    );
+    assert_eq!(status_of(&t, fresh.job_id, 0).await.0, "running");
+    // The message is redelivered: the same attempt runs again and can finish normally.
+    executions::start(&t.db, &orphan, UnixMillis(700))
+        .await
+        .unwrap();
+    assert_eq!(status_of(&t, orphan.job_id, 0).await.0, "running");
+    executions::finish(
+        &t.db,
+        orphan.job_id,
+        0,
+        ExecutionOutcome::Succeeded,
+        UnixMillis(800),
+    )
+    .await
+    .unwrap();
+    assert!(executions::has_succeeded(&t.db, "orphan").await.unwrap());
+}
