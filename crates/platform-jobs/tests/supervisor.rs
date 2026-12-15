@@ -884,3 +884,40 @@ async fn a_timed_out_handler_has_stopped_before_its_retry_is_scheduled() {
     );
     h.stop().await;
 }
+
+#[tokio::test]
+async fn waiting_for_a_job_slot_does_not_count_toward_the_redelivery_limit() {
+    let mut h = Harness::new(|_| {}).await; // reclaim_idle is 300 ms.
+    let (g, gate) = (gauge(), Arc::new(Semaphore::new(0)));
+    h.start(
+        gated_registry(
+            g.clone(),
+            gate.clone(),
+            WorkerOptions {
+                concurrency: 1,
+                max_attempts: Some(1), // Redelivery limit: more than 2 deliveries.
+                ..WorkerOptions::default()
+            },
+        ),
+        GRACE,
+    );
+    for i in 0..90 {
+        h.publish(i, &format!("wait{i}")).await;
+    }
+    // Many reclaim passes while most jobs wait (more than the in-memory wait list holds) for the single slot.
+    let until = tokio::time::Instant::now() + Duration::from_millis(2_000);
+    wait_until_for("reclaim passes elapsed", 10, || async {
+        tokio::time::Instant::now() >= until
+    })
+    .await;
+    gate.add_permits(100);
+    wait_until_for("all ran", 30, || async {
+        g.started.load(Ordering::SeqCst) == 90 && h.depth().await == 0
+    })
+    .await;
+    assert!(
+        h.dead_letters().await.is_empty(),
+        "waiting for capacity is not a failed delivery"
+    );
+    h.stop().await;
+}

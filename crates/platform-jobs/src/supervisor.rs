@@ -45,6 +45,9 @@ struct Inner {
     /// Entries this process holds (running or waiting for a slot), so a reclaim pass does not
     /// hand them back to it a second time.
     active: Mutex<HashSet<String>>,
+    /// Redeliveries Redis counted while an entry only waited for a free job slot here. They are
+    /// taken off `delivery_count`, so queueing behind a busy job type never dead-letters a job.
+    waits: Mutex<HashMap<String, u64>>,
 }
 
 pub struct Supervisor {
@@ -133,6 +136,7 @@ impl Supervisor {
                 per_type,
                 inflight_cancel: CancellationToken::new(),
                 active: Mutex::new(HashSet::new()),
+                waits: Mutex::new(HashMap::new()),
             }),
         }
     }
@@ -290,10 +294,16 @@ impl Inner {
                 deliveries
                     .extend(Streams::read(&self.redis, &self.keys, queue, consumer, room).await?);
             }
-            for delivery in deliveries {
+            for mut delivery in deliveries {
                 if !self.mark_active(&delivery) {
-                    continue; // Reclaimed from ourselves: already running or waiting here.
+                    // Reclaimed from ourselves: already running or waiting here. Redis still
+                    // counted a delivery, which must not count against the job.
+                    self.add_wait(&delivery);
+                    continue;
                 }
+                delivery.delivery_count = delivery
+                    .delivery_count
+                    .saturating_sub(self.waits_of(&delivery));
                 match self.try_spawn(delivery, tasks) {
                     Ok(()) => {
                         budget = budget.saturating_sub(1);
@@ -305,6 +315,7 @@ impl Inner {
                         // stays pending in Redis and is reclaimed after `reclaim_idle`. Reading
                         // goes on, so other job types are never starved by one backlog.
                         self.unmark_active(&back);
+                        self.add_wait(&back);
                     }
                 }
             }
@@ -339,6 +350,7 @@ impl Inner {
                 tracing::warn!(%error, entry = %delivery.entry_id, "job processing failed; message stays pending");
             }
             inner.unmark_active(&delivery);
+            inner.forget_waits(&delivery);
         });
         Ok(())
     }
@@ -353,6 +365,35 @@ impl Inner {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .insert(Self::active_key(delivery))
+    }
+
+    /// Notes that Redis counted one more delivery while this entry only waited for capacity.
+    fn add_wait(&self, delivery: &Delivery) {
+        *self
+            .waits
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .entry(Self::active_key(delivery))
+            .or_insert(0) += 1;
+    }
+
+    /// Waiting redeliveries recorded so far for `delivery`. Redis counts cumulatively, so the
+    /// total is kept until the entry is finished.
+    fn waits_of(&self, delivery: &Delivery) -> u64 {
+        self.waits
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&Self::active_key(delivery))
+            .copied()
+            .unwrap_or(0)
+    }
+
+    /// Forgets the waiting redeliveries recorded for `delivery`.
+    fn forget_waits(&self, delivery: &Delivery) {
+        self.waits
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&Self::active_key(delivery));
     }
 
     fn unmark_active(&self, delivery: &Delivery) {
