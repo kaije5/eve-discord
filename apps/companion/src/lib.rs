@@ -1,6 +1,7 @@
 //! EVE Companion application: composition root, configuration and HTTP server.
 
 pub mod config;
+pub mod dbtool;
 pub mod discord;
 pub mod error;
 pub mod http;

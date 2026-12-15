@@ -51,6 +51,15 @@ impl Database {
         &self.pool
     }
 
+    /// Versions of every migration this build ships.
+    #[must_use]
+    pub fn known_migrations() -> Vec<i64> {
+        sqlx::migrate!("../../migrations")
+            .iter()
+            .map(|m| m.version)
+            .collect()
+    }
+
     /// Applies the shared migration history in `migrations/`.
     pub async fn migrate(&self) -> Result<(), StorageError> {
         sqlx::migrate!("../../migrations")

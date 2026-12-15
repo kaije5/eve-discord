@@ -15,6 +15,20 @@ async fn start() -> Result<(), RunError> {
 
 #[tokio::main]
 async fn main() -> ExitCode {
+    // `companion db ...` are offline file commands: no configuration, no secrets.
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("db") {
+        return match companion::dbtool::run(&args[1..]).await {
+            Ok(text) => {
+                println!("{text}");
+                ExitCode::SUCCESS
+            }
+            Err(message) => {
+                eprintln!("{message}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     match start().await {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {

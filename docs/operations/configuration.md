@@ -63,3 +63,6 @@ Rules:
 | `EVE_COMPANION__SECURITY__ENCRYPTION_KEY` | secret | none | yes | Base64 of exactly 32 bytes (`openssl rand -base64 32`). Keep outside the repository and SQLite. |
 | `EVE_COMPANION__SECURITY__OAUTH_STATE_TTL_SECS` | seconds | 600 | no | Lifetime of an OAuth state value. |
 | `EVE_COMPANION__SECURITY__COMMAND_RATE_LIMIT_PER_MINUTE` | integer | 30 | no | Commands per user per minute. |
+
+## Compose overrides
+`compose.yaml` loads the env file (`.env`, or the file named by `COMPANION_ENV_FILE`) and then sets three values itself, which therefore win over the file: `EVE_COMPANION__REDIS__URL` (the `redis` service), `EVE_COMPANION__DATABASE__PATH` (`/app/data/companion.db` on the data volume) and `EVE_COMPANION__APP__BIND_ADDR` (`0.0.0.0:8080` inside the container). Three variables belong to Compose itself and are not application settings: `COMPANION_ENV_FILE`, `COMPANION_HOST_PORT` (default 8766, bound to `127.0.0.1`) and `COMPANION_DATA_VOLUME` (default `eve-companion-data`). See `docs/operations/deployment.md`.
