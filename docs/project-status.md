@@ -8,7 +8,8 @@ Last updated: 2026-12-15 (Phase 2). Update this file whenever a phase task finis
 | 0 Research and validation | Done except the live items below |
 | 1 Specifications and foundation | Implemented on branch `phase-1-foundation`; final review done, two Important findings fixed with tests, minors deferred (see `Known defects`). Plan: `superpowers/plans/2026-12-14-phase-1-foundation.md` |
 | 2 Persistence and workers | Implemented on branch `chore/continue-planned-work`; awaiting whole-branch review. Plan: `superpowers/plans/2026-12-15-phase-2-persistence-and-workers.md` |
-| 3 to 8 | Not started; roadmap at the end of the Phase 1 plan |
+| 3 Discord and EVE auth | Plan written, not started. Plan: `superpowers/plans/2026-12-15-phase-3-discord-and-eve-auth.md`. Task 12 needs the owner's EVE app, Discord test app and Funnel on port 10000 |
+| 4 to 8 | Not started; roadmap at the end of the Phase 1 plan |
 
 ## Decisions
 See [design section 6](superpowers/specs/2026-12-14-eve-companion-mvp-design.md) and its section 10, and the decisions list in [technical validation](research/technical-validation.md).
