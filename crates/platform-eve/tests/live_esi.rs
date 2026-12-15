@@ -8,7 +8,8 @@ use std::collections::BTreeMap;
 
 const UA: &str = "eve-companion-live-test/0.1";
 const COMPAT: &str = "2026-12-01";
-const ORDERS: &str = "https://esi.evetech.net/markets/10000002/orders?type_id=34&order_type=all&page=1";
+const ORDERS: &str =
+    "https://esi.evetech.net/markets/10000002/orders?type_id=34&order_type=all&page=1";
 
 fn enabled() -> bool {
     std::env::var("LIVE_ESI").is_ok_and(|v| v == "1")
@@ -25,10 +26,18 @@ async fn etag_returns_304_and_cost() {
         return;
     }
     let c = client();
-    let first = c.get(ORDERS).header("X-Compatibility-Date", COMPAT).send().await.unwrap();
+    let first = c
+        .get(ORDERS)
+        .header("X-Compatibility-Date", COMPAT)
+        .send()
+        .await
+        .unwrap();
     assert_eq!(first.status(), 200);
     let etag = first.headers()["etag"].to_str().unwrap().to_owned();
-    let used1 = first.headers()["x-ratelimit-used"].to_str().unwrap().to_owned();
+    let used1 = first.headers()["x-ratelimit-used"]
+        .to_str()
+        .unwrap()
+        .to_owned();
     let second = c
         .get(ORDERS)
         .header("X-Compatibility-Date", COMPAT)
@@ -37,8 +46,14 @@ async fn etag_returns_304_and_cost() {
         .await
         .unwrap();
     assert_eq!(second.status(), 304);
-    let used2 = second.headers()["x-ratelimit-used"].to_str().unwrap().to_owned();
-    println!("200 cost {used1}, 304 cost {used2}, 304 headers carry expires: {}", second.headers().contains_key("expires"));
+    let used2 = second.headers()["x-ratelimit-used"]
+        .to_str()
+        .unwrap()
+        .to_owned();
+    println!(
+        "200 cost {used1}, 304 cost {used2}, 304 headers carry expires: {}",
+        second.headers().contains_key("expires")
+    );
     assert_eq!(used2, "1");
 }
 
@@ -124,9 +139,19 @@ async fn sde_release_index_and_tables() {
         .await
         .unwrap();
     assert!(index["release"].is_string());
-    for table in ["types", "mapRegions", "mapSolarSystems", "npcStations", "npcCorporations", "stationOperations"] {
+    for table in [
+        "types",
+        "mapRegions",
+        "mapSolarSystems",
+        "npcStations",
+        "npcCorporations",
+        "stationOperations",
+    ] {
         let t = &index["tables"][table];
-        assert!(t["version"].as_str().is_some_and(|v| v.len() == 64), "{table} version");
+        assert!(
+            t["version"].as_str().is_some_and(|v| v.len() == 64),
+            "{table} version"
+        );
         assert!(t["jsonl"]["url"].is_string(), "{table} url");
     }
 }

@@ -9,6 +9,7 @@ mod error;
 mod jwks;
 mod metadata;
 mod pkce;
+mod sde;
 mod token;
 
 use std::sync::Arc;
@@ -19,6 +20,9 @@ use url::Url;
 pub use config::SsoConfig;
 pub use error::SsoError;
 pub use pkce::{challenge_for, random_state, Pkce};
+pub use sde::{
+    SdeCatalog, SdeClient, SdeConfig, SdeError, SdeRegion, SdeRelease, SdeStation, SdeType,
+};
 pub use token::VerifiedIdentity;
 
 /// The SSO client. Cheap to share behind an `Arc`.

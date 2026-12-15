@@ -26,4 +26,5 @@ url.workspace = true
 
 [dev-dependencies]
 aws-lc-rs = "1"
+flate2 = "1"
 wiremock.workspace = true
