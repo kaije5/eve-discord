@@ -1,0 +1,227 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+mod common;
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use common::harness::{wait_until, Echo, Harness, START};
+use kernel::{JobEnvelope, Queue, UnixMillis};
+use platform_jobs::{Dispatcher, FixedJitter, Streams};
+use platform_storage::executions::{self, ExecutionOutcome};
+use platform_storage::outbox;
+use uuid::Uuid;
+
+fn dispatcher(h: &Harness) -> Dispatcher {
+    Dispatcher::new(
+        h.db.clone(),
+        h.t.pool.clone(),
+        h.t.keys.clone(),
+        h.t.cfg.clone(),
+        h.clock.clone(),
+        Arc::new(FixedJitter(1.0)),
+    )
+}
+
+fn envelope(key: &str) -> JobEnvelope {
+    JobEnvelope::new(
+        &Echo { n: 1 },
+        key,
+        Uuid::new_v4(),
+        UnixMillis(START),
+        UnixMillis(START),
+    )
+    .unwrap()
+}
+
+async fn enqueue(h: &Harness, key: &str) -> (i64, JobEnvelope) {
+    let env = envelope(key);
+    let mut tx = h.db.begin().await.unwrap();
+    let id = outbox::enqueue(&mut tx, "Evt", Queue::Maintenance, &env, UnixMillis(START))
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    (id, env)
+}
+
+#[tokio::test]
+async fn tick_publishes_pending_rows_and_marks_them_published() {
+    let h = Harness::new(|_| {}).await;
+    enqueue(&h, "a").await;
+    enqueue(&h, "b").await;
+    let report = dispatcher(&h).tick().await.unwrap();
+    assert_eq!(
+        (report.published, report.failed, report.held_back),
+        (2, 0, 0)
+    );
+    assert_eq!(h.depth().await, 2);
+    assert_eq!(outbox::pending_count(&h.db).await.unwrap(), 0);
+    h.t.cleanup().await;
+}
+
+/// Makes every XADD to the queue fail with WRONGTYPE, standing in for a Redis outage.
+async fn break_stream(h: &Harness) {
+    let mut conn = h.t.pool.connection();
+    let key = h.t.keys.stream(Queue::Maintenance);
+    let _: i64 = redis::cmd("DEL")
+        .arg(&key)
+        .query_async(&mut conn)
+        .await
+        .unwrap();
+    let _: () = redis::cmd("SET")
+        .arg(&key)
+        .arg("not-a-stream")
+        .query_async(&mut conn)
+        .await
+        .unwrap();
+}
+
+async fn heal_stream(h: &Harness) {
+    let mut conn = h.t.pool.connection();
+    let _: i64 = redis::cmd("DEL")
+        .arg(h.t.keys.stream(Queue::Maintenance))
+        .query_async(&mut conn)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn publish_failure_keeps_row_pending_with_backoff() {
+    let h = Harness::new(|_| {}).await;
+    enqueue(&h, "a").await;
+    break_stream(&h).await;
+    let d = dispatcher(&h);
+    let report = d.tick().await.unwrap();
+    assert_eq!((report.published, report.failed), (0, 1));
+    // Not claimable until the backoff passes.
+    assert!(
+        outbox::claim_batch(&h.db, kernel::Clock::now(h.clock.as_ref()), 10)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    h.clock.advance(Duration::from_secs(3_600));
+    let rows = outbox::claim_batch(&h.db, kernel::Clock::now(h.clock.as_ref()), 10)
+        .await
+        .unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].attempts, 1);
+    h.t.cleanup().await;
+}
+
+#[tokio::test]
+async fn redis_outage_does_not_stop_run_loop_and_rows_publish_after_recovery() {
+    let h = Harness::new(|_| {}).await;
+    enqueue(&h, "a").await;
+    break_stream(&h).await;
+    let d = dispatcher(&h);
+    let token = h.shutdown.clone();
+    let handle = tokio::spawn(async move { d.run(token).await });
+    wait_until("failure recorded", || async {
+        outbox::claim_batch(&h.db, UnixMillis(i64::MAX), 10)
+            .await
+            .unwrap()
+            .first()
+            .is_some_and(|r| r.attempts >= 1)
+    })
+    .await;
+    assert!(!handle.is_finished());
+    heal_stream(&h).await;
+    h.clock.advance(Duration::from_secs(3_600));
+    wait_until("published after recovery", || async {
+        outbox::pending_count(&h.db).await.unwrap() == 0
+    })
+    .await;
+    assert_eq!(h.depth().await, 1);
+    h.shutdown.cancel();
+    handle.await.unwrap().unwrap();
+    h.t.cleanup().await;
+}
+
+#[tokio::test]
+async fn crash_between_publish_and_mark_causes_duplicate_publish_not_loss() {
+    let h = Harness::new(|_| {}).await;
+    let (_, env) = enqueue(&h, "dup").await;
+    // The crashed dispatcher published but never marked the row.
+    Streams::publish(&h.t.pool, &h.t.keys, Queue::Maintenance, &env, 1_000)
+        .await
+        .unwrap();
+    dispatcher(&h).tick().await.unwrap();
+    assert_eq!(h.depth().await, 2);
+    assert_eq!(outbox::pending_count(&h.db).await.unwrap(), 0);
+    h.t.cleanup().await;
+}
+
+#[tokio::test]
+async fn backpressure_leaves_rows_pending_when_stream_is_deep() {
+    let h = Harness::new(|cfg| cfg.backpressure_limit = 2).await;
+    for i in 0..2 {
+        Streams::publish(
+            &h.t.pool,
+            &h.t.keys,
+            Queue::Maintenance,
+            &envelope(&format!("x{i}")),
+            1_000,
+        )
+        .await
+        .unwrap();
+    }
+    enqueue(&h, "held").await;
+    let report = dispatcher(&h).tick().await.unwrap();
+    assert_eq!((report.published, report.held_back), (0, 1));
+    assert_eq!(outbox::pending_count(&h.db).await.unwrap(), 1);
+    h.t.cleanup().await;
+}
+
+#[tokio::test]
+async fn reconcile_republishes_published_rows_whose_job_never_succeeded_after_flush() {
+    let h = Harness::new(|_| {}).await;
+    let (id, _) = enqueue(&h, "lost").await;
+    outbox::mark_published(&h.db, id, UnixMillis(START))
+        .await
+        .unwrap();
+    // Fresh namespace: the epoch key is absent, as after a Redis flush.
+    let n = dispatcher(&h).reconcile_after_redis_loss().await.unwrap();
+    assert_eq!(n, 1);
+    assert_eq!(outbox::pending_count(&h.db).await.unwrap(), 1);
+    h.t.cleanup().await;
+}
+
+#[tokio::test]
+async fn reconcile_is_a_no_op_when_epoch_key_exists() {
+    let h = Harness::new(|_| {}).await;
+    let d = dispatcher(&h);
+    d.reconcile_after_redis_loss().await.unwrap();
+    let (id, _) = enqueue(&h, "k").await;
+    outbox::mark_published(&h.db, id, UnixMillis(START))
+        .await
+        .unwrap();
+    assert_eq!(d.reconcile_after_redis_loss().await.unwrap(), 0);
+    assert_eq!(outbox::pending_count(&h.db).await.unwrap(), 0);
+    h.t.cleanup().await;
+}
+
+#[tokio::test]
+async fn reconcile_skips_rows_whose_job_already_succeeded() {
+    let h = Harness::new(|_| {}).await;
+    let (id, env) = enqueue(&h, "done").await;
+    outbox::mark_published(&h.db, id, UnixMillis(START))
+        .await
+        .unwrap();
+    executions::start(&h.db, &env, UnixMillis(START))
+        .await
+        .unwrap();
+    executions::finish(
+        &h.db,
+        env.job_id,
+        0,
+        ExecutionOutcome::Succeeded,
+        UnixMillis(START),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        dispatcher(&h).reconcile_after_redis_loss().await.unwrap(),
+        0
+    );
+    h.t.cleanup().await;
+}

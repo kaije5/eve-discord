@@ -1,0 +1,163 @@
+//! The outbox dispatcher: publishes pending outbox rows to Redis streams.
+//!
+//! Publish then mark is not atomic. A crash between the two republishes the row, and consumers
+//! tolerate that through idempotency keys. Exactly one dispatcher runs per deployment.
+
+use std::sync::Arc;
+
+use kernel::{Clock, RetryClass};
+use platform_storage::{outbox, Database};
+use tokio_util::sync::CancellationToken;
+
+use crate::{Jitter, JobsConfig, JobsError, Keys, RedisPool, RetryDecision, RetryPolicy, Streams};
+
+/// What one `tick` did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct TickReport {
+    pub published: u32,
+    pub failed: u32,
+    pub held_back: u32,
+}
+
+pub struct Dispatcher {
+    db: Database,
+    redis: RedisPool,
+    keys: Keys,
+    cfg: JobsConfig,
+    clock: Arc<dyn Clock>,
+    jitter: Arc<dyn Jitter>,
+}
+
+impl Dispatcher {
+    #[must_use]
+    pub fn new(
+        db: Database,
+        redis: RedisPool,
+        keys: Keys,
+        cfg: JobsConfig,
+        clock: Arc<dyn Clock>,
+        jitter: Arc<dyn Jitter>,
+    ) -> Dispatcher {
+        Dispatcher {
+            db,
+            redis,
+            keys,
+            cfg,
+            clock,
+            jitter,
+        }
+    }
+
+    /// Publishes one batch. A Redis error stops the batch: remaining rows stay pending.
+    pub async fn tick(&self) -> Result<TickReport, JobsError> {
+        let now = self.clock.now();
+        let rows = outbox::claim_batch(&self.db, now, self.cfg.outbox_batch).await?;
+        let mut report = TickReport::default();
+        for row in rows {
+            let depth = Streams::depth(&self.redis, &self.keys, row.queue).await;
+            if depth
+                .as_ref()
+                .is_ok_and(|d| *d >= self.cfg.backpressure_limit)
+            {
+                report.held_back += 1;
+                continue;
+            }
+            let published = match depth {
+                Ok(_) => {
+                    Streams::publish(
+                        &self.redis,
+                        &self.keys,
+                        row.queue,
+                        &row.envelope,
+                        self.cfg.stream_max_len,
+                    )
+                    .await
+                }
+                Err(e) => Err(e),
+            };
+            match published {
+                Ok(_) => {
+                    outbox::mark_published(&self.db, row.id, self.clock.now()).await?;
+                    report.published += 1;
+                }
+                Err(JobsError::Codec(message)) => {
+                    // The row can never publish; stop retrying it.
+                    outbox::mark_attempt_failed(&self.db, row.id, now, &message, 1).await?;
+                    report.failed += 1;
+                }
+                Err(error) => {
+                    // Redis trouble is transient: back off, keep the row pending, stop the batch.
+                    let policy =
+                        RetryPolicy::new(self.cfg.retry_base, self.cfg.retry_max, u32::MAX);
+                    let delay = match policy.decide(
+                        row.attempts.saturating_add(1),
+                        RetryClass::Transient,
+                        self.jitter.as_ref(),
+                    ) {
+                        RetryDecision::RetryAfter(d) => d,
+                        RetryDecision::DeadLetter => self.cfg.retry_max,
+                    };
+                    outbox::mark_attempt_failed(
+                        &self.db,
+                        row.id,
+                        now.plus(delay),
+                        &error.to_string(),
+                        u32::MAX,
+                    )
+                    .await?;
+                    report.failed += 1;
+                    break;
+                }
+            }
+        }
+        Ok(report)
+    }
+
+    /// Polls until `shutdown`. An unreachable Redis or SQLite never ends the loop.
+    pub async fn run(self, shutdown: CancellationToken) -> Result<(), JobsError> {
+        let mut in_outage = false;
+        loop {
+            match self.tick().await {
+                Ok(report) => {
+                    if in_outage {
+                        tracing::info!("outbox dispatcher recovered");
+                        in_outage = false;
+                    }
+                    if report.published > 0 {
+                        continue;
+                    }
+                }
+                Err(error) => {
+                    if !in_outage {
+                        tracing::warn!(%error, "outbox dispatcher cannot publish; will keep retrying");
+                        in_outage = true;
+                    }
+                }
+            }
+            tokio::select! {
+                () = shutdown.cancelled() => return Ok(()),
+                () = tokio::time::sleep(self.cfg.outbox_poll_interval) => {}
+            }
+        }
+    }
+
+    /// Run once at startup. When Redis has no epoch marker it lost its data (or is new), so rows
+    /// published in the retention window whose job never succeeded are published again.
+    /// Returns how many rows were reset.
+    pub async fn reconcile_after_redis_loss(&self) -> Result<u64, JobsError> {
+        let mut conn = self.redis.connection();
+        let created: Option<String> = redis::cmd("SET")
+            .arg(self.keys.epoch())
+            .arg("1")
+            .arg("NX")
+            .query_async(&mut conn)
+            .await?;
+        if created.is_none() {
+            return Ok(0);
+        }
+        let now = self.clock.now();
+        let window = i64::try_from(self.cfg.job_retention.as_millis()).unwrap_or(i64::MAX);
+        let since = kernel::UnixMillis(now.as_i64().saturating_sub(window));
+        Ok(outbox::reset_unfinished_published(&self.db, since).await?)
+    }
+}
