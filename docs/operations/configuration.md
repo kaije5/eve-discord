@@ -2,7 +2,7 @@
 
 Authoritative source for every configuration key. Status: implemented in Phase 1 (`apps/companion/src/config`).
 
-Variables are named `EVE_COMPANION__<SECTION>__<KEY>`. A `.env` file in the working directory is read first; real environment variables take precedence. Copy `.env.example` to start.
+Variables are named `EVE_COMPANION__<SECTION>__<KEY>`. A `.env` file in the working directory is read if it exists (parent directories are not searched); real environment variables take precedence. The file is read without changing the process environment. A malformed line rejects the whole file at start-up with its line number, never its content. Copy `.env.example` to start.
 
 Rules:
 - Loading fails at startup on a missing required key, an invalid value, or an unknown `EVE_COMPANION__` key (so typos are caught).
@@ -27,7 +27,7 @@ Rules:
 | `EVE_COMPANION__EVE__REDIRECT_URI` | URL | none | yes | OAuth redirect URI registered with the EVE application. |
 | `EVE_COMPANION__EVE__SCOPES` | space-separated list | empty | no | EVE scopes requested at login. Empty means identity only (no ESI access, no token kept). At most 20; letters, digits, `.`, `_`, `-`. If EVE rejects a login without scopes, use `publicData`. |
 | `EVE_COMPANION__EVE__ESI_BASE_URL` | URL | https://esi.evetech.net | no | ESI base URL. |
-| `EVE_COMPANION__EVE__USER_AGENT` | string | eve-companion/<version> | no | `User-Agent` for ESI. Add an app name, version and contact. |
+| `EVE_COMPANION__EVE__USER_AGENT` | string | eve-companion/<version> | in production | `User-Agent` for ESI. Add an app name, version and contact. In `production` it must contain an email address or an `http(s)://` URL, or start-up fails. |
 | `EVE_COMPANION__EVE__COMPATIBILITY_DATE` | date | 2026-12-01 | no | Sent as `X-Compatibility-Date` (`YYYY-MM-DD`). |
 | `EVE_COMPANION__EVE__REQUEST_TIMEOUT_SECS` | seconds | 30 | no | Timeout for ESI and SSO requests. |
 | `EVE_COMPANION__DATABASE__PATH` | path | data/companion.db | no | SQLite file; must be on local storage. |

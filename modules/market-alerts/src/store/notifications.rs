@@ -162,9 +162,10 @@ pub(crate) async fn load(
         .await?;
         return Ok(None);
     };
-    let alert = store::get(&mut conn, AlertId(row.alert_id))
-        .await?
-        .ok_or(AlertError::NotFound)?;
+    // `None`: the owner's account was deleted after the row was read (ADR 0025).
+    let Some(alert) = store::get(&mut conn, AlertId(row.alert_id)).await? else {
+        return Ok(None);
+    };
     drop(conn);
 
     Ok(Some((row, alert)))
@@ -200,9 +201,9 @@ pub(crate) async fn finish(
     state: &str,
     code: Option<&str>,
     due: Option<UnixMillis>,
-) -> Result<String, AlertError> {
+) -> Result<Option<String>, AlertError> {
     let mut tx = db.begin().await?;
-    let outcome: String = sqlx::query_scalar(
+    let outcome: Option<String> = sqlx::query_scalar(
         "UPDATE market_alerts_notifications SET state=CASE WHEN ?='pending' AND pause_enabled=0 THEN 'cancelled' ELSE ? END,
             last_error=?,updated_at=?,next_attempt_at=? WHERE event_id=? AND attempts=? AND state='sending' RETURNING state",
     )
@@ -213,8 +214,22 @@ pub(crate) async fn finish(
     .bind(due.map(|t| t.0))
     .bind(job.event_id)
     .bind(job.attempt)
-    .fetch_one(&mut *tx)
+    .fetch_optional(&mut *tx)
     .await?;
+    let Some(outcome) = outcome else {
+        // The owner's account was deleted while the message was in flight (ADR 0025): there is
+        // nothing left to record. Any other mismatch stays an error, so a result is never lost.
+        let exists: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM market_alerts_notifications WHERE event_id = ?)",
+        )
+        .bind(job.event_id)
+        .fetch_one(&mut *tx)
+        .await?;
+        if exists {
+            return Err(AlertError::Storage("notification result not saved".into()));
+        }
+        return Ok(None);
+    };
 
     if let Some(due) = due.filter(|_| outcome == "pending") {
         SendNotification {
@@ -226,7 +241,7 @@ pub(crate) async fn finish(
     }
     tx.commit().await.map_err(StorageError::from)?;
 
-    Ok(outcome)
+    Ok(Some(outcome))
 }
 
 pub(crate) async fn sent_alert(

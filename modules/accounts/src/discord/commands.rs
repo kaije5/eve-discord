@@ -225,6 +225,54 @@ async fn eve_logout(ctx: Context<'_>) -> Result<(), Error> {
     }
 }
 
+/// Delete your character link, settings and alerts
+#[poise::command(slash_command, rename = "eve-delete-account", check = "admit")]
+async fn eve_delete_account(ctx: Context<'_>) -> Result<(), Error> {
+    ctx.defer_ephemeral().await?;
+    let (handle, choice) = ask(
+        ctx,
+        &render::deletion_confirmation(),
+        Action::ConfirmDeletion,
+        Action::CancelDeletion,
+    )
+    .await?;
+    match choice {
+        Choice::Confirmed(press) => {
+            acknowledge(ctx, &press).await?;
+            match accounts(ctx)?.delete_account(caller(ctx)).await {
+                Ok(_) => finish(ctx, &handle, &render::deletion_result()).await,
+                Err(error) => {
+                    tracing::warn!(category = ?error.category(), "account deletion failed");
+                    finish(
+                        ctx,
+                        &handle,
+                        &simple(
+                            "Could not delete everything",
+                            "Something went wrong part way. Run /eve-delete-account again to finish; nothing is deleted twice.",
+                        ),
+                    )
+                    .await
+                }
+            }
+        }
+        Choice::Cancelled(press) => {
+            acknowledge(ctx, &press).await?;
+            finish(ctx, &handle, &simple("Cancelled", "Nothing was changed.")).await
+        }
+        Choice::TimedOut => {
+            finish(
+                ctx,
+                &handle,
+                &simple(
+                    "Expired",
+                    "Nothing was changed. Run /eve-delete-account again if you still want to delete your data.",
+                ),
+            )
+            .await
+        }
+    }
+}
+
 /// Show your linked EVE character and notification status
 #[poise::command(slash_command, rename = "eve-profile", check = "admit")]
 async fn eve_profile(ctx: Context<'_>) -> Result<(), Error> {
@@ -329,6 +377,7 @@ pub fn commands() -> Vec<poise::Command<BotData, Error>> {
         eve_logout(),
         eve_profile(),
         eve_test_notification(),
+        eve_delete_account(),
         eve_help(),
     ]
     .into_iter()
@@ -354,7 +403,7 @@ mod tests {
     }
 
     #[test]
-    fn commands_have_the_five_names_and_descriptions_within_discord_limits() {
+    fn commands_have_the_six_names_and_descriptions_within_discord_limits() {
         let found: Vec<String> = commands().iter().map(|c| c.name.to_string()).collect();
         assert_eq!(
             found,
@@ -363,6 +412,7 @@ mod tests {
                 "eve-logout",
                 "eve-profile",
                 "eve-test-notification",
+                "eve-delete-account",
                 "eve-help"
             ]
         );

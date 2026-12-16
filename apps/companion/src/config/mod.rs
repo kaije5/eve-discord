@@ -108,12 +108,22 @@ pub struct AppConfig {
 }
 
 impl AppConfig {
-    /// Loads configuration from the process environment, reading a `.env` file first if one
-    /// exists. Variables already set in the environment win over `.env`.
+    /// Loads configuration from the process environment and `.env` in the working directory, if
+    /// one exists. Variables already set in the environment win over `.env`.
     pub fn load() -> Result<Self, ConfigError> {
-        // A missing .env file is normal in production; other errors surface as missing keys.
-        let _ = dotenvy::dotenv();
-        Self::from_pairs(prefixed_environment()?)
+        Self::load_with(std::path::Path::new(".env"), prefixed_environment()?)
+    }
+
+    /// Loads configuration from `dotenv` (skipped when absent; parent directories are not
+    /// searched) overlaid by `process`. A malformed file is rejected as a whole, naming the line
+    /// but never its content. The process environment is not modified.
+    pub fn load_with(
+        dotenv: &std::path::Path,
+        process: Vec<(String, String)>,
+    ) -> Result<Self, ConfigError> {
+        let mut pairs = read_dotenv(dotenv)?;
+        pairs.extend(process);
+        Self::from_pairs(pairs)
     }
 
     /// Builds configuration from explicit key/value pairs. Keys without the
@@ -155,6 +165,40 @@ impl AppConfig {
 /// Collects `EVE_COMPANION__` variables from the process environment. Variables with other
 /// names are ignored even when they are not valid UTF-8; a prefixed variable whose value is not
 /// valid UTF-8 is an error that names the key and never shows the value.
+/// Every pair of a `.env` file, or none when it does not exist.
+fn read_dotenv(path: &std::path::Path) -> Result<Vec<(String, String)>, ConfigError> {
+    let iter = match dotenvy::from_path_iter(path) {
+        Ok(iter) => iter,
+        Err(dotenvy::Error::Io(e)) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(Vec::new())
+        }
+        Err(_) => return Err(ConfigError::invalid(".env", "file cannot be read")),
+    };
+    let mut pairs = Vec::new();
+    for item in iter {
+        match item {
+            Ok(pair) => pairs.push(pair),
+            Err(dotenvy::Error::LineParse(line, _)) => {
+                let reason = match line_number(path, &line) {
+                    Some(n) => format!("line {n} cannot be parsed"),
+                    None => "a line cannot be parsed".to_owned(),
+                };
+                return Err(ConfigError::invalid(".env", reason));
+            }
+            Err(_) => return Err(ConfigError::invalid(".env", "file cannot be read")),
+        }
+    }
+    Ok(pairs)
+}
+
+/// The 1-based number of the first line equal to `bad`. Only the number is reported, because
+/// the line itself may hold a secret.
+fn line_number(path: &std::path::Path, bad: &str) -> Option<usize> {
+    let text = std::fs::read_to_string(path).ok()?;
+    let bad = bad.trim();
+    text.lines().position(|l| l.trim() == bad).map(|i| i + 1)
+}
+
 fn prefixed_environment() -> Result<Vec<(String, String)>, ConfigError> {
     let mut pairs = Vec::new();
     for (key, value) in std::env::vars_os() {

@@ -1,7 +1,7 @@
 # ADR 0021: Idempotent market demand by named holder
 
 ## Status
-Accepted (Phase 5, 2026-12-15). Replaces the counting `acquire`/`release` port of [ADR 0020](0020-market-data-module-and-price-rules.md).
+Accepted and implemented in Phase 5 (2026-12-15, migration 0006). Replaces the counting `acquire`/`release` port of [ADR 0020](0020-market-data-module-and-price-rules.md).
 
 ## Context
 `MarketDemand` counted anonymous callers: each `acquire` raised a counter and each `release` lowered it, each in its own market-data transaction. An alert lives in the alerts module's tables, so creating, pausing, resuming, deleting or completing an alert commits in one transaction and changes demand in another. A crash between the two, or a retried call, either leaks demand (collection never stops) or loses it (an active alert is never collected). A counter cannot tell whether a call already happened, so neither side can repair it. Master prompt section 12 requires collection to stop when the last active alert for a market goes away and to resume when one appears.

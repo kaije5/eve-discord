@@ -1,7 +1,7 @@
 # ADR 0002: Modular monolith
 
 ## Status
-Accepted, not yet implemented
+Accepted and implemented in Phase 1 (one Cargo workspace, `apps/companion` as composition root); confirmed by the Phase 8 architecture review.
 
 ## Context
 The target is 1,000 users and 10,000 alerts on one host. Microservices would add deployment and failure modes with no benefit (master prompt 4.2, 4.6).

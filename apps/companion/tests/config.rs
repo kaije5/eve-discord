@@ -135,7 +135,47 @@ fn production_requires_https_public_base_url() {
         &k("EVE", "REDIRECT_URI"),
         "https://example.ts.net:10000/auth/callback",
     );
+    let ok = with(
+        ok,
+        &k("EVE", "USER_AGENT"),
+        "eve-companion/0.1 (ops@example.invalid)",
+    );
     assert!(AppConfig::from_pairs(ok).is_ok());
+}
+
+#[test]
+fn production_requires_an_esi_user_agent_with_a_contact() {
+    let prod = [
+        (k("APP", "ENVIRONMENT"), "production"),
+        (k("APP", "PUBLIC_BASE_URL"), "https://example.ts.net:10000"),
+        (
+            k("EVE", "REDIRECT_URI"),
+            "https://example.ts.net:10000/auth/callback",
+        ),
+    ]
+    .into_iter()
+    .fold(required(), |pairs, (key, value)| with(pairs, &key, value));
+    for agent in [None, Some("eve-companion/0.1"), Some("my-app")] {
+        let pairs = match agent {
+            Some(a) => with(prod.clone(), &k("EVE", "USER_AGENT"), a),
+            None => prod.clone(),
+        };
+        let err = AppConfig::from_pairs(pairs).unwrap_err();
+        assert!(
+            matches!(err, ConfigError::Invalid { ref key, .. } if key == &k("EVE", "USER_AGENT")),
+            "{agent:?}: {err}"
+        );
+    }
+    for agent in [
+        "eve-companion/0.1 (ops@example.invalid)",
+        "eve-companion/0.1 (+https://example.invalid/contact)",
+    ] {
+        let cfg =
+            AppConfig::from_pairs(with(prod.clone(), &k("EVE", "USER_AGENT"), agent)).unwrap();
+        assert_eq!(cfg.eve.user_agent, agent);
+    }
+    // Development keeps the generic default.
+    assert!(AppConfig::from_pairs(required()).is_ok());
 }
 
 #[test]
@@ -504,4 +544,51 @@ fn token_reserve_and_sde_interval_must_be_positive() {
         assert!(AppConfig::from_pairs(with(required(), &key, "0")).is_err());
         assert!(AppConfig::from_pairs(with(required(), &key, "10")).is_ok());
     }
+}
+
+fn write_env(dir: &tempfile::TempDir, text: &str) -> std::path::PathBuf {
+    let path = dir.path().join(".env");
+    std::fs::write(&path, text).unwrap();
+    path
+}
+
+fn env_lines(pairs: &[(String, String)]) -> String {
+    pairs
+        .iter()
+        .map(|(k, v)| format!("{k}={v}\n"))
+        .collect::<String>()
+}
+
+#[test]
+fn env_file_values_load_and_process_environment_wins() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut text = env_lines(&required());
+    text.push_str(&format!("{}=debug\n", k("APP", "LOG_LEVEL")));
+    let path = write_env(&dir, &text);
+    let process = vec![(k("APP", "LOG_LEVEL"), "warn".to_owned())];
+    let config = AppConfig::load_with(&path, process).unwrap();
+    assert_eq!(config.app.log_level, "warn");
+    assert_eq!(config.discord.bot_token.expose_secret(), "fake-bot-token");
+}
+
+#[test]
+fn missing_env_file_is_not_an_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = AppConfig::load_with(&dir.path().join(".env"), required()).unwrap();
+    assert_eq!(config.app.environment, Environment::Development);
+}
+
+#[test]
+fn malformed_env_file_names_the_line_and_loads_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut text = env_lines(&required());
+    text.push_str("this line is broken s3cr3t-value\n");
+    let path = write_env(&dir, &text);
+    let err = AppConfig::load_with(&path, Vec::new()).unwrap_err();
+    let shown = err.to_string();
+    let line = required().len() + 1;
+    assert!(shown.contains(".env"), "{shown}");
+    assert!(shown.contains(&format!("line {line}")), "{shown}");
+    assert!(!shown.contains("s3cr3t"), "value leaked: {shown}");
+    assert!(!shown.contains("missing"), "half-loaded: {shown}");
 }

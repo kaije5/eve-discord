@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use kernel::{
-    Isk, MarketId, NotificationPermission, PriceSide, RegionId, Scope, TypeId, UnixMillis,
+    Clock, Isk, MarketId, NotificationPermission, PriceSide, RegionId, Scope, TypeId, UnixMillis,
 };
 use rust_decimal::Decimal;
 
@@ -1264,4 +1264,262 @@ async fn notification_block_is_stamped_with_request_start_not_completion() {
     let started = kernel::Clock::now(r.clock.as_ref()).0;
     w.run(&ctx(r.clock.clone()), dm(1)).await.unwrap();
     assert_eq!(*policy.0.lock().unwrap(), vec![started]);
+}
+
+// ---- account deletion (ADR 0025) ----
+
+fn eraser(r: &Rig) -> crate::AlertEraser {
+    crate::AlertEraser::new(r.t.db.clone(), r.demand.clone(), r.clock.clone())
+}
+
+async fn owned_rows(r: &Rig, owner: u64) -> (i64, i64, i64) {
+    let owner = i64::try_from(owner).unwrap();
+    let alerts = sqlx::query_scalar("SELECT COUNT(*) FROM market_alerts_alerts WHERE owner_id = ?")
+        .bind(owner)
+        .fetch_one(r.t.db.pool())
+        .await
+        .unwrap();
+    let events = sqlx::query_scalar("SELECT COUNT(*) FROM market_alerts_events WHERE owner_id = ?")
+        .bind(owner)
+        .fetch_one(r.t.db.pool())
+        .await
+        .unwrap();
+    let notifications = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM market_alerts_notifications n
+         JOIN market_alerts_events e USING (event_id) WHERE e.owner_id = ?",
+    )
+    .bind(owner)
+    .fetch_one(r.t.db.pool())
+    .await
+    .unwrap();
+    (alerts, events, notifications)
+}
+
+/// Users 1 and 2 each hold one firing alert on the shared market; user 1 has a second alert.
+async fn two_users_firing() -> Rig {
+    let r = rig().await;
+    for owner in [1, 1, 2] {
+        r.service
+            .create(user(owner), price_spec(100, Direction::Above, true))
+            .await
+            .unwrap();
+    }
+    r.view.set_price(PriceSide::Sell, Some(150), START, true);
+    evaluate(&r).await;
+    r
+}
+
+#[tokio::test]
+async fn erase_user_removes_alerts_events_and_notifications_of_only_that_user() {
+    let r = two_users_firing().await;
+    assert_eq!(owned_rows(&r, 1).await, (2, 2, 2));
+    assert_eq!(owned_rows(&r, 2).await, (1, 1, 1));
+    let removed = kernel::UserDataEraser::erase_user(&eraser(&r), user(1))
+        .await
+        .unwrap();
+    assert_eq!(removed, 6);
+    assert_eq!(owned_rows(&r, 1).await, (0, 0, 0));
+    assert_eq!(owned_rows(&r, 2).await, (1, 1, 1));
+    assert_eq!(kernel::UserDataEraser::module(&eraser(&r)), "market-alerts");
+}
+
+#[tokio::test]
+async fn erase_user_is_idempotent() {
+    let r = two_users_firing().await;
+    let e = eraser(&r);
+    kernel::UserDataEraser::erase_user(&e, user(1))
+        .await
+        .unwrap();
+    assert_eq!(
+        kernel::UserDataEraser::erase_user(&e, user(1))
+            .await
+            .unwrap(),
+        0
+    );
+    assert_eq!(
+        kernel::UserDataEraser::erase_user(&e, user(9))
+            .await
+            .unwrap(),
+        0
+    );
+}
+
+#[tokio::test]
+async fn erase_user_releases_holds_but_shared_market_stays_held() {
+    let r = two_users_firing().await;
+    assert_eq!(r.demand.holders().len(), 3);
+    let keep: String =
+        sqlx::query_scalar("SELECT demand_key FROM market_alerts_alerts WHERE owner_id = 2")
+            .fetch_one(r.t.db.pool())
+            .await
+            .unwrap();
+    kernel::UserDataEraser::erase_user(&eraser(&r), user(1))
+        .await
+        .unwrap();
+    let holders = r.demand.holders();
+    assert_eq!(holders.len(), 1);
+    assert_eq!(
+        holders.get(&crate::model::holder_key(&keep)),
+        Some(&market())
+    );
+}
+
+#[tokio::test]
+async fn erase_user_keeps_rows_when_a_release_fails_and_a_retry_finishes() {
+    let r = two_users_firing().await;
+    *r.demand.fail_next_release.lock().unwrap() = true;
+    assert!(kernel::UserDataEraser::erase_user(&eraser(&r), user(1))
+        .await
+        .is_err());
+    let (alerts, _, _) = owned_rows(&r, 1).await;
+    assert_eq!(
+        alerts, 2,
+        "rows stay so the retry finds the holders to release"
+    );
+    assert_eq!(r.service.active_count(user(1)).await.unwrap(), 0);
+    kernel::UserDataEraser::erase_user(&eraser(&r), user(1))
+        .await
+        .unwrap();
+    assert_eq!(owned_rows(&r, 1).await, (0, 0, 0));
+    assert_eq!(r.demand.holders().len(), 1);
+}
+
+#[tokio::test]
+async fn evaluation_started_before_erase_leaves_no_orphan_event() {
+    let r = rig().await;
+    let id = r
+        .service
+        .create(user(1), price_spec(100, Direction::Above, true))
+        .await
+        .unwrap();
+    let read = {
+        let mut conn = r.t.db.pool().acquire().await.unwrap();
+        crate::store::get(&mut conn, id).await.unwrap().unwrap()
+    };
+    // Between the two erase transactions the alert is already out of evaluation.
+    crate::erase::mark_owner_deleted(&r.t.db, user(1), r.clock.now())
+        .await
+        .unwrap();
+    r.view.set_price(PriceSide::Sell, Some(150), START, true);
+    evaluate(&r).await;
+    assert!(events(&r).await.is_empty());
+    let mut conn = r.t.db.pool().acquire().await.unwrap();
+    let state = crate::EvalState {
+        phase: Phase::Met,
+        last_trigger_ms: Some(START),
+        completed: false,
+    };
+    assert!(!crate::store::write_evaluation(
+        &mut conn,
+        id,
+        read.version,
+        state,
+        UnixMillis(START),
+        r.clock.now()
+    )
+    .await
+    .unwrap());
+    drop(conn);
+    kernel::UserDataEraser::erase_user(&eraser(&r), user(1))
+        .await
+        .unwrap();
+    assert_eq!(owned_rows(&r, 1).await, (0, 0, 0));
+}
+
+#[tokio::test]
+async fn delivery_of_an_erased_event_ends_without_retry() {
+    for state in ["pending", "sending"] {
+        let r = firing().await;
+        sqlx::query("UPDATE market_alerts_notifications SET state = ?")
+            .bind(state)
+            .execute(r.t.db.pool())
+            .await
+            .unwrap();
+        kernel::UserDataEraser::erase_user(&eraser(&r), user(1))
+            .await
+            .unwrap();
+        let sink = Arc::new(Inbox::default());
+        worker(&r, sink.clone())
+            .run(&ctx(r.clock.clone()), dm(1))
+            .await
+            .unwrap();
+        assert!(sink.calls.lock().unwrap().is_empty(), "{state}");
+    }
+}
+
+/// Erases the recipient while their message is being sent.
+struct ErasingSink {
+    eraser: crate::AlertEraser,
+    sends: std::sync::atomic::AtomicU32,
+}
+
+impl kernel::NotificationSink for ErasingSink {
+    fn send_direct(
+        &self,
+        user: kernel::DiscordUserId,
+        _message: &kernel::DirectMessage,
+    ) -> futures_util::future::BoxFuture<'_, Result<(), kernel::DeliveryFailure>> {
+        Box::pin(async move {
+            kernel::UserDataEraser::erase_user(&self.eraser, user)
+                .await
+                .unwrap();
+            self.sends.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(())
+        })
+    }
+}
+
+#[tokio::test]
+async fn erasing_during_a_send_ends_the_job_without_error() {
+    let r = firing().await;
+    let sink = Arc::new(ErasingSink {
+        eraser: eraser(&r),
+        sends: std::sync::atomic::AtomicU32::new(0),
+    });
+    let w = crate::NotificationWorker::new(
+        r.t.db.clone(),
+        Arc::new(crate::testkit::FakeCatalog),
+        r.policy.clone(),
+        sink.clone(),
+    );
+    w.run(&ctx(r.clock.clone()), dm(1)).await.unwrap();
+    assert_eq!(sink.sends.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert_eq!(owned_rows(&r, 1).await, (0, 0, 0));
+    assert_eq!(
+        count(
+            &r,
+            "SELECT COUNT(*) FROM outbox WHERE queue='jobs:notifications'"
+        )
+        .await,
+        1,
+        "no retry was queued"
+    );
+}
+
+#[tokio::test]
+async fn an_alert_erased_between_the_two_reads_of_load_ends_the_job() {
+    let r = firing().await;
+    // The erase deletes the alert with its crossing in one transaction; simulate the reader
+    // seeing the crossing first by removing only the alert on a connection without the
+    // foreign-key check.
+    let mut conn = r.t.db.pool().acquire().await.unwrap();
+    sqlx::query("PRAGMA foreign_keys = OFF")
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM market_alerts_alerts")
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    sqlx::query("PRAGMA foreign_keys = ON")
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    drop(conn);
+    let sink = Arc::new(Inbox::default());
+    worker(&r, sink.clone())
+        .run(&ctx(r.clock.clone()), dm(1))
+        .await
+        .unwrap();
+    assert!(sink.calls.lock().unwrap().is_empty());
 }

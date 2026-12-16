@@ -106,6 +106,9 @@ uid=$(compose run --rm --no-deps --entrypoint id companion -u 2>/dev/null | tr -
 [ "$uid" = 10001 ] && pass "runs as uid 10001" || failed "runs as uid '$uid'"
 if compose run --rm --no-deps --entrypoint sh companion -c 'touch /app/data/.w && rm /app/data/.w' >/dev/null 2>&1; then pass "data volume is writable by the app user"; else failed "data volume is not writable"; fi
 if compose run --rm --no-deps --entrypoint sh companion -c 'touch /app/x' >/dev/null 2>&1; then failed "application directory is writable"; else pass "application files are read-only"; fi
+# Independent of Compose's read_only flag: the image owns only /app/data to the app user.
+owners=$(compose run --rm --no-deps --entrypoint stat companion -c %u /app /app/data 2>/dev/null | tr -d '\r' | tr '\n' ' ')
+if [ "$owners" = "0 10001 " ]; then pass "image gives the app user only /app/data"; else failed "unexpected owners of /app and /app/data: $owners"; fi
 if compose run --rm --no-deps --entrypoint ls companion /app/data 2>/dev/null | grep -q companion.db; then
   pass "SQLite file is on the data volume"
   # Exercise the actual operator-owned backup, including the UID boundary on Linux.

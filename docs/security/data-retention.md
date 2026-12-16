@@ -2,7 +2,7 @@
 
 Authoritative source for retention periods, user data deletion and account unlinking.
 
-Status: unlink behavior implemented (Phase 3). Automated retention implemented in Phase 7 step 3. Full account deletion is **not implemented**: see [Account deletion](#account-deletion-not-implemented).
+Status: unlink behavior implemented (Phase 3). Automated retention implemented in Phase 7 step 3. Account deletion implemented in Phase 8 ([ADR 0025](../adr/0025-account-deletion-across-modules.md)).
 
 ## Unlinking
 `/eve-logout` asks for confirmation, then removes every character link of the Discord user. It keeps the account row, consent and delivery state, so a later login does not repeat the opt-in and alerts are not lost. Nothing else is deleted by it. The operation is idempotent. No credential exists to revoke because none is retained.
@@ -25,14 +25,21 @@ A `RunRetention` job (Maintenance queue, one at a time, 5 min timeout) runs ever
 
 Redis stream messages can survive indefinitely before acknowledgement. When SQLite deletes a successful execution, it retains the idempotency key indefinitely in `job_completion_guards` in the same transaction. The supervisor checks both stores before running a handler. See [ADR 0024](../adr/0024-durable-completion-guards.md).
 
-## Account deletion (not implemented)
-No command or job deletes a user. `/eve-logout` only unlinks characters (above). A request to erase a person's data is therefore an **operator procedure on the host**, and it is manual and untested:
+## Account deletion
+`/eve-delete-account` asks for confirmation with buttons only the caller can press. On confirmation it removes, for the caller only:
 
-1. Verify the request comes from the Discord user themselves (a message from that account), and take a backup first ([backup and restore](../operations/backup-restore.md)).
-2. Stop the application, or accept that a running alert may recreate rows.
-3. In SQLite, for the user's `accounts_users.id` as `U`: remove the user's alerts' crossings and notifications, then the user's alerts (`market_alerts_events`, `market_alerts_alerts` where `owner_id = U`), the demand holders named `market-alerts:<demand_key>` of those alerts, the characters and the user row. Shared market data stays: it is keyed by market, not by user, and a market with no holders stops being collected on the next reconcile.
-4. Pending deliveries disappear with the crossings; the Redis queues hold ids only, and a job for a removed id finds nothing and ends.
-5. Backups keep the data until they expire. Expire backups on the schedule in [backup and restore](../operations/backup-restore.md); restoring an old backup restores the user.
+| Module | Removed |
+|---|---|
+| `market-alerts` | Every alert (any status), its crossings and their notification records. The alerts' market-demand holders are released, so a market nobody else wants stops being collected |
+| `accounts` | Linked characters and the user row with consent and delivery state |
 
-Missing capability: an authorized, tested deletion command that does steps 3 and 4 in one transaction per module through ports, and a way to purge a user from existing backups. Both are open items for Phase 8.
+Order ([ADR 0025](../adr/0025-account-deletion-across-modules.md)): the alerts are first marked deleted (an evaluation already running loses its write), the holders released, the alert rows deleted; then the account rows in one transaction; then the alert step again, for anything created meanwhile. Every step is idempotent. If one fails the user sees "run the command again". A failure in the first pass leaves the account row in place. A failure in the final pass happens after the account rows are gone, and running the command again finishes the alert data.
 
+Not removed, by design:
+- Shared market data (orders, history, catalog). It is keyed by market, not by person.
+- A Discord message already handed to Discord, including one in flight while the deletion runs; that job ends without saving a result. A delivery job that starts after the deletion finds no row and sends nothing.
+- Job records (`outbox`, `job_executions`, `job_completion_guards`). They hold ids and idempotency keys, not names or settings, and expire under the job retention above (guards stay, see ADR 0024).
+- Application logs. They carry no Discord ids at `info` level for this command; the operator's log retention applies.
+- Backups. They keep the data until they expire on the schedule in [backup and restore](../operations/backup-restore.md); restoring an older backup restores the user. No tool rewrites backups.
+
+Operator fallback when the command cannot be used (for example the user removed the app): verify the request comes from that Discord account, take a backup, then run the same deletion by hand in SQLite for the user's id `U`: delete `market_alerts_notifications` rows of `U`'s events, `market_alerts_events` and `market_alerts_alerts` where `owner_id = U`, `accounts_characters` and `accounts_users` where `discord_user_id = U`. Restart the application; the start-up reconcile removes the orphaned demand holders.

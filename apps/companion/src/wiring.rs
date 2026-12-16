@@ -5,9 +5,9 @@ use std::sync::Arc;
 use accounts::{
     AccountsConfig, AccountsService, EveIdentityProvider, OsLoginSecrets, SqliteAccountStore,
 };
-use kernel::{ActiveAlertCount, Clock, Job, NotificationSink, RegionId};
+use kernel::{ActiveAlertCount, Clock, Job, NotificationSink, RegionId, UserDataEraser};
 use market_alerts::{
-    AlertCounter, AlertPorts, AlertService, AlertSettings, DemandSync, Evaluator,
+    AlertCounter, AlertEraser, AlertPorts, AlertService, AlertSettings, DemandSync, Evaluator,
     MarketAlertsModule,
 };
 use market_data::catalog::CatalogSearch;
@@ -63,12 +63,19 @@ pub fn accounts_service(
     db: &Database,
     redis: &RedisPool,
     keys: &Keys,
+    market: &MarketServices,
     sink: Arc<dyn NotificationSink>,
     clock: Arc<dyn Clock>,
 ) -> Result<Arc<AccountsService>, RunError> {
     // The count needs only the database, so accounts can be built before the alert service,
     // which uses accounts for consent and the command limit.
     let alerts: Arc<dyn ActiveAlertCount> = Arc::new(AlertCounter(db.clone()));
+    // Every module that stores per-user data registers its eraser here (ADR 0025).
+    let erasers: Vec<Arc<dyn UserDataEraser>> = vec![Arc::new(AlertEraser::new(
+        db.clone(),
+        Arc::new(DemandPort(market.subscriptions.clone())),
+        clock.clone(),
+    ))];
     let sso = SsoClient::new(sso_config(config)?, clock.clone())?;
     Ok(Arc::new(AccountsService::new(
         Arc::new(SqliteAccountStore::new(db.clone())),
@@ -77,6 +84,7 @@ pub fn accounts_service(
         Arc::new(OsLoginSecrets),
         sink,
         alerts,
+        erasers,
         clock,
         AccountsConfig {
             state_ttl: config.security.oauth_state_ttl,

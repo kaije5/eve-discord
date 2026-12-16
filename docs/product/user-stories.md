@@ -13,4 +13,5 @@ Authoritative source for MVP user stories.
 - As a player, I get one message when a condition becomes true, not a message at every check, and a new one only after it clears and returns.
 - As a player who blocked the bot or removed the app, I see on `/eve-profile` that delivery stopped and how to resume it.
 - As a player, I run `/eve-logout` to disconnect my character and keep my alerts unless I delete them.
+- As a player, I run `/eve-delete-account` to remove everything the companion stores about me.
 - As the operator, I see health, logs and metrics, back up the database safely, and rebuild Redis state from SQLite.

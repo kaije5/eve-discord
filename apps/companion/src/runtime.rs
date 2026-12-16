@@ -131,9 +131,16 @@ pub async fn start_with(
         );
     }
 
-    let accounts =
-        wiring::accounts_service(config, &db, &redis, &keys, gateway.sink(), clock.clone())?;
     let market = wiring::market_services(config, &db, clock.clone())?;
+    let accounts = wiring::accounts_service(
+        config,
+        &db,
+        &redis,
+        &keys,
+        &market,
+        gateway.sink(),
+        clock.clone(),
+    )?;
     let alerts = wiring::alert_services(
         config,
         &db,

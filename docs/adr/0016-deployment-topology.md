@@ -1,7 +1,7 @@
 # ADR 0016: Deployment topology
 
 ## Status
-Accepted, not yet implemented
+Accepted and implemented in Phase 7 (`compose.yaml`, `Dockerfile`).
 
 ## Context
 The MVP runs on one Linux host; the EVE SSO callback needs public HTTPS (master prompt 26; design section 3).

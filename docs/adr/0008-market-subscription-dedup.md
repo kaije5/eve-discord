@@ -1,7 +1,7 @@
 # ADR 0008: Market subscription deduplication
 
 ## Status
-Accepted, not yet implemented
+Accepted and implemented in Phases 4 and 5 (`market_data_subscriptions`, holders per ADR 0021).
 
 ## Context
 ESI market limits are shared; a thousand users watching one item must not cost a thousand requests (master prompt 4.5, 9.1; `docs/research/eve-esi.md`).

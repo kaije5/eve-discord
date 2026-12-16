@@ -8,7 +8,7 @@ use futures_util::future::BoxFuture;
 use kernel::{
     ActiveAlertCount, Clock, CommandAdmission, DeliveryFailure, DirectMessage, DiscordUserId,
     EveCharacterId, NotificationPermission, NotificationPolicy, NotificationSink, OneTimeStore,
-    PortError, UnixMillis,
+    PortError, UnixMillis, UserDataEraser,
 };
 use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
@@ -75,6 +75,7 @@ pub struct AccountsService {
     secrets: Arc<dyn LoginSecrets>,
     sink: Arc<dyn NotificationSink>,
     alerts: Arc<dyn ActiveAlertCount>,
+    erasers: Vec<Arc<dyn UserDataEraser>>,
     clock: Arc<dyn Clock>,
     config: AccountsConfig,
     limiter: RateLimiter,
@@ -105,6 +106,7 @@ impl AccountsService {
         secrets: Arc<dyn LoginSecrets>,
         sink: Arc<dyn NotificationSink>,
         alerts: Arc<dyn ActiveAlertCount>,
+        erasers: Vec<Arc<dyn UserDataEraser>>,
         clock: Arc<dyn Clock>,
         config: AccountsConfig,
     ) -> Self {
@@ -116,6 +118,7 @@ impl AccountsService {
             secrets,
             sink,
             alerts,
+            erasers,
             clock,
             config,
         }
@@ -210,6 +213,33 @@ impl AccountsService {
         if let Err(error) = self.one_time.take(&login_key(state)).await {
             tracing::warn!(category = ?error.category, "could not discard login state");
         }
+    }
+
+    /// Deletes everything stored about `user` (ADR 0025): every module's data through its
+    /// eraser, then the account itself, then the erasers again to catch rows created meanwhile.
+    /// Returns the rows removed. Every step is idempotent, so after an error the user can repeat
+    /// the command; the account row goes last, so a failed first pass leaves it in place.
+    pub async fn delete_account(&self, user: DiscordUserId) -> Result<u64, AccountsError> {
+        let mut removed = self.erase_everywhere(user).await?;
+        removed += self.store.delete_user(user).await.map_err(store_err)?;
+        removed += self.erase_everywhere(user).await?;
+        tracing::info!(rows = removed, "account deleted");
+        Ok(removed)
+    }
+
+    async fn erase_everywhere(&self, user: DiscordUserId) -> Result<u64, AccountsError> {
+        let mut removed = 0;
+        for eraser in &self.erasers {
+            removed += eraser.erase_user(user).await.map_err(|error| {
+                tracing::warn!(
+                    module = eraser.module(),
+                    category = ?error.category,
+                    "user data erase failed"
+                );
+                AccountsError::Store("user data erase failed".into())
+            })?;
+        }
+        Ok(removed)
     }
 
     /// Unlinks every character. Consent and delivery state stay; no credentials exist to revoke.
@@ -590,6 +620,52 @@ mod tests {
         assert_eq!(h.svc.logout(u(1)).await.unwrap(), 1);
         assert_eq!(h.svc.logout(u(1)).await.unwrap(), 0);
         assert!(h.store.characters(u(1)).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn delete_account_runs_erasers_before_and_after_own_rows() {
+        let h = harness().await;
+        let s = state_of(&h.svc.begin_login(u(1)).await.unwrap());
+        h.svc.complete_login(&s, "c").await.unwrap();
+        h.store.record_consent(u(1), UnixMillis(1)).await.unwrap();
+        h.store.record_consent(u(2), UnixMillis(1)).await.unwrap();
+        h.eraser.set_rows(5);
+        // 1 character + 1 user row + 5 rows from the first eraser run + 5 from the second.
+        assert_eq!(h.svc.delete_account(u(1)).await.unwrap(), 12);
+        assert_eq!(h.eraser.calls(), vec![(1, true), (1, false)]);
+        assert!(h.store.user(u(1)).await.unwrap().is_none());
+        assert!(h.store.characters(u(1)).await.unwrap().is_empty());
+        assert!(h.store.user(u(2)).await.unwrap().is_some());
+    }
+
+    #[tokio::test]
+    async fn delete_account_keeps_account_when_an_eraser_fails() {
+        let h = harness().await;
+        let s = state_of(&h.svc.begin_login(u(1)).await.unwrap());
+        h.svc.complete_login(&s, "c").await.unwrap();
+        h.eraser.fail_next(1);
+        let err = h.svc.delete_account(u(1)).await.unwrap_err();
+        assert_eq!(err.category(), ErrorCategory::TransientInfra);
+        assert!(
+            !err.to_string().contains("eraser down"),
+            "no internals: {err}"
+        );
+        assert!(h.store.user(u(1)).await.unwrap().is_some());
+        assert_eq!(h.store.characters(u(1)).await.unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn repeating_delete_after_a_failure_finishes() {
+        let h = harness().await;
+        let s = state_of(&h.svc.begin_login(u(1)).await.unwrap());
+        h.svc.complete_login(&s, "c").await.unwrap();
+        // The second run fails after the account rows are gone: the account is deleted but the
+        // command reports failure, and a repeat succeeds.
+        h.eraser.fail_on_call(2);
+        assert!(h.svc.delete_account(u(1)).await.is_err());
+        assert!(h.store.user(u(1)).await.unwrap().is_none());
+        h.svc.delete_account(u(1)).await.unwrap();
+        assert_eq!(h.eraser.calls().len(), 4);
     }
 
     #[tokio::test]

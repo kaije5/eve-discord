@@ -92,6 +92,36 @@ pub fn logout_result(unlinked: u32) -> ReplyText {
     )
 }
 
+pub fn deletion_confirmation() -> ReplyText {
+    ReplyText {
+        title: "Delete all your EVE Companion data?".into(),
+        lines: vec![
+            "This deletes your linked EVE character, your notification settings, all your market alerts and their notification history.".into(),
+            "This cannot be undone. Market prices are shared by everyone and are not personal data, so they stay.".into(),
+            "Operator backups keep a copy until they expire.".into(),
+        ],
+        buttons: vec![
+            ButtonSpec {
+                action: Action::ConfirmDeletion,
+                label: "Delete everything",
+                danger: true,
+            },
+            ButtonSpec {
+                action: Action::CancelDeletion,
+                label: "Cancel",
+                danger: false,
+            },
+        ],
+    }
+}
+
+pub fn deletion_result() -> ReplyText {
+    reply(
+        "Your data was deleted",
+        vec!["Your character link, settings and alerts are gone. Run /eve-login if you want to start again.".into()],
+    )
+}
+
 pub fn profile_reply(profile: &Profile) -> ReplyText {
     let mut lines = vec![format!("Discord account: <@{}>", profile.user.get())];
     match &profile.character {
@@ -302,6 +332,34 @@ mod tests {
     }
 
     #[test]
+    fn deletion_confirmation_says_what_goes_and_what_stays() {
+        let r = deletion_confirmation();
+        let actions: Vec<_> = r.buttons.iter().map(|b| b.action).collect();
+        assert_eq!(
+            actions,
+            vec![Action::ConfirmDeletion, Action::CancelDeletion]
+        );
+        assert!(r.buttons[0].danger);
+        let shown = text(&r).to_lowercase();
+        for word in [
+            "character",
+            "alerts",
+            "notification",
+            "cannot be undone",
+            "backups",
+        ] {
+            assert!(shown.contains(word), "{word}: {shown}");
+        }
+    }
+
+    #[test]
+    fn deletion_result_confirms_without_internals() {
+        let shown = text(&deletion_result()).to_lowercase();
+        assert!(shown.contains("deleted"));
+        assert!(!shown.contains("row"));
+    }
+
+    #[test]
     fn logout_result_handles_zero_and_many() {
         assert!(text(&logout_result(0)).contains("no linked"));
         assert!(text(&logout_result(2)).contains("2"));
@@ -345,7 +403,7 @@ mod tests {
                 )
             })
             .collect();
-        assert_eq!(entries.len(), 5);
+        assert_eq!(entries.len(), 6);
         let shown = text(&help_reply(&entries));
         for (name, description) in &entries {
             assert!(shown.contains(&format!("/{name}")), "{name}");
@@ -355,12 +413,14 @@ mod tests {
 
     #[test]
     fn every_reply_fits_a_discord_embed() {
-        let entries = vec![("eve-help".to_owned(), "x".repeat(100)); 5];
+        let entries = vec![("eve-help".to_owned(), "x".repeat(100)); 6];
         for r in [
             help_reply(&entries),
             profile_reply(&profile(DeliveryState::Ok)),
             logout_confirmation(),
             test_confirmation(),
+            deletion_confirmation(),
+            deletion_result(),
         ] {
             assert!(r.title.chars().count() <= 256);
             assert!(r.lines.join("\n").chars().count() <= 4000);

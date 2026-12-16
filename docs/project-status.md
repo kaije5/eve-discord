@@ -1,19 +1,19 @@
 # Project status
 
-Last updated: 2026-12-15 (Phase 7 implemented, pending review). Update this file whenever a phase task finishes or a blocker appears. Do not mark unexecuted tests as passing.
+Last updated: 2026-12-16 (Phase 8 implemented on `feat/phase-8-final-review`, pending owner review and live checks). Update this file whenever a phase task finishes or a blocker appears. Do not mark unexecuted tests as passing.
 
 ## Phases
 | Phase | State |
 |---|---|
 | 0 Research and validation | Done except the live items below |
-| 1 Specifications and foundation | Implemented on branch `phase-1-foundation`; final review done, two Important findings fixed with tests, minors deferred (see `Known defects`). Plan: `superpowers/plans/2026-12-14-phase-1-foundation.md` |
-| 2 Persistence and workers | Implemented on branch `chore/continue-planned-work`; awaiting whole-branch review. Plan: `superpowers/plans/2026-12-15-phase-2-persistence-and-workers.md` |
-| 3 Discord and EVE auth | Implemented on branch `chore/continue-next-step`, awaiting review. Live verification is blocked on the owner (see `Phase 3 not verified`). Plan: `superpowers/plans/2026-12-15-phase-3-discord-and-eve-auth.md` |
+| 1 Specifications and foundation | Merged in PR #1. Plan: `superpowers/plans/2026-12-14-phase-1-foundation.md`. Deferred minors resolved in Phase 8 (see `Known defects`) |
+| 2 Persistence and workers | Merged in PR #2. Plan: `superpowers/plans/2026-12-15-phase-2-persistence-and-workers.md` |
+| 3 Discord and EVE auth | Merged in PR #3. Live verification is blocked on the owner (see `Phase 3 not verified`). Plan: `superpowers/plans/2026-12-15-phase-3-discord-and-eve-auth.md` |
 | 4 Market intelligence | Merged in PR #4. Plan: `superpowers/plans/2026-12-15-phase-4-market-intelligence.md` |
 | 5 Alert engine | Merged in PR #5. Live Discord verification is blocked with Phase 3 (see `Phase 5 not verified`). Plan: `superpowers/plans/2026-12-15-phase-5-alert-engine.md` |
 | 6 Notifications | Merged in PRs #6 and #7. [Plan](superpowers/plans/2026-12-15-phase-6-notifications.md). Live Discord validation remains open. |
-| 7 Operational readiness | [Implemented on `feat/phase-7-operational-readiness`](superpowers/plans/2026-12-15-phase-7-operational-readiness.md), pending final review: `/readyz`, full `/metrics` inventory, job lifecycle logs, Redis recovery from durable records, ten-minute retention, Compose deployment, verified backup and restore, end-to-end failure scenarios, one load measurement at the target size ([results](development/testing.md#capacity-and-recovery-measurements)). Not done: account deletion command (manual procedure documented), real-credential compose smoke and restore drill, production-sized measurements. |
-| 8 Final review and release | Not started. |
+| 7 Operational readiness | [Merged in PR #8](superpowers/plans/2026-12-15-phase-7-operational-readiness.md): `/readyz`, full `/metrics` inventory, job lifecycle logs, Redis recovery from durable records, ten-minute retention, Compose deployment, verified backup and restore, end-to-end failure scenarios, one load measurement at the target size ([results](development/testing.md#capacity-and-recovery-measurements)). Not done: real-credential compose smoke and restore drill, production-sized measurements. Account deletion moved to Phase 8. |
+| 8 Final review and release | [Implemented on `feat/phase-8-final-review`](superpowers/plans/2026-12-16-phase-8-final-review.md): `/eve-delete-account` ([ADR 0025](adr/0025-account-deletion-across-modules.md)), Phase 1 deferred defects fixed, [release review](development/release-review.md) with one Important finding fixed, [release checklist](operations/release.md). Release `0.1.0` is **not tagged**: the live checks in the checklist are blocked on the owner's credentials. |
 
 ## Phase 3 not verified
 Task 12 needs the owner's EVE developer application (callback `https://hacktop.halfmoon-justitia.ts.net:10000/auth/callback` unless changed), a Discord test application and bot token, and Tailscale Funnel on port 10000. None of them was available, so the following are **not verified live** and are classified incomplete, not passed:
@@ -25,6 +25,18 @@ Verified live: the real EVE metadata document parses and yields an authorization
 See [design section 6](superpowers/specs/2026-12-14-eve-companion-mvp-design.md) and its section 10, and the decisions list in [technical validation](research/technical-validation.md).
 
 ## Test results
+Phase 8, 2026-12-16, revision `30e0b0e` (rustc 1.99.1, Redis 7.4 in an isolated local podman container, `REDIS_URL` set):
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features -- -D warnings`, `cargo build --workspace --release --locked` and `bash scripts/check-docs.sh`: pass.
+- `cargo test --workspace --all-features`: 597 passed, 0 failed, 7 ignored (opt-in live and load tests). After the final review fix: 599 passed, 0 failed, 7 ignored; fmt and clippy clean.
+- `cargo audit`: no vulnerabilities, one accepted warning (`chrono` unmaintained). `cargo tree -d`: `reqwest` 0.12 (vendored serenity) and 0.13 (`platform-eve`) as before; no second TLS stack.
+- `bash scripts/compose-smoke.sh` at revision `39db64b` (the last change to the image and the script; later commits change application code and docs only): 14 PASS, 2 BLOCKED (HTTP probes and graceful stop need a real Discord login), exit 0.
+- New tests, each seen failing first except where noted: kernel eraser port; six market-alerts eraser tests (the delivery test passed before any change and stays as a regression test); five accounts deletion tests; command, button and render tests for `/eve-delete-account`; `account_deletion_removes_user_data_and_stops_collection` (written after the service existed; a mutation without the eraser made it fail); three `.env` tests; two signal tests; `production_requires_an_esi_user_agent_with_a_contact`.
+
+### Phase 8 not verified
+- `/eve-delete-account` has not run against Discord.
+- The live checks in the [release checklist](operations/release.md#2-live-checks-need-the-owners-credentials) are all open.
+- The fatal-error log line and the image changes have no automated failing-first test. They were checked by a manual run (JSON `ERROR` record, exit 1) and by the Compose smoke test.
+
 Phase 6, 2026-12-15 (Redis 7.4, isolated local container)
 - Locked workspace tests with all features passed (519 passed, 0 failed, 6 opt-in live tests ignored). Formatting, strict workspace Clippy, locked release build and documentation checks passed.
 - The end-to-end test uses mocked ESI and a recording Discord sink with SQLite, Redis, the scheduler, dispatcher and supervisor. Two alerts share collection and deliver distinct messages once. A second user cannot pause the alert, and the owner's pause releases demand.
@@ -118,14 +130,16 @@ Phase 5, 2026-12-15 (rustc 1.99.1, Redis 7.4 in a local podman container, `REDIS
 None.
 
 ## Known defects
-Deferred minors from the Phase 1 review (none block Phase 2):
-- A malformed `.env` is half-loaded and the error names a missing key instead of the bad line; `dotenvy::dotenv()` also searches parent directories.
-- Fatal startup errors are printed with `eprintln!` and are not in the structured logs.
-- A second SIGTERM or Ctrl-C does not force an immediate exit.
-- Default shutdown timeout (30 s) exceeds Docker's default stop timeout (10 s); the doc asks operators to raise it.
-- The image `HEALTHCHECK` hard-codes port 8080.
-- `deployment.md` says only `/app/data` is writable; the Dockerfile makes all of `/app` writable.
-- `APP__ENVIRONMENT` matching is case-sensitive (fails closed).
+Phase 1 deferred minors, resolved in Phase 8:
+- Malformed `.env` half-loaded, parent directories searched: fixed. Only `./.env` is read, as a whole or not at all, and a bad line is named by number.
+- Fatal start-up errors only on stderr: fixed. They are also logged as a structured `error` record when logging is up.
+- A second SIGTERM or Ctrl-C did not force an exit: fixed (exit 130).
+- Shutdown timeout above Docker's stop timeout: fixed in Phase 7 (`stop_grace_period: 45s`).
+- Image `HEALTHCHECK` hard-coded port 8080: fixed. It follows `EVE_COMPANION__APP__BIND_ADDR`.
+- `/app` writable by the app user: fixed. The image gives it only `/app/data`.
+- `APP__ENVIRONMENT` matching is case-sensitive: kept on purpose. It fails closed and names the key.
+
+Open minors: `chrono` unmaintained via the vendored `serenity` (RUSTSEC-2026-0543, no fix available). See the [release review](development/release-review.md).
 
 ## Remaining validation (live)
 - Discord: the "DMs from apps" privacy setting effect, not conclusively tested ([discord-platform](research/discord-platform.md)).

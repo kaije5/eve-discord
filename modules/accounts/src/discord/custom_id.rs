@@ -15,6 +15,8 @@ pub enum Action {
     CancelLogout,
     ConfirmTest,
     CancelTest,
+    ConfirmDeletion,
+    CancelDeletion,
 }
 
 impl Action {
@@ -24,6 +26,8 @@ impl Action {
             Self::CancelLogout => "logout_no",
             Self::ConfirmTest => "test_yes",
             Self::CancelTest => "test_no",
+            Self::ConfirmDeletion => "delete_yes",
+            Self::CancelDeletion => "delete_no",
         }
     }
 
@@ -33,6 +37,8 @@ impl Action {
             Self::CancelLogout,
             Self::ConfirmTest,
             Self::CancelTest,
+            Self::ConfirmDeletion,
+            Self::CancelDeletion,
         ]
         .into_iter()
         .find(|a| a.token() == token)
@@ -93,6 +99,8 @@ mod tests {
             Action::CancelLogout,
             Action::ConfirmTest,
             Action::CancelTest,
+            Action::ConfirmDeletion,
+            Action::CancelDeletion,
         ] {
             let id = encode(action, u(123_456_789_012_345_678), "99887766");
             assert_eq!(authorize(&id, u(123_456_789_012_345_678)), Ok(action));
@@ -101,8 +109,10 @@ mod tests {
 
     #[test]
     fn authorize_rejects_other_user() {
-        let id = encode(Action::ConfirmLogout, u(1), "n1");
-        assert_eq!(authorize(&id, u(2)), Err(Denied::WrongUser));
+        for action in [Action::ConfirmLogout, Action::ConfirmDeletion] {
+            let id = encode(action, u(1), "n1");
+            assert_eq!(authorize(&id, u(2)), Err(Denied::WrongUser));
+        }
     }
 
     #[test]

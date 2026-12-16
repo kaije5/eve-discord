@@ -32,7 +32,9 @@ async fn main() -> ExitCode {
     match start().await {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            // Logging may not be initialized yet; error messages never contain secrets.
+            // Error messages never contain secrets. The structured record reaches the log
+            // pipeline when logging is already set up (a no-op otherwise); stderr always works.
+            tracing::error!(error = %error, "fatal start-up error");
             eprintln!("fatal: {error}");
             ExitCode::FAILURE
         }

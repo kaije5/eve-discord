@@ -22,7 +22,7 @@ openssl rand -base64 32     # put the result in EVE_COMPANION__SECURITY__ENCRYPT
 cargo run -p companion
 curl -s localhost:8080/healthz   # prints: ok
 ```
-Press Ctrl-C (or send SIGTERM) to stop; the process exits 0 after in-flight requests finish. `.env` is git-ignored. Configuration keys: `docs/operations/configuration.md`.
+Press Ctrl-C (or send SIGTERM) to stop; the process exits 0 after in-flight requests finish. Press Ctrl-C again to stop at once (exit 130). `.env` is git-ignored. Configuration keys: `docs/operations/configuration.md`.
 
 ## Before opening a change
 Run the four CI commands from `AGENTS.md`. Behavior changes update the matching document in `docs/`.

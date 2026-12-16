@@ -161,6 +161,27 @@ impl AccountStore for SqliteAccountStore {
         })
     }
 
+    fn delete_user(&self, user: DiscordUserId) -> BoxFuture<'_, Result<u64, AccountsStoreError>> {
+        Box::pin(async move {
+            let user = user.to_db().map_err(id_err)?;
+            let mut tx = self.db.begin().await.map_err(store_err)?;
+            let mut removed = 0;
+            for sql in [
+                "DELETE FROM accounts_characters WHERE discord_user_id = ?",
+                "DELETE FROM accounts_users WHERE discord_user_id = ?",
+            ] {
+                removed += sqlx::query(sql)
+                    .bind(user)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(sql_err)?
+                    .rows_affected();
+            }
+            tx.commit().await.map_err(sql_err)?;
+            Ok(removed)
+        })
+    }
+
     fn characters(
         &self,
         user: DiscordUserId,
@@ -441,6 +462,29 @@ mod tests {
         // After unlinking, a new link becomes primary again.
         s.link_character(u(1), c(3), "Three", t(4)).await.unwrap();
         assert!(s.characters(u(1)).await.unwrap()[0].is_primary);
+    }
+
+    #[tokio::test]
+    async fn delete_user_removes_characters_and_user_row_only_for_that_user() {
+        let (s, _db, _d) = store().await;
+        s.link_character(u(1), c(1), "One", t(1)).await.unwrap();
+        s.link_character(u(1), c(2), "Two", t(2)).await.unwrap();
+        s.record_consent(u(1), t(3)).await.unwrap();
+        s.link_character(u(2), c(3), "Other", t(4)).await.unwrap();
+        assert_eq!(s.delete_user(u(1)).await.unwrap(), 3);
+        assert!(s.user(u(1)).await.unwrap().is_none());
+        assert!(s.characters(u(1)).await.unwrap().is_empty());
+        assert!(s.user(u(2)).await.unwrap().is_some());
+        assert_eq!(s.characters(u(2)).await.unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn delete_user_is_idempotent() {
+        let (s, _db, _d) = store().await;
+        s.record_consent(u(1), t(1)).await.unwrap();
+        assert_eq!(s.delete_user(u(1)).await.unwrap(), 1);
+        assert_eq!(s.delete_user(u(1)).await.unwrap(), 0);
+        assert_eq!(s.delete_user(u(7)).await.unwrap(), 0);
     }
 
     #[tokio::test]

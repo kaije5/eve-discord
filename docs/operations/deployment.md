@@ -9,9 +9,9 @@ Build: `docker build -t eve-companion:dev .` (podman works the same).
 - Multi-stage: `rust:1.99.1-bookworm` builder, `debian:bookworm-slim` runtime. The builder tag pins the toolchain.
 - Runs as a non-root user (UID 10001); only `/app/data` is writable.
 - Listens on `0.0.0.0:8080` inside the container (`EVE_COMPANION__APP__BIND_ADDR` set in the image). Publish it to a host address of your choice.
-- `HEALTHCHECK` fetches `/healthz` through bash's `/dev/tcp`, so the image needs no extra packages. Podman ignores `HEALTHCHECK` in OCI format; build with `--format docker` there.
+- `HEALTHCHECK` fetches `/healthz` through bash's `/dev/tcp` on the port of `EVE_COMPANION__APP__BIND_ADDR`, so the image needs no extra packages and follows a changed bind address. Podman ignores `HEALTHCHECK` in OCI format; build with `--format docker` there.
 - No secrets are baked in. Pass every `EVE_COMPANION__*` variable at run time, including `EVE_COMPANION__APP__ENVIRONMENT` (required; set `production` for real deployments so `https` URLs are enforced) (`docs/operations/configuration.md`).
-- Graceful stop: `STOPSIGNAL SIGTERM`; the process drains for up to `APP__SHUTDOWN_TIMEOUT_SECS`. Set the container stop timeout above that value.
+- Graceful stop: `STOPSIGNAL SIGTERM`; the process drains for up to `APP__SHUTDOWN_TIMEOUT_SECS`. `compose.yaml` sets `stop_grace_period: 45s`, above the 30 s default; raise both together. A second SIGTERM or Ctrl-C exits at once with status 130, without finishing the drain.
 - Size at the Phase 1 build: about 81 MB.
 
 ## Discord and the EVE callback (Phase 3)
