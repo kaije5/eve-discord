@@ -32,7 +32,13 @@ These have never run. Each one must pass, or be accepted in writing as a known l
 1. Merge the release pull request to `main` after the gates and live checks.
 2. Move the `Unreleased` entries of `CHANGELOG.md` under `## 0.1.0 — <date>`. `Cargo.toml` already says `0.1.0`.
 3. Tag: `git tag -a v0.1.0 -m "EVE Companion 0.1.0"` and push the tag.
-4. Deploy with Compose as in [deployment](deployment.md#docker-compose-phase-7). Set `EVE_COMPANION__APP__ENVIRONMENT=production` and a user agent with a contact.
+4. Wait for the tag workflow and deploy with Compose as in [registry deployment](deployment.md#registry-deployment). Set `EVE_COMPANION__APP__ENVIRONMENT=production` and a user agent with a contact.
 
 ## 4. Rollback
 Follow [upgrade and rollback](deployment.md#upgrade-and-rollback). `0.1.0` is the first release, so rolling back means stopping the service. Phase 8 adds no migration.
+
+## Private candidates and container publication
+
+With owner approval, push an annotated candidate tag such as `v0.1.0-rc.1` on the reviewed commit for private live testing. Reserve `v0.1.0` for the completed checklist above. Never move a published tag. Increment the candidate number for a code change.
+
+The CI workflow runs again on a version tag. It accepts the workspace version prefixed with `v`, optionally followed by `-rc.N` for positive integer N. After all jobs pass, the publish job loads the image saved by the Compose smoke job and pushes only that tag to `ghcr.io/kaije5/eve-discord` using the job's package write permission. Keep the package private and restrict version tag creation to trusted maintainers. Application secrets stay on the host. Check the Actions summary for the immutable digest and follow [registry deployment](deployment.md#registry-deployment) for either candidate or stable tags.

@@ -25,7 +25,7 @@ services:
 
   companion:
     build: .
-    image: eve-companion:local
+    image: ${COMPANION_IMAGE:-eve-companion:local}
     # COMPANION_ENV_FILE lets the smoke test point at a throwaway file.
     env_file: ${COMPANION_ENV_FILE:-.env}
     environment:

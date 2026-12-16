@@ -2,6 +2,8 @@
 
 Last updated: 2026-12-16 (Phase 8 implemented on `feat/phase-8-final-review`, pending owner review and live checks). Update this file whenever a phase task finishes or a blocker appears. Do not mark unexecuted tests as passing.
 
+Private release testing uses the [tag workflow](operations/release.md#private-candidates-and-container-publication). Candidate publication does not complete the live release checks.
+
 ## Phases
 | Phase | State |
 |---|---|

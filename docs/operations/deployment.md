@@ -51,3 +51,20 @@ No limits are set in `compose.yaml`. Measured usage and the recommended host siz
 
 ### Compose smoke test
 `bash scripts/compose-smoke.sh` builds the image and starts an isolated project (own network, containers and data volume, removed afterwards). It checks the rendered configuration, Redis (ping, AOF, no published port, data surviving recreation), the non-root user, the writable data volume, the read-only application files and the absence of secrets in logs. With fake credentials the application cannot log in to Discord, so the HTTP checks are reported as BLOCKED. Set `SMOKE_ENV_FILE` to a real env file to run `/healthz`, `/readyz`, `/metrics` and the graceful stop as well.
+
+## Registry deployment
+
+On HACKTOP (Linux amd64), use a checkout of the matching release tag. Keep the private environment file outside the checkout with mode 0600. Set production mode, JSON logs, the HTTPS Funnel base URL and exact callback above, real Discord and EVE credentials, a contact user agent and a unique encryption key. Keep the key across upgrades. Use a dedicated test Discord application for a private candidate.
+
+Log in to ghcr.io as the operator with a classic token limited to `read:packages` using `docker login ghcr.io -u kaije5` (Podman on HACKTOP). Supply the digest from the successful tag run when prompted below. Keep these exports for backup and maintenance commands.
+
+```bash
+export COMPANION_ENV_FILE="$HOME/.config/eve-companion/production.env"
+read -r -p 'Image digest (sha256:...): ' digest
+export COMPANION_IMAGE="ghcr.io/kaije5/eve-discord@$digest"
+docker compose pull companion &&
+  docker compose up -d --no-build &&
+  curl --retry 15 --retry-connrefused --retry-delay 2 -fsS http://127.0.0.1:8766/readyz
+```
+
+Check both services and run the live checklist. For upgrades take a backup first, record the old tag and digest, then repeat with the new checkout and digest. Follow the migration restrictions under [upgrade and rollback](#upgrade-and-rollback). Stop a failed first deployment with `docker compose down` and preserve volumes. Never use `--build` with a registry reference.
