@@ -1,6 +1,6 @@
 # Project status
 
-Last updated: 2026-12-15 (Phase 6). Update this file whenever a phase task finishes or a blocker appears. Do not mark unexecuted tests as passing.
+Last updated: 2026-12-15 (Phase 7 implemented, pending review). Update this file whenever a phase task finishes or a blocker appears. Do not mark unexecuted tests as passing.
 
 ## Phases
 | Phase | State |
@@ -11,8 +11,9 @@ Last updated: 2026-12-15 (Phase 6). Update this file whenever a phase task finis
 | 3 Discord and EVE auth | Implemented on branch `chore/continue-next-step`, awaiting review. Live verification is blocked on the owner (see `Phase 3 not verified`). Plan: `superpowers/plans/2026-12-15-phase-3-discord-and-eve-auth.md` |
 | 4 Market intelligence | Merged in PR #4. Plan: `superpowers/plans/2026-12-15-phase-4-market-intelligence.md` |
 | 5 Alert engine | Merged in PR #5. Live Discord verification is blocked with Phase 3 (see `Phase 5 not verified`). Plan: `superpowers/plans/2026-12-15-phase-5-alert-engine.md` |
-| 6 Notifications | Implemented on `chore/continue-next-task`. [Plan](superpowers/plans/2026-12-15-phase-6-notifications.md). Live Discord validation remains open. |
-| 7 to 8 | Not started; roadmap at the end of the Phase 1 plan |
+| 6 Notifications | Merged in PRs #6 and #7. [Plan](superpowers/plans/2026-12-15-phase-6-notifications.md). Live Discord validation remains open. |
+| 7 Operational readiness | [Implemented on `feat/phase-7-operational-readiness`](superpowers/plans/2026-12-15-phase-7-operational-readiness.md), pending final review: `/readyz`, full `/metrics` inventory, job lifecycle logs, Redis recovery from durable records, ten-minute retention, Compose deployment, verified backup and restore, end-to-end failure scenarios, one load measurement at the target size ([results](development/testing.md#capacity-and-recovery-measurements)). Not done: account deletion command (manual procedure documented), real-credential compose smoke and restore drill, production-sized measurements. |
+| 8 Final review and release | Not started. |
 
 ## Phase 3 not verified
 Task 12 needs the owner's EVE developer application (callback `https://hacktop.halfmoon-justitia.ts.net:10000/auth/callback` unless changed), a Discord test application and bot token, and Tailscale Funnel on port 10000. None of them was available, so the following are **not verified live** and are classified incomplete, not passed:

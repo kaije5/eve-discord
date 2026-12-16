@@ -63,3 +63,43 @@ async fn outbox_status_check_rejects_unknown_value() {
     .await;
     assert!(r.is_err());
 }
+
+#[tokio::test]
+async fn upgrading_from_migration_0008_keeps_rows_and_adds_the_retry_deadline() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let db = platform_storage::Database::connect(&common::config(&dir))
+        .await
+        .unwrap();
+    // The history as it stood at migration 0008.
+    let full = sqlx::migrate::Migrator::new(std::path::Path::new("../../migrations"))
+        .await
+        .unwrap();
+    let old = sqlx::migrate::Migrator {
+        migrations: full
+            .migrations
+            .iter()
+            .filter(|m| m.version <= 8)
+            .cloned()
+            .collect::<Vec<_>>()
+            .into(),
+        ..sqlx::migrate::Migrator::DEFAULT
+    };
+    old.run(db.pool()).await.unwrap();
+    sqlx::query(
+        "INSERT INTO job_executions (job_id, attempt, job_type, idempotency_key, correlation_id, \
+         status, started_at) VALUES ('j', 0, 'Echo', 'k', 'c', 'retry', 1)",
+    )
+    .execute(db.pool())
+    .await
+    .unwrap();
+
+    db.migrate().await.unwrap();
+    let retry_at: Option<i64> =
+        sqlx::query("SELECT retry_at FROM job_executions WHERE job_id = 'j'")
+            .fetch_one(db.pool())
+            .await
+            .unwrap()
+            .get(0);
+    assert_eq!(retry_at, None, "an old retry row has no stored deadline");
+    db.ping().await.unwrap();
+}

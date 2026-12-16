@@ -33,10 +33,10 @@ Rules:
 | `EVE_COMPANION__DATABASE__PATH` | path | data/companion.db | no | SQLite file; must be on local storage. |
 | `EVE_COMPANION__DATABASE__MAX_CONNECTIONS` | integer | 5 | no | Pool size (positive). |
 | `EVE_COMPANION__DATABASE__BUSY_TIMEOUT_MS` | milliseconds | 5000 | no | Writer wait for the database lock. |
-| `EVE_COMPANION__DATABASE__SNAPSHOT_RETENTION_DAYS` | days | 30 | no | Market snapshot retention. |
-| `EVE_COMPANION__DATABASE__HISTORY_RETENTION_DAYS` | days | 365 | no | Daily market history retention. |
-| `EVE_COMPANION__DATABASE__JOB_RETENTION_DAYS` | days | 14 | no | Job execution record retention. |
-| `EVE_COMPANION__DATABASE__EVENT_RETENTION_DAYS` | days | 90 | no | Alert event and notification retention. |
+| `EVE_COMPANION__DATABASE__SNAPSHOT_RETENTION_DAYS` | days | 30 | no | Snapshots of markets nobody holds are removed this long after they were fetched. See [data retention](../security/data-retention.md). |
+| `EVE_COMPANION__DATABASE__HISTORY_RETENTION_DAYS` | days | 365 | no | Daily history retention; never below the longest `MARKET__SUPPORTED_PERIODS_DAYS` window. |
+| `EVE_COMPANION__DATABASE__JOB_RETENTION_DAYS` | days | 14 | no | Finished jobs (outbox rows and execution records) are removed this long after publication. Unfinished jobs and compact success keys are retained indefinitely. |
+| `EVE_COMPANION__DATABASE__EVENT_RETENTION_DAYS` | days | 90 | no | Finished alert crossings, notification records and deleted alerts are removed after this. Unfinished deliveries and each live alert's newest crossing are kept. |
 | `EVE_COMPANION__REDIS__URL` | secret URL | none | yes | `redis://` or `rediss://` URL with a host and an optional numeric port; validated at startup (a malformed URL fails with the key name only). May contain a password, never logged. |
 | `EVE_COMPANION__REDIS__KEY_NAMESPACE` | string | eve | no | Prefix for all keys and streams. |
 | `EVE_COMPANION__REDIS__STREAM_MAX_LEN` | integer | 10000 | no | Approximate maximum entries kept in the dead-letter stream. Job streams are never trimmed: an entry leaves a stream only when it is acknowledged, and `WORKERS__BACKPRESSURE_LIMIT` caps how much work is published. |
@@ -63,3 +63,6 @@ Rules:
 | `EVE_COMPANION__SECURITY__ENCRYPTION_KEY` | secret | none | yes | Base64 of exactly 32 bytes (`openssl rand -base64 32`). Keep outside the repository and SQLite. |
 | `EVE_COMPANION__SECURITY__OAUTH_STATE_TTL_SECS` | seconds | 600 | no | Lifetime of an OAuth state value. |
 | `EVE_COMPANION__SECURITY__COMMAND_RATE_LIMIT_PER_MINUTE` | integer | 30 | no | Commands per user per minute. |
+
+## Compose overrides
+`compose.yaml` loads the env file (`.env`, or the file named by `COMPANION_ENV_FILE`) and then sets three values itself, which therefore win over the file: `EVE_COMPANION__REDIS__URL` (the `redis` service), `EVE_COMPANION__DATABASE__PATH` (`/app/data/companion.db` on the data volume) and `EVE_COMPANION__APP__BIND_ADDR` (`0.0.0.0:8080` inside the container). Three variables belong to Compose itself and are not application settings: `COMPANION_ENV_FILE`, `COMPANION_HOST_PORT` (default 8766, bound to `127.0.0.1`) and `COMPANION_DATA_VOLUME` (default `eve-companion-data`). See `docs/operations/deployment.md`.

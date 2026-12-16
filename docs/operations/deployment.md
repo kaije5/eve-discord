@@ -2,7 +2,7 @@
 
 Authoritative source for deployment topology, the container image and the public HTTPS callback.
 
-Status: container image implemented in Phase 1. Docker Compose, Redis with AOF, backups and the Funnel setup are planned, Phase 7.
+Status: container image (Phase 1), Compose deployment with Redis AOF and backups (Phase 7) implemented. The Funnel setup is a manual step on the owner's host.
 
 ## Container image (Phase 1)
 Build: `docker build -t eve-companion:dev .` (podman works the same).
@@ -23,5 +23,31 @@ Build: `docker build -t eve-companion:dev .` (podman works the same).
   The app must listen on `127.0.0.1:8766` (`EVE_COMPANION__APP__BIND_ADDR=127.0.0.1:8766`) and `EVE_COMPANION__EVE__REDIRECT_URI=https://hacktop.halfmoon-justitia.ts.net:10000/auth/callback`. Funnel terminates TLS with a managed certificate. Disable with `tailscale funnel --https=10000 off`. Port 443 is used by another service on this host.
 - The image build copies `modules/` as well as `crates/`.
 
-## Planned (Phase 7)
-Compose with the application, Redis (AOF, not published) and a SQLite volume; public HTTPS for the EVE SSO callback through Tailscale Funnel on port 10000 (443 is already used on the owner's host); WAL-safe backups.
+## Docker Compose (Phase 7)
+`compose.yaml` runs the application and Redis. Podman works through `docker compose` (compose provider).
+
+Setup:
+1. Copy `.env.example` to `.env` and fill in the `EVE_COMPANION__*` values (`docs/operations/configuration.md`). The file holds secrets: keep it out of git and readable only by the operator. Use another file with `COMPANION_ENV_FILE=/path/to/file`.
+2. `docker compose up -d --build`.
+3. Check: `docker compose ps` (both services `healthy`) and `curl -s http://127.0.0.1:8766/readyz`.
+
+What the file sets (and what you should not override):
+- **Redis**: `redis:7.4`, append-only file on (`appendfsync everysec`, no RDB snapshots), data in the `redis-data` volume, no published port, reachable only as `redis:6379` on the Compose network. Redis loss is survivable by design: SQLite is the source of truth and unfinished work is republished from it (`docs/architecture/redis.md`), but keep AOF on to avoid needless recovery runs.
+- **Application**: built from the `Dockerfile`; Redis URL, database path (`/app/data/companion.db`) and bind address (`0.0.0.0:8080`) are set by Compose and override the env file.
+- **Host port**: `127.0.0.1:${COMPANION_HOST_PORT:-8766}` maps to container port 8080, which is the address the Funnel command below expects. The port is loopback only, so `/readyz` and `/metrics` are not reachable from the network.
+- **Data volume**: `companion-data` is named `${COMPANION_DATA_VOLUME:-eve-companion-data}`. Before starting a restored volume, switch this variable and select a fresh Redis namespace (`docs/operations/backup-restore.md`).
+- **Hardening**: non-root user (UID 10001), read-only root file system with a tmpfs `/tmp`, all capabilities dropped, `no-new-privileges`.
+- **Restarts**: `restart: unless-stopped` and a 45 s stop grace period, longer than the 30 s default drain (`APP__SHUTDOWN_TIMEOUT_SECS`). A fatal start-up error (for example a refused Discord token) makes the container restart in a loop; read `docker compose logs companion`.
+
+Runtime image needs `ca-certificates`: without the system trust store the EVE SSO client cannot be built and the app exits at start. The Compose smoke test found this; the image installs the package.
+
+### Upgrade and rollback
+- Upgrade: take a backup (`scripts/backup.sh`), `git pull`, `docker compose up -d --build`. Migrations run at start and are forward-only.
+- Rollback of the image: only safe while no new migration has been applied. After a migration, roll back by restoring the backup taken before the upgrade into a new volume (`docs/operations/backup-restore.md`) and starting the previous image.
+- Never edit an applied migration (`docs/architecture/database.md`).
+
+### Resources
+No limits are set in `compose.yaml`. Measured usage and the recommended host size are in `docs/development/testing.md#capacity-and-recovery-measurements`.
+
+### Compose smoke test
+`bash scripts/compose-smoke.sh` builds the image and starts an isolated project (own network, containers and data volume, removed afterwards). It checks the rendered configuration, Redis (ping, AOF, no published port, data surviving recreation), the non-root user, the writable data volume, the read-only application files and the absence of secrets in logs. With fake credentials the application cannot log in to Discord, so the HTTP checks are reported as BLOCKED. Set `SMOKE_ENV_FILE` to a real env file to run `/healthz`, `/readyz`, `/metrics` and the graceful stop as well.

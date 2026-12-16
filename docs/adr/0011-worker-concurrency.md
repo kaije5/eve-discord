@@ -20,3 +20,5 @@ Limits are configuration (`workers.*`) and exposed as metrics.
 
 ## Reconsider when
 Measured queue latency in Phase 7 shows a different model is needed.
+
+Phase 7 measurement: at the target population the pipeline delivered about 11 notifications per second with 8 workers against an instant sink, which does not show a need for a different model (`docs/development/testing.md#capacity-and-recovery-measurements`).

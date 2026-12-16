@@ -13,6 +13,7 @@ mod error;
 mod evaluate;
 mod jobs;
 mod model;
+pub mod retention;
 mod service;
 mod store;
 #[cfg(test)]
@@ -27,7 +28,7 @@ pub use domain::{
     deviation_percent, Alert, Direction, EvalState, Evaluation, InvalidAlert, Phase, Threshold,
 };
 pub use error::AlertError;
-pub use evaluate::{EvaluationReport, Evaluator};
+pub use evaluate::{EvaluationCounts, EvaluationReport, Evaluator};
 pub use jobs::{EvaluateMarketAlerts, MarketAlertsModule};
 pub use model::{AlertEvent, AlertId, AlertSpec, Delivery, Status, StoredAlert, HOLDER_PREFIX};
 pub use service::{

@@ -1,0 +1,59 @@
+# EVE Companion: the application and its Redis. See docs/operations/deployment.md.
+#
+#   cp .env.example .env   # fill in real values; production needs https URLs
+#   docker compose up -d --build
+#
+# Two stores, two volumes: SQLite (the source of truth) in `companion-data`, and Redis with AOF
+# (rebuildable cache and queues) in `redis-data`. Redis is not published. The application listens
+# on host loopback only; publish just the OAuth callback path through Tailscale Funnel.
+name: eve-companion
+
+services:
+  redis:
+    image: docker.io/library/redis:7.4
+    # AOF on, fsync every second; no RDB snapshots (the AOF is the persistence).
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec", "--save", ""]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+
+  companion:
+    build: .
+    image: eve-companion:local
+    # COMPANION_ENV_FILE lets the smoke test point at a throwaway file.
+    env_file: ${COMPANION_ENV_FILE:-.env}
+    environment:
+      # These three belong to the container layout and override anything in the env file.
+      EVE_COMPANION__REDIS__URL: redis://redis:6379
+      EVE_COMPANION__DATABASE__PATH: /app/data/companion.db
+      EVE_COMPANION__APP__BIND_ADDR: 0.0.0.0:8080
+    ports:
+      # Host loopback -> container 8080. Never publish on all interfaces.
+      - "127.0.0.1:${COMPANION_HOST_PORT:-8766}:8080"
+    volumes:
+      - companion-data:/app/data
+    depends_on:
+      redis:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # Longer than EVE_COMPANION__APP__SHUTDOWN_TIMEOUT_SECS (default 30), so the drain finishes
+    # before the container is killed.
+    stop_grace_period: 45s
+    restart: unless-stopped
+
+volumes:
+  companion-data:
+    # Switch volumes only with a fresh Redis namespace on restore
+    # (docs/operations/backup-restore.md). The old volume stays as the rollback.
+    name: ${COMPANION_DATA_VOLUME:-eve-companion-data}
+  redis-data:

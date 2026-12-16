@@ -143,6 +143,7 @@ pub async fn start_with(
         clock.clone(),
     );
     wiring::prepare_market_schedules(config, &db, clock.as_ref(), &market, &alerts).await?;
+    wiring::prepare_retention_schedule(&db, clock.as_ref()).await?;
 
     // Logs in and registers the commands now, so a bad Discord token stops start-up here.
     let discord = gateway
@@ -151,10 +152,13 @@ pub async fn start_with(
             alerts: alerts.service.clone(),
         })
         .await?;
-    let router = http::router_with(::accounts::callback_router(
-        accounts,
-        &wiring::callback_path(config),
-    ));
+    let callback = wiring::callback_path(config);
+    if http::RESERVED_PATHS.contains(&callback.as_str()) {
+        return Err(RunError::Task(format!(
+            "EVE redirect path {callback} collides with an operational route"
+        )));
+    }
+    let callback_routes = ::accounts::callback_router(accounts, &callback);
 
     let mut registry = Registry::new();
     market.module.register_jobs(&mut registry);
@@ -162,6 +166,12 @@ pub async fn start_with(
     for module in modules() {
         module.register_jobs(&mut registry);
     }
+    crate::retention::register_job(
+        &mut registry,
+        db.clone(),
+        clock.clone(),
+        crate::retention::Settings::from_config(config),
+    );
     let ready = registry.finish()?;
 
     let supervisor = Supervisor::new(
@@ -173,7 +183,45 @@ pub async fn start_with(
         clock.clone(),
         jitter.clone(),
     );
-    let scheduler = Scheduler::new(db.clone(), redis, keys, jobs_cfg, clock, jitter);
+    let scheduler = Scheduler::new(
+        db.clone(),
+        redis.clone(),
+        keys.clone(),
+        jobs_cfg,
+        clock,
+        jitter,
+    );
+
+    let sources = crate::metrics::MetricSources {
+        jobs: supervisor.metrics(),
+        esi: market.esi_stats.clone(),
+        db: db.clone(),
+        redis: redis.clone(),
+        keys: keys.clone(),
+        reader: market.reader.clone(),
+        evaluator: alerts.evaluator.clone(),
+        delivery: alerts.delivery.clone(),
+    };
+    let ops = http::Ops::new(std::time::Duration::from_secs(2))
+        .probe("sqlite", {
+            let db = db.clone();
+            move || {
+                let db = db.clone();
+                async move { db.ping().await.is_ok() }
+            }
+        })
+        .probe("redis", {
+            let redis = redis.clone();
+            move || {
+                let redis = redis.clone();
+                async move { redis.ping().await.is_ok() }
+            }
+        })
+        .metrics(move || {
+            let sources = sources.clone();
+            async move { sources.render().await }
+        });
+    let router = http::router_with(callback_routes.merge(http::ops_router(ops)));
 
     let listener = http::bind(config.app.bind_addr).await?;
     let http_addr = listener.local_addr().map_err(|source| RunError::Bind {

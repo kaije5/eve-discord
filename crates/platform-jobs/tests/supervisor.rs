@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use common::harness::{wait_until, wait_until_for, Echo, Harness};
+use common::harness::{captured_logs, wait_until, wait_until_for, Echo, Harness};
 use kernel::{register, ErrorCategory, JobError, Queue, UnixMillis, WorkerOptions};
 use platform_jobs::{DelayedSet, Registry, Streams};
 use platform_storage::executions;
@@ -65,6 +65,10 @@ async fn successful_job_runs_once_and_records_succeeded() {
     wait_until("acked", || async { h.depth().await == 0 }).await;
     assert_eq!(count.load(Ordering::SeqCst), 1);
     assert_eq!(h.metrics.snapshot().succeeded, 1);
+    wait_until("duration recorded", || async {
+        h.metrics.duration().count() == 1
+    })
+    .await;
     h.stop().await;
 }
 
@@ -104,6 +108,15 @@ async fn redelivering_the_same_envelope_never_erases_the_recorded_success() {
     })
     .await;
     for round in 1..=2u64 {
+        if round == 2 {
+            // Redis still has a copy after the detailed success has aged out.
+            assert!(
+                platform_storage::retention::prune_jobs(&h.db, UnixMillis(i64::MAX), 10)
+                    .await
+                    .unwrap()
+                    > 0
+            );
+        }
         h.publish_envelope(&env).await;
         wait_until("redelivery skipped", || async {
             h.metrics.snapshot().skipped_duplicate == round && h.depth().await == 0
@@ -920,4 +933,53 @@ async fn waiting_for_a_job_slot_does_not_count_toward_the_redelivery_limit() {
         "waiting for capacity is not a failed delivery"
     );
     h.stop().await;
+}
+
+#[tokio::test]
+async fn job_lifecycle_logs_carry_correlation_fields_and_no_error_text() {
+    let logs = captured_logs();
+
+    let mut h = Harness::new(|_| {}).await;
+    h.start(
+        failing_registry(
+            Arc::default(),
+            ErrorCategory::TransientInfra,
+            1,
+            Arc::default(),
+            WorkerOptions::default(),
+        ),
+        GRACE,
+    );
+    let envelope = h.publish(1, "logged").await;
+    wait_until("retry scheduled", || async {
+        DelayedSet::len(&h.t.pool, &h.t.keys).await.unwrap() == 1
+    })
+    .await;
+    h.clock.advance(Duration::from_secs(60));
+    wait_until("succeeded", || async {
+        executions::has_succeeded(&h.db, "logged").await.unwrap()
+    })
+    .await;
+    wait_until("acked", || async { h.depth().await == 0 }).await;
+    h.stop().await;
+
+    let events = logs.events_for(envelope.job_id);
+    let text = logs.text();
+    let by_result = |result: &str| {
+        events
+            .iter()
+            .find(|e| e["fields"]["result"] == result)
+            .unwrap_or_else(|| panic!("no event with result={result}\n{text}"))
+    };
+    for (result, attempt) in [("retry", 0), ("ok", 1)] {
+        let f = &by_result(result)["fields"];
+        assert_eq!(f["correlation_id"], envelope.correlation_id.to_string());
+        assert_eq!(f["worker_type"], envelope.job_type);
+        assert_eq!(f["attempt"], attempt);
+        assert!(f["duration_ms"].is_u64(), "{f}");
+    }
+    assert!(
+        !text.contains("boom"),
+        "handler error text must not be logged"
+    );
 }

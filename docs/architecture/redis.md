@@ -26,3 +26,20 @@ Every key starts with `{key_namespace}:` (`REDIS__KEY_NAMESPACE`) so environment
 ## Failure behavior
 - Connections reconnect automatically. Errors name the failure kind and never the URL, which may hold a password.
 - AOF persistence is a production requirement ([ADR 0005](../adr/0005-redis-cache-and-jobs.md)); the Compose file arrives in Phase 7.
+
+## Recovery after a Redis loss
+When `epoch` is missing, the dispatcher calls `outbox::recover_unfinished` in batches of 500 until it returns 0, and only then sets the marker. A crash halfway leaves the marker unset, so the next start continues; rows already reset are `pending` and are not touched again.
+
+The rule uses durable records, not a time window (Phase 7 changed this: before, only rows published within the job retention window were recovered, and a dead-lettered job could be published again). A published row is recovered unless an execution row for its idempotency key is `succeeded`, `dead_lettered`, or `failed` for a reason other than `Abandoned`.
+
+| State when Redis was lost | Result |
+|---|---|
+| Published, never started | Published again |
+| Running when the process died (`running`, or `failed`/`Abandoned`) | Published again at the same attempt |
+| Waiting for a retry (`retry`) | Published again with the next attempt number, available at the stored `retry_at`; the attempt limit and backoff survive |
+| `succeeded` | Not recovered |
+| `dead_lettered`, other `failed` | Not recovered. The dead-letter stream itself is lost with Redis; the execution row remains the record |
+
+Duplicate stream entries are possible (a crash between publish and mark, or a second recovery) and the success guard absorbs them. Notification retry deadlines are not in this path: they live in `market_alerts_notifications` (ADR 0023) and are rebuilt by the module at startup.
+
+Retention removes final outbox and execution details together. Unacknowledged messages have no maximum age. A compact [completion guard](../adr/0024-durable-completion-guards.md) continues to suppress late deliveries. After restoring SQLite always start with a fresh namespace so the previous epoch cannot suppress recovery.

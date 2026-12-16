@@ -4,7 +4,7 @@ mod common;
 use std::sync::Arc;
 use std::time::Duration;
 
-use common::harness::{wait_until, Echo, Harness, START};
+use common::harness::{captured_logs, wait_until, Echo, Harness, START};
 use kernel::{JobEnvelope, Queue, UnixMillis};
 use platform_jobs::{Dispatcher, FixedJitter, Streams};
 use platform_storage::executions::{self, ExecutionOutcome};
@@ -55,6 +55,25 @@ async fn tick_publishes_pending_rows_and_marks_them_published() {
     );
     assert_eq!(h.depth().await, 2);
     assert_eq!(outbox::pending_count(&h.db).await.unwrap(), 0);
+    h.t.cleanup().await;
+}
+
+#[tokio::test]
+async fn publishing_logs_the_enqueue_with_correlation_fields() {
+    let logs = captured_logs();
+    let h = Harness::new(|_| {}).await;
+    let (_, env) = enqueue(&h, "a").await;
+    dispatcher(&h).tick().await.unwrap();
+    let events = logs.events_for(env.job_id);
+    let event = events
+        .iter()
+        .find(|e| e["fields"]["message"] == "job enqueued")
+        .unwrap_or_else(|| panic!("no enqueue event\n{}", logs.text()));
+    assert_eq!(
+        event["fields"]["correlation_id"],
+        env.correlation_id.to_string()
+    );
+    assert_eq!(event["fields"]["worker_type"], env.job_type);
     h.t.cleanup().await;
 }
 
@@ -222,6 +241,41 @@ async fn reconcile_skips_rows_whose_job_already_succeeded() {
         dispatcher(&h).reconcile_after_redis_loss().await.unwrap(),
         0
     );
+    h.t.cleanup().await;
+}
+
+#[tokio::test]
+async fn reconcile_recovers_old_unfinished_rows_but_not_dead_lettered_ones() {
+    let h = Harness::new(|_| {}).await;
+    // Published 40 days ago, far outside the 14-day detail window.
+    let long_ago = UnixMillis(START - 40 * 86_400_000);
+    let (old_id, _) = enqueue(&h, "old-unfinished").await;
+    let (dead_id, dead_env) = enqueue(&h, "old-dead").await;
+    for id in [old_id, dead_id] {
+        outbox::mark_published(&h.db, id, long_ago).await.unwrap();
+    }
+    executions::start(&h.db, &dead_env, long_ago).await.unwrap();
+    executions::finish(
+        &h.db,
+        dead_env.job_id,
+        0,
+        ExecutionOutcome::DeadLettered {
+            category: "PermanentInfra".into(),
+            message: "x".into(),
+        },
+        long_ago,
+    )
+    .await
+    .unwrap();
+    let d = dispatcher(&h);
+    assert_eq!(d.reconcile_after_redis_loss().await.unwrap(), 1);
+    let pending = outbox::claim_batch(&h.db, UnixMillis(START), 10)
+        .await
+        .unwrap();
+    assert_eq!(pending.len(), 1);
+    assert_eq!(pending[0].idempotency_key, "old-unfinished");
+    // A second start after the marker is set changes nothing.
+    assert_eq!(d.reconcile_after_redis_loss().await.unwrap(), 0);
     h.t.cleanup().await;
 }
 

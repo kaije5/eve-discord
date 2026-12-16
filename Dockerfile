@@ -13,7 +13,12 @@ RUN cargo build --release --locked -p companion
 
 FROM debian:bookworm-slim AS runtime
 # bash is already present in the base image and is used by the health check below.
-RUN useradd --system --uid 10001 --home-dir /app --shell /usr/sbin/nologin app \
+# ca-certificates: the TLS client (rustls platform verifier) needs the system trust store; without
+# it the EVE SSO client cannot be built and the app exits at start (found by compose-smoke.sh).
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --system --uid 10001 --home-dir /app --shell /usr/sbin/nologin app \
     && mkdir -p /app/data \
     && chown -R app:app /app
 WORKDIR /app

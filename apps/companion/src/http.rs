@@ -1,10 +1,13 @@
 //! HTTP server: liveness endpoint and graceful shutdown.
 
-use std::future::IntoFuture;
+use std::future::{Future, IntoFuture};
 use std::net::SocketAddr;
+use std::pin::Pin;
+use std::sync::Arc;
 use std::time::Duration;
 
 use axum::extract::Request;
+use axum::http::header;
 use axum::http::StatusCode;
 use axum::middleware::{self, Next};
 use axum::response::IntoResponse;
@@ -98,4 +101,110 @@ pub async fn serve_router(
             Ok(())
         }
     }
+}
+
+/// Routes the operational endpoints own. The OAuth callback path must not equal one of them.
+pub const RESERVED_PATHS: [&str; 3] = ["/healthz", "/readyz", "/metrics"];
+
+type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send>>;
+type ProbeFn = Arc<dyn Fn() -> BoxFuture<bool> + Send + Sync>;
+type MetricsFn = Arc<dyn Fn() -> BoxFuture<String> + Send + Sync>;
+
+/// Readiness probes and the metrics renderer behind `/readyz` and `/metrics`.
+#[derive(Clone)]
+pub struct Ops {
+    probes: Vec<(&'static str, ProbeFn)>,
+    metrics: MetricsFn,
+    timeout: Duration,
+}
+
+impl Ops {
+    /// `timeout` bounds every probe; a probe that does not answer in time counts as failed.
+    #[must_use]
+    pub fn new(timeout: Duration) -> Self {
+        Self {
+            probes: Vec::new(),
+            metrics: Arc::new(|| Box::pin(async { String::new() })),
+            timeout,
+        }
+    }
+
+    /// Adds a dependency check. `name` is a fixed identifier: it is the only thing a failed
+    /// `/readyz` reveals.
+    #[must_use]
+    pub fn probe<F, Fut>(mut self, name: &'static str, check: F) -> Self
+    where
+        F: Fn() -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = bool> + Send + 'static,
+    {
+        self.probes
+            .push((name, Arc::new(move || Box::pin(check()) as BoxFuture<bool>)));
+        self
+    }
+
+    #[must_use]
+    pub fn metrics<F, Fut>(mut self, render: F) -> Self
+    where
+        F: Fn() -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = String> + Send + 'static,
+    {
+        self.metrics = Arc::new(move || Box::pin(render()) as BoxFuture<String>);
+        self
+    }
+
+    async fn failing(&self) -> Vec<&'static str> {
+        let timeout = self.timeout;
+        let checks = self.probes.iter().map(|(name, probe)| {
+            let fut = probe();
+            async move {
+                let ok = tokio::time::timeout(timeout, fut).await.unwrap_or(false);
+                (*name, ok)
+            }
+        });
+        futures_util::future::join_all(checks)
+            .await
+            .into_iter()
+            .filter_map(|(name, ok)| (!ok).then_some(name))
+            .collect()
+    }
+}
+
+/// `/readyz` and `/metrics`. Readiness covers only what the service cannot work without
+/// (SQLite, Redis); Discord and ESI outages never make it fail.
+pub fn ops_router(ops: Ops) -> Router {
+    let ready = ops.clone();
+    Router::new()
+        .route(
+            "/readyz",
+            get(move || {
+                let ops = ready.clone();
+                async move {
+                    let failing = ops.failing().await;
+                    if failing.is_empty() {
+                        (StatusCode::OK, "ready".to_owned())
+                    } else {
+                        (
+                            StatusCode::SERVICE_UNAVAILABLE,
+                            format!("not ready: {}", failing.join(", ")),
+                        )
+                    }
+                }
+            }),
+        )
+        .route(
+            "/metrics",
+            get(move || {
+                let ops = ops.clone();
+                async move {
+                    let body = (ops.metrics)().await;
+                    (
+                        [(
+                            header::CONTENT_TYPE,
+                            "text/plain; version=0.0.4; charset=utf-8",
+                        )],
+                        body,
+                    )
+                }
+            }),
+        )
 }

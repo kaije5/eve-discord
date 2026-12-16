@@ -371,6 +371,7 @@ async fn price_alert_triggers_once_per_crossing_with_cooldown() {
     assert_eq!(evaluate(&r).await.triggered, 0);
     step(17_500_000);
     assert_eq!(evaluate(&r).await.triggered, 1, "inclusive threshold");
+    assert_eq!(r.evaluator.counts().triggered, 1);
     // Duplicate delivery of the same event, then a still-met price: nothing new.
     assert_eq!(evaluate(&r).await.triggered, 0);
     step(18_000_000);

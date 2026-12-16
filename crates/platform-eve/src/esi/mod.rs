@@ -5,6 +5,7 @@
 mod budget;
 mod error;
 mod market;
+mod stats;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -19,6 +20,7 @@ use crate::body::{read_limited, BodyError};
 pub use budget::{Permit, RateBudget};
 pub use error::EsiError;
 pub use market::{EsiOrder, HistoryDay, HistoryResult, OrderRange, OrdersFetch, OrdersResult};
+pub use stats::{EsiOutcome, EsiStats};
 
 /// Settings for [`EsiClient`].
 #[derive(Debug, Clone)]
@@ -51,6 +53,7 @@ pub struct EsiClient {
     http: reqwest::Client,
     clock: Arc<dyn Clock>,
     budget: Arc<RateBudget>,
+    stats: Arc<EsiStats>,
     max_body: usize,
 }
 
@@ -125,6 +128,7 @@ impl EsiClient {
             http,
             clock,
             budget,
+            stats: Arc::new(EsiStats::default()),
             max_body: usize::try_from(config.max_body_bytes).unwrap_or(usize::MAX),
         })
     }
@@ -133,6 +137,12 @@ impl EsiClient {
     #[must_use]
     pub fn budget(&self) -> Arc<RateBudget> {
         Arc::clone(&self.budget)
+    }
+
+    /// Request counters by group and outcome, for metrics.
+    #[must_use]
+    pub fn stats(&self) -> Arc<EsiStats> {
+        Arc::clone(&self.stats)
     }
 
     fn url_for(&self, path_and_query: &str) -> Result<Url, EsiError> {
@@ -155,6 +165,17 @@ impl EsiClient {
     /// Sends one GET. `group` names the rate-limit group the route belongs to
     /// (`market-order`, `market-history`).
     pub async fn get(
+        &self,
+        path_and_query: &str,
+        group: &str,
+        if_none_match: Option<&str>,
+    ) -> Result<EsiResponse, EsiError> {
+        let result = self.get_inner(path_and_query, group, if_none_match).await;
+        self.stats.record(group, &result);
+        result
+    }
+
+    async fn get_inner(
         &self,
         path_and_query: &str,
         group: &str,
@@ -314,6 +335,33 @@ mod tests {
         );
         assert_eq!(r.expires, Some(UnixMillis(1_797_345_562_000)));
         assert_eq!(r.pages, Some(3));
+    }
+
+    #[tokio::test]
+    async fn stats_count_outcomes_per_group() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(header("if-none-match", "\"abc\""))
+            .respond_with(ResponseTemplate::new(304))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(200).set_body_string("[]"))
+            .mount(&server)
+            .await;
+        let (_c, client) = client(&server, 0, 1 << 20);
+        client.get("/x", "market-order", None).await.unwrap();
+        client
+            .get("/x", "market-order", Some("\"abc\""))
+            .await
+            .unwrap();
+        assert_eq!(
+            client.stats().snapshot(),
+            vec![
+                ("market-order".to_owned(), EsiOutcome::Ok, 1),
+                ("market-order".to_owned(), EsiOutcome::NotModified, 1),
+            ]
+        );
     }
 
     #[tokio::test]

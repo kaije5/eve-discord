@@ -42,3 +42,6 @@ A message is copied to `jobs:dead-letter` with a reason and acknowledged in one 
 | Job | Queue | Module | Notes |
 |---|---|---|---|
 | `SyncStaticData` | `jobs:static-data` | market-data | Concurrency 1, timeout 300 s. Downloads the SDE only when the release fingerprint changed; transient failures retry, malformed data is permanent. Scheduled by the app (`sde-sync`). |
+
+## Recovery after a Redis loss
+Redis may lose its data; SQLite is the record. The durable states a job passes through are the outbox row (`pending`, `published`) and the execution rows (`running`, `retry` with `retry_at`, `succeeded`, `dead_lettered`, `failed`). After a loss the dispatcher republishes every published job that is not final, keeping attempt numbers and retry deadlines, and never republishes a succeeded or dead-lettered job. The rule and its table are in [Redis](redis.md#recovery-after-a-redis-loss).

@@ -455,8 +455,10 @@ dependencies = [
  "platform-eve",
  "platform-jobs",
  "platform-storage",
+ "redis",
  "rust_decimal",
  "secrecy 0.10.3",
+ "serde",
  "serde_json",
  "sqlx",
  "tempfile",
@@ -1815,6 +1817,7 @@ version = "0.1.0"
 dependencies = [
  "futures-util",
  "kernel",
+ "observability",
  "platform-storage",
  "proptest",
  "rand 0.10.5",
@@ -1828,6 +1831,7 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
+ "tracing-subscriber",
  "uuid",
 ]
 
@@ -1836,6 +1840,7 @@ name = "platform-storage"
 version = "0.1.0"
 dependencies = [
  "kernel",
+ "observability",
  "serde_json",
  "sqlx",
  "tempfile",

@@ -1,7 +1,7 @@
 # ADR 0015: Observability
 
 ## Status
-Accepted, implemented in Phase 1
+Accepted. Logging and `/healthz` in Phase 1; `/readyz`, `/metrics` in Phase 7 step 1
 
 ## Context
 A long-running service needs diagnosable behavior and operational signals (master prompt 22).

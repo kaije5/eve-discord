@@ -80,6 +80,7 @@ async fn retry_and_failed_rows_do_not_block_a_later_success() {
     let outcome = ExecutionOutcome::Retry {
         category: "TransientInfra".into(),
         message: "x".repeat(900),
+        retry_at: UnixMillis(9),
     };
     executions::finish(&t.db, env.job_id, 0, outcome, UnixMillis(2))
         .await
@@ -234,6 +235,7 @@ async fn a_replayed_attempt_after_retry_records_its_success() {
     let retry = ExecutionOutcome::Retry {
         category: "TransientInfra".into(),
         message: "boom".into(),
+        retry_at: UnixMillis(9),
     };
     executions::finish(&t.db, env.job_id, 0, retry, UnixMillis(2))
         .await

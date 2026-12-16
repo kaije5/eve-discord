@@ -42,3 +42,38 @@ Whether `testcontainers` works against podman on this host is unverified (`docs/
 With the isolated Redis instance above, run `cargo test --workspace --all-features --locked --test alerts_e2e`. This sends both alert types to an in-memory Discord sink through the real outbox, Redis Streams and supervisor. It exercises button authorization and verifies that pausing releases collection demand. Run `cargo test --workspace --all-features --locked notification_` for the targeted persistence, account state, timeout, formatting and adapter tests.
 
 Live verification is opt-in. Use a test application, test account and a private installation. Confirm consent, create a repeating alert that already holds and verify the DM arrives after the command has ended. Check scoped prices, timestamps and each button, including after a restart. Confirm the old pause button cannot affect a resumed alert. Repeat with a one-time alert and confirm Pause is absent. Block or uninstall the app, trigger another alert and verify one permanent failure, the profile warning and suppression of later events. Restore access and run a successful test. Verify only new crossings send messages.
+
+## Phase 7 operational checks
+All of these run in `cargo test --workspace --all-features` (they need `REDIS_URL`) unless noted.
+- `apps/companion/tests/operations_e2e.rs`: two owners share one market (one orders request, one history request, one message each); a partial collection (a failing second page) leaves no snapshot and a later complete one is used; Redis loss after a commit and after a send neither loses nor repeats work; a restart resumes the schedules. The delivery fault matrix (429, transient, exhausted, `50278`, `50007`, unknown outcome) is covered by the `notification_*` tests in `modules/market-alerts/src/tests.rs`.
+- `apps/companion/tests/retention.rs`, `crates/platform-storage/tests/retention.rs` and the module `retention` unit tests: what each retention step removes and keeps.
+- `crates/platform-storage/tests/backup.rs` and `apps/companion/tests/dbtool.rs`: backup, verify and restore, including refusal paths (existing target, sidecar files, damaged file, newer schema).
+- `apps/companion/tests/runtime.rs`: `/readyz`, `/metrics`, the retention schedule and dependency outages.
+- `scripts/compose-smoke.sh` (needs docker or podman with a compose provider, and several minutes for the image build; CI runs it in the `compose-smoke` job): an isolated Compose project with fake credentials. It reports `BLOCKED` for the checks that need a real Discord login (`/healthz`, `/readyz`, `/metrics` over HTTP, graceful stop). Run it with `SMOKE_ENV_FILE=<real env file>` to run them. The script has never been run with real credentials.
+
+## Capacity and recovery measurements
+`apps/companion/tests/load.rs` is ignored by default. It seeds users and alerts through `AlertService`, then runs collection, evaluation and delivery through the real scheduler, dispatcher and supervisor with real SQLite and Redis, a mocked ESI (one page per market, instant answers) and a recording Discord sink (instant answers). Time is a `ManualClock` advanced 30 s per round, so ESI refresh intervals are simulated. Every alert crosses on the first evaluation: the worst-case burst. Run:
+```
+LOAD_USERS=1000 LOAD_ALERTS_PER_USER=10 LOAD_MARKETS=1000 \
+  cargo test -p companion --release --test load -- --ignored --nocapture
+```
+Defaults are a small smoke size (50 users, 5 alerts each, 20 markets).
+
+Result on 2026-12-15 (Intel Core i7-8665U, 8 threads, 15 GB RAM, rustc 1.99.1, release build, local NVMe-class disk, Redis 7.4 in podman):
+
+| Measure | Value |
+| --- | --- |
+| Population | 1,000 users, 10,000 alerts, 1,000 markets (the targets in `docs/product/master-prompt.md` section 25) |
+| Seeding 10,000 alerts through the service | 9.3 s |
+| Delivering 10,000 notifications after all crossed at once | 925 s, about 10.8 per second |
+| Delivery rate at 400 alerts (40 markets) | 12 per second; the rate does not depend on the number of rounds per second, so it is the pipeline's, not the harness's |
+| ESI requests over the run | 71,682 orders (about one per market every 5 minutes of simulated time), 4,000 history |
+| Database after the run | 500 MB (about 85 hours of simulated time; see below) |
+| Online backup of that database | 6.7 s |
+| Restore of that backup into a new file, with verification | 10.9 s |
+
+What these numbers do and do not say:
+- The delivery rate is the rate of the application's own pipeline against an instant sink. Discord's real direct-message limits will be lower; delivery is paced by the sink's `RateLimited` answers, which the retry policy handles. Whether 10,000 simultaneous crossings are realistic is doubtful; the burst is a stress case.
+- ESI: with one page per market a 5-minute refresh costs 6 tokens per 15 minutes per market, so 1,000 markets use about half of the 12,000-token `market-order` group (`docs/architecture/market-data.md`). Items with several pages cost proportionally more. Not measured against the real ESI.
+- Database growth: most of the 500 MB is finished jobs (outbox rows with their envelopes, about 0.35 KB each, and execution records). The run advanced simulated time by about 85 hours and ran no retention job, so this is roughly 140 MB per simulated day. With the default `JOB_RETENTION_DAYS=14` the steady state for 1,000 markets is therefore about 2 GB plus alerts, events and history. This estimate predates migration 0010. Budget separately for the execution index and one permanent key per successful job. Shorter detail retention cannot reduce that ongoing growth. This is an extrapolation from one run, not a measurement of a 14-day window.
+- Not measured: memory use, command latency during collection, behaviour under real network latency, a real Discord rate limit, recovery of production data. Treat the numbers as an order-of-magnitude check on the targets, not a capacity promise (master prompt section 25 asks for exactly that caveat).

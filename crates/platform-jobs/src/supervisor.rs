@@ -94,10 +94,11 @@ impl<T> Drop for AbortOnDrop<T> {
 }
 
 /// Decrements the in-flight gauge when a handler stops, however it stops.
-struct InFlight(Arc<JobMetrics>);
+struct InFlight(Arc<JobMetrics>, std::time::Instant);
 
 impl Drop for InFlight {
     fn drop(&mut self) {
+        self.0.duration().observe(self.1.elapsed());
         self.0.job_finished();
     }
 }
@@ -514,7 +515,7 @@ impl Inner {
 
         executions::start(&self.db, &envelope, self.clock.now()).await?;
         self.metrics.job_started();
-        let in_flight = InFlight(Arc::clone(&self.metrics));
+        let in_flight = InFlight(Arc::clone(&self.metrics), std::time::Instant::now());
         let timeout = registration
             .options
             .timeout
@@ -532,9 +533,11 @@ impl Inner {
         // The handler runs in its own task so a panic is contained and reported. Dropping the
         // guard (timeout, shutdown) aborts it.
         let mut running = AbortOnDrop::new(tokio::spawn(handler(ctx, envelope.clone())));
+        let started = std::time::Instant::now();
         let result = self
             .run_with_heartbeat(&lease, timeout, &mut running, &envelope)
             .await;
+        let elapsed = started.elapsed();
         drop(in_flight);
         drop(type_permit);
 
@@ -544,6 +547,7 @@ impl Inner {
                 &envelope,
                 registration.options.max_attempts,
                 result,
+                elapsed,
             )
             .await;
         self.release_lease(lease).await;
@@ -647,8 +651,24 @@ impl Inner {
         envelope: &JobEnvelope,
         max_attempts_option: Option<u32>,
         result: Result<(), JobError>,
+        elapsed: std::time::Duration,
     ) -> Result<(), JobsError> {
         let now = self.clock.now();
+        let duration_ms = u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX);
+        // Handler error text is never logged: it may carry upstream bodies or identifiers.
+        let log = |result: &str, category: Option<&str>| {
+            tracing::info!(
+                job_id = %envelope.job_id,
+                correlation_id = %envelope.correlation_id,
+                worker_type = %envelope.job_type,
+                queue = ?delivery.queue,
+                attempt = envelope.attempt,
+                duration_ms,
+                result,
+                category,
+                "job attempt finished"
+            );
+        };
         match result {
             Ok(()) => {
                 match executions::finish(
@@ -660,7 +680,10 @@ impl Inner {
                 )
                 .await
                 {
-                    Ok(()) => self.metrics.succeeded(),
+                    Ok(()) => {
+                        self.metrics.succeeded();
+                        log("ok", None);
+                    }
                     // Another attempt recorded the success first: this one is a duplicate.
                     Err(StorageError::Conflict) => self.metrics.skipped_duplicate(),
                     Err(error) => return Err(error.into()),
@@ -674,6 +697,7 @@ impl Inner {
                     RetryPolicy::new(self.cfg.retry_base, self.cfg.retry_max, max_attempts);
                 let attempts_made = envelope.attempt.saturating_add(1);
                 let category = format!("{:?}", error.category);
+                let category_label = category.clone();
                 match policy.decide(attempts_made, class, self.jitter.as_ref()) {
                     RetryDecision::RetryAfter(delay) => {
                         let mut next = envelope.clone();
@@ -693,11 +717,13 @@ impl Inner {
                             ExecutionOutcome::Retry {
                                 category,
                                 message: error.message,
+                                retry_at: now.plus(delay),
                             },
                             now,
                         )
                         .await?;
                         self.metrics.retried();
+                        log("retry", Some(&category_label));
                         Streams::ack(&self.redis, &self.keys, delivery.queue, &delivery.entry_id)
                             .await
                     }
@@ -729,6 +755,7 @@ impl Inner {
                         )
                         .await?;
                         self.metrics.dead_lettered();
+                        log(reason, Some(&category_label));
                         tracing::error!(
                             job_id = %envelope.job_id, job_type = %envelope.job_type,
                             correlation_id = %envelope.correlation_id, category = ?error.category,

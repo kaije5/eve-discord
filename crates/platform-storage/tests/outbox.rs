@@ -113,39 +113,94 @@ async fn mark_attempt_failed_sets_failed_after_max_attempts() {
         .is_empty());
 }
 
-#[tokio::test]
-async fn reset_unfinished_published_skips_rows_whose_job_succeeded() {
-    let t = common::migrated().await;
-    let done = put(&t, "done", 1).await;
-    let lost = put(&t, "lost", 1).await;
-    let old = put(&t, "old", 1).await;
-    outbox::mark_published(&t.db, done, UnixMillis(10))
+/// Seeds a published row for `key` plus one execution row in `status`.
+async fn published(t: &common::TestDb, key: &str, status: Option<(&str, &str, Option<i64>)>) {
+    let id = put(t, key, 1).await;
+    outbox::mark_published(&t.db, id, UnixMillis(10))
         .await
         .unwrap();
-    outbox::mark_published(&t.db, lost, UnixMillis(10))
+    if let Some((status, category, retry_at)) = status {
+        sqlx::query(
+            "INSERT INTO job_executions (job_id, attempt, job_type, idempotency_key, correlation_id, \
+             status, started_at, error_category, retry_at) VALUES (?, 0, 'Echo', ?, 'c', ?, 11, ?, ?)",
+        )
+        .bind(format!("job-{key}"))
+        .bind(key)
+        .bind(status)
+        .bind(category)
+        .bind(retry_at)
+        .execute(t.db.pool())
         .await
         .unwrap();
-    outbox::mark_published(&t.db, old, UnixMillis(1))
-        .await
-        .unwrap();
-    // Raw insert: the executions repository belongs to Task 5.
-    sqlx::query(
-        "INSERT INTO job_executions (job_id, attempt, job_type, idempotency_key, correlation_id, status, started_at) \
-         VALUES ('j', 0, 'Echo', 'done', 'c', 'succeeded', 11)",
-    )
-    .execute(t.db.pool())
-    .await
-    .unwrap();
+    }
+}
 
-    let n = outbox::reset_unfinished_published(&t.db, UnixMillis(5))
+async fn pending_keys(t: &common::TestDb) -> Vec<String> {
+    let rows = outbox::claim_batch(&t.db, UnixMillis(i64::MAX / 2), 100)
         .await
         .unwrap();
-    assert_eq!(n, 1);
-    let rows = outbox::claim_batch(&t.db, UnixMillis(100), 10)
+    let mut keys: Vec<String> = rows.into_iter().map(|r| r.idempotency_key).collect();
+    keys.sort();
+    keys
+}
+
+#[tokio::test]
+async fn recovery_requeues_unfinished_work_of_any_age_and_skips_terminal_jobs() {
+    let t = common::migrated().await;
+    published(&t, "never-started", None).await;
+    published(&t, "running", Some(("running", "", None))).await;
+    published(&t, "abandoned", Some(("failed", "Abandoned", None))).await;
+    published(&t, "succeeded", Some(("succeeded", "", None))).await;
+    published(&t, "dead", Some(("dead_lettered", "PermanentInfra", None))).await;
+    published(&t, "failed", Some(("failed", "PermanentInfra", None))).await;
+    // Published long ago: the age of the row must not decide whether it is recovered.
+    sqlx::query("UPDATE outbox SET published_at = 1")
+        .execute(t.db.pool())
+        .await
+        .unwrap();
+
+    let n = outbox::recover_unfinished(&t.db, 100).await.unwrap();
+    assert_eq!(n, 3);
+    assert_eq!(
+        pending_keys(&t).await,
+        vec!["abandoned", "never-started", "running"]
+    );
+}
+
+#[tokio::test]
+async fn recovery_keeps_the_attempt_count_and_retry_deadline() {
+    let t = common::migrated().await;
+    published(
+        &t,
+        "waiting",
+        Some(("retry", "TransientInfra", Some(5_000))),
+    )
+    .await;
+    assert_eq!(outbox::recover_unfinished(&t.db, 100).await.unwrap(), 1);
+    // Not claimable before its deadline.
+    assert!(outbox::claim_batch(&t.db, UnixMillis(4_999), 10)
+        .await
+        .unwrap()
+        .is_empty());
+    let rows = outbox::claim_batch(&t.db, UnixMillis(5_000), 10)
         .await
         .unwrap();
     assert_eq!(rows.len(), 1);
-    assert_eq!(rows[0].idempotency_key, "lost");
+    assert_eq!(rows[0].envelope.attempt, 1, "attempt 0 already ran");
+}
+
+#[tokio::test]
+async fn recovery_works_in_bounded_batches_and_resumes_after_interruption() {
+    let t = common::migrated().await;
+    for i in 0..5 {
+        published(&t, &format!("k{i}"), None).await;
+    }
+    assert_eq!(outbox::recover_unfinished(&t.db, 2).await.unwrap(), 2);
+    // "Crash": the next start runs recovery again and finishes the rest, never repeating rows.
+    assert_eq!(outbox::recover_unfinished(&t.db, 2).await.unwrap(), 2);
+    assert_eq!(outbox::recover_unfinished(&t.db, 2).await.unwrap(), 1);
+    assert_eq!(outbox::recover_unfinished(&t.db, 2).await.unwrap(), 0);
+    assert_eq!(outbox::pending_count(&t.db).await.unwrap(), 5);
 }
 
 #[tokio::test]

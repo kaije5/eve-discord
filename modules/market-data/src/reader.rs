@@ -20,7 +20,38 @@ pub struct MarketReader {
     freshness_limit: Duration,
 }
 
+/// How old the order data of the markets in demand is, for metrics.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DataAge {
+    /// Markets some alert wants (`demand > 0`).
+    pub markets: u64,
+    /// Of those, markets that have no snapshot yet.
+    pub without_snapshot: u64,
+    /// Age of the stalest snapshot among them.
+    pub oldest: Option<Duration>,
+}
+
 impl MarketReader {
+    /// One aggregate query: no per-market series, so the metric stays cheap and low-cardinality.
+    pub async fn data_age(&self) -> Result<DataAge, MarketError> {
+        let now = self.clock.now().as_i64();
+        let (markets, with_snapshot, min_observed): (i64, i64, Option<i64>) = sqlx::query_as(
+            "SELECT COUNT(*), COUNT(sn.subscription_id), MIN(sn.observed_at)
+             FROM market_data_subscriptions s
+             LEFT JOIN market_data_snapshots sn ON sn.subscription_id = s.id
+             WHERE s.demand > 0",
+        )
+        .fetch_one(self.db.pool())
+        .await
+        .map_err(platform_storage::StorageError::from)?;
+        let to_u64 = |n: i64| u64::try_from(n).unwrap_or(0);
+        Ok(DataAge {
+            markets: to_u64(markets),
+            without_snapshot: to_u64(markets - with_snapshot),
+            oldest: min_observed.map(|at| Duration::from_millis(to_u64((now - at).max(0)))),
+        })
+    }
+
     #[must_use]
     pub fn new(db: Database, clock: Arc<dyn Clock>, freshness_limit: Duration) -> Self {
         Self {
@@ -173,6 +204,29 @@ mod tests {
             .await
             .unwrap();
         }
+    }
+
+    #[tokio::test]
+    async fn data_age_covers_only_markets_in_demand() {
+        let (t, clock, reader, id) = setup().await;
+        let age = reader.data_age().await.unwrap();
+        assert_eq!(
+            (age.markets, age.without_snapshot, age.oldest),
+            (1, 1, None)
+        );
+        store_snapshot(&t, id, clock.now().as_i64() - 60_000).await;
+        let age = reader.data_age().await.unwrap();
+        assert_eq!((age.markets, age.without_snapshot), (1, 0));
+        assert_eq!(age.oldest, Some(Duration::from_secs(60)));
+        sqlx::query("UPDATE market_data_subscriptions SET demand = 0")
+            .execute(t.db.pool())
+            .await
+            .unwrap();
+        let age = reader.data_age().await.unwrap();
+        assert_eq!(
+            (age.markets, age.without_snapshot, age.oldest),
+            (0, 0, None)
+        );
     }
 
     #[tokio::test]
