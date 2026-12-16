@@ -66,6 +66,11 @@ fn parse_scopes(raw: Option<&str>) -> Result<Vec<String>, ConfigError> {
     Ok(scopes)
 }
 
+/// Whether a user agent names an email address or a URL to contact the operator.
+fn has_contact(agent: &str) -> bool {
+    agent.contains('@') || agent.contains("http://") || agent.contains("https://")
+}
+
 impl EveSection {
     pub(super) fn load(env: &Env, environment: Environment) -> Result<Self, ConfigError> {
         let client_id = env.required("EVE", "CLIENT_ID")?.to_owned();
@@ -86,6 +91,14 @@ impl EveSection {
             .opt("EVE", "USER_AGENT")?
             .map(str::to_owned)
             .unwrap_or_else(|| format!("eve-companion/{}", env!("CARGO_PKG_VERSION")));
+        // ESI may ban generic agents; in production the operator must be reachable.
+        if environment == Environment::Production && !has_contact(&user_agent) {
+            return Err(ConfigError::invalid(
+                Env::key("EVE", "USER_AGENT"),
+                "production needs a contact email or URL in the user agent, e.g. \
+                 \"eve-companion/0.1 (you@example.com)\"",
+            ));
+        }
         let compatibility_date = env
             .opt("EVE", "COMPATIBILITY_DATE")?
             .unwrap_or("2026-12-01")

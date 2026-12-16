@@ -135,7 +135,47 @@ fn production_requires_https_public_base_url() {
         &k("EVE", "REDIRECT_URI"),
         "https://example.ts.net:10000/auth/callback",
     );
+    let ok = with(
+        ok,
+        &k("EVE", "USER_AGENT"),
+        "eve-companion/0.1 (ops@example.invalid)",
+    );
     assert!(AppConfig::from_pairs(ok).is_ok());
+}
+
+#[test]
+fn production_requires_an_esi_user_agent_with_a_contact() {
+    let prod = [
+        (k("APP", "ENVIRONMENT"), "production"),
+        (k("APP", "PUBLIC_BASE_URL"), "https://example.ts.net:10000"),
+        (
+            k("EVE", "REDIRECT_URI"),
+            "https://example.ts.net:10000/auth/callback",
+        ),
+    ]
+    .into_iter()
+    .fold(required(), |pairs, (key, value)| with(pairs, &key, value));
+    for agent in [None, Some("eve-companion/0.1"), Some("my-app")] {
+        let pairs = match agent {
+            Some(a) => with(prod.clone(), &k("EVE", "USER_AGENT"), a),
+            None => prod.clone(),
+        };
+        let err = AppConfig::from_pairs(pairs).unwrap_err();
+        assert!(
+            matches!(err, ConfigError::Invalid { ref key, .. } if key == &k("EVE", "USER_AGENT")),
+            "{agent:?}: {err}"
+        );
+    }
+    for agent in [
+        "eve-companion/0.1 (ops@example.invalid)",
+        "eve-companion/0.1 (+https://example.invalid/contact)",
+    ] {
+        let cfg =
+            AppConfig::from_pairs(with(prod.clone(), &k("EVE", "USER_AGENT"), agent)).unwrap();
+        assert_eq!(cfg.eve.user_agent, agent);
+    }
+    // Development keeps the generic default.
+    assert!(AppConfig::from_pairs(required()).is_ok());
 }
 
 #[test]

@@ -27,7 +27,7 @@ Rules:
 | `EVE_COMPANION__EVE__REDIRECT_URI` | URL | none | yes | OAuth redirect URI registered with the EVE application. |
 | `EVE_COMPANION__EVE__SCOPES` | space-separated list | empty | no | EVE scopes requested at login. Empty means identity only (no ESI access, no token kept). At most 20; letters, digits, `.`, `_`, `-`. If EVE rejects a login without scopes, use `publicData`. |
 | `EVE_COMPANION__EVE__ESI_BASE_URL` | URL | https://esi.evetech.net | no | ESI base URL. |
-| `EVE_COMPANION__EVE__USER_AGENT` | string | eve-companion/<version> | no | `User-Agent` for ESI. Add an app name, version and contact. |
+| `EVE_COMPANION__EVE__USER_AGENT` | string | eve-companion/<version> | in production | `User-Agent` for ESI. Add an app name, version and contact. In `production` it must contain an email address or an `http(s)://` URL, or start-up fails. |
 | `EVE_COMPANION__EVE__COMPATIBILITY_DATE` | date | 2026-12-01 | no | Sent as `X-Compatibility-Date` (`YYYY-MM-DD`). |
 | `EVE_COMPANION__EVE__REQUEST_TIMEOUT_SECS` | seconds | 30 | no | Timeout for ESI and SSO requests. |
 | `EVE_COMPANION__DATABASE__PATH` | path | data/companion.db | no | SQLite file; must be on local storage. |
