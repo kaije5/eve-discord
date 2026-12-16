@@ -164,6 +164,14 @@ impl Evaluator {
             let (Freshness::Fresh, Some(observed_at), Some(current)) =
                 (price.freshness, price.observed_at, price.price)
             else {
+                // A fresh snapshot without a price in this scope is normal. Record that it was
+                // handled so monitoring does not read the alert as stalled.
+                if let (Freshness::Fresh, Some(observed_at), None) =
+                    (price.freshness, price.observed_at, price.price)
+                {
+                    let mut conn = self.db.pool().acquire().await?;
+                    store::record_unusable(&mut conn, alert.id, observed_at).await?;
+                }
                 return Ok(Outcome::Skipped);
             };
             let average = baseline.map(|b| b.average);
@@ -202,9 +210,16 @@ impl Evaluator {
                 Evaluation::Unchanged | Evaluation::Unavailable => None,
             };
             let mut tx = self.db.begin().await?;
-            let written =
-                store::write_evaluation(&mut tx, alert.id, alert.version, state, observed_at, now)
-                    .await?;
+            let written = store::write_evaluation(
+                &mut tx,
+                alert.id,
+                alert.version,
+                state,
+                observed_at,
+                baseline.map(|b| b.computed_at),
+                now,
+            )
+            .await?;
             if !written {
                 drop(tx);
                 let mut conn = self.db.pool().acquire().await?;

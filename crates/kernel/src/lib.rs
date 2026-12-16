@@ -28,8 +28,9 @@ pub use grants::{
 pub use ids::{DiscordUserId, EveCharacterId, IdError, RegionId, TypeId, WorkspaceId};
 pub use job::{DecodeError, Job, JobEnvelope};
 pub use market::{
-    BaselineView, CatalogLookup, Freshness, ItemHit, MarketBaselineUpdated, MarketDemand, MarketId,
-    MarketSnapshotUpdated, MarketView, PriceObservation, PriceSide, RegionHit, Scope, StationHit,
+    BaselineView, CatalogLookup, DemandAudit, DemandedMarket, Freshness, ItemHit,
+    MarketBaselineUpdated, MarketDemand, MarketId, MarketInputs, MarketSnapshotUpdated, MarketView,
+    PriceObservation, PriceSide, RegionHit, Scope, SnapshotState, StationHit,
 };
 pub use module::{
     register, BoxedJobRegistration, JobContext, JobError, JobRegistrar, Module, WorkerOptions,

@@ -17,7 +17,7 @@ For every job, demonstrate a failing test first, implement the smallest change, 
 - Prove idle versus unknown, quiet but current, mixed severity, exact cutoff boundaries, missing evidence and partition invariants. Test monotonic overdue age while inputs change. No storage or HTTP required.
 
 ### 9.2 — Market and evaluation coverage
-- [ ] Requires 9.1. Implement batched evidence in `modules/market-data` and `modules/market-alerts` through kernel ports. Compare active demand with actual holds. Inspect evaluator writes and baseline revisions. Add any missing durable evidence in a new migration and commit it atomically with successful evaluation. Handle existing rows without inventing proof.
+- [x] Done 2026-12-16 (evidence in [project status](../../project-status.md)). Requires 9.1. Implement batched evidence in `modules/market-data` and `modules/market-alerts` through kernel ports. Compare active demand with actual holds. Inspect evaluator writes and baseline revisions. Add any missing durable evidence in a new migration and commit it atomically with successful evaluation. Handle existing rows without inventing proof.
 - Prove two alerts share collection, one stalled alert is visible among healthy ones, baseline-only changes invalidate coverage and a newer snapshot cannot hide a stall. Cover initial demand, resume, missing side, missing history, stale and partial data, duplicate jobs, pause and deletion. Check query plans and unchanged ESI request counts.
 
 ### 9.3 — Delivery and platform evidence

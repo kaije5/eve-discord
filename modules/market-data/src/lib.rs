@@ -10,6 +10,7 @@ pub mod domain;
 mod error;
 mod history;
 mod jobs;
+mod monitor;
 mod orders;
 mod reader;
 pub mod retention;
@@ -24,6 +25,7 @@ pub use history::{
     EsiHistorySource, HistoryCollectOutcome, HistoryCollector, HistoryOutcome, HistorySource,
 };
 pub use jobs::{FetchMarketHistory, FetchMarketOrders, MarketDataModule, SyncStaticData};
+pub use monitor::MarketMonitor;
 pub use orders::{CollectOutcome, EsiOrdersSource, OrdersCollector, OrdersOutcome, OrdersSource};
 pub use reader::{DataAge, MarketReader};
 pub use sde_source::SdeCatalogSource;

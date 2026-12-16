@@ -83,6 +83,10 @@ impl FakeView {
     }
 
     pub fn set_baseline(&self, days: u32, average: i64) {
+        self.set_baseline_revision(days, average, START);
+    }
+
+    pub fn set_baseline_revision(&self, days: u32, average: i64, computed_at: i64) {
         self.baselines.lock().unwrap().insert(
             days,
             BaselineView {
@@ -90,6 +94,7 @@ impl FakeView {
                 days_used: days,
                 total_volume: 1_000,
                 window_days: days,
+                computed_at: UnixMillis(computed_at),
             },
         );
     }
@@ -193,6 +198,34 @@ impl MarketDemand for FakeDemand {
             }
             Ok(skipped)
         })
+    }
+}
+
+/// Market-data state for monitoring tests; holder counts come from the fake demand.
+pub struct FakeInputs {
+    pub demand: Arc<FakeDemand>,
+    pub markets: Mutex<Vec<kernel::DemandedMarket>>,
+}
+
+impl kernel::MarketInputs for FakeInputs {
+    fn demanded(&self) -> BoxFuture<'_, Result<Vec<kernel::DemandedMarket>, PortError>> {
+        let m = self.markets.lock().unwrap().clone();
+        Box::pin(async move { Ok(m) })
+    }
+}
+
+impl kernel::DemandAudit for FakeInputs {
+    fn holder_counts(
+        &self,
+        prefix: String,
+    ) -> BoxFuture<'_, Result<Vec<(MarketId, u64)>, PortError>> {
+        let mut counts: BTreeMap<MarketId, u64> = BTreeMap::new();
+        for (k, m) in self.demand.holders() {
+            if k.starts_with(&prefix) {
+                *counts.entry(m).or_default() += 1;
+            }
+        }
+        Box::pin(async move { Ok(counts.into_iter().collect()) })
     }
 }
 

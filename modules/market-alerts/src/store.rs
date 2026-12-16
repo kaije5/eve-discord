@@ -335,14 +335,21 @@ pub(crate) async fn transition(
         return Ok(Some(current));
     }
     let reset_phase = to == Status::Active;
+    // Activation is a new obligation: earlier coverage proof does not carry over.
     sqlx::query(
         "UPDATE market_alerts_alerts
          SET status = ?, version = version + 1, updated_at = ?,
-             phase = CASE WHEN ? THEN 'unknown' ELSE phase END
+             phase = CASE WHEN ? THEN 'unknown' ELSE phase END,
+             covered_observed_at = CASE WHEN ? THEN NULL ELSE covered_observed_at END,
+             covered_baseline_revision = CASE WHEN ? THEN NULL ELSE covered_baseline_revision END,
+             covered_inputs_valid = CASE WHEN ? THEN NULL ELSE covered_inputs_valid END
          WHERE alert_id = ?",
     )
     .bind(to.as_str())
     .bind(now.as_i64())
+    .bind(reset_phase)
+    .bind(reset_phase)
+    .bind(reset_phase)
     .bind(reset_phase)
     .bind(id.0)
     .execute(&mut *conn)
@@ -358,6 +365,7 @@ pub(crate) async fn write_evaluation(
     expected_version: i64,
     state: EvalState,
     observed_at: UnixMillis,
+    baseline_revision: Option<UnixMillis>,
     now: UnixMillis,
 ) -> Result<bool, AlertError> {
     let status = if state.completed {
@@ -368,7 +376,8 @@ pub(crate) async fn write_evaluation(
     let done = sqlx::query(
         "UPDATE market_alerts_alerts
          SET phase = ?, last_trigger_at = ?, status = ?, last_observed_at = ?,
-             last_evaluated_at = ?, version = version + 1, updated_at = ?
+             last_evaluated_at = ?, version = version + 1, updated_at = ?,
+             covered_observed_at = ?, covered_baseline_revision = ?, covered_inputs_valid = 1
          WHERE alert_id = ? AND version = ? AND status = 'active'",
     )
     .bind(phase_str(state.phase))
@@ -377,11 +386,34 @@ pub(crate) async fn write_evaluation(
     .bind(observed_at.as_i64())
     .bind(now.as_i64())
     .bind(now.as_i64())
+    .bind(observed_at.as_i64())
+    .bind(baseline_revision.map(UnixMillis::as_i64))
     .bind(id.0)
     .bind(expected_version)
     .execute(&mut *conn)
     .await?;
     Ok(done.rows_affected() == 1)
+}
+
+/// Records that the evaluator handled the snapshot at `observed_at` and found no price in the
+/// alert's scope and side. It proves the alert is not stalled without touching `version`, so it
+/// cannot conflict with a concurrent evaluation, and it never moves coverage backwards.
+pub(crate) async fn record_unusable(
+    conn: &mut Connection,
+    id: AlertId,
+    observed_at: UnixMillis,
+) -> Result<(), AlertError> {
+    sqlx::query(
+        "UPDATE market_alerts_alerts
+         SET covered_observed_at = ?1, covered_baseline_revision = NULL, covered_inputs_valid = 0
+         WHERE alert_id = ?2 AND status = 'active'
+           AND (covered_observed_at IS NULL OR covered_observed_at <= ?1)",
+    )
+    .bind(observed_at.as_i64())
+    .bind(id.0)
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
 }
 
 /// Return the new event id, or None for a repeated crossing.

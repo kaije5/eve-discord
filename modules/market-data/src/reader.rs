@@ -118,7 +118,20 @@ impl MarketReader {
             return Ok(None);
         };
         let days = history::days_from(&mut conn, id, first).await?;
-        Ok(baseline(&days, today, window_days))
+        let Some(mut view) = baseline(&days, today, window_days) else {
+            return Ok(None);
+        };
+        // The revision the monitor compares against; the value itself stays derived from history.
+        let revision: Option<i64> = sqlx::query_scalar(
+            "SELECT computed_at FROM market_data_baselines
+             WHERE subscription_id = ? AND window_days = ?",
+        )
+        .bind(id)
+        .bind(i64::from(window_days))
+        .fetch_optional(&mut *conn)
+        .await?;
+        view.computed_at = kernel::UnixMillis(revision.unwrap_or(0));
+        Ok(Some(view))
     }
 }
 

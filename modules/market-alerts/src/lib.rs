@@ -14,6 +14,7 @@ mod error;
 mod evaluate;
 mod jobs;
 mod model;
+mod monitor;
 pub mod retention;
 mod service;
 mod store;
@@ -33,6 +34,7 @@ pub use error::AlertError;
 pub use evaluate::{EvaluationCounts, EvaluationReport, Evaluator};
 pub use jobs::{EvaluateMarketAlerts, MarketAlertsModule};
 pub use model::{AlertEvent, AlertId, AlertSpec, Delivery, Status, StoredAlert, HOLDER_PREFIX};
+pub use monitor::EvaluationMonitor;
 pub use service::{
     format_isk, AlertCounter, AlertPorts, AlertService, AlertSettings, AlertSummary,
 };

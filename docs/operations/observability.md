@@ -18,6 +18,21 @@ Implemented as pure functions in `kernel::monitoring`; no sampling, storage or H
 
 Rules: evidence older than 120 s, missing evidence or evidence whose partition breaks `expected = current + outstanding` is `unknown`, never healthy. No expected work is `idle`. Units waiting for valid inputs are listed as `alert_waiting_inputs` but are not overdue. Overall status priority: failing, unknown, degraded, healthy for active work, idle. A required dependency (SQLite, Redis) that is down fails the platform check even when idle; the gateway is optional and degrades. Reason codes are the fixed snake_case strings of `ReasonCode`.
 
+## Evidence providers (Phase 9, job 9.2)
+Providers implement `kernel::StageEvidenceProvider` and read SQLite only; they send no ESI request, Discord message or job. They take the shared sampling cutoff and never read a clock. Nothing calls them yet (sampling arrives in job 9.4).
+
+| Stage | Provider | Units, each counted once | Current when | Outstanding reasons | Age measured from |
+|---|---|---|---|---|---|
+| Collection | `market_data::MarketMonitor` | Markets with at least one holder | A complete fetch or a `304` (`fetched_at`) is at most two refresh intervals before the cutoff | `market_missing` (no snapshot), `market_stale` | Demand start for a missing market, last confirmation for a stale one |
+| Evaluation | `market_alerts::EvaluationMonitor` | Active alerts | The alert's coverage proof matches the market's newest snapshot and, for average alerts, baseline revision | `alert_pending`, `alert_baseline_outdated`, `alert_demand_missing`; `alert_waiting_inputs` (not overdue) | The later of the alert's last status or evaluation write and the availability time of the unmet input (`fetched_at` or baseline `computed_at`) |
+
+Rules and limits:
+- Active alerts beyond the holds `DemandAudit::holder_counts("market-alerts:")` reports for their market are `alert_demand_missing`, aged from the alert's last write.
+- A missing, stale (older than `MARKET__FRESHNESS_LIMIT_SECS`) or baseline-less input is `alert_waiting_inputs`: the broken prerequisite is reported by collection or by the absent baseline, and the alert is not blamed. A fresh snapshot with no order in the alert's scope is also waiting, never a stall.
+- Alert rows evaluated before migration 0015 have no baseline proof. The provider takes an `unproven_since` instant (the composition root passes the process start); such an alert is `alert_baseline_outdated` from that instant at the earliest, until its next evaluation writes proof.
+- Limitation: the provider can only see the newest snapshot. If several snapshots pass unevaluated, the age restarts at each new `fetched_at`. The job 9.4 sampler must carry the earliest sample time forward while the same reason stays outstanding, so a newer snapshot cannot reset a backlog. Until then, the outstanding count (not the age) is the reliable stall signal.
+- Cost: collection reads are one query over holders joined to subscriptions and snapshots plus one over baselines. Evaluation is one grouped query over the partial index of active alerts. Result size is bounded by markets and proof states, not by alerts. Query plans are asserted in the tests.
+
 ## Logging
 Structured logs use `tracing` through `observability::init_tracing(level, format)`. `format` is `json` (one JSON object per event, for production) or `pretty` (development). `level` is one of `trace`, `debug`, `info`, `warn`, `error`; anything else fails startup with an error naming the value. Logs go to standard error. A second initialization returns `InitError::AlreadyInitialized`; it never panics.
 
