@@ -135,6 +135,16 @@ pub trait ActiveAlertCount: Send + Sync {
     fn active_alerts(&self, user: DiscordUserId) -> BoxFuture<'_, Result<u32, PortError>>;
 }
 
+/// Removes everything one module stores about a Discord user, for account deletion (ADR 0025).
+/// Idempotent: erasing an unknown or already erased user returns 0. Implemented by every module
+/// that stores per-user data; the accounts module runs them all.
+pub trait UserDataEraser: Send + Sync {
+    /// The module's name, for logs.
+    fn module(&self) -> &'static str;
+    /// Returns how many rows the module removed.
+    fn erase_user(&self, user: DiscordUserId) -> BoxFuture<'_, Result<u64, PortError>>;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -160,6 +170,28 @@ mod tests {
         assert_eq!(
             r.retry_class(),
             RetryClass::RateLimited { retry_after: wait }
+        );
+    }
+
+    struct CountingEraser;
+
+    impl UserDataEraser for CountingEraser {
+        fn module(&self) -> &'static str {
+            "test"
+        }
+        fn erase_user(&self, user: DiscordUserId) -> BoxFuture<'_, Result<u64, PortError>> {
+            Box::pin(async move { Ok(user.get()) })
+        }
+    }
+
+    #[tokio::test]
+    async fn user_data_eraser_is_object_safe_and_callable() {
+        let erasers: Vec<std::sync::Arc<dyn UserDataEraser>> =
+            vec![std::sync::Arc::new(CountingEraser)];
+        assert_eq!(erasers[0].module(), "test");
+        assert_eq!(
+            erasers[0].erase_user(DiscordUserId::new(3)).await.unwrap(),
+            3
         );
     }
 
