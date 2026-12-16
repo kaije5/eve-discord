@@ -1,7 +1,7 @@
 # ADR 0020: Market data as its own module, price rules
 
 ## Status
-Accepted (owner decision 2026-12-15 on module placement).
+Accepted (owner decision 2026-12-15 on module placement) and implemented in Phase 4.
 
 ## Context
 The design (section 5) listed one module for all market behavior. Market collection is useful beyond price alerts (a later manufacturing or wallet module will read prices and the item catalog). Modules may not depend on each other. Open ESI questions were checked live on 2026-12-15 ([research](../research/eve-esi.md)).

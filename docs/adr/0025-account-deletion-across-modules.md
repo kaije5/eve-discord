@@ -1,10 +1,10 @@
 # ADR 0025 — Delete an account through per-module erasers
 
 ## Status
-Accepted in Phase 8. Extends ADR 0003 and ADR 0022.
+Accepted and implemented in Phase 8. Extends ADR 0003 and ADR 0022.
 
 ## Context
-The master prompt (§§17 and 20) asks for user data deletion. Phase 7 left only a manual operator procedure ([data retention](../security/data-retention.md)). A user's data lives in two modules: `accounts` (user row, consent, delivery state, linked characters) and `market-alerts` (alerts, crossings, notification records, and the alerts' market-demand holders in `market-data`). Modules may not import each other (ADR 0003). Cross-module calls go through `kernel` ports wired in the composition root (ADR 0022).
+The master prompt (§16) asks to "define user data deletion and account unlinking behavior"; §7 keeps alert data unless the user explicitly requests deletion. Phase 7 left only a manual operator procedure ([data retention](../security/data-retention.md)). A user's data lives in two modules: `accounts` (user row, consent, delivery state, linked characters) and `market-alerts` (alerts, crossings, notification records, and the alerts' market-demand holders in `market-data`). Modules may not import each other (ADR 0003). Cross-module calls go through `kernel` ports wired in the composition root (ADR 0022).
 
 ## Decision
 - `kernel` defines `UserDataEraser { module(), erase_user(user) -> rows }`. Every module that stores per-user data implements it. `market-alerts` provides `AlertEraser`.

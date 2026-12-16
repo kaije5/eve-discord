@@ -1,7 +1,7 @@
 # ADR 0014: Database retention
 
 ## Status
-Accepted. Implemented in Phase 7 step 3 (ten-minute `RunRetention` job). Full account deletion remains open (see data retention).
+Accepted. Implemented in Phase 7 step 3 (ten-minute `RunRetention` job). Account deletion implemented in Phase 8 ([ADR 0025](0025-account-deletion-across-modules.md)).
 
 ## Context
 Storage must stay predictable without breaking idempotency (master prompt 14).

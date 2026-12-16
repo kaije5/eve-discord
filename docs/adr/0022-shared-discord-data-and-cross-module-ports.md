@@ -1,7 +1,7 @@
 # ADR 0022: Shared Discord command data and cross-module ports
 
 ## Status
-Accepted (Phase 5, 2026-12-15).
+Accepted and implemented in Phase 5 (2026-12-15).
 
 ## Context
 Poise registers all commands of one client with one data type. In Phase 3 that type was `accounts::BotData`, so another module could not add commands without depending on the accounts module, which ADR 0002 forbids. The alert module also needs two accounts facts: whether a user may receive notifications (consent and "needs attention", design section 10) and the shared per-user command limit. The accounts profile needs the alert count from the alert module, so a direct service dependency in both directions would be a cycle.

@@ -1,7 +1,7 @@
 # ADR 0003: Cargo workspace boundaries and module-per-use-case
 
 ## Status
-Accepted, not yet implemented
+Accepted and implemented. Phase 8 review: no module depends on another module (`modules/*/Cargo.toml`); cross-module calls go through `kernel` ports.
 
 ## Context
 The owner wants a module per use case so new use cases are added without changing the core (design section 4 and 5).

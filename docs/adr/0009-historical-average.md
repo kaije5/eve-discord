@@ -1,7 +1,7 @@
 # ADR 0009: Historical average calculation
 
 ## Status
-Accepted, not yet implemented
+Accepted and implemented in Phase 4 (`HistoryCollector` baselines).
 
 ## Context
 Percentage alerts need a baseline that is reproducible and honest about its scope (master prompt 9.3; ESI history is regional, daily).
