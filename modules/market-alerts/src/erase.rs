@@ -70,19 +70,18 @@ pub(crate) async fn mark_owner_deleted(
 }
 
 /// Deletes the notification records, crossings and alerts of `owner`; returns the row count.
+/// Crossings are reached through the owner's alert ids (`ix_market_alerts_alerts_owner`, then
+/// `ix_market_alerts_events_alert`), because `owner_id` on crossings has no index.
 async fn delete_owner(db: &Database, owner: DiscordUserId) -> Result<u64, AlertError> {
     let owner = owner_db(owner)?;
     let mut tx = db.begin().await?;
-    let mut removed = sqlx::query(
-        "DELETE FROM market_alerts_notifications WHERE event_id IN
-           (SELECT event_id FROM market_alerts_events WHERE owner_id = ?)",
-    )
-    .bind(owner)
-    .execute(&mut *tx)
-    .await?
-    .rows_affected();
+    let mut removed = 0;
     for sql in [
-        "DELETE FROM market_alerts_events WHERE owner_id = ?",
+        "DELETE FROM market_alerts_notifications WHERE event_id IN
+           (SELECT event_id FROM market_alerts_events WHERE alert_id IN
+              (SELECT alert_id FROM market_alerts_alerts WHERE owner_id = ?))",
+        "DELETE FROM market_alerts_events WHERE alert_id IN
+           (SELECT alert_id FROM market_alerts_alerts WHERE owner_id = ?)",
         "DELETE FROM market_alerts_alerts WHERE owner_id = ?",
     ] {
         removed += sqlx::query(sql)
