@@ -13,7 +13,7 @@ For every job, demonstrate a failing test first, implement the smallest change, 
 ## Jobs
 
 ### 9.1 — Evidence types and assessment rules
-- [ ] Start here. Review ADR 0026 against current boundaries and record its disposition. Define typed aggregate reports and provider ports in `crates/kernel`, with pure assessment logic and fixed reason codes. Reuse existing clock and configuration. Document defaults and the outcome timestamp used for each measure.
+- [x] Done 2026-12-16 (evidence in [project status](../../project-status.md)). Start here. Review ADR 0026 against current boundaries and record its disposition. Define typed aggregate reports and provider ports in `crates/kernel`, with pure assessment logic and fixed reason codes. Reuse existing clock and configuration. Document defaults and the outcome timestamp used for each measure.
 - Prove idle versus unknown, quiet but current, mixed severity, exact cutoff boundaries, missing evidence and partition invariants. Test monotonic overdue age while inputs change. No storage or HTTP required.
 
 ### 9.2 — Market and evaluation coverage

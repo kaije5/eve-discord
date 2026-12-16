@@ -12,6 +12,7 @@ mod job;
 mod market;
 mod module;
 mod money;
+mod monitoring;
 mod ports;
 mod queue;
 
@@ -34,6 +35,11 @@ pub use module::{
     register, BoxedJobRegistration, JobContext, JobError, JobRegistrar, Module, WorkerOptions,
 };
 pub use money::{Isk, MoneyError};
+pub use monitoring::{
+    assess, Assessment, Dependency, DependencyCheck, Evidence, Limits, PlatformAssessment,
+    PlatformEvidence, PlatformEvidenceProvider, ReasonCode, Stage, StageAssessment, StageEvidence,
+    StageEvidenceProvider, Status, Thresholds, MAX_SAMPLE_AGE,
+};
 pub use ports::{
     ActiveAlertCount, CommandAdmission, DeliveryBlock, DeliveryFailure, DirectMessage,
     MessageAction, NotificationPermission, NotificationPolicy, NotificationSink, OneTimeStore,

@@ -1,7 +1,10 @@
 # ADR 0026 — Verify application work inside the existing service
 
 ## Status
-Proposed for post-MVP Phase 9. Extends [ADR 0015](0015-observability.md). No deployment change yet.
+Accepted for post-MVP Phase 9 (job 9.1, 2026-12-16). Extends [ADR 0015](0015-observability.md). No deployment change yet.
+
+### Disposition (job 9.1)
+Reviewed against the architecture boundaries. Evidence types, fixed reason codes, provider ports and the pure assessment rules live in `kernel` (`crates/kernel/src/monitoring.rs`), which already hosts the clock and ports and knows no Discord, Redis or SQLite type. Modules implement providers in later jobs and never depend on each other. No change to the decision was needed.
 
 ## Context
 Readiness can stay green while an evaluator stops. Trigger counts cannot distinguish quiet markets from missed evaluations. The future frontend needs private, structured evidence without a second monitoring stack.

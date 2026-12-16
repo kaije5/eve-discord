@@ -123,7 +123,7 @@ P01 slice 1 test evidence, 2026-12-17 (rustc 1.99.1, Redis 7.4 in an isolated lo
 | 6 Notifications | Merged in PRs #6 and #7. [Plan](superpowers/plans/2026-12-15-phase-6-notifications.md). Test DM passed. Market alert delivery remains open. |
 | 7 Operational readiness | [Merged in PR #8](superpowers/plans/2026-12-15-phase-7-operational-readiness.md): `/readyz`, full `/metrics` inventory, job lifecycle logs, Redis recovery from durable records, ten-minute retention, Compose deployment, verified backup and restore, end-to-end failure scenarios, one load measurement at the target size ([results](development/testing.md#capacity-and-recovery-measurements)). Not done: real-credential compose smoke and restore drill, production-sized measurements. Account deletion moved to Phase 8. |
 | 8 Final review and release | [Merged in PR #9](superpowers/plans/2026-12-16-phase-8-final-review.md): `/eve-delete-account` ([ADR 0025](adr/0025-account-deletion-across-modules.md)), Phase 1 deferred defects fixed, [release review](development/release-review.md) with one Important finding fixed, [release checklist](operations/release.md). Release `0.1.0` is **not tagged** pending the remaining live checks. |
-| 9 Operational monitoring backend | Planned, post-MVP. [Specification](superpowers/specs/2026-12-16-phase-9-monitoring.md) and [implementation jobs](superpowers/plans/2026-12-16-phase-9-monitoring.md). No runtime changes yet. Frontend design deferred. |
+| 9 Operational monitoring backend | In progress, post-MVP. [Specification](superpowers/specs/2026-12-16-phase-9-monitoring.md) and [implementation jobs](superpowers/plans/2026-12-16-phase-9-monitoring.md). Job 9.1 done (kernel evidence types and pure assessment rules, ADR 0026 accepted). Jobs 9.2 to 9.6 not started: no runtime behavior, sampling, storage or API yet. Frontend design deferred. |
 
 ## Phase 3 not verified
 The owner confirmed login, profile and test DM on HACKTOP. See the [candidate results](operations/release.md#2-live-checks). The following checks remain open.
@@ -135,6 +135,8 @@ Verified live: the real EVE metadata document parses and yields an authorization
 See [design section 6](superpowers/specs/2026-12-14-eve-companion-mvp-design.md) and its section 10, and the decisions list in [technical validation](research/technical-validation.md).
 
 ## Test results
+Phase 9 job 9.1, 2026-12-16 (Redis 7.4 in an isolated local podman container, `REDIS_URL` set): 18 new `kernel::monitoring` tests (14 example, 2 property, 2 serialization/boundary) each seen failing first on `todo!()`, then passing. `cargo test --workspace --all-features`: 617 passed, 0 failed, 7 ignored. `cargo fmt --all -- --check`, strict workspace Clippy and `bash scripts/check-docs.sh`: pass. `cargo build --workspace --release --locked` not run for this job (kernel-only addition, no dependency change). Not verified: no provider, sampler, storage or API exists yet (jobs 9.2 to 9.6).
+
 Phase 8, 2026-12-16, revision `30e0b0e` (rustc 1.99.1, Redis 7.4 in an isolated local podman container, `REDIS_URL` set):
 - `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features -- -D warnings`, `cargo build --workspace --release --locked` and `bash scripts/check-docs.sh`: pass.
 - `cargo test --workspace --all-features`: 597 passed, 0 failed, 7 ignored (opt-in live and load tests). After the final review fix: 599 passed, 0 failed, 7 ignored; fmt and clippy clean.

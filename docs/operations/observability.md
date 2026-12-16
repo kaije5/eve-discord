@@ -6,6 +6,18 @@ Status: logging implemented in Phase 1. `/readyz`, `/metrics` and job lifecycle 
 
 Planned work verification, history and private read API are described in the [Phase 9 proposal](../superpowers/specs/2026-12-16-phase-9-monitoring.md). The inventory below describes current behavior.
 
+## Assessment rules (Phase 9, job 9.1)
+Implemented as pure functions in `kernel::monitoring`; no sampling, storage or HTTP exists yet. Every rule is evaluated with an injected UTC clock. A limit is exceeded only when the age is strictly greater than it; an age equal to a limit keeps the lower status.
+
+| Stage | Age measured from | Degraded after | Failing after |
+|---|---|---|---|
+| Collection | Demand start or last complete observation, whichever is later (the oldest unit) | 2 x `MARKET__ORDERS_REFRESH_SECS` (default 600 s) | `MARKET__FRESHNESS_LIMIT_SECS` (default 900 s) |
+| Evaluation | When the oldest unit's current inputs, creation, resume or baseline revision first fell due; never reset by a newer snapshot | none | 120 s |
+| Delivery | Due time of the oldest unrecorded event, honoring future retry deadlines | none | 300 s |
+| Platform work | Due time of the oldest outbox row or job; future schedules and delayed retries excluded | 600 s | none (a required dependency down fails) |
+
+Rules: evidence older than 120 s, missing evidence or evidence whose partition breaks `expected = current + outstanding` is `unknown`, never healthy. No expected work is `idle`. Units waiting for valid inputs are listed as `alert_waiting_inputs` but are not overdue. Overall status priority: failing, unknown, degraded, healthy for active work, idle. A required dependency (SQLite, Redis) that is down fails the platform check even when idle; the gateway is optional and degrades. Reason codes are the fixed snake_case strings of `ReasonCode`.
+
 ## Logging
 Structured logs use `tracing` through `observability::init_tracing(level, format)`. `format` is `json` (one JSON object per event, for production) or `pretty` (development). `level` is one of `trace`, `debug`, `info`, `warn`, `error`; anything else fails startup with an error naming the value. Logs go to standard error. A second initialization returns `InitError::AlreadyInitialized`; it never panics.
 
