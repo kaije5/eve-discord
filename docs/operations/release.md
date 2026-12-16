@@ -18,11 +18,21 @@ bash scripts/compose-smoke.sh
 
 All must pass. `cargo audit` may report only the warnings accepted in the [release review](../development/release-review.md). `cargo tree -d` must not show a second TLS stack. CI runs the same gates on the pull request.
 
-## 2. Live checks (need the owner's credentials)
-These have never run. Each one must pass, or be accepted in writing as a known limitation, before `0.1.0` is tagged:
+## 2. Live checks
+Each check must pass or be accepted in writing as a known limitation before tagging `0.1.0`.
 
-- [ ] EVE SSO: the Phase 3 list in [project status](../project-status.md#phase-3-not-verified) (PKCE with a client secret, zero-scope login, issuer and lifetimes, `localhost` redirect).
-- [ ] Discord: global command registration of all twelve commands; user install in a DM and in a guild without the bot; `/eve-login` through `/eve-logout` end to end.
+### Passed on HACKTOP, 2026-12-16
+
+[Private candidate v0.1.0-rc.1](https://github.com/kaije5/eve-discord/releases/tag/v0.1.0-rc.1) ran from the [published image](https://github.com/kaije5/eve-discord/actions/runs/49823013562) at commit `5f62303`.
+
+- [x] The owner confirmed the Discord sequence `/eve-login`, `/eve-profile` and `/eve-test-notification`, including receipt of the test DM. Login used the HTTPS Funnel callback, PKCE S256 with a client secret and no requested EVE scopes.
+- [x] The host pulled the pinned image and started the app with real Discord credentials. Podman reported both Redis and the app healthy after a host Compose override supplied the app health check.
+- [x] Local `/healthz`, `/readyz` and `/metrics` returned HTTP 200. Funnel returned 400 for a callback without OAuth parameters and 404 for public `/healthz`.
+
+### Remaining checks
+
+- [ ] EVE SSO: the remaining Phase 3 checks in [project status](../project-status.md#phase-3-not-verified) (issuer and lifetimes, `localhost` redirect).
+- [ ] Discord: global command registration of all twelve commands; user install in a DM and in a guild without the bot; button ownership and `/eve-logout` unlinking.
 - [ ] Notifications: the [Phase 6 notification checks](../development/testing.md#phase-6-notification-checks), including `50278` after uninstall and `50007` after a block.
 - [ ] `/eve-delete-account`: confirm, cancel, a press by another user (refused), and that `/eve-profile` and `/eve-list-alerts` show nothing afterwards.
 - [ ] Compose with a real env file: `SMOKE_ENV_FILE=/path/to/real.env bash scripts/compose-smoke.sh` (runs `/healthz`, `/readyz`, `/metrics` and the graceful stop).
