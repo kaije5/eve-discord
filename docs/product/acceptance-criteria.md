@@ -37,6 +37,6 @@ Evidence classes: **Test** (automated, run), **Live** (checked against the real 
 | Operations | Health, readiness and metrics | Test: `apps/companion/tests/http.rs`, `runtime.rs`, metric rendering tests in `crates/observability` and `apps/companion/src/metrics.rs` |
 | Operations | Backup, verified restore and disaster recovery | Test: `crates/platform-storage/tests/backup.rs`, `apps/companion/tests/dbtool.rs`; Doc: `docs/operations/backup-restore.md`, `disaster-recovery.md`; Drill: Podman Compose round trip with a synthetic SQLite file and a private host backup, production recovery unverified |
 | Operations | Stated targets (1,000 users, 10,000 alerts, 1,000 markets) | Measured once with a mocked ESI and Discord sink (`apps/companion/tests/load.rs`, results in `docs/development/testing.md#capacity-and-recovery-measurements`); not a capacity promise |
-| Operations | Account deletion | Not implemented: documented manual procedure only (`docs/security/data-retention.md`) |
+| Operations | Account deletion | Test: `delete_account_*` and `delete_user_*` in `modules/accounts`, `erase_user_*` and `delivery_of_an_erased_event_ends_without_retry` in `modules/market-alerts`, `account_deletion_removes_user_data_and_stops_collection` in `apps/companion/tests/operations_e2e.rs`; Live: `/eve-delete-account` not yet run against Discord. Backups keep data until they expire |
 
 Section 30 also requires that live verification needing unavailable credentials is reported as incomplete, never as passed.

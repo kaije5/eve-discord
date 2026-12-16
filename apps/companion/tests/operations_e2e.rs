@@ -678,3 +678,146 @@ async fn a_restart_resumes_the_schedules_it_finds_in_sqlite() {
     );
     rig.stop().await;
 }
+
+/// Identity is not exercised by account deletion.
+struct NoIdentity;
+
+impl accounts::IdentityProvider for NoIdentity {
+    fn authorize_url(
+        &self,
+        _: &str,
+        _: &str,
+    ) -> BoxFuture<'_, Result<Url, accounts::AccountsError>> {
+        unreachable!("deletion does not log in")
+    }
+    fn exchange(
+        &self,
+        _: &str,
+        _: &SecretString,
+    ) -> BoxFuture<'_, Result<accounts::IdentityClaim, accounts::AccountsError>> {
+        unreachable!("deletion does not log in")
+    }
+}
+
+/// The accounts service wired as in `wiring::accounts_service`, with the alert eraser.
+fn accounts_over(rig: &Rig) -> (accounts::AccountsService, Arc<accounts::SqliteAccountStore>) {
+    let store = Arc::new(accounts::SqliteAccountStore::new(rig.db.clone()));
+    let demand = Arc::new(DemandPort(Arc::new(SubscriptionService::new(
+        rig.db.clone(),
+        rig.clock.clone(),
+        MarketSettings {
+            orders_interval: Duration::from_secs(300),
+            history_interval: Duration::from_secs(86_400),
+        },
+    ))));
+    let eraser = Arc::new(market_alerts::AlertEraser::new(
+        rig.db.clone(),
+        demand,
+        rig.clock.clone(),
+    ));
+    let service = accounts::AccountsService::new(
+        store.clone(),
+        Arc::new(platform_jobs::RedisOneTimeStore::new(
+            rig.workers().redis.clone(),
+            rig.workers().keys.clone(),
+        )),
+        Arc::new(NoIdentity),
+        Arc::new(accounts::OsLoginSecrets),
+        rig.inbox.clone(),
+        Arc::new(market_alerts::AlertCounter(rig.db.clone())),
+        vec![eraser],
+        rig.clock.clone(),
+        accounts::AccountsConfig {
+            state_ttl: Duration::from_secs(600),
+            rate_limit_per_minute: 30,
+            scopes: Vec::new(),
+        },
+    );
+    (service, store)
+}
+
+async fn owned(db: &Database, sql: &'static str, owner: i64) -> i64 {
+    sqlx::query_scalar(sql)
+        .bind(owner)
+        .fetch_one(db.pool())
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn account_deletion_removes_user_data_and_stops_collection() {
+    use accounts::AccountStore;
+    let server = MockServer::start().await;
+    mount_market(&server).await;
+    let rig = Rig::start(server).await;
+    let (a, b) = (DiscordUserId::new(1), DiscordUserId::new(2));
+    let (accounts, store) = accounts_over(&rig);
+    for user in [a, b] {
+        store
+            .link_character(
+                user,
+                kernel::EveCharacterId::new(user.get() + 90_000_000),
+                "Pilot",
+                UnixMillis(NOW),
+            )
+            .await
+            .unwrap();
+        store.record_consent(user, UnixMillis(NOW)).await.unwrap();
+    }
+    rig.alerts.create(a, price_alert(350)).await.unwrap();
+    rig.alerts.create(a, price_alert(300)).await.unwrap();
+    rig.alerts.create(b, price_alert(300)).await.unwrap();
+    wait_until("all three crossings delivered and recorded", || async {
+        rig.tick().await;
+        scalar(
+            &rig.db,
+            "SELECT COUNT(*) FROM market_alerts_notifications WHERE state = 'sent'",
+        )
+        .await
+            == 3
+    })
+    .await;
+
+    let removed = accounts.delete_account(a).await.unwrap();
+    // 1 character + 1 user, and 2 alerts, 2 crossings and 2 notification records.
+    assert_eq!(removed, 8);
+    for sql in [
+        "SELECT COUNT(*) FROM accounts_users WHERE discord_user_id = ?",
+        "SELECT COUNT(*) FROM accounts_characters WHERE discord_user_id = ?",
+        "SELECT COUNT(*) FROM market_alerts_alerts WHERE owner_id = ?",
+        "SELECT COUNT(*) FROM market_alerts_events WHERE owner_id = ?",
+    ] {
+        assert_eq!(owned(&rig.db, sql, 1).await, 0, "{sql}");
+        assert_eq!(owned(&rig.db, sql, 2).await, 1, "{sql}");
+    }
+    assert_eq!(
+        scalar(&rig.db, "SELECT COUNT(*) FROM market_alerts_notifications").await,
+        1
+    );
+    // The shared market is still held by user 2's alert and still collected.
+    assert_eq!(
+        scalar(&rig.db, "SELECT COUNT(*) FROM market_data_demand_holders").await,
+        1
+    );
+    assert_eq!(
+        scalar(&rig.db, "SELECT COUNT(*) FROM scheduled_jobs").await,
+        2
+    );
+    assert_eq!(accounts.delete_account(a).await.unwrap(), 0, "idempotent");
+
+    // The last holder leaves: the market is no longer collected.
+    accounts.delete_account(b).await.unwrap();
+    assert_eq!(
+        scalar(&rig.db, "SELECT COUNT(*) FROM market_data_demand_holders").await,
+        0
+    );
+    assert_eq!(
+        scalar(&rig.db, "SELECT COUNT(*) FROM scheduled_jobs").await,
+        0
+    );
+    assert_eq!(
+        scalar(&rig.db, "SELECT COUNT(*) FROM accounts_users").await,
+        0
+    );
+    rig.stop().await;
+}

@@ -25,6 +25,7 @@ The permanent codes decide before the status, because a repeated send would coun
 |---|---|
 | `/eve-login` | Replies privately with the EVE login link, valid for `SECURITY__OAUTH_STATE_TTL_SECS`. |
 | `/eve-logout` | Asks for confirmation, then unlinks every character. Alerts, consent and delivery state are kept. |
+| `/eve-delete-account` | Asks for confirmation, then deletes the caller's character links, consent, delivery state, alerts, crossings and notification records ([data retention](../security/data-retention.md#account-deletion)). Can be repeated after a partial failure. |
 | `/eve-profile` | Shows the Discord account, linked character and ID, login date, notification status with the reason when it needs attention, active alert count and account creation date. Shows no credential. |
 | `/eve-test-notification` | Explains what will happen and asks for confirmation (this is the opt-in), then sends one private message and records the result. At most one send per user per 60 s; a refused send does not contact Discord. |
 | `/eve-help` | Lists every registered command (from the client's command list, all modules) and how to start. |

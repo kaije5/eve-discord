@@ -4,7 +4,7 @@ Authoritative source for what is in and out of the MVP. Detail and rationale: `d
 
 ## In scope
 - Install on a personal Discord account; slash commands work without owning a server.
-- EVE SSO login and logout: `/eve-login`, `/eve-logout`, `/eve-profile`, `/eve-test-notification` (consent and DM test), `/eve-help`.
+- EVE SSO login and logout: `/eve-login`, `/eve-logout`, `/eve-profile`, `/eve-test-notification` (consent and DM test), `/eve-delete-account` (delete all personal data), `/eve-help`.
 - Market alerts: `/eve-market-price-alert` (absolute ISK threshold) and `/eve-market-average-alert` (percent deviation from a volume-weighted historical average over 7, 14, 30 or 90 days), each with a per-alert market scope (`region`, `npc-stations` or one location).
 - Alert management: `/eve-list-alerts`, `/eve-delete-alert`, `/eve-pause-alert`, `/eve-resume-alert`.
 - Private DM notifications, with clear handling when a user blocks or uninstalls the app.
