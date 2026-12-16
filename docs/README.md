@@ -5,6 +5,9 @@ Each concern has exactly one authoritative document. When behavior changes, upda
 Source specification: [master prompt](product/master-prompt.md). Approved design: [MVP design](superpowers/specs/2026-12-14-eve-companion-mvp-design.md). Current status: [project status](project-status.md).
 
 ## Product
+
+[Wormhole roadmap](product/expansion-roadmap.md) · [Shared services decision](adr/0027-companion-web-and-discord.md) · [Delivery backlog](superpowers/plans/2026-12-16-wormhole-operations.md) · [Wanderer integration](integrations/wanderer.md) · [Platform design](superpowers/specs/2026-12-16-platform-expansion-design.md) · [W01a web plan](superpowers/plans/2026-12-16-w01-web-foundation.md)
+
 [vision](product/vision.md), [requirements](product/requirements.md), [MVP scope](product/mvp-scope.md), [user stories](product/user-stories.md), [acceptance criteria](product/acceptance-criteria.md)
 
 ## Architecture

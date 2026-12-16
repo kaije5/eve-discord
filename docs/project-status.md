@@ -4,6 +4,12 @@ Last updated: 2026-12-16 (private candidate deployed on HACKTOP). Update this fi
 
 Private release testing uses the [tag workflow](operations/release.md#private-candidates-and-container-publication). Candidate publication does not complete the live release checks.
 
+## Wormhole expansion · planning only
+
+[Wormhole roadmap](product/expansion-roadmap.md) · [Shared services decision](adr/0027-companion-web-and-discord.md) · [Delivery backlog](superpowers/plans/2026-12-16-wormhole-operations.md) · [Wanderer integration](integrations/wanderer.md) · [Platform design](superpowers/specs/2026-12-16-platform-expansion-design.md) · [W01a web plan](superpowers/plans/2026-12-16-w01-web-foundation.md)
+
+W01–W10 are separate from Phase 9 monitoring. Direction and order agreed; no expansion code or private map verification in this change. Next: review browser entry and session policy for W01a. Independently confirm the map administrator, instance and API availability. The numbered phases below and their live release gates are unchanged.
+
 ## Phases
 | Phase | State |
 |---|---|
