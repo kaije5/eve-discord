@@ -123,4 +123,4 @@ jobs:
           docker push "$ref" | tee "$RUNNER_TEMP/push.log"
           digest=$(awk '$2 == "digest:" {print $3}' "$RUNNER_TEMP/push.log")
           [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
-          echo "Deploy `$image@$digest` ($GITHUB_REF_NAME)" >> "$GITHUB_STEP_SUMMARY"
+          printf 'Deploy `%s@%s` (%s)\n' "$image" "$digest" "$GITHUB_REF_NAME" >> "$GITHUB_STEP_SUMMARY"
