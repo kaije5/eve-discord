@@ -505,3 +505,50 @@ fn token_reserve_and_sde_interval_must_be_positive() {
         assert!(AppConfig::from_pairs(with(required(), &key, "10")).is_ok());
     }
 }
+
+fn write_env(dir: &tempfile::TempDir, text: &str) -> std::path::PathBuf {
+    let path = dir.path().join(".env");
+    std::fs::write(&path, text).unwrap();
+    path
+}
+
+fn env_lines(pairs: &[(String, String)]) -> String {
+    pairs
+        .iter()
+        .map(|(k, v)| format!("{k}={v}\n"))
+        .collect::<String>()
+}
+
+#[test]
+fn env_file_values_load_and_process_environment_wins() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut text = env_lines(&required());
+    text.push_str(&format!("{}=debug\n", k("APP", "LOG_LEVEL")));
+    let path = write_env(&dir, &text);
+    let process = vec![(k("APP", "LOG_LEVEL"), "warn".to_owned())];
+    let config = AppConfig::load_with(&path, process).unwrap();
+    assert_eq!(config.app.log_level, "warn");
+    assert_eq!(config.discord.bot_token.expose_secret(), "fake-bot-token");
+}
+
+#[test]
+fn missing_env_file_is_not_an_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = AppConfig::load_with(&dir.path().join(".env"), required()).unwrap();
+    assert_eq!(config.app.environment, Environment::Development);
+}
+
+#[test]
+fn malformed_env_file_names_the_line_and_loads_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut text = env_lines(&required());
+    text.push_str("this line is broken s3cr3t-value\n");
+    let path = write_env(&dir, &text);
+    let err = AppConfig::load_with(&path, Vec::new()).unwrap_err();
+    let shown = err.to_string();
+    let line = required().len() + 1;
+    assert!(shown.contains(".env"), "{shown}");
+    assert!(shown.contains(&format!("line {line}")), "{shown}");
+    assert!(!shown.contains("s3cr3t"), "value leaked: {shown}");
+    assert!(!shown.contains("missing"), "half-loaded: {shown}");
+}
