@@ -4,6 +4,8 @@ Authoritative source for log fields, metrics, health endpoints and operational a
 
 Status: logging implemented in Phase 1. `/readyz`, `/metrics` and job lifecycle logs implemented in Phase 7 step 1.
 
+Planned work verification, history and private read API are described in the [Phase 9 proposal](../superpowers/specs/2026-12-16-phase-9-monitoring.md). The inventory below describes current behavior.
+
 ## Logging
 Structured logs use `tracing` through `observability::init_tracing(level, format)`. `format` is `json` (one JSON object per event, for production) or `pretty` (development). `level` is one of `trace`, `debug`, `info`, `warn`, `error`; anything else fails startup with an error naming the value. Logs go to standard error. A second initialization returns `InitError::AlreadyInitialized`; it never panics.
 

@@ -20,6 +20,8 @@ Source specification: [master prompt](product/master-prompt.md). Approved design
 [threat model](security/threat-model.md), [authentication](security/authentication.md), [secrets management](security/secrets-management.md), [data retention](security/data-retention.md)
 
 ## Operations
+[Phase 9 monitoring proposal](superpowers/specs/2026-12-16-phase-9-monitoring.md) · [Implementation jobs](superpowers/plans/2026-12-16-phase-9-monitoring.md)
+
 [deployment](operations/deployment.md), [configuration](operations/configuration.md), [observability](operations/observability.md), [backup and restore](operations/backup-restore.md), [troubleshooting](operations/troubleshooting.md), [disaster recovery](operations/disaster-recovery.md), [release](operations/release.md)
 
 ## Development
