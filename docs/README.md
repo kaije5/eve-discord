@@ -20,7 +20,7 @@ Source specification: [master prompt](product/master-prompt.md). Approved design
 [threat model](security/threat-model.md), [authentication](security/authentication.md), [secrets management](security/secrets-management.md), [data retention](security/data-retention.md)
 
 ## Operations
-[deployment](operations/deployment.md), [configuration](operations/configuration.md), [observability](operations/observability.md), [backup and restore](operations/backup-restore.md), [troubleshooting](operations/troubleshooting.md), [disaster recovery](operations/disaster-recovery.md)
+[deployment](operations/deployment.md), [configuration](operations/configuration.md), [observability](operations/observability.md), [backup and restore](operations/backup-restore.md), [troubleshooting](operations/troubleshooting.md), [disaster recovery](operations/disaster-recovery.md), [release](operations/release.md)
 
 ## Development
 [getting started](development/getting-started.md), [testing](development/testing.md), [coding standards](development/coding-standards.md), [adding commands](development/adding-commands.md), [adding workers](development/adding-workers.md), [adding modules](development/adding-modules.md), [MVP release review](development/release-review.md)
