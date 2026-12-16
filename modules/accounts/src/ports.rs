@@ -46,6 +46,9 @@ pub trait AccountStore: Send + Sync {
     ) -> Reply<'_, LinkResult>;
     /// Removes every character link of `user`; returns how many. Consent and delivery state stay.
     fn unlink_all(&self, user: DiscordUserId) -> Reply<'_, u32>;
+    /// Deletes the user's characters and user row in one transaction; returns how many rows.
+    /// Idempotent. Other modules' data is removed through `kernel::UserDataEraser` (ADR 0025).
+    fn delete_user(&self, user: DiscordUserId) -> Reply<'_, u64>;
     fn characters(&self, user: DiscordUserId) -> Reply<'_, Vec<LinkedCharacter>>;
     fn user(&self, user: DiscordUserId) -> Reply<'_, Option<UserRecord>>;
     fn record_consent(&self, user: DiscordUserId, now: UnixMillis) -> Reply<'_, ()>;

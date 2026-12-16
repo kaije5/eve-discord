@@ -87,6 +87,7 @@ async fn login_end_to_end_with_mock_eve_and_real_sqlite() {
         Arc::new(OsLoginSecrets),
         Arc::new(NoSink),
         Arc::new(NoAlerts),
+        Vec::new(),
         clock,
         AccountsConfig {
             state_ttl: Duration::from_secs(600),

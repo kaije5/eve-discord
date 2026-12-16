@@ -9,7 +9,7 @@ use std::time::Duration;
 use futures_util::future::BoxFuture;
 use kernel::{
     ActiveAlertCount, DeliveryFailure, DirectMessage, DiscordUserId, ErrorCategory, EveCharacterId,
-    ManualClock, NotificationSink, OneTimeStore, PortError, UnixMillis,
+    ManualClock, NotificationSink, OneTimeStore, PortError, UnixMillis, UserDataEraser,
 };
 use platform_storage::{Database, StorageConfig};
 use secrecy::SecretString;
@@ -152,7 +152,70 @@ impl ActiveAlertCount for FakeAlerts {
     }
 }
 
+/// Records each call as (user, whether the user row still existed), with failure injection.
+pub struct FakeEraser {
+    db: Database,
+    calls: Mutex<Vec<(u64, bool)>>,
+    rows: Mutex<u64>,
+    fail_next: Mutex<u32>,
+    fail_on_call: Mutex<Option<usize>>,
+}
+
+impl FakeEraser {
+    pub fn new(db: Database) -> Self {
+        Self {
+            db,
+            calls: Mutex::default(),
+            rows: Mutex::new(0),
+            fail_next: Mutex::new(0),
+            fail_on_call: Mutex::new(None),
+        }
+    }
+    pub fn calls(&self) -> Vec<(u64, bool)> {
+        self.calls.lock().unwrap().clone()
+    }
+    pub fn set_rows(&self, rows: u64) {
+        *self.rows.lock().unwrap() = rows;
+    }
+    pub fn fail_next(&self, n: u32) {
+        *self.fail_next.lock().unwrap() = n;
+    }
+    /// Fails the `n`-th call (1-based) only.
+    pub fn fail_on_call(&self, n: usize) {
+        *self.fail_on_call.lock().unwrap() = Some(n);
+    }
+}
+
+impl UserDataEraser for FakeEraser {
+    fn module(&self) -> &'static str {
+        "fake"
+    }
+    fn erase_user(&self, user: DiscordUserId) -> BoxFuture<'_, Result<u64, PortError>> {
+        Box::pin(async move {
+            let id = i64::try_from(user.get()).unwrap();
+            let exists: i64 =
+                sqlx::query_scalar("SELECT COUNT(*) FROM accounts_users WHERE discord_user_id = ?")
+                    .bind(id)
+                    .fetch_one(self.db.pool())
+                    .await
+                    .unwrap();
+            let n = {
+                let mut calls = self.calls.lock().unwrap();
+                calls.push((user.get(), exists == 1));
+                calls.len()
+            };
+            let mut fail = self.fail_next.lock().unwrap();
+            if *fail > 0 || *self.fail_on_call.lock().unwrap() == Some(n) {
+                *fail = fail.saturating_sub(1);
+                return Err(PortError::new(ErrorCategory::TransientInfra, "eraser down"));
+            }
+            Ok(*self.rows.lock().unwrap())
+        })
+    }
+}
+
 pub struct Harness {
+    pub eraser: Arc<FakeEraser>,
     pub svc: Arc<AccountsService>,
     pub store: Arc<SqliteAccountStore>,
     pub one_time: Arc<FakeOneTime>,
@@ -186,6 +249,7 @@ pub async fn harness_with_limit(limit: u32) -> Harness {
     let sink = Arc::new(FakeSink::new());
     let alerts = Arc::new(FakeAlerts(Mutex::new(Ok(0))));
     let clock = Arc::new(ManualClock::new(UnixMillis(START_MS)));
+    let eraser = Arc::new(FakeEraser::new(db.clone()));
     let svc = Arc::new(AccountsService::new(
         store.clone(),
         one_time.clone(),
@@ -193,6 +257,7 @@ pub async fn harness_with_limit(limit: u32) -> Harness {
         Arc::new(CountingSecrets::default()),
         sink.clone(),
         alerts.clone(),
+        vec![eraser.clone() as Arc<dyn UserDataEraser>],
         clock.clone(),
         AccountsConfig {
             state_ttl: Duration::from_secs(600),
@@ -201,6 +266,7 @@ pub async fn harness_with_limit(limit: u32) -> Harness {
         },
     ));
     Harness {
+        eraser,
         svc,
         store,
         one_time,
