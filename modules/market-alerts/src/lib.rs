@@ -9,6 +9,7 @@ mod delivery;
 mod demand;
 mod discord;
 pub mod domain;
+mod erase;
 mod error;
 mod evaluate;
 mod jobs;
@@ -27,6 +28,7 @@ pub use discord::{commands, notification, Error as CommandError};
 pub use domain::{
     deviation_percent, Alert, Direction, EvalState, Evaluation, InvalidAlert, Phase, Threshold,
 };
+pub use erase::AlertEraser;
 pub use error::AlertError;
 pub use evaluate::{EvaluationCounts, EvaluationReport, Evaluator};
 pub use jobs::{EvaluateMarketAlerts, MarketAlertsModule};
