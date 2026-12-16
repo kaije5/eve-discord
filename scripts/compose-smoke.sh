@@ -11,6 +11,8 @@ set -u
 cd "$(dirname "$0")/.."
 
 COMPOSE=${COMPOSE:-docker compose}
+# Never overwrite a release reference with a local smoke build.
+export COMPANION_IMAGE=eve-companion:local
 PROJECT="eve-smoke-$$"
 WORK=$(mktemp -d)
 PORT=${COMPANION_HOST_PORT:-$((20000 + RANDOM % 20000))}

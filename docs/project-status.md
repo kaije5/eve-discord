@@ -1,6 +1,8 @@
 # Project status
 
-Last updated: 2026-12-16 (Phase 8 implemented on `feat/phase-8-final-review`, pending owner review and live checks). Update this file whenever a phase task finishes or a blocker appears. Do not mark unexecuted tests as passing.
+Last updated: 2026-12-16 (private candidate deployed on HACKTOP). Update this file whenever a phase task finishes or a blocker appears. Do not mark unexecuted tests as passing.
+
+Private release testing uses the [tag workflow](operations/release.md#private-candidates-and-container-publication). Candidate publication does not complete the live release checks.
 
 ## Phases
 | Phase | State |
@@ -8,18 +10,18 @@ Last updated: 2026-12-16 (Phase 8 implemented on `feat/phase-8-final-review`, pe
 | 0 Research and validation | Done except the live items below |
 | 1 Specifications and foundation | Merged in PR #1. Plan: `superpowers/plans/2026-12-14-phase-1-foundation.md`. Deferred minors resolved in Phase 8 (see `Known defects`) |
 | 2 Persistence and workers | Merged in PR #2. Plan: `superpowers/plans/2026-12-15-phase-2-persistence-and-workers.md` |
-| 3 Discord and EVE auth | Merged in PR #3. Live verification is blocked on the owner (see `Phase 3 not verified`). Plan: `superpowers/plans/2026-12-15-phase-3-discord-and-eve-auth.md` |
+| 3 Discord and EVE auth | Merged in PR #3. Login and profile passed. Further checks remain (see `Phase 3 not verified`). Plan: `superpowers/plans/2026-12-15-phase-3-discord-and-eve-auth.md` |
 | 4 Market intelligence | Merged in PR #4. Plan: `superpowers/plans/2026-12-15-phase-4-market-intelligence.md` |
-| 5 Alert engine | Merged in PR #5. Live Discord verification is blocked with Phase 3 (see `Phase 5 not verified`). Plan: `superpowers/plans/2026-12-15-phase-5-alert-engine.md` |
-| 6 Notifications | Merged in PRs #6 and #7. [Plan](superpowers/plans/2026-12-15-phase-6-notifications.md). Live Discord validation remains open. |
+| 5 Alert engine | Merged in PR #5. Live alert commands still need verification (see `Phase 5 not verified`). Plan: `superpowers/plans/2026-12-15-phase-5-alert-engine.md` |
+| 6 Notifications | Merged in PRs #6 and #7. [Plan](superpowers/plans/2026-12-15-phase-6-notifications.md). Test DM passed. Market alert delivery remains open. |
 | 7 Operational readiness | [Merged in PR #8](superpowers/plans/2026-12-15-phase-7-operational-readiness.md): `/readyz`, full `/metrics` inventory, job lifecycle logs, Redis recovery from durable records, ten-minute retention, Compose deployment, verified backup and restore, end-to-end failure scenarios, one load measurement at the target size ([results](development/testing.md#capacity-and-recovery-measurements)). Not done: real-credential compose smoke and restore drill, production-sized measurements. Account deletion moved to Phase 8. |
-| 8 Final review and release | [Implemented on `feat/phase-8-final-review`](superpowers/plans/2026-12-16-phase-8-final-review.md): `/eve-delete-account` ([ADR 0025](adr/0025-account-deletion-across-modules.md)), Phase 1 deferred defects fixed, [release review](development/release-review.md) with one Important finding fixed, [release checklist](operations/release.md). Release `0.1.0` is **not tagged**: the live checks in the checklist are blocked on the owner's credentials. |
+| 8 Final review and release | [Merged in PR #9](superpowers/plans/2026-12-16-phase-8-final-review.md): `/eve-delete-account` ([ADR 0025](adr/0025-account-deletion-across-modules.md)), Phase 1 deferred defects fixed, [release review](development/release-review.md) with one Important finding fixed, [release checklist](operations/release.md). Release `0.1.0` is **not tagged** pending the remaining live checks. |
 | 9 Operational monitoring backend | Planned, post-MVP. [Specification](superpowers/specs/2026-12-16-phase-9-monitoring.md) and [implementation jobs](superpowers/plans/2026-12-16-phase-9-monitoring.md). No runtime changes yet. Frontend design deferred. |
 
 ## Phase 3 not verified
-Task 12 needs the owner's EVE developer application (callback `https://hacktop.halfmoon-justitia.ts.net:10000/auth/callback` unless changed), a Discord test application and bot token, and Tailscale Funnel on port 10000. None of them was available, so the following are **not verified live** and are classified incomplete, not passed:
-- EVE: PKCE S256 together with a client secret; zero-scope login (fallback `EVE__SCOPES=publicData`); refresh token present and discarded; real `iss`, `aud`, `exp` and token lifetime; JWKS `alg` (HS256 metadata conflict); `http://localhost` redirect; revoke format.
-- Discord: global command registration; user-install in a DM and in a guild without the bot; `/eve-login` end to end; `/eve-profile`; test DM delivered, also with "DMs from apps" off; uninstall gives `50278`; block gives `50007`; reinstall then test clears needs attention; another user's button press denied; `/eve-logout` removes the link; container run with a real token and `/healthz`.
+The owner confirmed login, profile and test DM on HACKTOP. See the [candidate results](operations/release.md#2-live-checks). The following checks remain open.
+- EVE: refresh token present and discarded; real `iss`, `aud`, `exp` and token lifetime; JWKS `alg` (HS256 metadata conflict); `http://localhost` redirect; revoke format.
+- Discord: registration of all twelve global commands; user-install in a DM and in a guild without the bot; test DM with "DMs from apps" off; uninstall gives `50278`; block gives `50007`; reinstall then test clears needs attention; another user's button press denied; `/eve-logout` removes the link.
 Verified live: the real EVE metadata document parses and yields an authorization URL with PKCE S256 and no scope (`LIVE_EVE=1 cargo test -p platform-eve --test live_sso -- --ignored`, passed 2026-12-15). Opt-in live tests: `crates/platform-eve/tests/live_sso.rs`, `modules/accounts/tests/live_discord.rs` (`LIVE_DISCORD=1`, not run).
 
 ## Decisions
@@ -35,7 +37,7 @@ Phase 8, 2026-12-16, revision `30e0b0e` (rustc 1.99.1, Redis 7.4 in an isolated 
 
 ### Phase 8 not verified
 - `/eve-delete-account` has not run against Discord.
-- The live checks in the [release checklist](operations/release.md#2-live-checks-need-the-owners-credentials) are all open.
+- See the [release checklist](operations/release.md#2-live-checks) for partial live results and outstanding checks.
 - The fatal-error log line and the image changes have no automated failing-first test. They were checked by a manual run (JSON `ERROR` record, exit 1) and by the Compose smoke test.
 
 Phase 6, 2026-12-15 (Redis 7.4, isolated local container)
@@ -44,7 +46,7 @@ Phase 6, 2026-12-15 (Redis 7.4, isolated local container)
 - Regression tests cover atomic rollback, Phase 5 backfill, concurrent and stale jobs, consent changes, account repair, timeouts, retry deadlines and correlation, nonce enforcement, completed alerts and expired buttons.
 
 ### Phase 6 not verified
-No live Discord credentials were configured. Real DM receipt, interactive buttons, block and uninstall responses and recovery are still unverified. See the [live checklist](development/testing.md#phase-6-notification-checks) and [delivery failure windows](architecture/notification-delivery.md#failure-windows). Guild delivery remains deferred by the approved design.
+The owner confirmed the test DM. Market alert DM delivery, interactive buttons, block and uninstall responses and recovery are still unverified. See the [live checklist](development/testing.md#phase-6-notification-checks) and [delivery failure windows](architecture/notification-delivery.md#failure-windows). Guild delivery remains deferred by the approved design.
 
 Phase 6 task 1, 2026-12-15 (Redis 7.4):
 - Three new formatter tests failed first on the missing function, then passed. Workspace tests with all features and the lockfile passed (503 passed, 6 live tests ignored). Formatting, strict workspace Clippy, locked release build and documentation checks passed. No live Discord messages were sent.
@@ -106,7 +108,7 @@ Phase 5, 2026-12-15 (rustc 1.99.1, Redis 7.4 in a local podman container, `REDIS
 - Changes outside the new module: `MarketDemand` is now idempotent by holder ([ADR 0021](adr/0021-idempotent-market-demand-holders.md), migration 0006); `BotData` moved to `platform-discord` and two `kernel` ports were added ([ADR 0022](adr/0022-shared-discord-data-and-cross-module-ports.md)); `CatalogLookup` gained `region_name` and `station`; the composition root turns market events on.
 
 ### Phase 5 not verified
-- The six alert commands have not run against Discord (same blocker as Phase 3): registration, autocomplete, option choices, embed length with real data and the ephemeral replies are tested only through pure functions and the command list.
+- The six alert commands have not run against Discord: registration, autocomplete, option choices, embed length with real data and the ephemeral replies are tested only through pure functions and the command list.
 - Phase 6 now queues and delivers eligible events, including pending crossings from Phase 5.
 - Hysteresis is implemented and stored per alert (default 0) but no command sets it.
 - `/eve-delete-alert` deletes without a confirmation dialog (master prompt 8.8 lists confirmations as optional); deletion is a soft delete and keeps the event history.
@@ -144,11 +146,11 @@ Open minors: `chrono` unmaintained via the vendored `serenity` (RUSTSEC-2026-054
 
 ## Remaining validation (live)
 - Discord: the "DMs from apps" privacy setting effect, not conclusively tested ([discord-platform](research/discord-platform.md)).
-- EVE SSO: PKCE with a client secret, zero-scope login, `localhost` redirect, refresh-token rotation and lifetime, access-token lifetime and issuer value, revoke format ([eve-sso](research/eve-sso.md)).
+- EVE SSO: `localhost` redirect, refresh-token rotation and lifetime, access-token lifetime and issuer value, revoke format ([eve-sso](research/eve-sso.md)).
 - ESI: `If-None-Match` 304 behavior and cost, `range` and `min_volume` semantics, shared IP bucket, SDE license and `published` field, items over one order page ([eve-esi](research/eve-esi.md)).
 - Test infrastructure: `testcontainers` against podman on this host ([rust-dependencies](research/rust-dependencies.md)).
 
 ## External configuration required
 - A Discord test application with a bot token (available to the owner).
 - An EVE developer application with client ID, secret and a registered callback URL (available to the owner).
-- A public HTTPS callback for EVE SSO through Tailscale Funnel. Port 443 on the host is already used by another service; Funnel allows only 443, 8443 and 10000, so the plan is port 10000. Not yet configured.
+- A public HTTPS callback for EVE SSO through Tailscale Funnel. Configured on HACKTOP port 10000 and verified during login.
