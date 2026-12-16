@@ -15,3 +15,6 @@ A module crate keeps `domain` and `application` code free of `sqlx`, `poise`, `s
 5. Expose a constructor and, if the module has HTTP routes, a router; wire both in `apps/companion/src/wiring.rs`.
 6. Add the module to the dependency graph and database documents in the same change; see [adding commands](adding-commands.md).
 7. If the module stores anything about a Discord user, implement `kernel::UserDataEraser` and add it to the `erasers` list in `wiring::accounts_service`, so `/eve-delete-account` removes it ([ADR 0025](../adr/0025-account-deletion-across-modules.md)). Test that it removes only that user's rows and can be repeated.
+
+## Work verification
+For each feature that schedules work, document what is due, how completion is proven, when it becomes overdue and how idle, blocked and failed work differ. Test a silent stall and recovery. Keep evidence aggregated and free of user identifiers. The [Phase 9 proposal](../superpowers/specs/2026-12-16-phase-9-monitoring.md) describes the planned shared reporting contract.
