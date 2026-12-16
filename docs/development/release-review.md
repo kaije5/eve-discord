@@ -61,6 +61,11 @@ Method: every `Job` type and its registration.
 - Deletion is documented in [data retention](../security/data-retention.md#account-deletion), [Discord integration](../integrations/discord.md), [MVP scope](../product/mvp-scope.md), [user stories](../product/user-stories.md) and [acceptance criteria](../product/acceptance-criteria.md).
 - Configuration changes (`.env` handling, the production user agent) are in [configuration](../operations/configuration.md). Signal handling and the health check port are in [deployment](../operations/deployment.md).
 
+## Final whole-branch review
+A separate reviewer read the whole branch after the reviews above.
+- **Important, fixed:** deleting an account while one of its messages was being sent made that job fail and retry once, because recording the result found no row. A missing alert between the two reads of a job's data failed the same way. Both now end the job without error (`erasing_during_a_send_ends_the_job_without_error`, `an_alert_erased_between_the_two_reads_of_load_ends_the_job`, both seen failing first). Two sentences in [data retention](../security/data-retention.md#account-deletion) that overstated the guarantees were corrected.
+- **Minor, recorded:** an alert created at the same moment as a deletion can leave its market held until the next restart. Also: a misplaced doc comment in `config/mod.rs`; the user-agent check accepts any `@`; the health check always connects to `127.0.0.1`.
+
 ## Not reviewed
 - Behavior against live Discord and EVE services, and a real-credential Compose run. They need the owner's credentials (see project status).
 - Production-sized load. Only the simulated measurement in [testing](testing.md#capacity-and-recovery-measurements) exists.

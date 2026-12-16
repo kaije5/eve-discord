@@ -19,7 +19,7 @@ The master prompt (§16) asks to "define user data deletion and account unlinkin
 
 ## Trade-offs
 - Deletion is not atomic across modules. A crash can leave alerts erased while the account remains. The account row is deleted last, so a retry finds the account and finishes the deletion.
-- A Discord message already handed to Discord cannot be recalled. A delivery job for an erased crossing finds no row and ends.
+- A Discord message already handed to Discord cannot be recalled. A message in flight during the deletion is still delivered and its job ends without saving a result. A delivery job for an erased crossing finds no row and ends.
 - Backups keep the data until they expire. No tool rewrites old backups.
 
 ## Consequences

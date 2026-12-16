@@ -27,7 +27,7 @@ See [design section 6](superpowers/specs/2026-12-14-eve-companion-mvp-design.md)
 ## Test results
 Phase 8, 2026-12-16, revision `30e0b0e` (rustc 1.99.1, Redis 7.4 in an isolated local podman container, `REDIS_URL` set):
 - `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features -- -D warnings`, `cargo build --workspace --release --locked` and `bash scripts/check-docs.sh`: pass.
-- `cargo test --workspace --all-features`: 597 passed, 0 failed, 7 ignored (opt-in live and load tests).
+- `cargo test --workspace --all-features`: 597 passed, 0 failed, 7 ignored (opt-in live and load tests). After the final review fix: 599 passed, 0 failed, 7 ignored; fmt and clippy clean.
 - `cargo audit`: no vulnerabilities, one accepted warning (`chrono` unmaintained). `cargo tree -d`: `reqwest` 0.12 (vendored serenity) and 0.13 (`platform-eve`) as before; no second TLS stack.
 - `bash scripts/compose-smoke.sh` at revision `39db64b` (the last change to the image and the script; later commits change application code and docs only): 14 PASS, 2 BLOCKED (HTTP probes and graceful stop need a real Discord login), exit 0.
 - New tests, each seen failing first except where noted: kernel eraser port; six market-alerts eraser tests (the delivery test passed before any change and stays as a regression test); five accounts deletion tests; command, button and render tests for `/eve-delete-account`; `account_deletion_removes_user_data_and_stops_collection` (written after the service existed; a mutation without the eraser made it fail); three `.env` tests; two signal tests; `production_requires_an_esi_user_agent_with_a_contact`.

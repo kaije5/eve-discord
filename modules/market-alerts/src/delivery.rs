@@ -224,6 +224,10 @@ impl NotificationWorker {
             )
         })
         .await?;
+        let Some(outcome) = outcome else {
+            tracing::info!(correlation_id=%ctx.correlation_id,attempt=job.attempt,"market notification sent; its owner was erased meanwhile");
+            return Ok(());
+        };
         match outcome.as_str() {
             "sent" => &self.sent,
             "pending" => &self.retried,

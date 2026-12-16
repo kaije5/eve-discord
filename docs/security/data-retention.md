@@ -33,11 +33,11 @@ Redis stream messages can survive indefinitely before acknowledgement. When SQLi
 | `market-alerts` | Every alert (any status), its crossings and their notification records. The alerts' market-demand holders are released, so a market nobody else wants stops being collected |
 | `accounts` | Linked characters and the user row with consent and delivery state |
 
-Order ([ADR 0025](../adr/0025-account-deletion-across-modules.md)): the alerts are first marked deleted (an evaluation already running loses its write), the holders released, the alert rows deleted; then the account rows in one transaction; then the alert step again, for anything created meanwhile. Every step is idempotent. If one fails the user sees "run the command again" and the account row stays until a run succeeds.
+Order ([ADR 0025](../adr/0025-account-deletion-across-modules.md)): the alerts are first marked deleted (an evaluation already running loses its write), the holders released, the alert rows deleted; then the account rows in one transaction; then the alert step again, for anything created meanwhile. Every step is idempotent. If one fails the user sees "run the command again". A failure in the first pass leaves the account row in place. A failure in the final pass happens after the account rows are gone, and running the command again finishes the alert data.
 
 Not removed, by design:
 - Shared market data (orders, history, catalog). It is keyed by market, not by person.
-- A Discord message already handed to Discord. A delivery job for a removed crossing finds no row and ends without sending.
+- A Discord message already handed to Discord, including one in flight while the deletion runs; that job ends without saving a result. A delivery job that starts after the deletion finds no row and sends nothing.
 - Job records (`outbox`, `job_executions`, `job_completion_guards`). They hold ids and idempotency keys, not names or settings, and expire under the job retention above (guards stay, see ADR 0024).
 - Application logs. They carry no Discord ids at `info` level for this command; the operator's log retention applies.
 - Backups. They keep the data until they expire on the schedule in [backup and restore](../operations/backup-restore.md); restoring an older backup restores the user. No tool rewrites backups.

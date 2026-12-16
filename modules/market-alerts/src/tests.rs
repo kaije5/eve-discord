@@ -1446,3 +1446,80 @@ async fn delivery_of_an_erased_event_ends_without_retry() {
         assert!(sink.calls.lock().unwrap().is_empty(), "{state}");
     }
 }
+
+/// Erases the recipient while their message is being sent.
+struct ErasingSink {
+    eraser: crate::AlertEraser,
+    sends: std::sync::atomic::AtomicU32,
+}
+
+impl kernel::NotificationSink for ErasingSink {
+    fn send_direct(
+        &self,
+        user: kernel::DiscordUserId,
+        _message: &kernel::DirectMessage,
+    ) -> futures_util::future::BoxFuture<'_, Result<(), kernel::DeliveryFailure>> {
+        Box::pin(async move {
+            kernel::UserDataEraser::erase_user(&self.eraser, user)
+                .await
+                .unwrap();
+            self.sends.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(())
+        })
+    }
+}
+
+#[tokio::test]
+async fn erasing_during_a_send_ends_the_job_without_error() {
+    let r = firing().await;
+    let sink = Arc::new(ErasingSink {
+        eraser: eraser(&r),
+        sends: std::sync::atomic::AtomicU32::new(0),
+    });
+    let w = crate::NotificationWorker::new(
+        r.t.db.clone(),
+        Arc::new(crate::testkit::FakeCatalog),
+        r.policy.clone(),
+        sink.clone(),
+    );
+    w.run(&ctx(r.clock.clone()), dm(1)).await.unwrap();
+    assert_eq!(sink.sends.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert_eq!(owned_rows(&r, 1).await, (0, 0, 0));
+    assert_eq!(
+        count(
+            &r,
+            "SELECT COUNT(*) FROM outbox WHERE queue='jobs:notifications'"
+        )
+        .await,
+        1,
+        "no retry was queued"
+    );
+}
+
+#[tokio::test]
+async fn an_alert_erased_between_the_two_reads_of_load_ends_the_job() {
+    let r = firing().await;
+    // The erase deletes the alert with its crossing in one transaction; simulate the reader
+    // seeing the crossing first by removing only the alert on a connection without the
+    // foreign-key check.
+    let mut conn = r.t.db.pool().acquire().await.unwrap();
+    sqlx::query("PRAGMA foreign_keys = OFF")
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM market_alerts_alerts")
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    sqlx::query("PRAGMA foreign_keys = ON")
+        .execute(&mut *conn)
+        .await
+        .unwrap();
+    drop(conn);
+    let sink = Arc::new(Inbox::default());
+    worker(&r, sink.clone())
+        .run(&ctx(r.clock.clone()), dm(1))
+        .await
+        .unwrap();
+    assert!(sink.calls.lock().unwrap().is_empty());
+}
