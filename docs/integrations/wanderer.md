@@ -12,7 +12,9 @@
 
 ## Admin preflight · before writing a production adapter
 
-1. Confirm hosted versus self-hosted URL, map identifier, home system, who can see that map and who may authorize its use. Confirm API availability, limits and a revocation contact. An alliance map is not permission to share intel with every corp member.
+**Pilot access pending.** The corporation uses `https://wanderer.ltd`. The project owner is not a map administrator and will need to request access. Do not connect to the private map until an administrator approves the integration and its audience. W01–W03 can proceed independently.
+
+1. Confirm the map identifier, home system, who can see that map and who may authorize its use. Confirm API availability, limits and a revocation contact. An alliance map is not permission to share intel with every corp member.
 2. With explicit approval, configure a dedicated least-privilege credential in server secret storage. Bind one allowed HTTPS origin and map to one organization. Use an Authorization header only. No browser, query string, forwarded redirects, Discord, traces, snapshots of raw payloads or committed keys. Allow only the required GET routes.
 3. On an authorized test map, compare system IDs, links, status codes, timestamps, deleted edges and permission scope against the UI. Document redacted schema observations, not live routes. If system identifiers cannot be resolved, stop before route ranking. Unknown enums stay unknown.
 4. Verify event availability independently. If events are unavailable, use rate-limited scheduled snapshots with visible latency. If reads are unavailable, leave watches disabled and allow manually reported scouting tasks. No scraping. If the authorized audience cannot be kept current, do not distribute intelligence.

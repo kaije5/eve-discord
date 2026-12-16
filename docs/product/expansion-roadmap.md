@@ -43,7 +43,7 @@ At W05 local demand can remove a proposed export. At W06 only **purchased** lots
 - Keep one Rust application and shared services for Discord and web. Preserve [ADR 0027](../adr/0027-companion-web-and-discord.md). No replacement mapper, automatic in-game actions, public route announcements or new production service.
 - Private item exchange, **not consignment**: miner paid on acceptance, buyer bears subsequent risk. A hauler needs no fund access. No rates, deadlines, custody model, rewards or budget defaults have been approved.
 - Defer recruitment, doctrine readiness, a general killboard and broad guild automation until this workflow proves useful. Private delivery first; any shared panel needs explicit permission and redaction tests.
-- Next: settle browser entry/session policy and review [W01a](../superpowers/plans/2026-12-16-w01-web-foundation.md). In parallel, ask the map administrator to confirm the instance and API availability, **not to send a key in chat**. That is discovery, not permission to connect.
+- Next: settle browser entry/session policy and review [W01a](../superpowers/plans/2026-12-16-w01-web-foundation.md). W01–W03 need no mapper access. Before live W04 testing, the project owner must request administrator approval for the hosted `wanderer.ltd` map. Never send a key in chat.
 
 ## Delivery documents
 
