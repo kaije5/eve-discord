@@ -14,3 +14,4 @@ A module crate keeps `domain` and `application` code free of `sqlx`, `poise`, `s
 4. Add an in-memory `testkit` for service tests; test the SQLite adapter against a real database.
 5. Expose a constructor and, if the module has HTTP routes, a router; wire both in `apps/companion/src/wiring.rs`.
 6. Add the module to the dependency graph and database documents in the same change; see [adding commands](adding-commands.md).
+7. If the module stores anything about a Discord user, implement `kernel::UserDataEraser` and add it to the `erasers` list in `wiring::accounts_service`, so `/eve-delete-account` removes it ([ADR 0025](../adr/0025-account-deletion-across-modules.md)). Test that it removes only that user's rows and can be repeated.
