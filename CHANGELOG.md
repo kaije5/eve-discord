@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased — 0.1.0 release candidate
-Not tagged. The live checks in [the release checklist](docs/operations/release.md) must pass first.
+Stable release pending the [live checklist](docs/operations/release.md).
+
+- Version tags publish the smoke-tested Linux amd64 image to GitHub Container Registry for digest-pinned Compose deployments.
 
 - Phase 0 research and approved MVP design.
 - Phase 1: workspace, documentation skeleton, repository policies, typed configuration, start-up and shutdown.

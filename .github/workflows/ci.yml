@@ -3,6 +3,7 @@ name: CI
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   pull_request:
 
 permissions:
@@ -61,7 +62,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - run: bash scripts/check-release.sh
+      - if: github.ref_type == 'tag'
+        run: bash scripts/release-tag.sh "$GITHUB_REF_NAME"
       - run: bash scripts/compose-smoke.sh
+      - if: github.ref_type == 'tag'
+        run: docker save eve-companion:local -o "$RUNNER_TEMP/companion.tar"
+      - uses: actions/upload-artifact@v4
+        if: github.ref_type == 'tag'
+        with:
+          name: companion-${{ github.run_id }}
+          path: ${{ runner.temp }}/companion.tar
+          retention-days: 1
+          overwrite: true
 
   docs:
     runs-on: ubuntu-latest
@@ -77,9 +90,37 @@ jobs:
         with:
           tool: cargo-audit
       - run: cargo audit
+      - run: cargo tree -d --locked
 
   docker:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - run: docker build -t eve-companion:ci .
+
+  publish:
+    if: github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted
+    needs: [fmt, clippy, test, build, compose-smoke, docs, audit, docker]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: companion-${{ github.run_id }}
+          path: ${{ runner.temp }}
+      - name: Publish the smoke-tested image to GHCR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          ref="$image:$GITHUB_REF_NAME"
+          docker load -i "$RUNNER_TEMP/companion.tar"
+          docker tag eve-companion:local "$ref"
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$ref" | tee "$RUNNER_TEMP/push.log"
+          digest=$(awk '$2 == "digest:" {print $3}' "$RUNNER_TEMP/push.log")
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          printf 'Deploy `%s@%s` (%s)\n' "$image" "$digest" "$GITHUB_REF_NAME" >> "$GITHUB_STEP_SUMMARY"
