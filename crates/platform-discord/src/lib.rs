@@ -6,11 +6,14 @@
 mod contexts;
 mod data;
 mod delivery;
+mod health;
 mod service;
 
 pub use contexts::{apply_contexts, ephemeral_reply};
 pub use data::{ActionHandler, BotData, MissingService};
 pub use delivery::{classify_send_failure, failure_from_error, DiscordDirectSink};
+pub use health::GatewayHealth;
+pub use serenity::gateway::ConnectionStage;
 pub use service::{
     bot_http, registration_target, CommandError, DiscordError, DiscordService, Registration,
 };

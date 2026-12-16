@@ -67,4 +67,6 @@ Migration `0009` adds `job_executions.retry_at` (when a retried attempt is due),
 
 Migration `0015` adds three nullable columns to `market_alerts_alerts` (`covered_observed_at`, `covered_baseline_revision`, `covered_inputs_valid`): durable proof of the inputs the evaluator last handled, read by [monitoring](../operations/observability.md#evidence-providers-phase-9-job-92). Existing rows keep their real `last_observed_at` as proof; no baseline revision is invented for them.
 
+Migration `0016` adds `ix_market_alerts_events_created` on `market_alerts_events (created_at)`, so monitoring reads the trailing 24 hours of events without scanning the table.
+
 Migration `0010` indexes execution history by idempotency key, status and descending attempt for recovery and retention. Its delete trigger transfers successful keys to `job_completion_guards` atomically. See [ADR 0024](../adr/0024-durable-completion-guards.md).

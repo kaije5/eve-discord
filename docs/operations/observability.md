@@ -33,6 +33,36 @@ Rules and limits:
 - Limitation: the provider can only see the newest snapshot. If several snapshots pass unevaluated, the age restarts at each new `fetched_at`. The job 9.4 sampler must carry the earliest sample time forward while the same reason stays outstanding, so a newer snapshot cannot reset a backlog. Until then, the outstanding count (not the age) is the reliable stall signal.
 - Cost: collection reads are one query over holders joined to subscriptions and snapshots plus one over baselines. Evaluation is one grouped query over the partial index of active alerts. Result size is bounded by markets and proof states, not by alerts. Query plans are asserted in the tests.
 
+### Delivery and platform (job 9.3)
+`market_alerts::DeliveryMonitor` reads SQLite only and holds no Discord sink, so sampling cannot send a message (a test asserts it writes nothing). `apps/companion/src/monitoring.rs` composes it with the other providers: `Monitoring::sample(cutoff)` reads every provider concurrently under a 2 s timeout each, and a failed or slow provider leaves its slot empty, which the assessment reports as `unknown` with `evidence_missing`. Adapter error text is never logged, only the stage and error category. `wiring::monitoring` builds it at start-up; nothing calls `sample` until job 9.4.
+
+| Delivery unit | Counted as | Reason | Due or stuck from |
+|---|---|---|---|
+| Eligible crossing (`outcome = triggered`, `delivery = pending`, created in the last 24 h) with no notification row | outstanding | `delivery_row_missing` | event creation |
+| Row `pending`, first attempt or retry deadline reached | outstanding | `delivery_overdue` | `next_attempt_at`, else the queue time |
+| Row `pending`, retry deadline in the future | outstanding, waiting | `delivery_retry_scheduled` | not overdue |
+| Row `sending` for less than 45 s, or `blocking` for less than 45 s | outstanding, waiting | `delivery_in_flight` | not overdue |
+| Row `sending` for 45 s or more (the startup recovery rule) | outstanding | `delivery_stuck_sending` | claim time + 45 s |
+| Row `blocking` for 45 s or more (account repair not finished) | outstanding | `delivery_blocked_account` | start + 45 s |
+| Row `sent`, `failed`, `cancelled`, `suppressed_*` updated in the last 24 h | current | none | |
+
+Outcomes over the trailing 24 h count each event once however many attempts it took, so a retry that finally succeeded is one `sent`:
+
+| Outcome | Source | Effect on status |
+|---|---|---|
+| `sent` | row `sent` | none |
+| `cancelled` | row `cancelled` | none |
+| `suppressed` | rows `suppressed_*` and events with a suppressed delivery decision (cooldown, no consent, blocked) | none |
+| `rejected` | row `failed` with 50278, 50007, `permission_denied` or `invalid_destination` | none: the recipient's setting is not a Discord outage |
+| `failed` | any other `failed` row (timeout, rate limit or temporary failure after the last attempt, unknown, authentication) | `degraded`, reason `delivery_failed` |
+| `unconfirmed` | row `failed` with `unconfirmed` | `degraded`, reason `delivery_unconfirmed` |
+
+A failure or unconfirmed warning never masks a `failing` or `unknown` stage. Because the window is 24 h, the warning clears only when the failure leaves the window.
+
+Platform evidence (`PlatformMonitor`, 2 s per probe): SQLite and Redis are required dependencies (a `false` answer fails the platform check even with no work); the gateway is optional (down degrades) and comes from `platform_discord::GatewayHealth`, fed by the gateway's shard stage updates, so it says nothing about DM acceptance; a gateway that has not reported yet, or a probe that timed out, is unknown. `oldest_due_since` is `platform_storage::due::oldest_due`: the earliest pending outbox row or enabled schedule at or before the cutoff (future schedules and delayed retries excluded; failed outbox rows excluded). `last_esi_success` is `EsiStats::last_success`, the clock time of the last `200` or `304`.
+
+Limits: job-queue backlog inside Redis (published but unconsumed jobs) is not read; a stalled consumer shows up as lag in the evaluation and delivery stages, not as its own check. Terminal rows are counted by `updated_at`, and a cancellation does not change it, so a row cancelled long after it was queued can fall outside the window. The gateway check assumes a single shard (all known shards must be connected).
+
 ## Logging
 Structured logs use `tracing` through `observability::init_tracing(level, format)`. `format` is `json` (one JSON object per event, for production) or `pretty` (development). `level` is one of `trace`, `debug`, `info`, `warn`, `error`; anything else fails startup with an error naming the value. Logs go to standard error. A second initialization returns `InitError::AlreadyInitialized`; it never panics.
 

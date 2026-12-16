@@ -21,7 +21,7 @@ For every job, demonstrate a failing test first, implement the smallest change, 
 - Prove two alerts share collection, one stalled alert is visible among healthy ones, baseline-only changes invalidate coverage and a newer snapshot cannot hide a stall. Cover initial demand, resume, missing side, missing history, stale and partial data, duplicate jobs, pause and deletion. Check query plans and unchanged ESI request counts.
 
 ### 9.3 — Delivery and platform evidence
-- [ ] Requires 9.1. Implement aggregate delivery reads in the market-alerts SQLite adapter. Collect queue, outbox, dependency and gateway evidence through owning platform crates. Wire providers in `apps/companion`. Preserve existing retry and readiness behavior.
+- [x] Done 2026-12-16 (evidence in [project status](../../project-status.md)). Requires 9.1. Implement aggregate delivery reads in the market-alerts SQLite adapter. Collect queue, outbox, dependency and gateway evidence through owning platform crates. Wire providers in `apps/companion`. Preserve existing retry and readiness behavior.
 - Prove detection of a missing delivery row, overdue attempt, stuck claim and blocked account repair. Test a future retry, suppression, cancellation, permanent rejection, unconfirmed outcome, successful retry counted once, Redis loss and gateway disconnect. Verify sampling cannot send a DM.
 
 ### 9.4 — Sampling, history and incidents

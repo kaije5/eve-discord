@@ -37,7 +37,7 @@ pub use module::{
 };
 pub use money::{Isk, MoneyError};
 pub use monitoring::{
-    assess, Assessment, Dependency, DependencyCheck, Evidence, Limits, PlatformAssessment,
+    assess, Assessment, Dependency, DependencyCheck, Evidence, Limits, Outcome, PlatformAssessment,
     PlatformEvidence, PlatformEvidenceProvider, ReasonCode, Stage, StageAssessment, StageEvidence,
     StageEvidenceProvider, Status, Thresholds, MAX_SAMPLE_AGE,
 };

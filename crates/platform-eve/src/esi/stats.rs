@@ -2,6 +2,7 @@
 //! series count stays small.
 
 use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::Mutex;
 
 use super::EsiError;
@@ -33,11 +34,31 @@ impl EsiOutcome {
 }
 
 /// `(group, outcome)` counts since process start.
-#[derive(Debug, Default)]
-pub struct EsiStats(Mutex<BTreeMap<(String, EsiOutcome), u64>>);
+#[derive(Debug)]
+pub struct EsiStats {
+    counts: Mutex<BTreeMap<(String, EsiOutcome), u64>>,
+    /// Unix milliseconds of the last `200` or `304`; `NONE` before the first.
+    last_success: AtomicI64,
+}
+
+const NONE: i64 = i64::MIN;
+
+impl Default for EsiStats {
+    fn default() -> Self {
+        Self {
+            counts: Mutex::default(),
+            last_success: AtomicI64::new(NONE),
+        }
+    }
+}
 
 impl EsiStats {
-    pub(crate) fn record(&self, group: &str, result: &Result<super::EsiResponse, EsiError>) {
+    pub(crate) fn record(
+        &self,
+        group: &str,
+        result: &Result<super::EsiResponse, EsiError>,
+        now: kernel::UnixMillis,
+    ) {
         let outcome = match result {
             Ok(r) if r.status == 304 => EsiOutcome::NotModified,
             Ok(_) => EsiOutcome::Ok,
@@ -46,17 +67,30 @@ impl EsiStats {
             Err(_) => EsiOutcome::Error,
         };
         // A poisoned lock only means another thread panicked mid-increment; counts stay usable.
+        if matches!(outcome, EsiOutcome::Ok | EsiOutcome::NotModified) {
+            self.last_success.fetch_max(now.as_i64(), Ordering::Relaxed);
+        }
         let mut map = self
-            .0
+            .counts
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         *map.entry((group.to_owned(), outcome)).or_insert(0) += 1;
     }
 
+    /// The last time ESI answered a request successfully (`200` or `304`), or `None` before the
+    /// first one. Failures and local throttling never move it.
+    #[must_use]
+    pub fn last_success(&self) -> Option<kernel::UnixMillis> {
+        match self.last_success.load(Ordering::Relaxed) {
+            NONE => None,
+            ms => Some(kernel::UnixMillis(ms)),
+        }
+    }
+
     #[must_use]
     pub fn snapshot(&self) -> Vec<(String, EsiOutcome, u64)> {
         let map = self
-            .0
+            .counts
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         map.iter().map(|((g, o), n)| (g.clone(), *o, *n)).collect()

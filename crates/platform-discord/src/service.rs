@@ -120,6 +120,11 @@ impl DiscordService {
                     Box::pin(async move {
                         let data = framework.user_data;
                         let ctx = framework.serenity_context;
+                        if let serenity::FullEvent::ShardStageUpdate { event } = event {
+                            if let Some(health) = data.get::<crate::GatewayHealth>() {
+                                health.observe(event.shard_id.0, event.new);
+                            }
+                        }
                         if let serenity::FullEvent::InteractionCreate {
                             interaction: serenity::Interaction::Component(button),
                         } = event

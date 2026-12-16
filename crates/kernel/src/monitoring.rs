@@ -36,6 +36,18 @@ pub enum Stage {
     Delivery,
 }
 
+impl Stage {
+    /// Fixed label, equal to the serialized form.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Collection => "collection",
+            Self::Evaluation => "evaluation",
+            Self::Delivery => "delivery",
+        }
+    }
+}
+
 /// Fixed, low-cardinality reasons. The string form is part of the read API and metric labels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -46,6 +58,10 @@ pub enum ReasonCode {
     AlertWaitingInputs,
     AlertBaselineOutdated,
     AlertDemandMissing,
+    DeliveryFailed,
+    DeliveryUnconfirmed,
+    DeliveryRetryScheduled,
+    DeliveryInFlight,
     DeliveryRowMissing,
     DeliveryOverdue,
     DeliveryStuckSending,
@@ -67,6 +83,10 @@ impl ReasonCode {
             Self::AlertWaitingInputs => "alert_waiting_inputs",
             Self::AlertBaselineOutdated => "alert_baseline_outdated",
             Self::AlertDemandMissing => "alert_demand_missing",
+            Self::DeliveryFailed => "delivery_failed",
+            Self::DeliveryUnconfirmed => "delivery_unconfirmed",
+            Self::DeliveryRetryScheduled => "delivery_retry_scheduled",
+            Self::DeliveryInFlight => "delivery_in_flight",
             Self::DeliveryRowMissing => "delivery_row_missing",
             Self::DeliveryOverdue => "delivery_overdue",
             Self::DeliveryStuckSending => "delivery_stuck_sending",
@@ -83,8 +103,24 @@ impl ReasonCode {
     /// shows up in the stage that owns it (for example a stale market in collection).
     #[must_use]
     pub fn is_waiting(self) -> bool {
-        matches!(self, Self::AlertWaitingInputs)
+        matches!(
+            self,
+            Self::AlertWaitingInputs | Self::DeliveryRetryScheduled | Self::DeliveryInFlight
+        )
     }
+}
+
+/// How a delivery ended, counted once per event over a trailing window. A recipient rejection
+/// (`Rejected`) is the user's setting, not a Discord outage, and never changes the stage status.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Outcome {
+    Sent,
+    Cancelled,
+    Suppressed,
+    Failed,
+    Rejected,
+    Unconfirmed,
 }
 
 /// Aggregate evidence for one stage. Identifiers never leave the owning adapter.
@@ -103,6 +139,9 @@ pub struct StageEvidence {
     /// `Some` exactly when a non-waiting outstanding unit exists.
     pub oldest_due_since: Option<UnixMillis>,
     pub last_success: Option<UnixMillis>,
+    /// Outcomes recorded in the trailing window; empty for stages without terminal outcomes.
+    /// Independent of the partition: one event is counted once however many attempts it took.
+    pub outcomes: BTreeMap<Outcome, u64>,
 }
 
 impl StageEvidence {
@@ -213,6 +252,7 @@ pub struct StageAssessment {
     pub outstanding: BTreeMap<ReasonCode, u64>,
     pub oldest_due_age_secs: Option<u64>,
     pub last_success: Option<UnixMillis>,
+    pub outcomes: BTreeMap<Outcome, u64>,
     pub observed_at: Option<UnixMillis>,
 }
 
@@ -363,6 +403,7 @@ fn assess_stage(
         outstanding: e.map(|e| e.outstanding.clone()).unwrap_or_default(),
         oldest_due_age_secs: None,
         last_success: e.and_then(|e| e.last_success),
+        outcomes: e.map(|e| e.outcomes.clone()).unwrap_or_default(),
         observed_at: e.map(|e| e.observed_at),
     };
     let Some(e) = evidence else {
@@ -380,20 +421,39 @@ fn assess_stage(
         Some(a) => age_status(a, limits),
         None => Status::Healthy,
     };
+    // Terminal failures in the window are warnings; they never mask a worse status.
+    let failed = e.outcomes.get(&Outcome::Failed).is_some_and(|n| *n > 0);
+    let unconfirmed = e
+        .outcomes
+        .get(&Outcome::Unconfirmed)
+        .is_some_and(|n| *n > 0);
+    let mut reasons: Vec<ReasonCode> = e
+        .outstanding
+        .iter()
+        .filter(|(_, n)| **n > 0)
+        .map(|(r, _)| *r)
+        .collect();
+    if failed {
+        reasons.push(ReasonCode::DeliveryFailed);
+    }
+    if unconfirmed {
+        reasons.push(ReasonCode::DeliveryUnconfirmed);
+    }
+    let status = if (failed || unconfirmed) && matches!(status, Status::Idle | Status::Healthy) {
+        Status::Degraded
+    } else {
+        status
+    };
     StageAssessment {
         stage,
         status,
-        reasons: e
-            .outstanding
-            .iter()
-            .filter(|(_, n)| **n > 0)
-            .map(|(r, _)| *r)
-            .collect(),
+        reasons,
         expected: Some(e.expected),
         current: Some(e.current),
         outstanding: e.outstanding.clone(),
         oldest_due_age_secs: age.map(|a| a / 1000),
         last_success: e.last_success,
+        outcomes: e.outcomes.clone(),
         observed_at: Some(e.observed_at),
     }
 }
@@ -482,6 +542,7 @@ mod tests {
             outstanding: BTreeMap::new(),
             oldest_due_since: None,
             last_success: None,
+            outcomes: BTreeMap::new(),
         }
     }
     fn current_stage(n: u64) -> StageEvidence {
@@ -742,6 +803,16 @@ mod tests {
     }
 
     #[test]
+    fn stage_names_match_serde() {
+        for s in [Stage::Collection, Stage::Evaluation, Stage::Delivery] {
+            assert_eq!(
+                serde_json::to_string(&s).unwrap(),
+                format!("\"{}\"", s.name())
+            );
+        }
+    }
+
+    #[test]
     fn reason_codes_are_fixed_strings_matching_serde() {
         for r in [
             ReasonCode::MarketStale,
@@ -753,6 +824,80 @@ mod tests {
                 format!("\"{}\"", r.as_str())
             );
         }
+    }
+
+    fn with_outcomes(mut e: StageEvidence, o: &[(Outcome, u64)]) -> StageEvidence {
+        e.outcomes = o.iter().copied().collect();
+        e
+    }
+
+    #[test]
+    fn terminal_failures_in_the_window_warn_even_when_nothing_is_due() {
+        let e = with_outcomes(idle_stage(), &[(Outcome::Sent, 4), (Outcome::Failed, 1)]);
+        let a = run(&evidence(idle_stage(), idle_stage(), e));
+        let s = stage_of(&a, Stage::Delivery);
+        assert_eq!(s.status, Status::Degraded);
+        assert_eq!(s.reasons, vec![ReasonCode::DeliveryFailed]);
+        assert_eq!(s.outcomes[&Outcome::Sent], 4);
+        assert_eq!(a.status, Status::Degraded);
+    }
+
+    #[test]
+    fn unconfirmed_is_a_separate_reason() {
+        let e = with_outcomes(current_stage(2), &[(Outcome::Unconfirmed, 1)]);
+        let a = run(&evidence(idle_stage(), idle_stage(), e));
+        let s = stage_of(&a, Stage::Delivery);
+        assert_eq!(s.status, Status::Degraded);
+        assert_eq!(s.reasons, vec![ReasonCode::DeliveryUnconfirmed]);
+    }
+
+    #[test]
+    fn recipient_rejection_and_suppression_never_degrade() {
+        let e = with_outcomes(
+            current_stage(3),
+            &[
+                (Outcome::Rejected, 5),
+                (Outcome::Suppressed, 2),
+                (Outcome::Cancelled, 1),
+            ],
+        );
+        let a = run(&evidence(idle_stage(), idle_stage(), e));
+        assert_eq!(stage_of(&a, Stage::Delivery).status, Status::Healthy);
+    }
+
+    #[test]
+    fn a_failure_warning_never_masks_a_failing_or_unknown_stage() {
+        let overdue = with_outcomes(
+            lagging(0, 1, ReasonCode::DeliveryOverdue, 400),
+            &[(Outcome::Failed, 1)],
+        );
+        let a = run(&evidence(idle_stage(), idle_stage(), overdue));
+        let s = stage_of(&a, Stage::Delivery);
+        assert_eq!(s.status, Status::Failing);
+        assert!(s.reasons.contains(&ReasonCode::DeliveryOverdue));
+        let mut stale = with_outcomes(idle_stage(), &[(Outcome::Failed, 1)]);
+        stale.observed_at = at(-500);
+        let a = run(&evidence(idle_stage(), idle_stage(), stale));
+        assert_eq!(stage_of(&a, Stage::Delivery).status, Status::Unknown);
+    }
+
+    #[test]
+    fn scheduled_retries_and_in_flight_sends_are_waiting_not_overdue() {
+        let e = StageEvidence {
+            expected: 3,
+            current: 1,
+            outstanding: BTreeMap::from([
+                (ReasonCode::DeliveryRetryScheduled, 1),
+                (ReasonCode::DeliveryInFlight, 1),
+            ]),
+            oldest_due_since: None,
+            last_success: Some(at(-5)),
+            ..idle_stage()
+        };
+        let a = run(&evidence(idle_stage(), idle_stage(), e));
+        let s = stage_of(&a, Stage::Delivery);
+        assert_eq!(s.status, Status::Healthy);
+        assert_eq!(s.oldest_due_age_secs, None);
     }
 
     proptest! {

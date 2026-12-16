@@ -17,6 +17,9 @@ The observation appears as both an absolute Discord timestamp and a relative tim
 5. The worker commits the result and any next attempt together. At most four send attempts are allowed. Temporary failures, timeouts and rate limits use delays of 2, 4 and 8 seconds, extended to respect a longer retry hint from the sink. SQLite holds the deadline. Redis loss and redelivery cannot reset the counter. Supervisor retries of infrastructure failures use the original job key.
 6. A successful response records `sent`. Exhaustion, unknown client errors and authentication failures record `failed`. Permission denial, invalid destinations, Discord 50278 (uninstalled) and 50007 (blocked or closed DMs) stop sends and mark the account as needing attention. The intermediate `blocking` state lets a replay finish the account update without resending. Only a fresh successful test clears the block. The profile and alert list expose eligibility.
 
+## Monitoring
+Sampling reads delivery state only and never sends. How rows and outcomes map to monitoring reasons is in [observability](../operations/observability.md#delivery-and-platform-job-93). A row is stuck when it stays `sending` or `blocking` for 45 seconds or more, the same rule startup recovery uses.
+
 ## Failure windows
 
 A process crash after a claim can leave the result unknown, including when the process stopped before the request. Startup and redelivery mark claims at least 45 seconds old as failed with reason `unconfirmed`. Younger claims remain visible as in progress or unconfirmed. The worker never resends an abandoned claim. If Discord accepts a message but the HTTP call times out, a scheduled retry uses the same nonce. Discord only checks recent nonces, so a delayed retry can still duplicate a DM. A crash before storing a permanent rejection can also lose the account-level reason.

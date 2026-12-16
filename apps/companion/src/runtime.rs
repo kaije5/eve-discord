@@ -159,6 +159,9 @@ pub async fn start_with(
     wiring::prepare_market_schedules(config, &db, clock.as_ref(), &market, &alerts).await?;
     wiring::prepare_retention_schedule(&db, clock.as_ref()).await?;
 
+    let gateway_health = Arc::new(platform_discord::GatewayHealth::new());
+    // Built here so the providers share the live gateway state; the sampler (job 9.4) will own it.
+    let _monitoring = wiring::monitoring(&db, &redis, &market, &alerts, gateway_health.clone());
     // Logs in and registers the commands now, so a bad Discord token stops start-up here.
     let discord = gateway
         .connect(CommandServices {
@@ -168,6 +171,7 @@ pub async fn start_with(
                 .web
                 .enabled
                 .then(|| ::accounts::DashboardLink::from_public_url(&config.app.public_base_url)),
+            gateway: gateway_health.clone(),
         })
         .await?;
     let callback = wiring::callback_path(config);

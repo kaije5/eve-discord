@@ -165,6 +165,7 @@ impl EvaluationMonitor {
             outstanding,
             oldest_due_since: oldest.map(UnixMillis),
             last_success: last_success.map(UnixMillis),
+            outcomes: BTreeMap::new(),
         })
     }
 

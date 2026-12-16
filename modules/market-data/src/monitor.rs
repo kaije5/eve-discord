@@ -152,6 +152,7 @@ fn classify(
         outstanding,
         oldest_due_since: oldest,
         last_success,
+        outcomes: BTreeMap::new(),
     }
 }
 
