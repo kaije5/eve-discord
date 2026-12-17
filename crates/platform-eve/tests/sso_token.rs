@@ -217,6 +217,39 @@ async fn rejects_missing_or_oversized_name() {
 }
 
 #[tokio::test]
+async fn returns_the_owner_claim_that_changes_when_a_character_changes_accounts() {
+    let (s, _k, _j) = setup(|_| {}).await;
+    assert_eq!(
+        exchange(&s).await.unwrap().owner_hash.as_deref(),
+        Some("8PmzCeTKb4VFUDrHLc/AeZXDSWM=")
+    );
+}
+
+#[tokio::test]
+async fn a_token_without_an_owner_claim_still_identifies_the_character() {
+    let (s, _k, _j) = setup(|c| {
+        c.as_object_mut().unwrap().remove("owner");
+    })
+    .await;
+    let identity = exchange(&s).await.unwrap();
+    assert_eq!(identity.character_id, EveCharacterId::new(2_112_625_428));
+    assert_eq!(identity.owner_hash, None);
+}
+
+#[tokio::test]
+async fn rejects_an_unacceptable_owner_claim() {
+    for owner in [
+        serde_json::json!(""),
+        serde_json::json!("x".repeat(200)),
+        serde_json::json!("bad\nowner"),
+        serde_json::json!(7),
+    ] {
+        let (s, _k, _j) = setup(|c| c["owner"] = owner.clone()).await;
+        assert_invalid(exchange(&s).await);
+    }
+}
+
+#[tokio::test]
 async fn rejects_bad_signature() {
     let server = MockServer::start().await;
     mount_metadata(&server, metadata_json(&server.uri())).await;

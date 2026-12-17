@@ -9,3 +9,6 @@ Status: implemented (Phase 3). Live checks against the real SSO (zero-scope logi
 
 ## Endpoints and validation
 Authorization, token and JWKS endpoints come from the metadata document at `https://login.eveonline.com/.well-known/oauth-authorization-server` (cached 1 hour). The token request uses HTTP Basic (standard Base64), PKCE S256, no redirect following and a `User-Agent`. JWT rules, scope policy and storage are in [authentication](../security/authentication.md). Failure mapping: EVE `4xx` on the token request is a rejected login, `5xx`, timeouts and network errors are transient, malformed bodies are upstream protocol errors; the user sees an actionable page in each case and starts over, because the state is already consumed.
+
+## The `owner` claim (P01)
+The identity token carries an `owner` claim that identifies the EVE account holding the character and changes when the character is transferred to another account. `platform-eve` returns it as `VerifiedIdentity::owner_hash` (optional, at most 100 printable characters; a non-string, empty, oversized or control-character value invalidates the token). It is the only addition to what login reads; no refresh token or access token is kept. See [authentication](../security/authentication.md#browser-sign-in-and-sessions-p01-adr-0028).

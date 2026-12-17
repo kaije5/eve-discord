@@ -42,6 +42,9 @@ pub enum RunError {
     /// The market data module could not be set up.
     #[error("cannot set up market data: {0}")]
     Market(String),
+    /// The built web shell could not be loaded.
+    #[error(transparent)]
+    Site(#[from] crate::web_assets::SiteError),
     /// A service task panicked or was cancelled unexpectedly.
     #[error("a service task failed: {0}")]
     Task(String),

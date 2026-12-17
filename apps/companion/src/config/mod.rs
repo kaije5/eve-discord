@@ -11,6 +11,7 @@ mod eve;
 mod market;
 mod redis;
 mod security;
+mod web;
 mod workers;
 
 use std::collections::HashMap;
@@ -27,6 +28,7 @@ pub use eve::EveSection;
 pub use market::MarketSection;
 pub use redis::RedisSection;
 pub use security::{EncryptionKey, SecuritySection};
+pub use web::WebSection;
 pub use workers::WorkersSection;
 
 const PREFIX: &str = "EVE_COMPANION__";
@@ -84,6 +86,9 @@ pub const KNOWN_KEYS: &[&str] = &[
     "EVE_COMPANION__SECURITY__ENCRYPTION_KEY",
     "EVE_COMPANION__SECURITY__OAUTH_STATE_TTL_SECS",
     "EVE_COMPANION__SECURITY__COMMAND_RATE_LIMIT_PER_MINUTE",
+    "EVE_COMPANION__WEB__ENABLED",
+    "EVE_COMPANION__WEB__SESSION_TTL_SECS",
+    "EVE_COMPANION__WEB__ASSETS_DIR",
 ];
 
 /// Complete application configuration.
@@ -105,6 +110,8 @@ pub struct AppConfig {
     pub market: MarketSection,
     /// Encryption key and authentication limits.
     pub security: SecuritySection,
+    /// Browser sign-in and the web API.
+    pub web: WebSection,
 }
 
 impl AppConfig {
@@ -141,6 +148,30 @@ impl AppConfig {
         let workers = WorkersSection::load(&env)?;
         let market = MarketSection::load(&env)?;
         let security = SecuritySection::load(&env)?;
+        let web = WebSection::load(&env)?;
+        if web.enabled {
+            // The login cookie is set when the browser starts a sign-in and must come back with
+            // EVE's redirect, so both happen on one origin; the API prefix stays free of it.
+            if eve.redirect_uri.origin() != app.public_base_url.origin() {
+                return Err(ConfigError::invalid(
+                    Env::key("WEB", "ENABLED"),
+                    "requires EVE__REDIRECT_URI on the same origin as APP__PUBLIC_BASE_URL",
+                ));
+            }
+            let path = eve.redirect_uri.path();
+            if path == "/app" || path.starts_with("/app/") {
+                return Err(ConfigError::invalid(
+                    Env::key("EVE", "REDIRECT_URI"),
+                    "the path must not be /app or under /app/ when web is enabled",
+                ));
+            }
+            if path.starts_with("/api/") {
+                return Err(ConfigError::invalid(
+                    Env::key("EVE", "REDIRECT_URI"),
+                    "the path must not be under /api/ when web is enabled",
+                ));
+            }
+        }
         if redis.lease_ttl > workers.reclaim_idle {
             // A lease that outlives the reclaim delay would turn every reclaim after a crash into
             // a bounce that still counts toward the redelivery limit.
@@ -158,6 +189,7 @@ impl AppConfig {
             workers,
             market,
             security,
+            web,
         })
     }
 }

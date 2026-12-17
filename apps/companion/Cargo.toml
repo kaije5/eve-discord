@@ -30,6 +30,7 @@ platform-discord = { path = "../../crates/platform-discord" }
 platform-eve = { path = "../../crates/platform-eve" }
 platform-jobs = { path = "../../crates/platform-jobs" }
 platform-storage = { path = "../../crates/platform-storage" }
+poise.workspace = true
 secrecy.workspace = true
 serde.workspace = true
 serde_json.workspace = true

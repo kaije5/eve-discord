@@ -55,6 +55,17 @@ pub fn login_reply(url: &Url, ttl: Duration, scopes: &[String]) -> ReplyText {
     )
 }
 
+pub fn dashboard_reply(link: &crate::discord::DashboardLink) -> ReplyText {
+    reply(
+        "Your dashboard",
+        vec![
+            format!("Open your workspace in the browser:\n{}", link.as_str()),
+            "Sign in there with your EVE character. This link does not sign anyone in, so sharing it shares nothing.".into(),
+            "Not connected to Discord yet? Sign in on the page first, then run /eve-login here with the same character.".into(),
+        ],
+    )
+}
+
 pub fn logout_confirmation() -> ReplyText {
     ReplyText {
         title: "Unlink your EVE character?".into(),
@@ -238,6 +249,36 @@ mod tests {
 
     fn text(r: &ReplyText) -> String {
         format!("{}\n{}", r.title, r.lines.join("\n"))
+    }
+
+    #[test]
+    fn dashboard_reply_is_a_plain_link_that_authenticates_nobody() {
+        let link = crate::discord::DashboardLink::from_public_url(
+            &"https://eve.example/".parse().unwrap(),
+        );
+        let text = dashboard_reply(&link);
+        let all = format!("{}\n{}", text.title, text.lines.join("\n"));
+        assert!(all.contains("https://eve.example/app/"), "{all}");
+        // Nothing after the path: no query, fragment or token that could carry a credential.
+        assert!(!all.contains("/app/?") && !all.contains("/app/#"), "{all}");
+        assert_eq!(all.matches("https://").count(), 1, "{all}");
+        assert!(all.to_lowercase().contains("does not sign"), "{all}");
+        assert!(text.buttons.is_empty());
+    }
+
+    #[test]
+    fn dashboard_link_uses_only_the_origin_of_the_public_address() {
+        for (public, expected) in [
+            ("https://eve.example", "https://eve.example/app/"),
+            (
+                "https://eve.example/some/prefix/",
+                "https://eve.example/app/",
+            ),
+            ("http://localhost:10000/", "http://localhost:10000/app/"),
+        ] {
+            let link = crate::discord::DashboardLink::from_public_url(&public.parse().unwrap());
+            assert_eq!(link.as_str(), expected);
+        }
     }
 
     #[test]

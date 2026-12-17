@@ -17,7 +17,7 @@ use market_data::{
     SyncStaticData,
 };
 use platform_eve::{EsiClient, EsiConfig, SdeClient, SdeConfig, SsoClient, SsoConfig};
-use platform_jobs::{Keys, RedisOneTimeStore, RedisPool};
+use platform_jobs::{Keys, RedisOneTimeStore, RedisPool, RedisSessionStore};
 use platform_storage::schedule::{self, ScheduleSpec};
 use platform_storage::Database;
 use secrecy::{ExposeSecret, SecretString};
@@ -80,6 +80,7 @@ pub fn accounts_service(
     Ok(Arc::new(AccountsService::new(
         Arc::new(SqliteAccountStore::new(db.clone())),
         Arc::new(RedisOneTimeStore::new(redis.clone(), keys.clone())),
+        Arc::new(RedisSessionStore::new(redis.clone(), keys.clone())),
         Arc::new(EveIdentityProvider::new(Arc::new(sso))),
         Arc::new(OsLoginSecrets),
         sink,
@@ -90,6 +91,7 @@ pub fn accounts_service(
             state_ttl: config.security.oauth_state_ttl,
             rate_limit_per_minute: config.security.command_rate_limit_per_minute,
             scopes: config.eve.scopes.clone(),
+            session_ttl: config.web.session_ttl,
         },
     )))
 }

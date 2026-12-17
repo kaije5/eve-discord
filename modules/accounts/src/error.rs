@@ -12,12 +12,22 @@ pub enum AccountsError {
     InvalidOrExpiredLogin,
     #[error("character is linked to another user")]
     CharacterOwnedByAnotherUser,
+    #[error("character belongs to a web workspace that cannot be joined automatically")]
+    WorkspaceMergeRefused,
+    #[error("character must be confirmed through Discord before it can sign in on the web")]
+    NeedsDiscordConfirmation,
+    #[error("no valid web session")]
+    Unauthenticated,
     #[error("notification consent was not confirmed")]
     ConsentRequired,
     #[error("test notification requested too soon")]
     TestTooSoon { retry_in: Duration },
     #[error("identity provider failed ({0:?})")]
     Identity(ErrorCategory),
+    /// The resource does not exist or belongs to another workspace. The two are deliberately
+    /// indistinguishable.
+    #[error("not found")]
+    NotFound,
     #[error("storage failure: {0}")]
     Store(String),
 }
@@ -28,9 +38,13 @@ impl AccountsError {
         match self {
             Self::RateLimited | Self::TestTooSoon { .. } => ErrorCategory::RateLimited,
             Self::InvalidOrExpiredLogin => ErrorCategory::Authentication,
-            Self::CharacterOwnedByAnotherUser => ErrorCategory::Authorization,
+            Self::CharacterOwnedByAnotherUser
+            | Self::WorkspaceMergeRefused
+            | Self::NeedsDiscordConfirmation => ErrorCategory::Authorization,
+            Self::Unauthenticated => ErrorCategory::Authentication,
             Self::ConsentRequired => ErrorCategory::Validation,
             Self::Identity(category) => *category,
+            Self::NotFound => ErrorCategory::MissingData,
             Self::Store(_) => ErrorCategory::TransientInfra,
         }
     }
@@ -48,6 +62,13 @@ impl AccountsError {
             Self::CharacterOwnedByAnotherUser => {
                 "That EVE character is already linked to another Discord account. Ask its owner to run /eve-logout first, then try again.".into()
             }
+            Self::WorkspaceMergeRefused => {
+                "This character already has a web workspace, and your Discord account has its own data. They cannot be joined automatically. Sign in on the web with this character instead.".into()
+            }
+            Self::NeedsDiscordConfirmation => {
+                "This character was linked before web sign-in existed. Run /eve-login in Discord once with it, then sign in on the web again.".into()
+            }
+            Self::Unauthenticated => "Sign in to continue.".into(),
             Self::ConsentRequired => {
                 "Confirm that you want private notifications before a test message is sent.".into()
             }
@@ -62,6 +83,7 @@ impl AccountsError {
                 "EVE login is not available right now. Try /eve-login again in a few minutes."
                     .into()
             }
+            Self::NotFound => "Nothing was found at this address.".into(),
             Self::Store(_) => {
                 "Something went wrong on our side. Please try again in a moment.".into()
             }

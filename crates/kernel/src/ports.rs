@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use futures_util::future::BoxFuture;
 
-use crate::{DiscordUserId, ErrorCategory, RetryClass};
+use crate::{DiscordUserId, ErrorCategory, RetryClass, UnixMillis, WorkspaceId};
 
 /// A failure behind a port. `message` is for logs only and holds no secrets.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -29,6 +29,31 @@ pub trait OneTimeStore: Send + Sync {
     fn put(&self, key: &str, value: &str, ttl: Duration) -> BoxFuture<'_, Result<bool, PortError>>;
     /// Reads and deletes atomically: of any number of concurrent callers, one gets the value.
     fn take(&self, key: &str) -> BoxFuture<'_, Result<Option<String>, PortError>>;
+}
+
+/// What a browser session stands for. The session token itself is never stored, only its digest.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionRecord {
+    pub workspace: WorkspaceId,
+    /// Absolute end of the session; sessions are not renewed by use (ADR 0028).
+    pub expires_at: UnixMillis,
+}
+
+/// Browser sessions, keyed by the digest of the session token. Redis in production; losing it
+/// signs everyone out and nothing else. A failing store must make callers deny, never allow.
+pub trait SessionStore: Send + Sync {
+    /// Stores the session for `ttl`. Returns `false` when the digest already exists.
+    fn create(
+        &self,
+        digest: &str,
+        record: &SessionRecord,
+        ttl: Duration,
+    ) -> BoxFuture<'_, Result<bool, PortError>>;
+    fn get(&self, digest: &str) -> BoxFuture<'_, Result<Option<SessionRecord>, PortError>>;
+    /// Idempotent.
+    fn revoke(&self, digest: &str) -> BoxFuture<'_, Result<(), PortError>>;
+    /// Revokes every session of the workspace; returns how many.
+    fn revoke_workspace(&self, workspace: &WorkspaceId) -> BoxFuture<'_, Result<u64, PortError>>;
 }
 
 /// A private message to one user.

@@ -2,7 +2,7 @@
 
 Authoritative source for the SQLite schema conventions, migrations and repositories.
 
-Status: Phase 2 implemented for the platform tables; Phase 3 adds the accounts tables; Phase 4 adds the `market_data_*` tables; Phase 5 adds the demand holders and the `market_alerts_*` tables.
+Status: Phase 2 implemented for the platform tables; Phase 3 adds the accounts tables; Phase 4 adds the `market_data_*` tables; Phase 5 adds the demand holders and the `market_alerts_*` tables; P01 adds workspaces (migration 0011).
 
 ## Connection
 `platform-storage` opens one SQLx pool (`DATABASE__MAX_CONNECTIONS`). Every connection uses WAL journaling, `synchronous=NORMAL`, `foreign_keys=ON` and a busy timeout (`DATABASE__BUSY_TIMEOUT_MS`). The file and its parent directory are created when missing. The file must live on local storage ([ADR 0004](../adr/0004-sqlite-source-of-truth.md)). Module storage adapters also use `sqlx` under [ADR 0018](../adr/0018-phase-3-adapters-and-ports.md).
@@ -24,13 +24,15 @@ One shared history in `migrations/`, applied by `Database::migrate` (embedded wi
 | `job_executions` | One row per job attempt. A partial unique index on `idempotency_key` where `status = 'succeeded'` allows at most one success per key. At start-up, rows still `running` after longer than the longest handler timeout plus the lease lifetime are closed as `failed` with category `Abandoned`; a redelivery of the same attempt reopens its row. |
 | `scheduled_jobs` | Persisted recurring and one-shot schedules. The scheduler turns due rows into outbox rows in one transaction. A row that cannot be decoded is disabled and logged. |
 
-## Accounts tables (migration 0003)
+## Accounts tables (migrations 0003 and 0011)
+Migration `0011` ([ADR 0028](../adr/0028-web-first-workspaces-and-eve-sign-in.md)) rebuilt the 0003 tables around workspaces and gave every existing Discord user one workspace holding their characters.
 | Table | Purpose |
 |---|---|
-| `accounts_users` | One row per Discord user the app has seen: `consent_at` (first successful opt-in), `delivery_state` (`unknown`, `ok`, `needs_attention`) with `delivery_code` (`app_uninstalled`, `blocked`, `other`), `delivery_checked_at`, `last_test_at` (used to refuse repeated test messages). |
-| `accounts_characters` | Linked EVE characters. `character_id` is the primary key, so a character belongs to at most one Discord user. A partial unique index allows one primary character per user. No OAuth token is stored ([ADR 0012](../adr/0012-oauth-credential-retention.md)). |
+| `accounts_workspaces` | The owner of a player's private data: `workspace_id` (32 lowercase hex characters, 128 random bits, checked by a `CHECK`), `kind` (`personal` only), `created_at`. Backfilled workspaces take the user row's creation time. |
+| `accounts_users` | The optional Discord attachment of a workspace: `discord_user_id` (primary key), `workspace_id` (unique, so one Discord user per workspace), `consent_at` (first successful opt-in), `delivery_state` (`unknown`, `ok`, `needs_attention`) with `delivery_code` (`app_uninstalled`, `blocked`, `other`), `delivery_checked_at`, `last_test_at` (used to refuse repeated test messages). A Discord user's row and workspace are created together on first use inside one write transaction. |
+| `accounts_characters` | Linked EVE characters. `character_id` is the primary key, so a character belongs to at most one workspace. A partial unique index allows one primary character per workspace. `owner_hash` holds the EVE SSO `owner` claim from the last login that proved control (`NULL` for links made before it was kept; a token without an owner never erases it). No OAuth token is stored ([ADR 0012](../adr/0012-oauth-credential-retention.md)). |
 
-Unlinking deletes `accounts_characters` rows only; the user row, consent and delivery state stay. The SQL lives in the accounts module's `sqlite` adapter ([ADR 0018](../adr/0018-phase-3-adapters-and-ports.md)).
+Unlinking deletes `accounts_characters` rows only; the workspace, user row, consent and delivery state stay. Account deletion removes the characters, the user row and the workspace. The SQL lives in the accounts module's `sqlite` adapter ([ADR 0018](../adr/0018-phase-3-adapters-and-ports.md)). `Database::migrate_to(version)` applies the history up to a version, for migration tests.
 
 ## Market data tables (Phase 4)
 Migration `0004`: the SDE catalog. Only published types are stored.

@@ -4,11 +4,11 @@
 
 ## First release: prepare a trip home → Jita → home
 
-A pilot can answer: **What can I take out, what must I bring back, and what have I already promised?** Start with one linked character in a private account workspace. No hardcoded pilot, corporation role, guild installation, wallet, live map or second user required. The player performs every in-game action. Web and Discord use the same records.
+A pilot can answer: **What can I take out, what must I bring back, and what have I already promised?** Start with one linked character in a private account workspace. No Discord account, hardcoded pilot, corporation role, guild installation, wallet, live map or second user required. The player performs every in-game action. Web and Discord use the same records.
 
 | Order | Deliverable | Proof for the pilot |
 |---|---|---|
-| P01 | Personal workspace and dashboard | Same Discord identity, linked character and preferences across both surfaces. A second account cannot read them. |
+| P01 | Personal workspace and dashboard | Sign in on the web with an EVE character; Discord is optional and opens the same workspace. A second account cannot read it ([ADR 0028](../adr/0028-web-first-workspaces-and-eve-sign-in.md)). |
 | P02 | Opt-in ESI sync | Enable only a chosen data source. Disconnect it without breaking personal alerts. |
 | P03 | Inventory | Locate stock inside containers, mark reserves and explain what is actually available. |
 | P04 | Contracts and appraisal | Review item exchanges and courier obligations without treating a contract as a second stock feed. |

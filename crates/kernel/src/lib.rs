@@ -17,7 +17,7 @@ mod queue;
 pub use clock::{Clock, ManualClock, SystemClock, UnixMillis};
 pub use error::{ErrorCategory, RetryClass};
 pub use event::DomainEvent;
-pub use ids::{DiscordUserId, EveCharacterId, IdError, RegionId, TypeId};
+pub use ids::{DiscordUserId, EveCharacterId, IdError, RegionId, TypeId, WorkspaceId};
 pub use job::{DecodeError, Job, JobEnvelope};
 pub use market::{
     BaselineView, CatalogLookup, Freshness, ItemHit, MarketBaselineUpdated, MarketDemand, MarketId,
@@ -30,6 +30,6 @@ pub use money::{Isk, MoneyError};
 pub use ports::{
     ActiveAlertCount, CommandAdmission, DeliveryBlock, DeliveryFailure, DirectMessage,
     MessageAction, NotificationPermission, NotificationPolicy, NotificationSink, OneTimeStore,
-    PortError, UserDataEraser,
+    PortError, SessionRecord, SessionStore, UserDataEraser,
 };
 pub use queue::Queue;

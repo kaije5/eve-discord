@@ -721,6 +721,10 @@ fn accounts_over(rig: &Rig) -> (accounts::AccountsService, Arc<accounts::SqliteA
             rig.workers().redis.clone(),
             rig.workers().keys.clone(),
         )),
+        Arc::new(platform_jobs::RedisSessionStore::new(
+            rig.workers().redis.clone(),
+            rig.workers().keys.clone(),
+        )),
         Arc::new(NoIdentity),
         Arc::new(accounts::OsLoginSecrets),
         rig.inbox.clone(),
@@ -731,6 +735,7 @@ fn accounts_over(rig: &Rig) -> (accounts::AccountsService, Arc<accounts::SqliteA
             state_ttl: Duration::from_secs(600),
             rate_limit_per_minute: 30,
             scopes: Vec::new(),
+            session_ttl: Duration::from_secs(12 * 3600),
         },
     );
     (service, store)
@@ -756,8 +761,11 @@ async fn account_deletion_removes_user_data_and_stops_collection() {
         store
             .link_character(
                 user,
-                kernel::EveCharacterId::new(user.get() + 90_000_000),
-                "Pilot",
+                &accounts::IdentityClaim {
+                    character_id: kernel::EveCharacterId::new(user.get() + 90_000_000),
+                    name: "Pilot".into(),
+                    owner_hash: None,
+                },
                 UnixMillis(NOW),
             )
             .await
@@ -783,7 +791,8 @@ async fn account_deletion_removes_user_data_and_stops_collection() {
     assert_eq!(removed, 8);
     for sql in [
         "SELECT COUNT(*) FROM accounts_users WHERE discord_user_id = ?",
-        "SELECT COUNT(*) FROM accounts_characters WHERE discord_user_id = ?",
+        "SELECT COUNT(*) FROM accounts_characters c JOIN accounts_users u USING (workspace_id) \
+         WHERE u.discord_user_id = ?",
         "SELECT COUNT(*) FROM market_alerts_alerts WHERE owner_id = ?",
         "SELECT COUNT(*) FROM market_alerts_events WHERE owner_id = ?",
     ] {

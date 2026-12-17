@@ -68,6 +68,15 @@ impl Database {
             .map_err(|e| StorageError::Migrate(e.to_string()))
     }
 
+    /// Applies migrations up to and including `version`. For migration tests that need a
+    /// database in an earlier shape; production starts with [`Database::migrate`].
+    pub async fn migrate_to(&self, version: i64) -> Result<(), StorageError> {
+        sqlx::migrate!("../../migrations")
+            .run_to(version, &self.pool)
+            .await
+            .map_err(|e| StorageError::Migrate(e.to_string()))
+    }
+
     /// Starts a `BEGIN IMMEDIATE` transaction, so a read-then-write cannot fail with
     /// `SQLITE_BUSY_SNAPSHOT` after a concurrent writer commits. Keep it short and never hold it
     /// across a network call.

@@ -1,16 +1,28 @@
-//! The OAuth callback: a single GET route that finishes a login. Every reply is a small private
-//! HTML page; it never echoes the code, the state or any text from EVE.
+//! The OAuth callback: a single GET route that finishes a login, for Discord and, when web is
+//! enabled, for browser sign-in too. Every reply is a small private page or a redirect; it never
+//! echoes the code, the state or any text from EVE. The browser API lives in [`web`].
+
+mod web;
 
 use std::sync::Arc;
 
 use axum::extract::{RawQuery, State};
-use axum::http::{header, HeaderValue, StatusCode};
+use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::Router;
 use kernel::ErrorCategory;
 
-use crate::{AccountsError, AccountsService};
+use crate::{AccountsError, AccountsService, CallbackOutcome};
+
+pub use web::WebSettings;
+
+/// What the callback route needs; `web` is `None` when browser sign-in is disabled.
+#[derive(Clone)]
+struct CallbackState {
+    service: Arc<AccountsService>,
+    web: Option<Arc<WebSettings>>,
+}
 
 fn escape(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
@@ -55,51 +67,102 @@ fn page(status: StatusCode, heading: &str, body_html: &str) -> Response {
 }
 
 fn failure(error: &AccountsError) -> Response {
+    failure_for(error, false)
+}
+
+/// `browser` selects wording for a failed browser sign-in, which must not send the user to
+/// Discord commands.
+fn failure_for(error: &AccountsError, browser: bool) -> Response {
     let status = match error {
         AccountsError::InvalidOrExpiredLogin | AccountsError::ConsentRequired => {
             StatusCode::BAD_REQUEST
         }
-        AccountsError::CharacterOwnedByAnotherUser => StatusCode::CONFLICT,
+        AccountsError::CharacterOwnedByAnotherUser | AccountsError::WorkspaceMergeRefused => {
+            StatusCode::CONFLICT
+        }
+        AccountsError::NeedsDiscordConfirmation => StatusCode::FORBIDDEN,
+        AccountsError::Unauthenticated => StatusCode::UNAUTHORIZED,
         AccountsError::RateLimited | AccountsError::TestTooSoon { .. } => {
             StatusCode::TOO_MANY_REQUESTS
         }
         AccountsError::Identity(ErrorCategory::Authentication) => StatusCode::BAD_REQUEST,
         AccountsError::Identity(_) => StatusCode::BAD_GATEWAY,
+        AccountsError::NotFound => StatusCode::NOT_FOUND,
         AccountsError::Store(_) => StatusCode::INTERNAL_SERVER_ERROR,
     };
-    page(status, "Login failed", &escape(&error.user_message()))
+    let message = match (browser, error) {
+        (true, AccountsError::InvalidOrExpiredLogin) => {
+            "This sign-in link has expired or was already used. Go back to the app and sign in again.".to_owned()
+        }
+        _ => error.user_message(),
+    };
+    page(status, "Login failed", &escape(&message))
 }
 
 async fn callback(
-    State(service): State<Arc<AccountsService>>,
+    State(state): State<CallbackState>,
+    headers: HeaderMap,
     RawQuery(query): RawQuery,
 ) -> Response {
+    // Only a browser that started a sign-in carries its login cookie.
+    let binding = state
+        .web
+        .as_ref()
+        .and_then(|web| web::cookie_value(&headers, &web.login_cookie));
+    let mut response = finish_callback(&state, binding.as_deref(), query.as_deref()).await;
+    if let (Some(web), Some(_)) = (&state.web, &binding) {
+        // The login cookie is good for one attempt, whatever the outcome.
+        web::append_cookie(&mut response, &web.clear_login_cookie());
+    }
+    response
+}
+
+async fn finish_callback(
+    state: &CallbackState,
+    binding: Option<&str>,
+    query: Option<&str>,
+) -> Response {
+    let browser = binding.is_some();
+    let service = &state.service;
     let mut code = None;
-    let mut state = None;
+    let mut oauth_state = None;
     let mut error = false;
-    for (key, value) in url::form_urlencoded::parse(query.as_deref().unwrap_or("").as_bytes()) {
+    for (key, value) in url::form_urlencoded::parse(query.unwrap_or("").as_bytes()) {
         match key.as_ref() {
             "code" => code = Some(value.into_owned()),
-            "state" => state = Some(value.into_owned()),
+            "state" => oauth_state = Some(value.into_owned()),
             "error" => error = true,
             _ => {}
         }
     }
-    let Some(state) = state else {
-        return failure(&AccountsError::InvalidOrExpiredLogin);
+    let Some(oauth_state) = oauth_state else {
+        return failure_for(&AccountsError::InvalidOrExpiredLogin, browser);
     };
     // The user cancelled at EVE, or EVE refused: burn the state so the link cannot be reused.
     let (true, Some(code)) = (!error, code.filter(|c| !c.is_empty())) else {
-        service.cancel_login(&state).await;
-        let message = if error {
-            "The login was cancelled. Run /eve-login in Discord to try again."
-        } else {
-            "The login did not complete. Run /eve-login in Discord to start again."
+        service.cancel_login(&oauth_state).await;
+        let message = match (browser, error) {
+            (true, true) => "The sign-in was cancelled. Go back to the app to try again.",
+            (true, false) => "The sign-in did not complete. Go back to the app to start again.",
+            (false, true) => "The login was cancelled. Run /eve-login in Discord to try again.",
+            (false, false) => {
+                "The login did not complete. Run /eve-login in Discord to start again."
+            }
         };
         return page(StatusCode::BAD_REQUEST, "Login failed", &escape(message));
     };
-    match service.complete_login(&state, &code).await {
-        Ok(outcome) => {
+    let outcome = if state.web.is_some() {
+        service
+            .complete_callback(&oauth_state, &code, binding)
+            .await
+    } else {
+        service
+            .complete_login(&oauth_state, &code)
+            .await
+            .map(CallbackOutcome::Linked)
+    };
+    match (outcome, &state.web) {
+        (Ok(CallbackOutcome::Linked(outcome)), _) => {
             tracing::info!(newly_linked = outcome.newly_linked, "eve character linked");
             page(
                 StatusCode::OK,
@@ -112,16 +175,39 @@ async fn callback(
                 ),
             )
         }
-        Err(e) => {
+        (Ok(CallbackOutcome::SignedIn(session)), Some(web)) => {
+            tracing::info!(outcome = ?session.outcome, "browser signed in");
+            web.signed_in(&session, service.session_ttl())
+        }
+        // A browser sign-in cannot complete without web settings; `complete_login` never
+        // returns it, so this arm is unreachable by construction and fails closed.
+        (Ok(CallbackOutcome::SignedIn(_)), None) => failure(&AccountsError::InvalidOrExpiredLogin),
+        (Err(e), _) => {
             tracing::warn!(category = ?e.category(), "login callback failed");
-            failure(&e)
+            failure_for(&e, browser)
         }
     }
 }
 
-/// The route for `path` (the path of the registered redirect URI).
-pub fn callback_router(service: Arc<AccountsService>, path: &str) -> Router {
-    Router::new().route(path, get(callback)).with_state(service)
+/// The routes of the accounts module: the OAuth callback at `path` (the path of the registered
+/// redirect URI) and, when `web` is given, the browser sign-in and `/api/v1` routes (ADR 0028).
+/// Without `web` nothing of the browser API exists, not even a 404 page of its own.
+pub fn callback_router(
+    service: Arc<AccountsService>,
+    path: &str,
+    web: Option<WebSettings>,
+) -> Router {
+    let web = web.map(Arc::new);
+    let callback = Router::new()
+        .route(path, get(callback))
+        .with_state(CallbackState {
+            service: service.clone(),
+            web: web.clone(),
+        });
+    match web {
+        Some(settings) => callback.merge(web::routes(service, settings)),
+        None => callback,
+    }
 }
 
 #[cfg(test)]
@@ -163,7 +249,7 @@ mod tests {
 
     async fn app() -> (axum::Router, Harness) {
         let h = harness().await;
-        (callback_router(h.svc.clone(), PATH), h)
+        (callback_router(h.svc.clone(), PATH, None), h)
     }
 
     /// Begins a login for Discord user 42.
@@ -243,6 +329,7 @@ mod tests {
         h.identity.set(Ok(crate::IdentityClaim {
             character_id: kernel::EveCharacterId::new(77),
             name: "<script>x</script>".into(),
+            owner_hash: None,
         }));
         let state = state_of(&callback_begin(&h).await);
         let (status, _, body) = get(&app, &format!("/auth/callback?code=c&state={state}")).await;
@@ -347,7 +434,7 @@ mod tests {
     #[tokio::test]
     async fn callback_path_follows_the_configured_path() {
         let h = harness().await;
-        let app = callback_router(h.svc.clone(), "/custom/return");
+        let app = callback_router(h.svc.clone(), "/custom/return", None);
         assert_eq!(
             get(&app, "/custom/return?code=c&state=x").await.0,
             StatusCode::BAD_REQUEST
@@ -358,3 +445,6 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod web_tests;

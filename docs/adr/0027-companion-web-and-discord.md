@@ -1,7 +1,7 @@
 # ADR 0027: Web and Discord share EVE Companion services
 
 ## Status
-Accepted direction, 2026-12-16. Not implemented. Browser protocol and rollout remain proposals.
+Accepted direction, 2026-12-16. Browser identity amended by [ADR 0028](0028-web-first-workspaces-and-eve-sign-in.md) (EVE SSO sign-in, workspace-owned data, Discord optional). Not yet implemented.
 
 ## Context
 The [expansion](../product/expansion-roadmap.md) needs inventory paste, detailed review and manifests as well as fast Discord actions. The personal MVP has no dashboard requirement. ADRs 0002–0007 and 0022 already separate adapters, services and durable state.

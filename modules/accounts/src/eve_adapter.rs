@@ -59,6 +59,7 @@ impl IdentityProvider for EveIdentityProvider {
             Ok(IdentityClaim {
                 character_id: identity.character_id,
                 name: identity.character_name,
+                owner_hash: identity.owner_hash,
             })
         })
     }

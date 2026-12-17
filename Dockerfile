@@ -1,5 +1,15 @@
 # syntax=docker/dockerfile:1
 
+# The web shell is built once here; the runtime image carries only the static files, no Node.
+# The pnpm version equals "packageManager" in apps/web/package.json.
+FROM node:24.24.0-bookworm-slim AS web
+RUN npm install --global pnpm@10.34.6
+WORKDIR /web
+COPY apps/web/package.json apps/web/pnpm-lock.yaml ./
+RUN pnpm install --frozen-lockfile
+COPY apps/web ./
+RUN pnpm build
+
 # Builder image tag pins the Rust toolchain (rust-toolchain.toml is not copied on purpose).
 FROM rust:1.99.1-bookworm AS builder
 WORKDIR /src
@@ -23,6 +33,8 @@ RUN apt-get update \
     && chown app:app /app/data
 WORKDIR /app
 COPY --from=builder /src/target/release/companion /usr/local/bin/companion
+# Read at start only when EVE_COMPANION__WEB__ENABLED=true (default directory: web).
+COPY --from=web /web/dist /app/web
 USER 10001
 # Non-secret defaults; secrets and URLs come from the environment at run time.
 ENV EVE_COMPANION__APP__BIND_ADDR=0.0.0.0:8080

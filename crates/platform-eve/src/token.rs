@@ -13,12 +13,17 @@ const EVE_AUDIENCE: &str = "EVE Online";
 const SUB_PREFIX: &str = "CHARACTER:EVE:";
 const MAX_NAME_CHARS: usize = 100;
 const MAX_SCOPES: usize = 50;
+const MAX_OWNER_CHARS: usize = 100;
 
 /// An identity proven by a validated access token. The token itself is not kept.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VerifiedIdentity {
     pub character_id: EveCharacterId,
     pub character_name: String,
+    /// The `owner` claim: it identifies the EVE account that holds the character and changes
+    /// when the character is transferred. `None` when the token carries none. Not a secret, but
+    /// never shown to users or logged.
+    pub owner_hash: Option<String>,
     pub scopes: Vec<String>,
 }
 
@@ -34,12 +39,27 @@ struct Claims {
     aud: Option<Value>,
     sub: Option<String>,
     name: Option<String>,
+    owner: Option<Value>,
     scp: Option<Value>,
     exp: Option<i64>,
 }
 
 fn invalid(reason: &'static str) -> SsoError {
     SsoError::InvalidToken(reason)
+}
+
+fn parse_owner(owner: Option<Value>) -> Result<Option<String>, SsoError> {
+    match owner {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(owner))
+            if !owner.is_empty()
+                && owner.chars().count() <= MAX_OWNER_CHARS
+                && !owner.chars().any(char::is_control) =>
+        {
+            Ok(Some(owner))
+        }
+        Some(_) => Err(invalid("owner claim is not acceptable")),
+    }
 }
 
 fn parse_sub(sub: &str) -> Result<EveCharacterId, SsoError> {
@@ -169,6 +189,7 @@ impl SsoClient {
         Ok(VerifiedIdentity {
             character_id,
             character_name: name,
+            owner_hash: parse_owner(claims.owner)?,
             scopes: parse_scopes(claims.scp)?,
         })
     }

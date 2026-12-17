@@ -8,15 +8,17 @@ use futures_util::future::BoxFuture;
 use kernel::{
     ActiveAlertCount, Clock, CommandAdmission, DeliveryFailure, DirectMessage, DiscordUserId,
     EveCharacterId, NotificationPermission, NotificationPolicy, NotificationSink, OneTimeStore,
-    PortError, UnixMillis, UserDataEraser,
+    PortError, SessionRecord, SessionStore, UnixMillis, UserDataEraser, WorkspaceId,
 };
 use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use url::Url;
 
 use crate::{
     AccountStore, AccountsError, AccountsStoreError, DeliveryFailureCode, DeliveryState,
     IdentityProvider, LinkResult, LinkedCharacter, LoginSecrets, RateLimiter, TestClaim,
+    WebSignInOutcome,
 };
 
 /// Least time between two test messages to one user.
@@ -32,6 +34,8 @@ pub struct AccountsConfig {
     pub rate_limit_per_minute: u32,
     /// The ESI scopes the login asks for (empty means identity only); shown to the user.
     pub scopes: Vec<String>,
+    /// Absolute lifetime of a browser session; use does not extend it (ADR 0028).
+    pub session_ttl: Duration,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,6 +56,33 @@ pub struct Profile {
     pub member_since: Option<UnixMillis>,
 }
 
+/// The owner's view of a workspace. Only ever built for the actor's own workspace.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorkspaceView {
+    pub id: WorkspaceId,
+    pub created_at: UnixMillis,
+    pub characters: Vec<LinkedCharacter>,
+    /// The attached Discord user, if Discord is connected.
+    pub discord_user: Option<DiscordUserId>,
+}
+
+/// What the dashboard shows beyond the workspace itself. Only ever built for the actor's own
+/// workspace.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DashboardView {
+    /// `None` when no Discord user is attached to the workspace.
+    pub discord: Option<DiscordStatus>,
+}
+
+/// The Discord side of a workspace: notification consent, delivery health and alert count.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DiscordStatus {
+    pub consent_at: Option<UnixMillis>,
+    pub delivery: DeliveryState,
+    /// `None` when the alert module could not be asked: shown as unknown, never as zero.
+    pub active_alerts: Option<u32>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TestOutcome {
     Delivered,
@@ -59,6 +90,57 @@ pub enum TestOutcome {
     NeedsAttention(DeliveryFailureCode),
     /// A temporary failure: nothing about the user's state was learned.
     TransientFailure,
+}
+
+/// Longest session token or login binding accepted; ours are 43 characters.
+const MAX_TOKEN_LEN: usize = 128;
+
+/// Browser sign-in starts allowed per minute across all visitors. Visitors are anonymous and
+/// there is no trusted client address, so the bucket is global: a flood can delay sign-ins for a
+/// minute, but cannot fill the state store.
+const WEB_LOGIN_STARTS_PER_MINUTE: u32 = 60;
+
+/// Where a browser lands when no safe return target was given.
+const DEFAULT_RETURN: &str = "/app/";
+
+/// What `begin_web_login` keeps in the one-time store, bound to the initiating browser.
+#[derive(Serialize, Deserialize)]
+struct PendingWebLogin {
+    verifier: String,
+    /// Digest of the binding value the browser holds in a cookie.
+    binding_digest: String,
+    return_to: String,
+}
+
+/// The start of a browser sign-in. `Debug` is safe: `SecretString` redacts itself.
+#[derive(Debug)]
+pub struct WebLoginStart {
+    /// Where to send the browser: the EVE authorization page.
+    pub url: Url,
+    /// Unpredictable value for a short-lived cookie on the initiating browser. The callback
+    /// must present it, so a link started elsewhere cannot be completed here.
+    pub binding: SecretString,
+}
+
+/// What the shared OAuth callback finished.
+#[derive(Debug)]
+pub enum CallbackOutcome {
+    /// A Discord login: a character was linked to the Discord user.
+    Linked(LinkOutcome),
+    /// A browser sign-in: a session was opened.
+    SignedIn(WebSession),
+}
+
+/// A signed-in browser. `Debug` is safe: `SecretString` redacts itself.
+#[derive(Debug)]
+pub struct WebSession {
+    /// The cookie value. Only its digest is stored.
+    pub token: SecretString,
+    pub workspace: WorkspaceId,
+    pub expires_at: UnixMillis,
+    /// A local path under `/app`, never anything else.
+    pub return_to: String,
+    pub outcome: WebSignInOutcome,
 }
 
 /// What `begin_login` keeps in the one-time store, bound to the Discord user.
@@ -71,6 +153,7 @@ struct PendingLogin {
 pub struct AccountsService {
     store: Arc<dyn AccountStore>,
     one_time: Arc<dyn OneTimeStore>,
+    sessions: Arc<dyn SessionStore>,
     identity: Arc<dyn IdentityProvider>,
     secrets: Arc<dyn LoginSecrets>,
     sink: Arc<dyn NotificationSink>,
@@ -79,15 +162,57 @@ pub struct AccountsService {
     clock: Arc<dyn Clock>,
     config: AccountsConfig,
     limiter: RateLimiter,
+    /// One bucket for every anonymous sign-in start: each writes a state entry to Redis.
+    web_login_limiter: RateLimiter,
 }
 
 fn login_key(state: &str) -> String {
     format!("login:{state}")
 }
 
+fn web_login_key(state: &str) -> String {
+    format!("weblogin:{state}")
+}
+
+/// Lowercase hex SHA-256 of a secret value. The store and the one-time state keep this, never
+/// the value.
+pub(crate) fn session_digest(value: &str) -> String {
+    use std::fmt::Write;
+    Sha256::digest(value.as_bytes())
+        .iter()
+        .fold(String::with_capacity(64), |mut out, byte| {
+            let _ = write!(out, "{byte:02x}");
+            out
+        })
+}
+
+/// A return target is accepted only as a local path inside `/app`; anything else, including
+/// anything that could leave the origin or split a header, becomes the default.
+fn safe_return_target(raw: Option<&str>) -> String {
+    let acceptable = |path: &str| {
+        path.len() <= 200
+            && (path == "/app" || path.starts_with("/app/"))
+            && path.chars().all(|c| c.is_ascii_graphic())
+            && !path.contains(['\\', '%', '@', '?', '#'])
+            && !path.contains("//")
+            && !path
+                .split('/')
+                .any(|segment| segment == ".." || segment == ".")
+    };
+    match raw {
+        Some(path) if acceptable(path) => path.to_owned(),
+        _ => DEFAULT_RETURN.to_owned(),
+    }
+}
+
 fn store_err(error: AccountsStoreError) -> AccountsError {
     match error {
         AccountsStoreError::Conflict => AccountsError::CharacterOwnedByAnotherUser,
+        AccountsStoreError::WorkspaceMergeRefused => AccountsError::WorkspaceMergeRefused,
+        AccountsStoreError::OwnerUnconfirmed => AccountsError::NeedsDiscordConfirmation,
+        AccountsStoreError::OwnerMissing => {
+            AccountsError::Identity(kernel::ErrorCategory::Authentication)
+        }
         AccountsStoreError::Storage(message) => AccountsError::Store(message),
     }
 }
@@ -102,6 +227,7 @@ impl AccountsService {
     pub fn new(
         store: Arc<dyn AccountStore>,
         one_time: Arc<dyn OneTimeStore>,
+        sessions: Arc<dyn SessionStore>,
         identity: Arc<dyn IdentityProvider>,
         secrets: Arc<dyn LoginSecrets>,
         sink: Arc<dyn NotificationSink>,
@@ -112,8 +238,10 @@ impl AccountsService {
     ) -> Self {
         Self {
             limiter: RateLimiter::new(config.rate_limit_per_minute),
+            web_login_limiter: RateLimiter::new(WEB_LOGIN_STARTS_PER_MINUTE),
             store,
             one_time,
+            sessions,
             identity,
             secrets,
             sink,
@@ -194,7 +322,7 @@ impl AccountsService {
         let claim = self.identity.exchange(code, &verifier).await?;
         let result = self
             .store
-            .link_character(user, claim.character_id, &claim.name, self.clock.now())
+            .link_character(user, &claim, self.clock.now())
             .await
             .map_err(store_err)?;
         Ok(LinkOutcome {
@@ -205,13 +333,223 @@ impl AccountsService {
         })
     }
 
+    /// Starts a browser sign-in with EVE SSO (ADR 0028). Nothing about the user is known yet:
+    /// the state is bound to the initiating browser, not to an account.
+    pub async fn begin_web_login(
+        &self,
+        return_to: Option<&str>,
+    ) -> Result<WebLoginStart, AccountsError> {
+        if !self
+            .web_login_limiter
+            .allow(DiscordUserId::new(0), self.clock.now())
+        {
+            return Err(AccountsError::RateLimited);
+        }
+        let state = self.secrets.state()?;
+        let (verifier, challenge) = self.secrets.pkce()?;
+        let binding = SecretString::from(self.secrets.state()?);
+        let url = self.identity.authorize_url(&state, &challenge).await?;
+        let pending = serde_json::to_string(&PendingWebLogin {
+            verifier: verifier.expose_secret().to_owned(),
+            binding_digest: session_digest(binding.expose_secret()),
+            return_to: safe_return_target(return_to),
+        })
+        .map_err(|e| AccountsError::Store(e.to_string()))?;
+        let stored = self
+            .one_time
+            .put(&web_login_key(&state), &pending, self.config.state_ttl)
+            .await
+            .map_err(port_err)?;
+        if !stored {
+            return Err(AccountsError::Store("login state collision".into()));
+        }
+        Ok(WebLoginStart { url, binding })
+    }
+
+    /// Finishes a browser sign-in. The state is consumed first, then the browser binding is
+    /// checked, so a replayed, foreign or expired attempt never reaches EVE.
+    pub async fn complete_web_login(
+        &self,
+        state: &str,
+        code: &str,
+        binding: &str,
+    ) -> Result<WebSession, AccountsError> {
+        if state.is_empty() || state.len() > MAX_STATE_LEN {
+            return Err(AccountsError::InvalidOrExpiredLogin);
+        }
+        let raw = self
+            .one_time
+            .take(&web_login_key(state))
+            .await
+            .map_err(port_err)?
+            .ok_or(AccountsError::InvalidOrExpiredLogin)?;
+        self.finish_web_login(&raw, code, binding).await
+    }
+
+    /// Finishes whichever login the callback belongs to: a browser sign-in when the state was
+    /// started by [`AccountsService::begin_web_login`], otherwise a Discord login. `binding` is
+    /// the browser's login cookie, if it sent one; only a browser sign-in needs it.
+    pub async fn complete_callback(
+        &self,
+        state: &str,
+        code: &str,
+        binding: Option<&str>,
+    ) -> Result<CallbackOutcome, AccountsError> {
+        if state.is_empty() || state.len() > MAX_STATE_LEN {
+            return Err(AccountsError::InvalidOrExpiredLogin);
+        }
+        match self
+            .one_time
+            .take(&web_login_key(state))
+            .await
+            .map_err(port_err)?
+        {
+            Some(raw) => self
+                .finish_web_login(&raw, code, binding.unwrap_or(""))
+                .await
+                .map(CallbackOutcome::SignedIn),
+            None => self
+                .complete_login(state, code)
+                .await
+                .map(CallbackOutcome::Linked),
+        }
+    }
+
+    async fn finish_web_login(
+        &self,
+        raw: &str,
+        code: &str,
+        binding: &str,
+    ) -> Result<WebSession, AccountsError> {
+        let pending: PendingWebLogin = serde_json::from_str(raw).map_err(|_| {
+            tracing::warn!("stored web login state could not be read");
+            AccountsError::InvalidOrExpiredLogin
+        })?;
+        if binding.is_empty()
+            || binding.len() > MAX_TOKEN_LEN
+            || session_digest(binding) != pending.binding_digest
+        {
+            return Err(AccountsError::InvalidOrExpiredLogin);
+        }
+        let verifier = SecretString::from(pending.verifier);
+        let claim = self.identity.exchange(code, &verifier).await?;
+        let signed_in = self
+            .store
+            .web_sign_in(&claim, self.clock.now())
+            .await
+            .map_err(store_err)?;
+        let (token, expires_at) = self.open_session(&signed_in.workspace).await?;
+        Ok(WebSession {
+            token,
+            workspace: signed_in.workspace,
+            expires_at,
+            return_to: pending.return_to,
+            outcome: signed_in.outcome,
+        })
+    }
+
+    async fn open_session(
+        &self,
+        workspace: &WorkspaceId,
+    ) -> Result<(SecretString, UnixMillis), AccountsError> {
+        let token = self.secrets.state()?;
+        let ttl = self.config.session_ttl;
+        let ttl_ms = i64::try_from(ttl.as_millis()).unwrap_or(i64::MAX);
+        let expires_at = UnixMillis(self.clock.now().as_i64().saturating_add(ttl_ms));
+        let record = SessionRecord {
+            workspace: workspace.clone(),
+            expires_at,
+        };
+        let created = self
+            .sessions
+            .create(&session_digest(&token), &record, ttl)
+            .await
+            .map_err(port_err)?;
+        if !created {
+            return Err(AccountsError::Store("session collision".into()));
+        }
+        Ok((SecretString::from(token), expires_at))
+    }
+
+    /// The workspace a browser session acts for. Anything but a live session of an existing
+    /// workspace is `Unauthenticated`; a failing session store is an error, never access.
+    pub async fn session_actor(&self, token: &str) -> Result<WorkspaceId, AccountsError> {
+        if token.is_empty() || token.len() > MAX_TOKEN_LEN {
+            return Err(AccountsError::Unauthenticated);
+        }
+        let digest = session_digest(token);
+        let record = self
+            .sessions
+            .get(&digest)
+            .await
+            .map_err(port_err)?
+            .ok_or(AccountsError::Unauthenticated)?;
+        let live = record.expires_at > self.clock.now()
+            && self
+                .store
+                .workspace(&record.workspace)
+                .await
+                .map_err(store_err)?
+                .is_some();
+        if !live {
+            if let Err(error) = self.sessions.revoke(&digest).await {
+                tracing::warn!(category = ?error.category, "could not drop a dead session");
+            }
+            return Err(AccountsError::Unauthenticated);
+        }
+        Ok(record.workspace)
+    }
+
+    /// How long a browser session lasts, for the cookie's `Max-Age`.
+    #[must_use]
+    pub fn session_ttl(&self) -> Duration {
+        self.config.session_ttl
+    }
+
+    /// The anti-forgery token of a session: derived from the cookie value, so it needs no
+    /// storage and no other site can read it. Handed to the page by `/api/v1/me`, sent back in
+    /// a header on every state-changing request.
+    #[must_use]
+    pub fn csrf_token(&self, session_token: &str) -> String {
+        session_digest(&format!("csrf:{session_token}"))
+    }
+
+    /// Whether `presented` is the anti-forgery token of `session_token`. Compares in constant
+    /// time, and never matches an empty session.
+    #[must_use]
+    pub fn csrf_matches(&self, session_token: &str, presented: &str) -> bool {
+        if session_token.is_empty() || presented.len() != 64 {
+            return false;
+        }
+        let expected = self.csrf_token(session_token);
+        expected
+            .bytes()
+            .zip(presented.bytes())
+            .fold(0_u8, |diff, (a, b)| diff | (a ^ b))
+            == 0
+    }
+
+    /// Signs the browser out. Idempotent. Does not touch linked characters (unlike
+    /// [`AccountsService::logout`]).
+    pub async fn end_session(&self, token: &str) -> Result<(), AccountsError> {
+        if token.is_empty() || token.len() > MAX_TOKEN_LEN {
+            return Ok(());
+        }
+        self.sessions
+            .revoke(&session_digest(token))
+            .await
+            .map_err(port_err)
+    }
+
     /// Burns a login state without using it (the user cancelled or the callback was incomplete).
     pub async fn cancel_login(&self, state: &str) {
         if state.is_empty() || state.len() > MAX_STATE_LEN {
             return;
         }
-        if let Err(error) = self.one_time.take(&login_key(state)).await {
-            tracing::warn!(category = ?error.category, "could not discard login state");
+        for key in [login_key(state), web_login_key(state)] {
+            if let Err(error) = self.one_time.take(&key).await {
+                tracing::warn!(category = ?error.category, "could not discard login state");
+            }
         }
     }
 
@@ -220,6 +558,19 @@ impl AccountsService {
     /// Returns the rows removed. Every step is idempotent, so after an error the user can repeat
     /// the command; the account row goes last, so a failed first pass leaves it in place.
     pub async fn delete_account(&self, user: DiscordUserId) -> Result<u64, AccountsError> {
+        // Sign the browsers out first: on failure the account still exists and the user can
+        // repeat the command. `session_actor` also refuses sessions of a deleted workspace.
+        if let Some(workspace) = self
+            .store
+            .discord_workspace(user)
+            .await
+            .map_err(store_err)?
+        {
+            self.sessions
+                .revoke_workspace(&workspace)
+                .await
+                .map_err(port_err)?;
+        }
         let mut removed = self.erase_everywhere(user).await?;
         removed += self.store.delete_user(user).await.map_err(store_err)?;
         removed += self.erase_everywhere(user).await?;
@@ -240,6 +591,75 @@ impl AccountsService {
             })?;
         }
         Ok(removed)
+    }
+
+    /// The workspace a Discord interaction acts for, created on first use (ADR 0028). The
+    /// Discord user ID comes from the interaction, never from user input.
+    pub async fn discord_actor(&self, user: DiscordUserId) -> Result<WorkspaceId, AccountsError> {
+        self.store
+            .ensure_discord_workspace(user, self.clock.now())
+            .await
+            .map_err(store_err)
+    }
+
+    /// The `requested` workspace as seen by `actor`. A workspace other than the actor's own is
+    /// refused with the same `NotFound` as one that does not exist, so its existence is not
+    /// revealed.
+    pub async fn workspace_view(
+        &self,
+        actor: &WorkspaceId,
+        requested: &WorkspaceId,
+    ) -> Result<WorkspaceView, AccountsError> {
+        if actor != requested {
+            return Err(AccountsError::NotFound);
+        }
+        let record = self
+            .store
+            .workspace(requested)
+            .await
+            .map_err(store_err)?
+            .ok_or(AccountsError::NotFound)?;
+        let characters = self
+            .store
+            .workspace_characters(requested)
+            .await
+            .map_err(store_err)?;
+        Ok(WorkspaceView {
+            id: record.id,
+            created_at: record.created_at,
+            characters,
+            discord_user: record.discord_user,
+        })
+    }
+
+    /// The dashboard data of the actor's own workspace; any other workspace is `NotFound`, exactly
+    /// like a missing one.
+    pub async fn dashboard(
+        &self,
+        actor: &WorkspaceId,
+        requested: &WorkspaceId,
+    ) -> Result<DashboardView, AccountsError> {
+        let view = self.workspace_view(actor, requested).await?;
+        let Some(user) = view.discord_user else {
+            return Ok(DashboardView { discord: None });
+        };
+        let record = self.store.user(user).await.map_err(store_err)?;
+        let active_alerts = match self.alerts.active_alerts(user).await {
+            Ok(count) => Some(count),
+            Err(error) => {
+                tracing::warn!(category = ?error.category, "alert count unavailable for dashboard");
+                None
+            }
+        };
+        Ok(DashboardView {
+            discord: Some(DiscordStatus {
+                consent_at: record.as_ref().and_then(|r| r.consent_at),
+                delivery: record
+                    .as_ref()
+                    .map_or(DeliveryState::Unknown, |r| r.delivery),
+                active_alerts,
+            }),
+        })
     }
 
     /// Unlinks every character. Consent and delivery state stay; no credentials exist to revoke.
@@ -605,6 +1025,7 @@ mod tests {
         h.identity.set(Ok(crate::IdentityClaim {
             character_id: EveCharacterId::new(5),
             name: "X".into(),
+            owner_hash: None,
         }));
         assert_eq!(
             h.svc.complete_login(&s, "c").await.unwrap_err(),
@@ -620,6 +1041,524 @@ mod tests {
         assert_eq!(h.svc.logout(u(1)).await.unwrap(), 1);
         assert_eq!(h.svc.logout(u(1)).await.unwrap(), 0);
         assert!(h.store.characters(u(1)).await.unwrap().is_empty());
+    }
+
+    /// P01 boundary (personal-first plan): two Discord users whose linked characters share a
+    /// name; the second asks for the first's workspace and learns nothing, not even that it
+    /// exists.
+    #[tokio::test]
+    async fn another_actors_workspace_is_indistinguishable_from_a_missing_one() {
+        let h = harness().await;
+        h.store
+            .link_character(
+                u(1),
+                &crate::IdentityClaim {
+                    character_id: EveCharacterId::new(9001),
+                    name: "Same Name".into(),
+                    owner_hash: None,
+                },
+                UnixMillis(1),
+            )
+            .await
+            .unwrap();
+        let first = h.svc.discord_actor(u(1)).await.unwrap();
+        let second = h.svc.discord_actor(u(2)).await.unwrap();
+        assert_ne!(first, second);
+
+        let foreign = h.svc.workspace_view(&second, &first).await.unwrap_err();
+        let missing: kernel::WorkspaceId = "0123456789abcdef0123456789abcdef".parse().unwrap();
+        let absent = h.svc.workspace_view(&second, &missing).await.unwrap_err();
+        assert_eq!(foreign, AccountsError::NotFound);
+        assert_eq!(foreign, absent);
+        assert_eq!(foreign.user_message(), absent.user_message());
+
+        let own = h.svc.workspace_view(&first, &first).await.unwrap();
+        assert_eq!(own.id, first);
+        assert_eq!(own.characters.len(), 1);
+        assert_eq!(own.characters[0].name, "Same Name");
+        assert_eq!(own.discord_user, Some(u(1)));
+        let empty = h.svc.workspace_view(&second, &second).await.unwrap();
+        assert!(empty.characters.is_empty());
+    }
+
+    #[tokio::test]
+    async fn dashboard_of_a_web_only_workspace_has_no_discord_part() {
+        let h = harness().await;
+        let id = h
+            .store
+            .web_sign_in(
+                &crate::IdentityClaim {
+                    character_id: EveCharacterId::new(9001),
+                    name: "Web Pilot".into(),
+                    owner_hash: Some("A".into()),
+                },
+                UnixMillis(1),
+            )
+            .await
+            .unwrap()
+            .workspace;
+        let view = h.svc.dashboard(&id, &id).await.unwrap();
+        assert_eq!(view.discord, None);
+    }
+
+    #[tokio::test]
+    async fn dashboard_reports_consent_delivery_and_the_alert_count_of_the_attached_discord_user() {
+        let h = harness().await;
+        let s = state_of(&h.svc.begin_login(u(1)).await.unwrap());
+        h.svc.complete_login(&s, "c").await.unwrap();
+        let ws = h.svc.discord_actor(u(1)).await.unwrap();
+        let before = h.svc.dashboard(&ws, &ws).await.unwrap().discord.unwrap();
+        assert_eq!(before.consent_at, None);
+        assert_eq!(before.delivery, DeliveryState::Unknown);
+
+        h.store.record_consent(u(1), UnixMillis(5)).await.unwrap();
+        h.store
+            .record_delivery(
+                u(1),
+                DeliveryState::NeedsAttention(DeliveryFailureCode::Blocked),
+                UnixMillis(6),
+            )
+            .await
+            .unwrap();
+        *h.alerts.0.lock().unwrap() = Ok(3);
+        let after = h.svc.dashboard(&ws, &ws).await.unwrap().discord.unwrap();
+        assert_eq!(after.consent_at, Some(UnixMillis(5)));
+        assert_eq!(
+            after.delivery,
+            DeliveryState::NeedsAttention(DeliveryFailureCode::Blocked)
+        );
+        assert_eq!(after.active_alerts, Some(3));
+    }
+
+    #[tokio::test]
+    async fn dashboard_says_the_alert_count_is_unavailable_instead_of_showing_zero() {
+        let h = harness().await;
+        let ws = h.svc.discord_actor(u(1)).await.unwrap();
+        *h.alerts.0.lock().unwrap() = Err(());
+        let view = h.svc.dashboard(&ws, &ws).await.unwrap().discord.unwrap();
+        assert_eq!(view.active_alerts, None);
+    }
+
+    #[tokio::test]
+    async fn dashboard_of_another_workspace_is_not_found_like_a_missing_one() {
+        let h = harness().await;
+        let first = h.svc.discord_actor(u(1)).await.unwrap();
+        let second = h.svc.discord_actor(u(2)).await.unwrap();
+        let missing: kernel::WorkspaceId = "0123456789abcdef0123456789abcdef".parse().unwrap();
+        let foreign = h.svc.dashboard(&second, &first).await.unwrap_err();
+        let absent = h.svc.dashboard(&second, &missing).await.unwrap_err();
+        assert_eq!(foreign, AccountsError::NotFound);
+        assert_eq!(foreign, absent);
+    }
+
+    #[tokio::test]
+    async fn discord_actor_is_created_once_and_reused() {
+        let h = harness().await;
+        let a = h.svc.discord_actor(u(5)).await.unwrap();
+        h.clock.advance(Duration::from_secs(60));
+        assert_eq!(h.svc.discord_actor(u(5)).await.unwrap(), a);
+        let view = h.svc.workspace_view(&a, &a).await.unwrap();
+        assert_eq!(view.created_at, UnixMillis(START_MS));
+    }
+
+    #[tokio::test]
+    async fn deleted_account_workspace_is_gone_and_a_new_one_is_not_the_old_one() {
+        let h = harness().await;
+        let old = h.svc.discord_actor(u(5)).await.unwrap();
+        h.svc.delete_account(u(5)).await.unwrap();
+        assert_eq!(
+            h.svc.workspace_view(&old, &old).await.unwrap_err(),
+            AccountsError::NotFound
+        );
+        let fresh = h.svc.discord_actor(u(5)).await.unwrap();
+        assert_ne!(fresh, old);
+    }
+
+    fn owned_claim(id: u64, name: &str, owner: &str) -> crate::IdentityClaim {
+        crate::IdentityClaim {
+            character_id: EveCharacterId::new(id),
+            name: name.into(),
+            owner_hash: Some(owner.into()),
+        }
+    }
+
+    /// Starts and finishes a web sign-in the way the HTTP layer will.
+    async fn web_sign_in(
+        h: &Harness,
+        return_to: Option<&str>,
+    ) -> Result<WebSession, AccountsError> {
+        let start = h.svc.begin_web_login(return_to).await?;
+        let state = state_of(&start.url);
+        h.svc
+            .complete_web_login(&state, "code", start.binding.expose_secret())
+            .await
+    }
+
+    #[tokio::test]
+    async fn begin_web_login_keeps_state_bound_to_the_browser_without_the_binding_itself() {
+        let h = harness().await;
+        let start = h.svc.begin_web_login(None).await.unwrap();
+        let state = state_of(&start.url);
+        let entries = h.one_time.entries.lock().unwrap();
+        let (value, ttl) = entries.get(&format!("weblogin:{state}")).unwrap();
+        assert_eq!(*ttl, Duration::from_secs(600));
+        assert!(!value.contains(start.binding.expose_secret()));
+        assert!(!entries.contains_key(&format!("login:{state}")));
+    }
+
+    #[tokio::test]
+    async fn web_sign_in_of_a_new_character_opens_a_session_for_a_new_workspace() {
+        let h = harness().await;
+        h.identity.set(Ok(owned_claim(5, "Five", "A")));
+        let session = web_sign_in(&h, None).await.unwrap();
+        assert_eq!(session.outcome, crate::WebSignInOutcome::NewWorkspace);
+        assert_eq!(session.return_to, "/app/");
+        assert_eq!(session.expires_at, UnixMillis(START_MS + 12 * 3600 * 1000));
+        let actor = h
+            .svc
+            .session_actor(session.token.expose_secret())
+            .await
+            .unwrap();
+        assert_eq!(actor, session.workspace);
+        let view = h.svc.workspace_view(&actor, &actor).await.unwrap();
+        assert_eq!(view.characters.len(), 1);
+        assert_eq!(view.discord_user, None);
+        // Only a digest is stored, never the token.
+        let entries = h.sessions.entries.lock().unwrap();
+        assert!(!entries.contains_key(session.token.expose_secret()));
+        assert_eq!(entries.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_binding_from_another_browser_burns_the_state_before_reaching_eve() {
+        let h = harness().await;
+        h.identity.set(Ok(owned_claim(5, "Five", "A")));
+        let start = h.svc.begin_web_login(None).await.unwrap();
+        let state = state_of(&start.url);
+        assert_eq!(
+            h.svc
+                .complete_web_login(&state, "code", "some-other-browsers-binding")
+                .await
+                .unwrap_err(),
+            AccountsError::InvalidOrExpiredLogin
+        );
+        assert_eq!(h.identity.calls(), 0);
+        assert_eq!(
+            h.svc
+                .complete_web_login(&state, "code", start.binding.expose_secret())
+                .await
+                .unwrap_err(),
+            AccountsError::InvalidOrExpiredLogin
+        );
+        assert_eq!(h.sessions.count(), 0);
+    }
+
+    #[tokio::test]
+    async fn a_web_sign_in_callback_cannot_be_replayed() {
+        let h = harness().await;
+        h.identity.set(Ok(owned_claim(5, "Five", "A")));
+        let start = h.svc.begin_web_login(None).await.unwrap();
+        let state = state_of(&start.url);
+        h.svc
+            .complete_web_login(&state, "code", start.binding.expose_secret())
+            .await
+            .unwrap();
+        assert_eq!(
+            h.svc
+                .complete_web_login(&state, "code", start.binding.expose_secret())
+                .await
+                .unwrap_err(),
+            AccountsError::InvalidOrExpiredLogin
+        );
+        assert_eq!(h.sessions.count(), 1);
+    }
+
+    #[tokio::test]
+    async fn an_unknown_or_oversized_web_state_never_reaches_eve() {
+        let h = harness().await;
+        for state in ["", "nope", &"x".repeat(500)] {
+            assert_eq!(
+                h.svc
+                    .complete_web_login(state, "code", "binding")
+                    .await
+                    .unwrap_err(),
+                AccountsError::InvalidOrExpiredLogin
+            );
+        }
+        assert_eq!(h.identity.calls(), 0);
+    }
+
+    #[tokio::test]
+    async fn only_local_app_paths_are_accepted_as_return_targets() {
+        let h = harness().await;
+        let cases = [
+            (Some("/app/alerts"), "/app/alerts"),
+            (Some("/app"), "/app"),
+            (None, "/app/"),
+            (Some("https://evil.test/"), "/app/"),
+            (Some("//evil.test/app/"), "/app/"),
+            (Some("/\\evil.test"), "/app/"),
+            (Some("/app/../metrics"), "/app/"),
+            (Some("/app/%2e%2e/metrics"), "/app/"),
+            (Some("/application"), "/app/"),
+            (Some("/api/v1/me"), "/app/"),
+            (Some("/app/x\r\nSet-Cookie: a=b"), "/app/"),
+        ];
+        for (index, (raw, expected)) in cases.into_iter().enumerate() {
+            h.identity
+                .set(Ok(owned_claim(100 + index as u64, "Pilot", "A")));
+            let session = web_sign_in(&h, raw).await.unwrap();
+            assert_eq!(session.return_to, expected, "{raw:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_character_linked_before_owners_were_kept_must_confirm_in_discord_first() {
+        let h = harness().await;
+        let s = state_of(&h.svc.begin_login(u(1)).await.unwrap());
+        h.svc.complete_login(&s, "c").await.unwrap();
+        h.identity
+            .set(Ok(owned_claim(2_112_625_428, "Test Pilot", "A")));
+        assert_eq!(
+            web_sign_in(&h, None).await.unwrap_err(),
+            AccountsError::NeedsDiscordConfirmation
+        );
+        assert_eq!(h.sessions.count(), 0);
+        // One Discord login with an owner claim confirms it; the web then works.
+        let s = state_of(&h.svc.begin_login(u(1)).await.unwrap());
+        h.svc.complete_login(&s, "c").await.unwrap();
+        assert!(web_sign_in(&h, None).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn a_session_stops_at_its_absolute_lifetime_even_if_the_store_keeps_it() {
+        let h = harness().await;
+        h.identity.set(Ok(owned_claim(5, "Five", "A")));
+        let session = web_sign_in(&h, None).await.unwrap();
+        let token = session.token.expose_secret();
+        h.clock.advance(Duration::from_secs(12 * 3600 - 1));
+        h.svc.session_actor(token).await.unwrap();
+        // Using it did not extend it.
+        h.clock.advance(Duration::from_secs(2));
+        assert_eq!(
+            h.svc.session_actor(token).await.unwrap_err(),
+            AccountsError::Unauthenticated
+        );
+        h.sessions
+            .ignore_ttl
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(
+            h.svc.session_actor(token).await.unwrap_err(),
+            AccountsError::Unauthenticated
+        );
+    }
+
+    #[tokio::test]
+    async fn a_failing_session_store_denies_and_is_not_mistaken_for_a_signed_out_user() {
+        let h = harness().await;
+        h.identity.set(Ok(owned_claim(5, "Five", "A")));
+        let session = web_sign_in(&h, None).await.unwrap();
+        h.sessions
+            .down
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        let error = h
+            .svc
+            .session_actor(session.token.expose_secret())
+            .await
+            .unwrap_err();
+        assert!(matches!(error, AccountsError::Store(_)), "{error:?}");
+        assert!(web_sign_in(&h, None).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn unknown_empty_and_oversized_tokens_are_unauthenticated() {
+        let h = harness().await;
+        for token in ["", "not-a-session", &"x".repeat(500)] {
+            assert_eq!(
+                h.svc.session_actor(token).await.unwrap_err(),
+                AccountsError::Unauthenticated
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn ending_a_session_signs_out_the_browser_but_keeps_the_character() {
+        let h = harness().await;
+        h.identity.set(Ok(owned_claim(5, "Five", "A")));
+        let session = web_sign_in(&h, None).await.unwrap();
+        let token = session.token.expose_secret();
+        h.svc.end_session(token).await.unwrap();
+        h.svc.end_session(token).await.unwrap();
+        assert_eq!(
+            h.svc.session_actor(token).await.unwrap_err(),
+            AccountsError::Unauthenticated
+        );
+        let view = h
+            .svc
+            .workspace_view(&session.workspace, &session.workspace)
+            .await
+            .unwrap();
+        assert_eq!(view.characters.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn deleting_an_account_revokes_its_sessions() {
+        let h = harness().await;
+        h.identity.set(Ok(owned_claim(5, "Five", "A")));
+        let session = web_sign_in(&h, None).await.unwrap();
+        let s = state_of(&h.svc.begin_login(u(7)).await.unwrap());
+        h.svc.complete_login(&s, "c").await.unwrap();
+        // Discord user 7 now shares the web workspace.
+        assert_eq!(h.svc.discord_actor(u(7)).await.unwrap(), session.workspace);
+        h.svc.delete_account(u(7)).await.unwrap();
+        assert_eq!(
+            h.svc
+                .session_actor(session.token.expose_secret())
+                .await
+                .unwrap_err(),
+            AccountsError::Unauthenticated
+        );
+        assert_eq!(h.sessions.count(), 0);
+    }
+
+    #[tokio::test]
+    async fn a_session_whose_workspace_no_longer_exists_is_not_honored() {
+        let h = harness().await;
+        let gone: kernel::WorkspaceId = "0123456789abcdef0123456789abcdef".parse().unwrap();
+        let token = "forged-or-left-behind";
+        h.sessions.entries.lock().unwrap().insert(
+            crate::service::session_digest(token),
+            (
+                kernel::SessionRecord {
+                    workspace: gone,
+                    expires_at: UnixMillis(START_MS + 1_000),
+                },
+                START_MS + 1_000,
+            ),
+        );
+        assert_eq!(
+            h.svc.session_actor(token).await.unwrap_err(),
+            AccountsError::Unauthenticated
+        );
+    }
+
+    #[tokio::test]
+    async fn discord_login_joins_the_web_workspace_of_the_same_character() {
+        let h = harness().await;
+        h.identity.set(Ok(owned_claim(5, "Five", "A")));
+        let session = web_sign_in(&h, None).await.unwrap();
+        let s = state_of(&h.svc.begin_login(u(7)).await.unwrap());
+        let outcome = h.svc.complete_login(&s, "c").await.unwrap();
+        assert!(outcome.newly_linked);
+        assert_eq!(h.svc.discord_actor(u(7)).await.unwrap(), session.workspace);
+    }
+
+    #[tokio::test]
+    async fn discord_login_with_its_own_data_is_refused_a_web_workspace_with_a_clear_message() {
+        let h = harness().await;
+        h.identity.set(Ok(owned_claim(8, "Discord Pilot", "X")));
+        let s = state_of(&h.svc.begin_login(u(7)).await.unwrap());
+        h.svc.complete_login(&s, "c").await.unwrap();
+        h.identity.set(Ok(owned_claim(5, "Five", "A")));
+        web_sign_in(&h, None).await.unwrap();
+        let s = state_of(&h.svc.begin_login(u(7)).await.unwrap());
+        let error = h.svc.complete_login(&s, "c").await.unwrap_err();
+        assert_eq!(error, AccountsError::WorkspaceMergeRefused);
+        assert!(error.user_message().contains("cannot be joined"));
+    }
+
+    #[tokio::test]
+    async fn one_callback_path_serves_both_kinds_of_login() {
+        let h = harness().await;
+        h.identity.set(Ok(owned_claim(5, "Five", "A")));
+        let web = h.svc.begin_web_login(None).await.unwrap();
+        let outcome = h
+            .svc
+            .complete_callback(&state_of(&web.url), "c", Some(web.binding.expose_secret()))
+            .await
+            .unwrap();
+        assert!(matches!(outcome, CallbackOutcome::SignedIn(_)));
+        // A Discord login still lands as a link, even when the browser carries a binding.
+        let discord = state_of(&h.svc.begin_login(u(9)).await.unwrap());
+        h.identity.set(Ok(owned_claim(6, "Six", "B")));
+        let outcome = h
+            .svc
+            .complete_callback(&discord, "c", Some("a-stale-binding-cookie"))
+            .await
+            .unwrap();
+        assert!(matches!(outcome, CallbackOutcome::Linked(link) if link.user == u(9)));
+    }
+
+    #[tokio::test]
+    async fn a_web_state_without_its_binding_is_burned_and_never_reaches_eve() {
+        let h = harness().await;
+        let web = h.svc.begin_web_login(None).await.unwrap();
+        let state = state_of(&web.url);
+        assert_eq!(
+            h.svc
+                .complete_callback(&state, "c", None)
+                .await
+                .unwrap_err(),
+            AccountsError::InvalidOrExpiredLogin
+        );
+        assert_eq!(h.identity.calls(), 0);
+        assert_eq!(
+            h.svc
+                .complete_callback(&state, "c", Some(web.binding.expose_secret()))
+                .await
+                .unwrap_err(),
+            AccountsError::InvalidOrExpiredLogin
+        );
+    }
+
+    #[tokio::test]
+    async fn cancelling_burns_a_web_state_as_well_as_a_discord_one() {
+        let h = harness().await;
+        let web = h.svc.begin_web_login(None).await.unwrap();
+        let state = state_of(&web.url);
+        h.svc.cancel_login(&state).await;
+        assert!(h.one_time.entries.lock().unwrap().is_empty());
+        assert_eq!(
+            h.svc
+                .complete_web_login(&state, "c", web.binding.expose_secret())
+                .await
+                .unwrap_err(),
+            AccountsError::InvalidOrExpiredLogin
+        );
+    }
+
+    #[tokio::test]
+    async fn the_csrf_token_belongs_to_one_session_and_is_not_the_cookie() {
+        let h = harness().await;
+        h.identity.set(Ok(owned_claim(5, "Five", "A")));
+        let first = web_sign_in(&h, None).await.unwrap();
+        h.identity.set(Ok(owned_claim(6, "Six", "B")));
+        let second = web_sign_in(&h, None).await.unwrap();
+        let (a, b) = (first.token.expose_secret(), second.token.expose_secret());
+        let csrf = h.svc.csrf_token(a);
+        assert_eq!(csrf, h.svc.csrf_token(a));
+        assert_ne!(csrf, h.svc.csrf_token(b));
+        assert_ne!(csrf, a);
+        assert!(h.svc.csrf_matches(a, &csrf));
+        assert!(!h.svc.csrf_matches(b, &csrf));
+        assert!(!h.svc.csrf_matches(a, ""));
+        assert!(!h.svc.csrf_matches(a, a));
+        assert!(!h.svc.csrf_matches("", &h.svc.csrf_token("")));
+    }
+
+    #[tokio::test]
+    async fn anonymous_web_sign_in_starts_are_limited_so_they_cannot_flood_the_state_store() {
+        let h = harness().await;
+        for _ in 0..60 {
+            h.svc.begin_web_login(None).await.unwrap();
+        }
+        assert_eq!(
+            h.svc.begin_web_login(None).await.unwrap_err(),
+            AccountsError::RateLimited
+        );
+        assert_eq!(h.one_time.entries.lock().unwrap().len(), 60);
+        h.clock.advance(Duration::from_secs(61));
+        h.svc.begin_web_login(None).await.unwrap();
     }
 
     #[tokio::test]

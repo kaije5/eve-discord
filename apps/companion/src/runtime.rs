@@ -157,6 +157,10 @@ pub async fn start_with(
         .connect(CommandServices {
             accounts: accounts.clone(),
             alerts: alerts.service.clone(),
+            dashboard: config
+                .web
+                .enabled
+                .then(|| ::accounts::DashboardLink::from_public_url(&config.app.public_base_url)),
         })
         .await?;
     let callback = wiring::callback_path(config);
@@ -165,7 +169,16 @@ pub async fn start_with(
             "EVE redirect path {callback} collides with an operational route"
         )));
     }
-    let callback_routes = ::accounts::callback_router(accounts, &callback);
+    let web = config
+        .web
+        .enabled
+        .then(|| ::accounts::WebSettings::from_public_url(&config.app.public_base_url));
+    let mut callback_routes = ::accounts::callback_router(accounts, &callback, web);
+    if config.web.enabled {
+        // Fails start-up when the frontend was not built, instead of serving a broken /app/.
+        let site = crate::web_assets::SiteAssets::load(&config.web.assets_dir)?;
+        callback_routes = callback_routes.merge(site.router());
+    }
 
     let mut registry = Registry::new();
     market.module.register_jobs(&mut registry);

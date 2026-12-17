@@ -23,6 +23,9 @@ Build: `docker build -t eve-companion:dev .` (podman works the same).
   The app must listen on `127.0.0.1:8766` (`EVE_COMPANION__APP__BIND_ADDR=127.0.0.1:8766`) and `EVE_COMPANION__EVE__REDIRECT_URI=https://hacktop.halfmoon-justitia.ts.net:10000/auth/callback`. Funnel terminates TLS with a managed certificate. Disable with `tailscale funnel --https=10000 off`. Port 443 is used by another service on this host.
 - The image build copies `modules/` as well as `crates/`.
 
+## Web sign-in (P01, off by default)
+Set `EVE_COMPANION__WEB__ENABLED=true` to expose `/api/v1` (see [web API](../integrations/web-api.md)). Redis must be reachable (sessions live there). `EVE_COMPANION__EVE__REDIRECT_URI` must be on the same origin as `EVE_COMPANION__APP__PUBLIC_BASE_URL` and its path must not start with `/api/`; start-up fails otherwise. The image contains the built web shell in `/app/web` (the default `EVE_COMPANION__WEB__ASSETS_DIR`); a run outside the image needs `pnpm build` in `apps/web` and the setting pointing at `apps/web/dist`. Serve the public URL over https so the `__Host-` cookies are `Secure`. Members linked before this change run `/eve-login` once before web sign-in. Take a backup before the first start: migration `0011` rewrites the account tables ([backup](backup-restore.md)).
+
 ## Docker Compose (Phase 7)
 `compose.yaml` runs the application and Redis. Podman works through `docker compose` (compose provider).
 

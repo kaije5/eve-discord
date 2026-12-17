@@ -28,6 +28,7 @@ The permanent codes decide before the status, because a repeated send would coun
 | `/eve-delete-account` | Asks for confirmation, then deletes the caller's character links, consent, delivery state, alerts, crossings and notification records ([data retention](../security/data-retention.md#account-deletion)). Can be repeated after a partial failure. |
 | `/eve-profile` | Shows the Discord account, linked character and ID, login date, notification status with the reason when it needs attention, active alert count and account creation date. Shows no credential. |
 | `/eve-test-notification` | Explains what will happen and asks for confirmation (this is the opt-in), then sends one private message and records the result. At most one send per user per 60 s; a refused send does not contact Discord. |
+| `/eve-dashboard` | Only when `EVE_COMPANION__WEB__ENABLED=true`; with web off the command is not registered. Replies privately with the plain address `<public origin>/app/` (no query, token or session) and says that the link signs nobody in. It reads no account data, creates no workspace and runs the shared command limit. A web user who is not connected to Discord is told to sign in on the page first and then run `/eve-login` with the same character. |
 | `/eve-help` | Lists every registered command (from the client's command list, all modules) and how to start. |
 
 ## Alert commands (module `market-alerts`)

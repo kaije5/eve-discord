@@ -9,6 +9,7 @@ pub mod metrics;
 pub mod retention;
 pub mod runtime;
 pub mod shutdown;
+pub mod web_assets;
 pub mod wiring;
 
 use tokio_util::sync::CancellationToken;
