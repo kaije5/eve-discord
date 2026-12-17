@@ -12,6 +12,7 @@ mod redis_conn;
 mod registry;
 mod retry;
 mod scheduler;
+mod sessions;
 mod streams;
 mod supervisor;
 
@@ -27,5 +28,6 @@ pub use redis_conn::RedisPool;
 pub use registry::{Registry, RegistryReady};
 pub use retry::{FixedJitter, Jitter, OsJitter, RetryDecision, RetryPolicy};
 pub use scheduler::Scheduler;
+pub use sessions::RedisSessionStore;
 pub use streams::{Delivery, Reclaimed, Streams, CONSUMER_GROUP};
 pub use supervisor::Supervisor;

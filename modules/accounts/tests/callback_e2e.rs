@@ -17,7 +17,7 @@ use axum::http::{Request, StatusCode};
 use futures_util::future::BoxFuture;
 use kernel::{
     ActiveAlertCount, DeliveryFailure, DirectMessage, DiscordUserId, EveCharacterId,
-    NotificationSink, OneTimeStore, PortError,
+    NotificationSink, OneTimeStore, PortError, SessionRecord, SessionStore, WorkspaceId,
 };
 use platform_storage::{Database, StorageConfig};
 use tower::ServiceExt;
@@ -39,6 +39,41 @@ impl OneTimeStore for Mem {
     fn take(&self, key: &str) -> BoxFuture<'_, Result<Option<String>, PortError>> {
         let k = key.to_owned();
         Box::pin(async move { Ok(self.0.lock().unwrap().remove(&k)) })
+    }
+}
+
+/// Sessions without expiry; enough to follow one sign-in through the service.
+#[derive(Default)]
+struct MemSessions(Mutex<HashMap<String, SessionRecord>>);
+impl SessionStore for MemSessions {
+    fn create(
+        &self,
+        digest: &str,
+        record: &SessionRecord,
+        _ttl: Duration,
+    ) -> BoxFuture<'_, Result<bool, PortError>> {
+        let (digest, record) = (digest.to_owned(), record.clone());
+        Box::pin(async move { Ok(self.0.lock().unwrap().insert(digest, record).is_none()) })
+    }
+    fn get(&self, digest: &str) -> BoxFuture<'_, Result<Option<SessionRecord>, PortError>> {
+        let digest = digest.to_owned();
+        Box::pin(async move { Ok(self.0.lock().unwrap().get(&digest).cloned()) })
+    }
+    fn revoke(&self, digest: &str) -> BoxFuture<'_, Result<(), PortError>> {
+        let digest = digest.to_owned();
+        Box::pin(async move {
+            self.0.lock().unwrap().remove(&digest);
+            Ok(())
+        })
+    }
+    fn revoke_workspace(&self, workspace: &WorkspaceId) -> BoxFuture<'_, Result<u64, PortError>> {
+        let workspace = workspace.clone();
+        Box::pin(async move {
+            let mut map = self.0.lock().unwrap();
+            let before = map.len();
+            map.retain(|_, record| record.workspace != workspace);
+            Ok(u64::try_from(before - map.len()).unwrap())
+        })
     }
 }
 
@@ -83,6 +118,7 @@ async fn login_end_to_end_with_mock_eve_and_real_sqlite() {
     let service = Arc::new(AccountsService::new(
         store.clone(),
         Arc::new(Mem::default()),
+        Arc::new(MemSessions::default()),
         Arc::new(EveIdentityProvider::new(Arc::new(sso))),
         Arc::new(OsLoginSecrets),
         Arc::new(NoSink),
@@ -93,6 +129,7 @@ async fn login_end_to_end_with_mock_eve_and_real_sqlite() {
             state_ttl: Duration::from_secs(600),
             rate_limit_per_minute: 30,
             scopes: Vec::new(),
+            session_ttl: Duration::from_secs(12 * 3600),
         },
     ));
     let app = callback_router(service.clone(), "/auth/callback");
@@ -122,4 +159,78 @@ async fn login_end_to_end_with_mock_eve_and_real_sqlite() {
         .unwrap();
     assert_eq!(replay.status(), StatusCode::BAD_REQUEST);
     assert_eq!(eve::requests_to(&server, "/v2/oauth/token").await, 1);
+}
+
+/// A browser signs in with the real SSO client against a mock EVE: the token's `owner` claim
+/// reaches the database, and signing in again with the same owner opens the same workspace.
+#[tokio::test]
+async fn web_sign_in_end_to_end_records_the_owner_claim_from_the_token() {
+    let server = MockServer::start().await;
+    eve::mount_metadata(&server, eve::metadata_json(&server.uri())).await;
+    let key = eve::TestKey::new("k1");
+    eve::mount_jwks(&server, &[&key]).await;
+    eve::mount_token(&server, &key.sign(&eve::valid_claims(&server))).await;
+
+    let dir = tempfile::TempDir::new().unwrap();
+    let db = Database::connect(&StorageConfig {
+        path: dir.path().join("e2e.db"),
+        max_connections: 4,
+        busy_timeout: Duration::from_secs(5),
+    })
+    .await
+    .unwrap();
+    db.migrate().await.unwrap();
+    let (sso, clock) = eve::client(&server, &[]).await;
+    let service = AccountsService::new(
+        Arc::new(SqliteAccountStore::new(db.clone())),
+        Arc::new(Mem::default()),
+        Arc::new(MemSessions::default()),
+        Arc::new(EveIdentityProvider::new(Arc::new(sso))),
+        Arc::new(OsLoginSecrets),
+        Arc::new(NoSink),
+        Arc::new(NoAlerts),
+        Vec::new(),
+        clock,
+        AccountsConfig {
+            state_ttl: Duration::from_secs(600),
+            rate_limit_per_minute: 30,
+            scopes: Vec::new(),
+            session_ttl: Duration::from_secs(12 * 3600),
+        },
+    );
+
+    let mut workspaces = Vec::new();
+    for _ in 0..2 {
+        let start = service.begin_web_login(Some("/app/alerts")).await.unwrap();
+        let state = start
+            .url
+            .query_pairs()
+            .find(|(k, _)| k == "state")
+            .unwrap()
+            .1
+            .into_owned();
+        let session = service
+            .complete_web_login(
+                &state,
+                "authcode",
+                secrecy::ExposeSecret::expose_secret(&start.binding),
+            )
+            .await
+            .unwrap();
+        assert_eq!(session.return_to, "/app/alerts");
+        let actor = service
+            .session_actor(secrecy::ExposeSecret::expose_secret(&session.token))
+            .await
+            .unwrap();
+        assert_eq!(actor, session.workspace);
+        workspaces.push(actor);
+    }
+    assert_eq!(workspaces[0], workspaces[1]);
+    let owner: Option<String> =
+        sqlx::query_scalar("SELECT owner_hash FROM accounts_characters WHERE character_id = ?")
+            .bind(2_112_625_428_i64)
+            .fetch_one(db.pool())
+            .await
+            .unwrap();
+    assert_eq!(owner.as_deref(), Some("8PmzCeTKb4VFUDrHLc/AeZXDSWM="));
 }

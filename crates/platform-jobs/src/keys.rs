@@ -54,6 +54,18 @@ impl Keys {
         self.key(&format!("tmp:{key}"))
     }
 
+    /// A browser session, by the digest of its token: `{namespace}:session:{digest}`.
+    #[must_use]
+    pub fn session(&self, digest: &str) -> String {
+        self.key(&format!("session:{digest}"))
+    }
+
+    /// The digests of a workspace's sessions: `{namespace}:session-ws:{workspace}`.
+    #[must_use]
+    pub fn session_workspace(&self, workspace: &kernel::WorkspaceId) -> String {
+        self.key(&format!("session-ws:{workspace}"))
+    }
+
     /// Set when Redis is first used; its absence at startup means Redis lost its data.
     #[must_use]
     pub fn epoch(&self) -> String {

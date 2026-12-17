@@ -5,13 +5,26 @@ use kernel::{DiscordUserId, EveCharacterId, UnixMillis, WorkspaceId};
 use secrecy::SecretString;
 use url::Url;
 
-use crate::{AccountsError, DeliveryState, LinkedCharacter, UserRecord, WorkspaceRecord};
+use crate::{
+    AccountsError, DeliveryState, LinkedCharacter, UserRecord, WebSignIn, WorkspaceRecord,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum AccountsStoreError {
     /// The character is already linked to a different Discord user.
     #[error("character is linked to another user")]
     Conflict,
+    /// The character belongs to a web workspace, and the Discord user already has data of
+    /// their own: the two are never merged automatically.
+    #[error("character belongs to a workspace that cannot be joined automatically")]
+    WorkspaceMergeRefused,
+    /// The character was linked before the account owner was recorded; it must be confirmed
+    /// once through Discord before it can sign in on the web.
+    #[error("character link has no recorded owner")]
+    OwnerUnconfirmed,
+    /// The identity token carried no owner claim, so a web sign-in cannot be verified.
+    #[error("identity token has no owner claim")]
+    OwnerMissing,
     #[error("storage failure: {0}")]
     Storage(String),
 }
@@ -36,14 +49,21 @@ type Reply<'a, T> = BoxFuture<'a, Result<T, AccountsStoreError>>;
 
 /// Persistence for accounts. Implemented by the SQLite adapter.
 pub trait AccountStore: Send + Sync {
-    /// Links `character` to `user`. Idempotent for the same user; `Conflict` for another owner.
+    /// Links the verified character to `user` (ADR 0028). Idempotent for the same user. A
+    /// character in a workspace without Discord attaches the user to it when the user has no
+    /// workspace yet, and is refused with `WorkspaceMergeRefused` otherwise. A character
+    /// owned by another Discord user is `Conflict`, unless both owner claims are known and
+    /// differ: the character changed accounts and moves to this user.
     fn link_character(
         &self,
         user: DiscordUserId,
-        character: EveCharacterId,
-        name: &str,
+        claim: &IdentityClaim,
         now: UnixMillis,
     ) -> Reply<'_, LinkResult>;
+    /// Resolves a browser sign-in to a workspace (ADR 0028): a new character creates a
+    /// workspace, a matching owner opens the existing one, a changed owner moves the character
+    /// to a new workspace, and a link without a recorded owner is `OwnerUnconfirmed`.
+    fn web_sign_in(&self, claim: &IdentityClaim, now: UnixMillis) -> Reply<'_, WebSignIn>;
     /// Removes every character link of `user`; returns how many. Consent and delivery state stay.
     fn unlink_all(&self, user: DiscordUserId) -> Reply<'_, u32>;
     /// Deletes the user's characters and user row in one transaction; returns how many rows.
@@ -84,6 +104,8 @@ pub trait AccountStore: Send + Sync {
 pub struct IdentityClaim {
     pub character_id: EveCharacterId,
     pub name: String,
+    /// The EVE SSO `owner` claim; changes when the character moves to another account.
+    pub owner_hash: Option<String>,
 }
 
 /// EVE SSO as the accounts module sees it. Implemented over `platform-eve`.

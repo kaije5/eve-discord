@@ -17,7 +17,7 @@ use market_data::{
     SyncStaticData,
 };
 use platform_eve::{EsiClient, EsiConfig, SdeClient, SdeConfig, SsoClient, SsoConfig};
-use platform_jobs::{Keys, RedisOneTimeStore, RedisPool};
+use platform_jobs::{Keys, RedisOneTimeStore, RedisPool, RedisSessionStore};
 use platform_storage::schedule::{self, ScheduleSpec};
 use platform_storage::Database;
 use secrecy::{ExposeSecret, SecretString};
@@ -28,6 +28,9 @@ use crate::error::RunError;
 
 /// EVE's single sign-on host. Endpoints come from its metadata document.
 const EVE_SSO_BASE: &str = "https://login.eveonline.com";
+
+/// Absolute lifetime of a browser session (ADR 0028); use does not extend it.
+const SESSION_TTL: std::time::Duration = std::time::Duration::from_secs(12 * 60 * 60);
 
 /// CCP's static data export host.
 const SDE_BASE: &str = "https://sde.evetech.net";
@@ -80,6 +83,7 @@ pub fn accounts_service(
     Ok(Arc::new(AccountsService::new(
         Arc::new(SqliteAccountStore::new(db.clone())),
         Arc::new(RedisOneTimeStore::new(redis.clone(), keys.clone())),
+        Arc::new(RedisSessionStore::new(redis.clone(), keys.clone())),
         Arc::new(EveIdentityProvider::new(Arc::new(sso))),
         Arc::new(OsLoginSecrets),
         sink,
@@ -90,6 +94,7 @@ pub fn accounts_service(
             state_ttl: config.security.oauth_state_ttl,
             rate_limit_per_minute: config.security.command_rate_limit_per_minute,
             scopes: config.eve.scopes.clone(),
+            session_ttl: SESSION_TTL,
         },
     )))
 }

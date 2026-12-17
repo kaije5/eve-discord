@@ -1,6 +1,6 @@
 # Project status
 
-Last updated: 2026-12-17 (P01 slice 1, workspace boundary). Update this file whenever a phase task finishes or a blocker appears. Do not mark unexecuted tests as passing.
+Last updated: 2026-12-17 (P01 slice 2, EVE web sign-in and sessions). Update this file whenever a phase task finishes or a blocker appears. Do not mark unexecuted tests as passing.
 
 Private release testing uses the [tag workflow](operations/release.md#private-candidates-and-container-publication). Candidate publication does not complete the live release checks.
 
@@ -14,8 +14,16 @@ Owner decisions 2026-12-17 ([ADR 0028](adr/0028-web-first-workspaces-and-eve-sig
 | Slice | State |
 |---|---|
 | 1 Workspace boundary | Done on `feat/personal-workspace-foundation-1`: `kernel::WorkspaceId`, migration `0011` (workspaces, characters by workspace, Discord as unique attachment, `owner_hash` column, backfill), `AccountsService::discord_actor` and `workspace_view` (foreign workspace answered as `NotFound`), account deletion removes the workspace. No Discord behavior changed. |
-| 2 EVE web sign-in and sessions | Next. Not started. |
-| 3–6 HTTP, web shell, `/eve-dashboard`, dashboard and acceptance | Not started. |
+| 2 EVE web sign-in and sessions | Done on the branch, service and stores only (no HTTP route, cookie or CSRF yet, so no browser can sign in): token `owner` claim, `web_sign_in` rules (new, existing, sold character, unconfirmed link), `begin_web_login` / `complete_web_login`, session service over `kernel::SessionStore` with a Redis store, return-target validation, session revocation on account deletion, Discord `/eve-login` attaching to a web workspace. See [authentication](security/authentication.md#browser-sign-in-and-sessions-p01-adr-0028). |
+| 3 HTTP | Next. Must also dispatch the shared callback path between `login:` and `weblogin:` states, set the binding and session cookies, and add `WEB__ENABLED` and the session lifetime to configuration (the 12 hours are a constant in `wiring.rs` until then). |
+| 4–6 Web shell, `/eve-dashboard`, dashboard and acceptance | Not started. |
+
+P01 slice 2 test evidence, 2026-12-17 (rustc 1.99.1, Redis 7.4 in an isolated local podman container, `REDIS_URL` set):
+- `cargo test --workspace --all-features`: 641 passed, 0 failed, 7 ignored (opt-in live and load tests). `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features -- -D warnings` and `bash scripts/check-docs.sh`: pass. `cargo build --workspace --release --locked`: pass.
+- Written test-first (compile failure on the missing API, then green): owner claim in the identity token (returned, absent, malformed); store rules for owner storage and refresh, new-character web workspace, unconfirmed link, missing owner claim, sold character (seller keeps workspace, Discord and consent; alt becomes primary), Discord attaching to a web workspace, refusal to merge, unchanged conflict between two Discord users, Discord takeover of a sold character; service tests for bound state, binding mismatch burning the state without reaching EVE, replay, unknown and oversized state, return-target allow-list (11 cases), legacy link needing Discord confirmation, absolute session lifetime (also when the store ignores TTL), a failing session store, bad tokens, sign-out keeping the character, account deletion revoking sessions, a session of a deleted workspace; Redis session store (set-if-absent, TTL on session and index, revoke, per-workspace revoke with count, loss of data).
+- Written after the code (seen to pass at once, mutation-checked where noted): `concurrent_first_sign_ins_of_one_character_create_one_workspace`; `web_sign_in_end_to_end_records_the_owner_claim_from_the_token` (real SSO client against a mock EVE, real SQLite). Replacing the adapter's owner mapping with `None` made the end-to-end test fail, then it was restored.
+- Changed for the new signatures, behavior unchanged: `link_character` takes the verified claim; `AccountsService::new` takes a session store; `AccountsConfig` has `session_ttl`.
+- Open: no HTTP route, cookie or CSRF exists, so nothing here is reachable from a browser; the shared callback path still treats every state as a Discord login. Not verified against real EVE SSO: that live tokens carry `owner` and that it changes on a character transfer. Both need the owner's EVE application and a transferred or second-account character. No live Discord checks were run. A member whose character was linked before this change must run `/eve-login` once before signing in on the web.
 
 P01 slice 1 test evidence, 2026-12-17 (rustc 1.99.1, Redis 7.4 in an isolated local podman container, `REDIS_URL` set):
 - `cargo test --workspace --all-features`: 607 passed, 0 failed, 7 ignored (opt-in live and load tests). `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features -- -D warnings` and `bash scripts/check-docs.sh`: pass. `cargo build --workspace --release --locked`: pass.

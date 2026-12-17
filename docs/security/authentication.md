@@ -2,7 +2,7 @@
 
 Authoritative source for the login flow, token handling and authorization checks.
 
-Status: implemented (Phase 3). Live checks against the real EVE SSO and Discord are tracked in `docs/project-status.md` and are not yet verified.
+Status: Discord login implemented (Phase 3). Browser sign-in and sessions: service layer and stores implemented in P01 slice 2; routes, cookies and CSRF arrive in slice 3, so no browser can sign in yet. Live checks against the real EVE SSO and Discord are tracked in `docs/project-status.md` and are not yet verified.
 
 ## Login flow as built
 The twelve steps of master prompt section 16:
@@ -34,3 +34,14 @@ Not stored, not logged, not held in a type that implements a printing `Debug`: t
 ## Authorization of interactions
 Every command identifies the actor from the interaction. Button custom ids are `acct:{action}:{owner}:{nonce}` and are checked on every press with `authorize(custom_id, presser)`. A custom id is never proof of authorization: a press by another user gets a private refusal that names nobody, changes no state, and the wait continues. Buttons expire; an expired button changes nothing.
 A user can read and change only their own data because every query is keyed by the Discord user id taken from the interaction.
+
+## Browser sign-in and sessions (P01, [ADR 0028](../adr/0028-web-first-workspaces-and-eve-sign-in.md))
+The browser signs in with EVE SSO only; there is no Discord OAuth. The service layer implements:
+1. `begin_web_login(return_to)` draws a state, a PKCE verifier and a separate browser binding. The one-time store keeps `weblogin:{state}` with the verifier, a SHA-256 digest of the binding and the return target, for `SECURITY__OAUTH_STATE_TTL_SECS`. The binding itself goes to the initiating browser (a short-lived cookie, slice 3). The `weblogin:` key space is separate from the Discord `login:` one.
+2. `complete_web_login(state, code, binding)` consumes the state first, then compares the binding digest, then calls EVE. An unknown, replayed, expired, oversized or foreign-browser attempt answers `InvalidOrExpiredLogin` and never reaches EVE; a wrong binding still burns the state.
+3. The return target is accepted only as a local path equal to or under `/app`: no scheme or host, no `//`, backslash, `%`, `@`, `?`, `#`, control characters or `.`/`..` segments, at most 200 characters. Anything else becomes `/app/`.
+4. The sign-in rules read the token's `owner` claim (it changes when a character moves to another EVE account). A new character creates a workspace. A matching owner opens the existing one. A different owner moves the character out of its old workspace into a new empty one for the new holder (the seller keeps their workspace, Discord attachment and data; if the character was their primary, their earliest remaining character becomes primary). A link made before owners were stored cannot sign in on the web: the user runs `/eve-login` once, which records the owner. A token without an owner claim cannot sign in on the web.
+5. The session token is 256 random bits. Only its SHA-256 digest is stored, in Redis, with the workspace id and an absolute end 12 hours after creation. Use never extends it. `session_actor` denies an unknown, expired or oversized token, a session whose workspace no longer exists, and any session store failure (an error, never access). Signing out revokes one session and never touches linked characters. Account deletion revokes every session of the workspace first.
+6. Discord `/eve-login` with a character that is already in a workspace without Discord attaches the Discord user to that workspace, but only when the Discord user has no workspace yet; otherwise the attempt is refused (`WorkspaceMergeRefused`) and nothing changes. A character owned by another Discord user is still refused, unless both owner claims are known and differ (a sold character), in which case it moves to the user who just proved control. Workspaces are never merged.
+
+The owner value is stored in `accounts_characters.owner_hash`. It is not a credential, but it is never shown to users, logged or put in a metric label. Not yet verified against the real EVE SSO: that real tokens carry `owner` and that it changes on transfer (a documented EVE behavior); see the project status.

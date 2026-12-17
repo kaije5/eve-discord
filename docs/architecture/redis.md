@@ -14,7 +14,11 @@ Every key starts with `{key_namespace}:` (`REDIS__KEY_NAMESPACE`) so environment
 | `jobs:delayed` | sorted set | none | Retries waiting for their due time (score is unix ms) |
 | `lock:{name}` | string | `REDIS__LEASE_TTL_SECS` | Ownership-aware lease; the value is the owner token |
 | `tmp:{key}` | string | caller's TTL (OAuth login state: `SECURITY__OAUTH_STATE_TTL_SECS`) | One-time values for modules through `kernel::OneTimeStore`: written with `SET NX PX`, read and deleted atomically with `GETDEL`. Always has a TTL |
+| `session:{digest}` | string | the session lifetime (12 hours, absolute) | A browser session through `kernel::SessionStore` ([ADR 0028](../adr/0028-web-first-workspaces-and-eve-sign-in.md)). `{digest}` is the SHA-256 of the cookie token, so a Redis dump holds no usable token. The value is `{expires_at_ms}:{workspace_id}`; a value that cannot be read counts as no session |
+| `session-ws:{workspace_id}` | set | at least the longest session in it | Digests of a workspace's sessions, so account deletion can sign every browser out (one script deletes the sessions and the set) |
 | `epoch` | string | none | Marks that Redis has been used; its absence, at startup or while the dispatcher runs, means Redis lost its data. The dispatcher resets unfinished outbox rows first and sets the marker after; the supervisor recreates the consumer groups when it sees `NOGROUP` |
+
+Losing Redis signs every browser out and loses nothing else: sessions, login state and the temporary values above are the only user-visible Redis state, and SQLite holds the accounts.
 
 ## Streams
 - Publishing uses `XADD ... MAXLEN ~`. Entries carry one field, `data`, holding the JSON job envelope.

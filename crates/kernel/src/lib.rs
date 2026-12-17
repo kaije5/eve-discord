@@ -30,6 +30,6 @@ pub use money::{Isk, MoneyError};
 pub use ports::{
     ActiveAlertCount, CommandAdmission, DeliveryBlock, DeliveryFailure, DirectMessage,
     MessageAction, NotificationPermission, NotificationPolicy, NotificationSink, OneTimeStore,
-    PortError, UserDataEraser,
+    PortError, SessionRecord, SessionStore, UserDataEraser,
 };
 pub use queue::Queue;

@@ -144,6 +144,7 @@ pub fn valid_claims(server: &MockServer) -> serde_json::Value {
         "aud": [CLIENT_ID, "EVE Online"],
         "sub": "CHARACTER:EVE:2112625428",
         "name": "Test Pilot",
+        "owner": "8PmzCeTKb4VFUDrHLc/AeZXDSWM=",
         "scp": [],
         "exp": now_secs + 1200,
         "iat": now_secs,

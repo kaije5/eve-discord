@@ -59,7 +59,11 @@ fn failure(error: &AccountsError) -> Response {
         AccountsError::InvalidOrExpiredLogin | AccountsError::ConsentRequired => {
             StatusCode::BAD_REQUEST
         }
-        AccountsError::CharacterOwnedByAnotherUser => StatusCode::CONFLICT,
+        AccountsError::CharacterOwnedByAnotherUser | AccountsError::WorkspaceMergeRefused => {
+            StatusCode::CONFLICT
+        }
+        AccountsError::NeedsDiscordConfirmation => StatusCode::FORBIDDEN,
+        AccountsError::Unauthenticated => StatusCode::UNAUTHORIZED,
         AccountsError::RateLimited | AccountsError::TestTooSoon { .. } => {
             StatusCode::TOO_MANY_REQUESTS
         }
@@ -244,6 +248,7 @@ mod tests {
         h.identity.set(Ok(crate::IdentityClaim {
             character_id: kernel::EveCharacterId::new(77),
             name: "<script>x</script>".into(),
+            owner_hash: None,
         }));
         let state = state_of(&callback_begin(&h).await);
         let (status, _, body) = get(&app, &format!("/auth/callback?code=c&state={state}")).await;

@@ -8,8 +8,9 @@ use std::time::Duration;
 
 use futures_util::future::BoxFuture;
 use kernel::{
-    ActiveAlertCount, DeliveryFailure, DirectMessage, DiscordUserId, ErrorCategory, EveCharacterId,
-    ManualClock, NotificationSink, OneTimeStore, PortError, UnixMillis, UserDataEraser,
+    ActiveAlertCount, Clock, DeliveryFailure, DirectMessage, DiscordUserId, ErrorCategory,
+    EveCharacterId, ManualClock, NotificationSink, OneTimeStore, PortError, SessionRecord,
+    SessionStore, UnixMillis, UserDataEraser, WorkspaceId,
 };
 use platform_storage::{Database, StorageConfig};
 use secrecy::SecretString;
@@ -44,6 +45,101 @@ impl OneTimeStore for FakeOneTime {
     }
 }
 
+/// An in-memory session store that honors the TTL against the injected clock, and can be told
+/// to fail or to ignore the TTL (so the service's own expiry check is what denies).
+pub struct FakeSessions {
+    clock: Arc<ManualClock>,
+    pub entries: Mutex<HashMap<String, (SessionRecord, i64)>>,
+    pub down: std::sync::atomic::AtomicBool,
+    pub ignore_ttl: std::sync::atomic::AtomicBool,
+    pub gets: AtomicU32,
+    pub revoked_workspaces: Mutex<Vec<WorkspaceId>>,
+}
+
+impl FakeSessions {
+    pub fn new(clock: Arc<ManualClock>) -> Self {
+        Self {
+            clock,
+            entries: Mutex::default(),
+            down: std::sync::atomic::AtomicBool::new(false),
+            ignore_ttl: std::sync::atomic::AtomicBool::new(false),
+            gets: AtomicU32::new(0),
+            revoked_workspaces: Mutex::default(),
+        }
+    }
+    fn check(&self) -> Result<(), PortError> {
+        if self.down.load(Ordering::SeqCst) {
+            Err(PortError::new(
+                ErrorCategory::TransientInfra,
+                "sessions down",
+            ))
+        } else {
+            Ok(())
+        }
+    }
+    pub fn count(&self) -> usize {
+        self.entries.lock().unwrap().len()
+    }
+}
+
+impl SessionStore for FakeSessions {
+    fn create(
+        &self,
+        digest: &str,
+        record: &SessionRecord,
+        ttl: Duration,
+    ) -> BoxFuture<'_, Result<bool, PortError>> {
+        let (digest, record) = (digest.to_owned(), record.clone());
+        Box::pin(async move {
+            self.check()?;
+            let mut map = self.entries.lock().unwrap();
+            if map.contains_key(&digest) {
+                return Ok(false);
+            }
+            let ends = self.clock.now().as_i64() + i64::try_from(ttl.as_millis()).unwrap();
+            map.insert(digest, (record, ends));
+            Ok(true)
+        })
+    }
+    fn get(&self, digest: &str) -> BoxFuture<'_, Result<Option<SessionRecord>, PortError>> {
+        let digest = digest.to_owned();
+        Box::pin(async move {
+            self.gets.fetch_add(1, Ordering::SeqCst);
+            self.check()?;
+            let live = self.ignore_ttl.load(Ordering::SeqCst);
+            Ok(self
+                .entries
+                .lock()
+                .unwrap()
+                .get(&digest)
+                .filter(|(_, ends)| live || *ends > self.clock.now().as_i64())
+                .map(|(record, _)| record.clone()))
+        })
+    }
+    fn revoke(&self, digest: &str) -> BoxFuture<'_, Result<(), PortError>> {
+        let digest = digest.to_owned();
+        Box::pin(async move {
+            self.check()?;
+            self.entries.lock().unwrap().remove(&digest);
+            Ok(())
+        })
+    }
+    fn revoke_workspace(&self, workspace: &WorkspaceId) -> BoxFuture<'_, Result<u64, PortError>> {
+        let workspace = workspace.clone();
+        Box::pin(async move {
+            self.check()?;
+            self.revoked_workspaces
+                .lock()
+                .unwrap()
+                .push(workspace.clone());
+            let mut map = self.entries.lock().unwrap();
+            let before = map.len();
+            map.retain(|_, (record, _)| record.workspace != workspace);
+            Ok(u64::try_from(before - map.len()).unwrap())
+        })
+    }
+}
+
 pub struct FakeIdentity {
     pub calls: AtomicU32,
     pub result: Mutex<Result<IdentityClaim, AccountsError>>,
@@ -56,6 +152,7 @@ impl FakeIdentity {
             result: Mutex::new(Ok(IdentityClaim {
                 character_id: EveCharacterId::new(id),
                 name: name.into(),
+                owner_hash: None,
             })),
         }
     }
@@ -219,6 +316,7 @@ pub struct Harness {
     pub svc: Arc<AccountsService>,
     pub store: Arc<SqliteAccountStore>,
     pub one_time: Arc<FakeOneTime>,
+    pub sessions: Arc<FakeSessions>,
     pub identity: Arc<FakeIdentity>,
     pub sink: Arc<FakeSink>,
     pub alerts: Arc<FakeAlerts>,
@@ -228,6 +326,7 @@ pub struct Harness {
 }
 
 pub const START_MS: i64 = 10_000_000;
+pub const SESSION_TTL: Duration = Duration::from_secs(12 * 3600);
 
 pub async fn harness() -> Harness {
     harness_with_limit(100).await
@@ -250,9 +349,11 @@ pub async fn harness_with_limit(limit: u32) -> Harness {
     let alerts = Arc::new(FakeAlerts(Mutex::new(Ok(0))));
     let clock = Arc::new(ManualClock::new(UnixMillis(START_MS)));
     let eraser = Arc::new(FakeEraser::new(db.clone()));
+    let sessions = Arc::new(FakeSessions::new(clock.clone()));
     let svc = Arc::new(AccountsService::new(
         store.clone(),
         one_time.clone(),
+        sessions.clone(),
         identity.clone(),
         Arc::new(CountingSecrets::default()),
         sink.clone(),
@@ -263,6 +364,7 @@ pub async fn harness_with_limit(limit: u32) -> Harness {
             state_ttl: Duration::from_secs(600),
             rate_limit_per_minute: limit,
             scopes: Vec::new(),
+            session_ttl: SESSION_TTL,
         },
     ));
     Harness {
@@ -270,6 +372,7 @@ pub async fn harness_with_limit(limit: u32) -> Harness {
         svc,
         store,
         one_time,
+        sessions,
         identity,
         sink,
         alerts,
