@@ -4,11 +4,11 @@ Last updated: 2026-12-16 (private candidate deployed on HACKTOP). Update this fi
 
 Private release testing uses the [tag workflow](operations/release.md#private-candidates-and-container-publication). Candidate publication does not complete the live release checks.
 
-## Wormhole expansion · planning only
+## Personal-first expansion · approved sequence, planning only (2026-12-17)
 
-[Wormhole roadmap](product/expansion-roadmap.md) · [Shared services decision](adr/0027-companion-web-and-discord.md) · [Delivery backlog](superpowers/plans/2026-12-16-wormhole-operations.md) · [Wanderer integration](integrations/wanderer.md) · [Platform design](superpowers/specs/2026-12-16-platform-expansion-design.md) · [W01a web plan](superpowers/plans/2026-12-16-w01-web-foundation.md)
+[Personal-first roadmap](product/expansion-roadmap.md) · [P01–P10 delivery plan](superpowers/plans/2026-12-17-personal-first.md) · [Personal module specs](superpowers/specs/2026-12-17-personal-modules.md) · [Corporation scenarios](product/corporation-roadmap.md) · [Shared services decision](adr/0027-companion-web-and-discord.md) · [Corporation backlog](superpowers/plans/2026-12-16-wormhole-operations.md) · [Wanderer integration](integrations/wanderer.md) · [Platform design](superpowers/specs/2026-12-16-platform-expansion-design.md) · [P01 web plan](superpowers/plans/2026-12-16-w01-web-foundation.md)
 
-W01–W10 are separate from Phase 9 monitoring. Direction and order agreed; no expansion code or private map verification in this change. Next: review browser entry and session policy for W01a. The pilot uses `wanderer.ltd`. W04 live access requires map administrator approval, still pending; this does not block W01–W03. The numbered phases below and their live release gates are unchanged.
+Next: review P01 browser entry and session policy, then prove cross-account isolation. P01–P05 deliver one personal round trip. P06–P10 cover PI, manufacturing, integrated planning, finance and recommendations. C01–C06 follow separately. No app changes or new permissions here. Hosted `wanderer.ltd` access awaits map administrator approval for C03 only. Existing Phase 9 monitoring and MVP release gates are unchanged.
 
 ## Phases
 | Phase | State |

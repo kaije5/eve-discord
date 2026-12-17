@@ -2,6 +2,8 @@
 
 **Planning baseline `f972738`, 2026-12-16.** Use the [roadmap](../../product/expansion-roadmap.md) for priorities. These are proposed implementation slices, not authorization to deploy, spend ISK, connect a map or add OAuth scopes. Review the current branch and [status](../../project-status.md) first. Do not merge the older expansion branch over Phase 9 monitoring.
 
+**Sequence update (2026-12-17):** W labels and release letters below are retained for reference only. Use P01–P10 before C01–C06. W01 is P01; do not jump to W02. At C02 reuse P05 personal freight with explicitly shared requests before adding buyback. W04 waits for map approval, not vice versa.
+
 ## Build one workflow, not ten separate databases
 
 Discord interactions and web routes resolve the actor independently, then call the same service. Each module owns its records. Cross-module requests use kernel ports, and committed changes publish through the transactional outbox. The overview reads authorized summaries, never a second copy of the authoritative states. Every action validates organization, resource, role, current version and idempotency key. A notification alone cannot advance work.

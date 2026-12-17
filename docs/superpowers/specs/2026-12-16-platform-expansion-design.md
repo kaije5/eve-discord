@@ -4,7 +4,9 @@
 
 This draft covers accounts, roles and financial workflows, not the entire roadmap. For W03–W05 and the links between stages see the [delivery backlog](../plans/2026-12-16-wormhole-operations.md). Own-record privacy applies to private transactions; an approved listing or task deliberately exposes only its shared fields to its authorized audience.
 
-## First slice: web account and Discord handoff (W01)
+Use the [personal specifications](2026-12-17-personal-modules.md) for P01–P10. Only the personal account flow here is needed at P01. Organization routes, membership and funded purchase workflows are stage two. P04 appraisal does not reserve corporation funds.
+
+## First slice: web account and Discord handoff (P01, formerly W01)
 
 Serve `/app/` and `/api/v1/` from one HTTPS origin. Keep the existing EVE callback distinct; never apply SPA fallback to API, callback, metrics or unknown asset routes. Public routing must not expose internal listeners. A disabled web feature should leave the personal bot usable. Ship versioned assets; do not cache authenticated HTML or JSON. No third-party analytics on account pages.
 
