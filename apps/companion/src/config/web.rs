@@ -1,3 +1,4 @@
+use std::path::PathBuf;
 use std::time::Duration;
 
 use super::{ConfigError, Env};
@@ -13,6 +14,9 @@ pub struct WebSection {
     pub enabled: bool,
     /// Absolute lifetime of a browser session.
     pub session_ttl: Duration,
+    /// Directory with the built web shell (`apps/web/dist`), read once at start when web is
+    /// enabled. Relative paths are relative to the working directory.
+    pub assets_dir: PathBuf,
 }
 
 impl WebSection {
@@ -34,9 +38,13 @@ impl WebSection {
                 "must not exceed 604800 (seven days)",
             ));
         }
+        let assets_dir = env
+            .opt("WEB", "ASSETS_DIR")?
+            .map_or_else(|| PathBuf::from("web"), PathBuf::from);
         Ok(Self {
             enabled,
             session_ttl,
+            assets_dir,
         })
     }
 }

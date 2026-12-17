@@ -9,3 +9,7 @@ assets
 *.db
 *.db-wal
 *.db-shm
+apps/web/node_modules
+apps/web/dist
+apps/web/test-results
+apps/web/playwright-report

@@ -660,3 +660,36 @@ fn web_keeps_the_api_prefix_free_of_the_eve_callback() {
         "{err}"
     );
 }
+
+#[test]
+fn web_assets_default_to_the_web_directory_and_can_be_moved() {
+    let cfg = AppConfig::from_pairs(required()).unwrap();
+    assert_eq!(cfg.web.assets_dir, std::path::PathBuf::from("web"));
+    let moved = with(required(), &k("WEB", "ASSETS_DIR"), "/srv/companion/web");
+    let cfg = AppConfig::from_pairs(moved).unwrap();
+    assert_eq!(
+        cfg.web.assets_dir,
+        std::path::PathBuf::from("/srv/companion/web")
+    );
+}
+
+#[test]
+fn web_keeps_the_app_prefix_free_of_the_eve_callback() {
+    let web = with(required(), &k("WEB", "ENABLED"), "true");
+    for path in ["/app", "/app/", "/app/callback"] {
+        let pairs = with(
+            web.clone(),
+            &k("EVE", "REDIRECT_URI"),
+            &format!("http://localhost:10000{path}"),
+        );
+        let err = AppConfig::from_pairs(pairs).unwrap_err().to_string();
+        assert!(err.contains("EVE__REDIRECT_URI"), "{path}: {err}");
+    }
+    // /application only shares letters with the prefix and stays valid.
+    let ok = with(
+        web,
+        &k("EVE", "REDIRECT_URI"),
+        "http://localhost:10000/application/cb",
+    );
+    assert!(AppConfig::from_pairs(ok).is_ok());
+}

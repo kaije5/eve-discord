@@ -169,7 +169,12 @@ pub async fn start_with(
         .web
         .enabled
         .then(|| ::accounts::WebSettings::from_public_url(&config.app.public_base_url));
-    let callback_routes = ::accounts::callback_router(accounts, &callback, web);
+    let mut callback_routes = ::accounts::callback_router(accounts, &callback, web);
+    if config.web.enabled {
+        // Fails start-up when the frontend was not built, instead of serving a broken /app/.
+        let site = crate::web_assets::SiteAssets::load(&config.web.assets_dir)?;
+        callback_routes = callback_routes.merge(site.router());
+    }
 
     let mut registry = Registry::new();
     market.module.register_jobs(&mut registry);

@@ -2,7 +2,7 @@
 
 Authoritative source for the browser-facing routes of EVE Companion. Decision: [ADR 0028](../adr/0028-web-first-workspaces-and-eve-sign-in.md). Login and session rules: [authentication](../security/authentication.md#browser-sign-in-and-sessions-p01-adr-0028). Configuration: `EVE_COMPANION__WEB__*` in [configuration](../operations/configuration.md).
 
-Status: implemented in P01 slice 3. The web shell that uses these routes (`/app/`) arrives in slice 4; until then they can be exercised with a browser address bar or `curl`. Not run against a real EVE SSO or a real browser yet (see [project status](../project-status.md)).
+Status: routes implemented in P01 slice 3, web shell (`apps/web`, served under `/app/`) in slice 4. Run in a real browser only against mocked API answers; not run against a real EVE SSO (see [project status](../project-status.md)).
 
 ## Availability
 The routes exist only when `EVE_COMPANION__WEB__ENABLED=true`. When it is off, `/api/...` answers `404` like any unknown path and the EVE callback behaves exactly as before for Discord. Enabling web requires `EVE__REDIRECT_URI` on the same origin as `APP__PUBLIC_BASE_URL` (the login cookie must return with EVE's redirect) and a callback path outside `/api/`. Both are checked at start-up. Redis must be reachable: sessions live there, and a failing session store denies requests instead of allowing them.
@@ -41,5 +41,21 @@ Both are `Path=/; HttpOnly; SameSite=Lax`, host-only (no `Domain`), and `Secure`
 - **Caching:** every `/api` response, errors and fallbacks included, carries `Cache-Control: no-store`, `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`. Redirects and cookies of the callback are `no-store` too.
 - **Isolation:** the actor is the workspace of the session. Nothing in a path, query or body selects another workspace; there is no route that takes a workspace id.
 
+## Web shell under `/app/`
+`apps/web` (Vite, React, TypeScript, pnpm pinned by `packageManager`, committed `pnpm-lock.yaml`) builds to static files. The container image builds it in a Node stage and copies only `dist` to `/app/web`; there is no Node process at runtime. With web enabled the companion loads `EVE_COMPANION__WEB__ASSETS_DIR` (default `web`) into memory at start and fails start-up when the directory or its `index.html` is missing.
+
+| Request | Answer |
+|---|---|
+| `GET /app`, `/app/` | the shell (`no-cache`) |
+| `GET /app/assets/<hashed file>` | the file, `public, max-age=31536000, immutable` |
+| `GET /app/<other path without an extension>` | the shell, so a reload of a direct path works; the shell itself shows "Page not found" for unknown paths |
+| `GET /app/<missing file or anything under assets/>` | `404`, never the shell |
+| non-`GET` under `/app` | `405` |
+| anything outside `/app` and `/api` | not served |
+
+Files are looked up by exact relative path in memory, so no request reads the file system; symbolic links are ignored at load and the site is limited to 500 files and 8 MiB. Every response has `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` and `X-Frame-Options: DENY`; the shell adds `Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'` (no inline script or style, no external origin). `/api/...` is routed first, so an unknown API path stays a JSON 404. The EVE redirect path may not be `/app` or under `/app/`.
+
+The shell calls only `GET /api/v1/me` and `POST /api/v1/session/logout`, and starts sign-in with a plain link to `/api/v1/session/login?return=<path>`. It shows loading, signed-out (with a notice after sign-out or an ended session), signed-in (characters, primary marker, Discord connected or not, sign out) and unavailable (retry) states, and a not-found page. Focus moves to the page heading when the view changes; there is a skip link. The anti-forgery token stays in memory and is never rendered or stored.
+
 ## Not in this slice
-Static assets and the `/app/` fallback (slice 4), `/eve-dashboard` (slice 5), preferences and alert summaries (slice 6). No per-address rate limiting: sign-in starts share one global bucket because visitors are anonymous and no trusted client address exists. A flood can delay sign-ins for a minute but cannot fill the state store.
+`/eve-dashboard` (slice 5), preferences and alert summaries (slice 6). No per-address rate limiting: sign-in starts share one global bucket because visitors are anonymous and no trusted client address exists. A flood can delay sign-ins for a minute but cannot fill the state store.

@@ -28,13 +28,15 @@ fn config(redis: &str, db_path: &str) -> AppConfig {
 }
 
 fn config_with_redirect(redis: &str, db_path: &str, redirect: &str) -> AppConfig {
-    config_full(redis, db_path, redirect, false)
+    config_full(redis, db_path, redirect, None)
 }
 
-fn config_full(redis: &str, db_path: &str, redirect: &str, web: bool) -> AppConfig {
+/// `web` is the assets directory of the built shell; `Some` also turns the web API on.
+fn config_full(redis: &str, db_path: &str, redirect: &str, web: Option<&str>) -> AppConfig {
     let p = "EVE_COMPANION__";
     let pairs = [
-        ("WEB__ENABLED", web.to_string()),
+        ("WEB__ENABLED", web.is_some().to_string()),
+        ("WEB__ASSETS_DIR", web.unwrap_or("web").to_owned()),
         ("APP__ENVIRONMENT", "development".to_owned()),
         ("APP__BIND_ADDR", "127.0.0.1:0".to_owned()),
         ("APP__PUBLIC_BASE_URL", "http://localhost:10000".to_owned()),
@@ -387,13 +389,19 @@ async fn callback_path_colliding_with_an_operational_route_fails_start() {
 
 #[tokio::test]
 async fn the_web_api_exists_only_when_web_is_enabled_and_never_disturbs_the_operational_routes() {
+    let site = TempDir::new().unwrap();
+    std::fs::write(
+        site.path().join("index.html"),
+        "<title>EVE Companion</title>",
+    )
+    .unwrap();
     for web in [false, true] {
         let dir = TempDir::new().unwrap();
         let cfg = config_full(
             &redis_url(),
             dir.path().join("c.db").to_str().unwrap(),
             "http://localhost:10000/auth/callback",
-            web,
+            web.then(|| site.path().to_str().unwrap()),
         );
         let shutdown = CancellationToken::new();
         let running = runtime::start_with(&cfg, shutdown.clone(), idle().0)
@@ -416,7 +424,21 @@ async fn the_web_api_exists_only_when_web_is_enabled_and_never_disturbs_the_oper
             callback.starts_with("HTTP/1.1 400"),
             "web={web}: {callback}"
         );
+        // The shell exists only with web: any path under /app/ reloads into it, while an unknown
+        // API path stays a JSON 404 and never turns into the shell.
+        for path in ["/app/", "/app/anything/deep"] {
+            let page = get_path(addr, path).await;
+            if web {
+                assert!(page.starts_with("HTTP/1.1 200"), "{path}: {page}");
+                assert!(page.contains("<title>EVE Companion</title>"), "{page}");
+            } else {
+                assert!(page.starts_with("HTTP/1.1 404"), "{path}: {page}");
+            }
+        }
         if web {
+            let unknown = get_path(addr, "/api/v1/nope").await;
+            assert!(unknown.starts_with("HTTP/1.1 404"), "{unknown}");
+            assert!(!unknown.contains("EVE Companion"), "{unknown}");
             let login = get_path(addr, "/api/v1/session/login").await;
             assert!(login.starts_with("HTTP/1.1 303"), "{login}");
             let lowered = login.to_lowercase();
@@ -432,6 +454,24 @@ async fn the_web_api_exists_only_when_web_is_enabled_and_never_disturbs_the_oper
             .unwrap()
             .unwrap();
     }
+}
+
+#[tokio::test]
+async fn web_enabled_without_a_built_shell_stops_start_up_with_a_clear_error() {
+    let dir = TempDir::new().unwrap();
+    let empty = TempDir::new().unwrap();
+    let cfg = config_full(
+        &redis_url(),
+        dir.path().join("c.db").to_str().unwrap(),
+        "http://localhost:10000/auth/callback",
+        Some(empty.path().to_str().unwrap()),
+    );
+    let error = runtime::start_with(&cfg, CancellationToken::new(), idle().0)
+        .await
+        .err()
+        .expect("start-up must fail")
+        .to_string();
+    assert!(error.contains("index.html"), "{error}");
 }
 
 /// A TCP forwarder in front of Redis that can be cut and restored, to simulate an outage.

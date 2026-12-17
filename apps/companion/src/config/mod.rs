@@ -88,6 +88,7 @@ pub const KNOWN_KEYS: &[&str] = &[
     "EVE_COMPANION__SECURITY__COMMAND_RATE_LIMIT_PER_MINUTE",
     "EVE_COMPANION__WEB__ENABLED",
     "EVE_COMPANION__WEB__SESSION_TTL_SECS",
+    "EVE_COMPANION__WEB__ASSETS_DIR",
 ];
 
 /// Complete application configuration.
@@ -157,7 +158,14 @@ impl AppConfig {
                     "requires EVE__REDIRECT_URI on the same origin as APP__PUBLIC_BASE_URL",
                 ));
             }
-            if eve.redirect_uri.path().starts_with("/api/") {
+            let path = eve.redirect_uri.path();
+            if path == "/app" || path.starts_with("/app/") {
+                return Err(ConfigError::invalid(
+                    Env::key("EVE", "REDIRECT_URI"),
+                    "the path must not be /app or under /app/ when web is enabled",
+                ));
+            }
+            if path.starts_with("/api/") {
                 return Err(ConfigError::invalid(
                     Env::key("EVE", "REDIRECT_URI"),
                     "the path must not be under /api/ when web is enabled",
