@@ -66,6 +66,23 @@ pub struct WorkspaceView {
     pub discord_user: Option<DiscordUserId>,
 }
 
+/// What the dashboard shows beyond the workspace itself. Only ever built for the actor's own
+/// workspace.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DashboardView {
+    /// `None` when no Discord user is attached to the workspace.
+    pub discord: Option<DiscordStatus>,
+}
+
+/// The Discord side of a workspace: notification consent, delivery health and alert count.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DiscordStatus {
+    pub consent_at: Option<UnixMillis>,
+    pub delivery: DeliveryState,
+    /// `None` when the alert module could not be asked: shown as unknown, never as zero.
+    pub active_alerts: Option<u32>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TestOutcome {
     Delivered,
@@ -615,6 +632,36 @@ impl AccountsService {
         })
     }
 
+    /// The dashboard data of the actor's own workspace; any other workspace is `NotFound`, exactly
+    /// like a missing one.
+    pub async fn dashboard(
+        &self,
+        actor: &WorkspaceId,
+        requested: &WorkspaceId,
+    ) -> Result<DashboardView, AccountsError> {
+        let view = self.workspace_view(actor, requested).await?;
+        let Some(user) = view.discord_user else {
+            return Ok(DashboardView { discord: None });
+        };
+        let record = self.store.user(user).await.map_err(store_err)?;
+        let active_alerts = match self.alerts.active_alerts(user).await {
+            Ok(count) => Some(count),
+            Err(error) => {
+                tracing::warn!(category = ?error.category, "alert count unavailable for dashboard");
+                None
+            }
+        };
+        Ok(DashboardView {
+            discord: Some(DiscordStatus {
+                consent_at: record.as_ref().and_then(|r| r.consent_at),
+                delivery: record
+                    .as_ref()
+                    .map_or(DeliveryState::Unknown, |r| r.delivery),
+                active_alerts,
+            }),
+        })
+    }
+
     /// Unlinks every character. Consent and delivery state stay; no credentials exist to revoke.
     pub async fn logout(&self, user: DiscordUserId) -> Result<u32, AccountsError> {
         self.store.unlink_all(user).await.map_err(store_err)
@@ -1032,6 +1079,76 @@ mod tests {
         assert_eq!(own.discord_user, Some(u(1)));
         let empty = h.svc.workspace_view(&second, &second).await.unwrap();
         assert!(empty.characters.is_empty());
+    }
+
+    #[tokio::test]
+    async fn dashboard_of_a_web_only_workspace_has_no_discord_part() {
+        let h = harness().await;
+        let id = h
+            .store
+            .web_sign_in(
+                &crate::IdentityClaim {
+                    character_id: EveCharacterId::new(9001),
+                    name: "Web Pilot".into(),
+                    owner_hash: Some("A".into()),
+                },
+                UnixMillis(1),
+            )
+            .await
+            .unwrap()
+            .workspace;
+        let view = h.svc.dashboard(&id, &id).await.unwrap();
+        assert_eq!(view.discord, None);
+    }
+
+    #[tokio::test]
+    async fn dashboard_reports_consent_delivery_and_the_alert_count_of_the_attached_discord_user() {
+        let h = harness().await;
+        let s = state_of(&h.svc.begin_login(u(1)).await.unwrap());
+        h.svc.complete_login(&s, "c").await.unwrap();
+        let ws = h.svc.discord_actor(u(1)).await.unwrap();
+        let before = h.svc.dashboard(&ws, &ws).await.unwrap().discord.unwrap();
+        assert_eq!(before.consent_at, None);
+        assert_eq!(before.delivery, DeliveryState::Unknown);
+
+        h.store.record_consent(u(1), UnixMillis(5)).await.unwrap();
+        h.store
+            .record_delivery(
+                u(1),
+                DeliveryState::NeedsAttention(DeliveryFailureCode::Blocked),
+                UnixMillis(6),
+            )
+            .await
+            .unwrap();
+        *h.alerts.0.lock().unwrap() = Ok(3);
+        let after = h.svc.dashboard(&ws, &ws).await.unwrap().discord.unwrap();
+        assert_eq!(after.consent_at, Some(UnixMillis(5)));
+        assert_eq!(
+            after.delivery,
+            DeliveryState::NeedsAttention(DeliveryFailureCode::Blocked)
+        );
+        assert_eq!(after.active_alerts, Some(3));
+    }
+
+    #[tokio::test]
+    async fn dashboard_says_the_alert_count_is_unavailable_instead_of_showing_zero() {
+        let h = harness().await;
+        let ws = h.svc.discord_actor(u(1)).await.unwrap();
+        *h.alerts.0.lock().unwrap() = Err(());
+        let view = h.svc.dashboard(&ws, &ws).await.unwrap().discord.unwrap();
+        assert_eq!(view.active_alerts, None);
+    }
+
+    #[tokio::test]
+    async fn dashboard_of_another_workspace_is_not_found_like_a_missing_one() {
+        let h = harness().await;
+        let first = h.svc.discord_actor(u(1)).await.unwrap();
+        let second = h.svc.discord_actor(u(2)).await.unwrap();
+        let missing: kernel::WorkspaceId = "0123456789abcdef0123456789abcdef".parse().unwrap();
+        let foreign = h.svc.dashboard(&second, &first).await.unwrap_err();
+        let absent = h.svc.dashboard(&second, &missing).await.unwrap_err();
+        assert_eq!(foreign, AccountsError::NotFound);
+        assert_eq!(foreign, absent);
     }
 
     #[tokio::test]

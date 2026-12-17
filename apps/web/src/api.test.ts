@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fetchMe, logout, signInUrl, type Me } from "./api";
+import { fetchDashboard, fetchMe, logout, signInUrl, type Me } from "./api";
 
 const me: Me = {
   workspace: { id: "0".repeat(32), created_at_unix_ms: "1765000000000" },
@@ -32,6 +32,31 @@ describe("fetchMe", () => {
     }
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("offline")));
     expect(await fetchMe()).toEqual({ kind: "unavailable" });
+  });
+});
+
+describe("fetchDashboard", () => {
+  const discord = {
+    consent_at_unix_ms: "5",
+    delivery: "needs_attention",
+    delivery_reason: "blocked",
+    active_alerts: 4,
+  };
+  it("returns the discord part, or null for a web-only workspace", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(reply(200, { discord })));
+    expect(await fetchDashboard()).toEqual({ kind: "ok", dashboard: { discord } });
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(reply(200, { discord: null })));
+    expect(await fetchDashboard()).toEqual({ kind: "ok", dashboard: { discord: null } });
+  });
+  it("maps 401 to signed-out and every other failure to unavailable", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(reply(401)));
+    expect(await fetchDashboard()).toEqual({ kind: "signed-out" });
+    for (const r of [reply(503), reply(200, { discord: { delivery: 3 } }), reply(200, {})]) {
+      vi.stubGlobal("fetch", vi.fn().mockResolvedValue(r));
+      expect(await fetchDashboard()).toEqual({ kind: "unavailable" });
+    }
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("offline")));
+    expect(await fetchDashboard()).toEqual({ kind: "unavailable" });
   });
 });
 

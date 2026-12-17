@@ -14,7 +14,7 @@ use serde_json::json;
 use url::Url;
 
 use super::failure;
-use crate::{AccountsError, AccountsService, WebSession};
+use crate::{AccountsError, AccountsService, DeliveryFailureCode, DeliveryState, WebSession};
 
 const CSRF_HEADER: &str = "x-csrf-token";
 
@@ -203,6 +203,42 @@ async fn me(State(state): State<WebState>, headers: HeaderMap) -> Response {
     .into_response()
 }
 
+async fn dashboard(State(state): State<WebState>, headers: HeaderMap) -> Response {
+    let Some(token) = cookie_value(&headers, &state.settings.session_cookie) else {
+        return unauthenticated(&state, false);
+    };
+    let service = &state.service;
+    let actor = match service.session_actor(&token).await {
+        Ok(actor) => actor,
+        Err(error) => return session_failure(&state, &error, true),
+    };
+    let view = match service.dashboard(&actor, &actor).await {
+        Ok(view) => view,
+        Err(error) => return session_failure(&state, &error, true),
+    };
+    let discord = view.discord.map(|d| {
+        let (delivery, reason) = match d.delivery {
+            DeliveryState::Unknown => ("unknown", None),
+            DeliveryState::Ok => ("ok", None),
+            DeliveryState::NeedsAttention(code) => (
+                "needs_attention",
+                Some(match code {
+                    DeliveryFailureCode::AppUninstalled => "app_uninstalled",
+                    DeliveryFailureCode::Blocked => "blocked",
+                    DeliveryFailureCode::Other => "other",
+                }),
+            ),
+        };
+        json!({
+            "consent_at_unix_ms": d.consent_at.map(|at| at.as_i64().to_string()),
+            "delivery": delivery,
+            "delivery_reason": reason,
+            "active_alerts": d.active_alerts,
+        })
+    });
+    Json(json!({ "discord": discord })).into_response()
+}
+
 async fn logout(State(state): State<WebState>, headers: HeaderMap) -> Response {
     let forbidden = || api_error(StatusCode::FORBIDDEN, "forbidden");
     // The browser sends `Origin` on every cross-site POST; a request without it, or from
@@ -247,6 +283,7 @@ pub(super) fn routes(service: Arc<AccountsService>, settings: Arc<WebSettings>) 
         .route("/api/v1/session/login", get(login))
         .route("/api/v1/session/logout", post(logout))
         .route("/api/v1/me", get(me))
+        .route("/api/v1/dashboard", get(dashboard))
         .route("/api/{*rest}", any(api_not_found))
         .layer(middleware::map_response(
             |mut response: Response| async move {

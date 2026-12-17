@@ -13,6 +13,24 @@ export type MeResult =
   | { kind: "signed-out" }
   | { kind: "unavailable" };
 
+export interface DiscordDetails {
+  consent_at_unix_ms: string | null;
+  delivery: "unknown" | "ok" | "needs_attention";
+  delivery_reason: "app_uninstalled" | "blocked" | "other" | null;
+  /** `null` when the alert count could not be read; never shown as zero. */
+  active_alerts: number | null;
+}
+
+export interface Dashboard {
+  /** `null` when no Discord account is attached to the workspace. */
+  discord: DiscordDetails | null;
+}
+
+export type DashboardResult =
+  | { kind: "ok"; dashboard: Dashboard }
+  | { kind: "signed-out" }
+  | { kind: "unavailable" };
+
 export type LogoutResult = "done" | "expired" | "failed";
 
 function isMe(value: unknown): value is Me {
@@ -46,6 +64,39 @@ export async function fetchMe(): Promise<MeResult> {
     if (response.status !== 200) return { kind: "unavailable" };
     const body: unknown = await response.json();
     return isMe(body) ? { kind: "signed-in", me: body } : { kind: "unavailable" };
+  } catch {
+    return { kind: "unavailable" };
+  }
+}
+
+function isDiscordDetails(value: unknown): value is DiscordDetails {
+  if (typeof value !== "object" || value === null) return false;
+  const v = value as Record<string, unknown>;
+  return (
+    (v.consent_at_unix_ms === null || typeof v.consent_at_unix_ms === "string") &&
+    (v.delivery === "unknown" || v.delivery === "ok" || v.delivery === "needs_attention") &&
+    (v.delivery_reason === null ||
+      v.delivery_reason === "app_uninstalled" ||
+      v.delivery_reason === "blocked" ||
+      v.delivery_reason === "other") &&
+    (v.active_alerts === null || typeof v.active_alerts === "number")
+  );
+}
+
+export async function fetchDashboard(): Promise<DashboardResult> {
+  try {
+    const response = await fetch("/api/v1/dashboard", {
+      credentials: "same-origin",
+      headers: { Accept: "application/json" },
+    });
+    if (response.status === 401) return { kind: "signed-out" };
+    if (response.status !== 200) return { kind: "unavailable" };
+    const body = (await response.json()) as { discord?: unknown } | null;
+    const discord = body?.discord;
+    if (discord === null) return { kind: "ok", dashboard: { discord: null } };
+    return isDiscordDetails(discord)
+      ? { kind: "ok", dashboard: { discord } }
+      : { kind: "unavailable" };
   } catch {
     return { kind: "unavailable" };
   }

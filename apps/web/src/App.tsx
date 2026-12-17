@@ -1,9 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { fetchMe, logout, signInUrl, type Me } from "./api";
+import { fetchDashboard, fetchMe, logout, signInUrl, type Dashboard, type DiscordDetails, type Me } from "./api";
 
 type View =
   | { kind: "loading" }
-  | { kind: "signed-in"; me: Me; problem?: "sign-out-failed" }
+  | {
+      kind: "signed-in";
+      me: Me;
+      /** The Discord details load after the workspace and may fail without hiding it. */
+      details: Dashboard | "loading" | "unavailable";
+      problem?: "sign-out-failed";
+    }
   | { kind: "signed-out"; notice?: "signed-out" | "expired" }
   | { kind: "unavailable" };
 
@@ -17,9 +23,22 @@ export function App({ path }: { path: string }) {
   const load = useCallback(async () => {
     setView({ kind: "loading" });
     const result = await fetchMe();
-    setView(
-      result.kind === "signed-in" ? { kind: "signed-in", me: result.me } : result,
-    );
+    if (result.kind !== "signed-in") {
+      setView(result);
+      return;
+    }
+    const { me } = result;
+    setView({ kind: "signed-in", me, details: "loading" });
+    const dashboard = await fetchDashboard();
+    if (dashboard.kind === "signed-out") {
+      setView({ kind: "signed-out", notice: "expired" });
+      return;
+    }
+    setView({
+      kind: "signed-in",
+      me,
+      details: dashboard.kind === "ok" ? dashboard.dashboard : "unavailable",
+    });
   }, []);
 
   useEffect(() => {
@@ -32,11 +51,11 @@ export function App({ path }: { path: string }) {
     if (view.kind !== "loading") heading.current?.focus();
   }, [view.kind]);
 
-  const signOut = async (me: Me) => {
+  const signOut = async (me: Me, details: Dashboard | "loading" | "unavailable") => {
     const outcome = await logout(me.csrf_token);
     if (outcome === "done") setView({ kind: "signed-out", notice: "signed-out" });
     else if (outcome === "expired") setView({ kind: "signed-out", notice: "expired" });
-    else setView({ kind: "signed-in", me, problem: "sign-out-failed" });
+    else setView({ kind: "signed-in", me, details, problem: "sign-out-failed" });
   };
 
   return (
@@ -71,7 +90,7 @@ function HomeView(props: {
   path: string;
   heading: React.RefObject<HTMLHeadingElement | null>;
   onRetry: () => void;
-  onSignOut: (me: Me) => void;
+  onSignOut: (me: Me, details: Dashboard | "loading" | "unavailable") => void;
 }) {
   const { view, path, heading } = props;
   switch (view.kind) {
@@ -110,15 +129,24 @@ function HomeView(props: {
         </section>
       );
     case "signed-in":
-      return <Workspace me={view.me} problem={view.problem} heading={heading} onSignOut={props.onSignOut} />;
+      return (
+        <Workspace
+          me={view.me}
+          details={view.details}
+          problem={view.problem}
+          heading={heading}
+          onSignOut={props.onSignOut}
+        />
+      );
   }
 }
 
 function Workspace(props: {
   me: Me;
+  details: Dashboard | "loading" | "unavailable";
   problem?: "sign-out-failed";
   heading: React.RefObject<HTMLHeadingElement | null>;
-  onSignOut: (me: Me) => void;
+  onSignOut: (me: Me, details: Dashboard | "loading" | "unavailable") => void;
 }) {
   const { me } = props;
   const created = new Date(Number(me.workspace.created_at_unix_ms));
@@ -143,9 +171,64 @@ function Workspace(props: {
       </ul>
       <h2>Discord</h2>
       <p>{me.discord_connected ? "Discord is connected." : "Discord is not connected."}</p>
-      <button type="button" onClick={() => props.onSignOut(me)}>
+      {!me.discord_connected && (
+        <p className="muted">
+          Run /eve-login in Discord with one of these characters to connect it. Discord is optional:
+          it adds commands and private notifications.
+        </p>
+      )}
+      <DiscordPanel connected={me.discord_connected} details={props.details} />
+      <button type="button" onClick={() => props.onSignOut(me, props.details)}>
         Sign out
       </button>
     </section>
+  );
+}
+
+const REASONS = {
+  blocked: "you blocked the app or closed direct messages",
+  app_uninstalled: "the app is no longer installed for you",
+  other: "Discord reported a delivery error",
+} as const;
+
+function DiscordPanel(props: { connected: boolean; details: Dashboard | "loading" | "unavailable" }) {
+  if (!props.connected) return null;
+  if (props.details === "loading") {
+    return (
+      <p className="muted" role="status">
+        Loading Discord details…
+      </p>
+    );
+  }
+  if (props.details === "unavailable") {
+    return <p role="alert">Discord details are unavailable right now. Reload the page to try again.</p>;
+  }
+  const discord = props.details.discord;
+  if (!discord) return null;
+  return <DiscordDetailsList discord={discord} />;
+}
+
+function DiscordDetailsList({ discord }: { discord: DiscordDetails }) {
+  const consent =
+    discord.consent_at_unix_ms === null
+      ? null
+      : new Date(Number(discord.consent_at_unix_ms)).toISOString().slice(0, 10);
+  return (
+    <ul className="details">
+      <li>
+        {consent
+          ? `Notifications are on since ${consent}.`
+          : "Notifications are off. Run /eve-test-notification in Discord to turn them on."}
+      </li>
+      <li>
+        {discord.delivery === "ok" && "Direct messages work."}
+        {discord.delivery === "unknown" && "Direct messages have not been tested yet."}
+        {discord.delivery === "needs_attention" &&
+          `Direct messages need attention: ${REASONS[discord.delivery_reason ?? "other"]}.`}
+      </li>
+      <li>
+        Active alerts: {discord.active_alerts === null ? "unavailable" : discord.active_alerts}
+      </li>
+    </ul>
   );
 }

@@ -10,7 +10,21 @@ const me = {
   csrf_token: "c".repeat(64),
 };
 
+const details = {
+  consent_at_unix_ms: "1765000000000",
+  delivery: "needs_attention",
+  delivery_reason: "blocked",
+  active_alerts: 12,
+};
+
 async function api(page: Page, status: number, body?: unknown) {
+  await page.route("**/api/v1/dashboard", (route) =>
+    route.fulfill({
+      status: status === 200 ? 200 : status,
+      contentType: "application/json",
+      body: JSON.stringify({ discord: details }),
+    }),
+  );
   await page.route("**/api/v1/me", (route) =>
     route.fulfill({ status, contentType: "application/json", body: body ? JSON.stringify(body) : "" }),
   );
@@ -42,8 +56,11 @@ test("signed in: characters, Discord state, long names stay inside the screen", 
   await api(page, 200, me);
   await page.goto("/app/");
   await expect(page.getByRole("heading", { name: "Your workspace" })).toBeVisible();
-  await expect(page.getByRole("listitem")).toHaveCount(2);
+  await expect(page.locator("ul.characters li")).toHaveCount(2);
   await expect(page.getByText("Discord is connected.")).toBeVisible();
+  await expect(page.getByText("Notifications are on since 2025-12-06.")).toBeVisible();
+  await expect(page.getByText(/you blocked the app or closed direct messages/)).toBeVisible();
+  await expect(page.getByText("Active alerts: 12")).toBeVisible();
   await noHorizontalScroll(page);
 });
 
@@ -76,6 +93,9 @@ test("an ended session is explained and offers sign-in again", async ({ page }) 
 
 test("an unavailable service shows a retry that recovers", async ({ page }) => {
   let calls = 0;
+  await page.route("**/api/v1/dashboard", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: '{"discord":null}' }),
+  );
   await page.route("**/api/v1/me", (route) =>
     ++calls === 1
       ? route.fulfill({ status: 503, contentType: "application/json", body: '{"error":"unavailable"}' })

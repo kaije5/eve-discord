@@ -13,6 +13,7 @@ The routes exist only when `EVE_COMPANION__WEB__ENABLED=true`. When it is off, `
 | `GET /api/v1/session/login?return=/app/…` | Starts a browser sign-in. Sets the login cookie and redirects to EVE. `return` is optional; only a local path equal to or under `/app` is kept, anything else becomes `/app/`. | `303` to EVE | `429` page when more than 60 sign-ins start in a minute (one global bucket); `5xx` page |
 | `GET {EVE__REDIRECT_URI path}` | The one EVE callback, shared with Discord login. A state started by the browser needs its login cookie and ends in a session; any other state is a Discord login as before. | Browser: `303` to the return target with the session cookie. Discord: the existing "linked" page | `400` page; a browser failure page never mentions Discord commands |
 | `GET /api/v1/me` | The signed-in workspace: characters, whether Discord is connected, and the anti-forgery token. | `200` JSON | `401 unauthenticated` (a dead session also clears its cookie), `503 unavailable` (session store down; the cookie is kept) |
+| `GET /api/v1/dashboard` | The Discord side of the signed-in workspace: notification consent, delivery health and the active alert count. | `200` JSON | `401 unauthenticated`, `503 unavailable`, as for `/me` |
 | `POST /api/v1/session/logout` | Ends this browser session. Does not unlink EVE characters or touch Discord. Idempotent. | `204`, cookie cleared | `403 forbidden` (wrong or missing `Origin`, missing or wrong `X-CSRF-Token`), `401`, `503` |
 | any other `/api/…` | Reserved. | | `404 not_found` JSON |
 
@@ -25,6 +26,19 @@ The routes exist only when `EVE_COMPANION__WEB__ENABLED=true`. When it is off, `
   "csrf_token": "…64 hex characters…"
 }
 ```
+`GET /api/v1/dashboard` returns `{"discord": null}` for a workspace without Discord, otherwise:
+```json
+{
+  "discord": {
+    "consent_at_unix_ms": "1765000000000",
+    "delivery": "needs_attention",
+    "delivery_reason": "blocked",
+    "active_alerts": 4
+  }
+}
+```
+`consent_at_unix_ms` is `null` until the user confirms notifications with `/eve-test-notification`. `delivery` is `unknown`, `ok` or `needs_attention`; `delivery_reason` is `app_uninstalled`, `blocked` or `other` only with `needs_attention`. `active_alerts` is `null` when the alert module cannot be read (the page says "unavailable", never zero). The Discord user id is never returned. The data comes from the actor's own workspace only; a workspace id cannot be supplied.
+
 Ids are strings and the timestamp is UTC unix milliseconds as a string. The owner claim, the Discord user id and the session token are never returned. Errors are `{"error": "<code>"}` with the codes above and no other text.
 
 ## Cookies
@@ -55,10 +69,10 @@ Both are `Path=/; HttpOnly; SameSite=Lax`, host-only (no `Domain`), and `Secure`
 
 Files are looked up by exact relative path in memory, so no request reads the file system; symbolic links are ignored at load and the site is limited to 500 files and 8 MiB. Every response has `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` and `X-Frame-Options: DENY`; the shell adds `Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'` (no inline script or style, no external origin). `/api/...` is routed first, so an unknown API path stays a JSON 404. The EVE redirect path may not be `/app` or under `/app/`.
 
-The shell calls only `GET /api/v1/me` and `POST /api/v1/session/logout`, and starts sign-in with a plain link to `/api/v1/session/login?return=<path>`. It shows loading, signed-out (with a notice after sign-out or an ended session), signed-in (characters, primary marker, Discord connected or not, sign out) and unavailable (retry) states, and a not-found page. Focus moves to the page heading when the view changes; there is a skip link. The anti-forgery token stays in memory and is never rendered or stored.
+The shell calls only `GET /api/v1/me`, `GET /api/v1/dashboard` and `POST /api/v1/session/logout`, and starts sign-in with a plain link to `/api/v1/session/login?return=<path>`. It shows loading, signed-out (with a notice after sign-out or an ended session), signed-in (characters, primary marker, Discord connected or not with how to connect it, notification consent, delivery health, active alert count, sign out; the Discord details load after the workspace and a failure shows a notice without hiding it) and unavailable (retry) states, and a not-found page. Focus moves to the page heading when the view changes; there is a skip link. The anti-forgery token stays in memory and is never rendered or stored.
 
 ## Discord handoff
 The private Discord command `/eve-dashboard` ([Discord integration](discord.md#account-commands-module-accounts)) replies with `<public origin>/app/`. The address carries no credential, so a forwarded or leaked link lets nobody in: the browser still needs its own EVE sign-in and session cookie. The command exists only when web is enabled.
 
-## Not in this slice
-preferences and alert summaries (slice 6). No per-address rate limiting: sign-in starts share one global bucket because visitors are anonymous and no trusted client address exists. A flood can delay sign-ins for a minute but cannot fill the state store.
+## Not in P01
+Creating or changing alerts, preferences and any other write from the web (later phases). The alert count is read through the existing accounts port keyed by the attached Discord user; market alerts are not rekeyed to workspaces yet, so a workspace without Discord can have none. No per-address rate limiting: sign-in starts share one global bucket because visitors are anonymous and no trusted client address exists. A flood can delay sign-ins for a minute but cannot fill the state store.

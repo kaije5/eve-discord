@@ -563,3 +563,161 @@ async fn over_plain_http_for_development_the_cookies_drop_secure_and_the_host_pr
     .await;
     assert_eq!(ok.status, StatusCode::NO_CONTENT);
 }
+
+#[tokio::test]
+async fn dashboard_needs_a_session_and_is_never_cached() {
+    let (app, h) = web_app().await;
+    let res = get(&app, "/api/v1/dashboard", None).await;
+    assert_eq!(res.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(res.json()["error"], "unauthenticated");
+    assert_private(&res);
+    let cookie = sign_in(&app, &h, claim(5, "Five", "A")).await;
+    let ok = get(&app, "/api/v1/dashboard", Some(&cookie)).await;
+    assert_eq!(ok.status, StatusCode::OK);
+    assert_private(&ok);
+}
+
+#[tokio::test]
+async fn dashboard_of_a_web_only_workspace_has_no_discord_data() {
+    let (app, h) = web_app().await;
+    let cookie = sign_in(&app, &h, claim(5, "Five", "A")).await;
+    let res = get(&app, "/api/v1/dashboard", Some(&cookie)).await;
+    assert_eq!(res.json(), serde_json::json!({ "discord": null }));
+}
+
+#[tokio::test]
+async fn dashboard_shows_consent_delivery_and_alerts_without_the_discord_id() {
+    let (app, h) = web_app().await;
+    let cookie = sign_in(&app, &h, claim(5, "Five", "A")).await;
+    let user = DiscordUserId::new(987_654_321);
+    h.store
+        .link_character(user, &claim(5, "Five", "A"), kernel::UnixMillis(1))
+        .await
+        .unwrap();
+    let before = get(&app, "/api/v1/dashboard", Some(&cookie)).await.json();
+    assert_eq!(
+        before["discord"],
+        serde_json::json!({
+            "consent_at_unix_ms": null,
+            "delivery": "unknown",
+            "delivery_reason": null,
+            "active_alerts": 0
+        })
+    );
+    h.store
+        .record_consent(user, kernel::UnixMillis(5))
+        .await
+        .unwrap();
+    h.store
+        .record_delivery(
+            user,
+            crate::DeliveryState::NeedsAttention(crate::DeliveryFailureCode::Blocked),
+            kernel::UnixMillis(6),
+        )
+        .await
+        .unwrap();
+    *h.alerts.0.lock().unwrap() = Ok(4);
+    let res = get(&app, "/api/v1/dashboard", Some(&cookie)).await;
+    assert_eq!(
+        res.json()["discord"],
+        serde_json::json!({
+            "consent_at_unix_ms": "5",
+            "delivery": "needs_attention",
+            "delivery_reason": "blocked",
+            "active_alerts": 4
+        })
+    );
+    assert!(!res.body.contains("987654321"));
+    // An alert count that cannot be read is reported as unknown, not as zero.
+    *h.alerts.0.lock().unwrap() = Err(());
+    let res = get(&app, "/api/v1/dashboard", Some(&cookie)).await;
+    assert_eq!(
+        res.json()["discord"]["active_alerts"],
+        serde_json::Value::Null
+    );
+}
+
+#[tokio::test]
+async fn one_account_never_sees_the_dashboard_data_of_another() {
+    let (app, h) = web_app().await;
+    let first = sign_in(&app, &h, claim(5, "Five", "A")).await;
+    let second = sign_in(&app, &h, claim(6, "Six", "B")).await;
+    h.store
+        .link_character(
+            DiscordUserId::new(111),
+            &claim(5, "Five", "A"),
+            kernel::UnixMillis(1),
+        )
+        .await
+        .unwrap();
+    h.store
+        .record_consent(DiscordUserId::new(111), kernel::UnixMillis(5))
+        .await
+        .unwrap();
+    // The first account has Discord and consent; the second signed in separately and has neither.
+    let one = get(&app, "/api/v1/dashboard", Some(&first)).await.json();
+    let two = get(&app, "/api/v1/dashboard", Some(&second)).await.json();
+    assert_eq!(one["discord"]["consent_at_unix_ms"], "5");
+    assert_eq!(two, serde_json::json!({ "discord": null }));
+}
+
+#[tokio::test]
+async fn dashboard_after_sign_out_or_redis_loss_asks_for_a_new_sign_in() {
+    let (app, h) = web_app().await;
+    let cookie = sign_in(&app, &h, claim(5, "Five", "A")).await;
+    h.sessions.entries.lock().unwrap().clear();
+    let res = get(&app, "/api/v1/dashboard", Some(&cookie)).await;
+    assert_eq!(res.status, StatusCode::UNAUTHORIZED);
+    assert!(res.cookie(SESSION).unwrap().contains("Max-Age=0"));
+}
+
+#[tokio::test]
+async fn dashboard_during_a_session_store_outage_is_unavailable() {
+    let (app, h) = web_app().await;
+    let cookie = sign_in(&app, &h, claim(5, "Five", "A")).await;
+    h.sessions
+        .down
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    let res = get(&app, "/api/v1/dashboard", Some(&cookie)).await;
+    assert_eq!(res.status, StatusCode::SERVICE_UNAVAILABLE);
+}
+
+#[tokio::test]
+async fn deleting_the_account_ends_its_browser_sessions() {
+    let (app, h) = web_app().await;
+    let cookie = sign_in(&app, &h, claim(5, "Five", "A")).await;
+    let user = DiscordUserId::new(321);
+    h.store
+        .link_character(user, &claim(5, "Five", "A"), kernel::UnixMillis(1))
+        .await
+        .unwrap();
+    assert_eq!(
+        get(&app, "/api/v1/dashboard", Some(&cookie)).await.status,
+        StatusCode::OK
+    );
+    h.svc.delete_account(user).await.unwrap();
+    for path in ["/api/v1/me", "/api/v1/dashboard"] {
+        assert_eq!(
+            get(&app, path, Some(&cookie)).await.status,
+            StatusCode::UNAUTHORIZED,
+            "{path}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn losing_every_session_forces_a_new_sign_in_but_loses_no_data() {
+    let (app, h) = web_app().await;
+    let cookie = sign_in(&app, &h, claim(5, "Five", "A")).await;
+    let before = get(&app, "/api/v1/me", Some(&cookie)).await.json();
+    // What a Redis reset does to the session store.
+    h.sessions.entries.lock().unwrap().clear();
+    assert_eq!(
+        get(&app, "/api/v1/me", Some(&cookie)).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    let again = sign_in(&app, &h, claim(5, "Five", "A")).await;
+    let after = get(&app, "/api/v1/me", Some(&again)).await.json();
+    assert_eq!(after["workspace"], before["workspace"]);
+    assert_eq!(after["characters"], before["characters"]);
+}

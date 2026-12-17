@@ -1,6 +1,6 @@
 # Project status
 
-Last updated: 2026-12-17 (P01 slice 5, Discord dashboard handoff). Update this file whenever a phase task finishes or a blocker appears. Do not mark unexecuted tests as passing.
+Last updated: 2026-12-17 (P01 slice 6, dashboard and acceptance; P01 awaiting owner review). Update this file whenever a phase task finishes or a blocker appears. Do not mark unexecuted tests as passing.
 
 Private release testing uses the [tag workflow](operations/release.md#private-candidates-and-container-publication). Candidate publication does not complete the live release checks.
 
@@ -18,7 +18,23 @@ Owner decisions 2026-12-17 ([ADR 0028](adr/0028-web-first-workspaces-and-eve-sig
 | 3 HTTP | Done on the branch (pending owner review): `WEB__ENABLED` and `WEB__SESSION_TTL_SECS`, sign-in start, shared callback dispatch between `login:` and `weblogin:` states, login and session cookies, `GET /api/v1/me`, `POST /api/v1/session/logout` with Origin and CSRF checks, `no-store` headers, JSON 404 for unknown `/api` paths. See [web API](integrations/web-api.md). |
 | 4 Web shell | Done on the branch (pending owner review): `apps/web` (Vite, React, TypeScript, pnpm 10.34.6, committed lockfile), states signed-out, signed-in, ended session, unavailable and not-found; Axum serves the built files from memory under `/app/` with a CSP; `Dockerfile` Node build stage (runtime image has no Node); CI `web` job. See [web API](integrations/web-api.md#web-shell-under-app). |
 | 5 `/eve-dashboard` | Done on the branch (pending owner review): private command that replies with the plain `<public origin>/app/` address; registered only when web is enabled; every other command is unchanged. See [Discord integration](integrations/discord.md). |
-| 6 Dashboard and acceptance | Not started. |
+| 6 Dashboard and acceptance | Done on the branch (pending owner review): `GET /api/v1/dashboard` (consent, delivery health, active alert count; no Discord id) and the dashboard panel in the shell; acceptance tests below. Market alerts and `UserDataEraser` stay keyed by Discord user ID (see the update in [ADR 0028](adr/0028-web-first-workspaces-and-eve-sign-in.md)). |
+
+P01 slice 6 test evidence and acceptance, 2026-12-17 (rustc 1.99.1, Node 24.24.0, pnpm 10.34.6, Chromium from the local Playwright 1.66 cache, Redis 7.4 in an isolated local podman container, `REDIS_URL` set):
+- `cargo test --workspace --all-features`: 705 passed, 0 failed, 7 ignored (opt-in live and load tests). `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features -- -D warnings`, `cargo build --workspace --release --locked` and `bash scripts/check-docs.sh`: pass. In `apps/web` (`pnpm install --frozen-lockfile`): typecheck and build pass, `pnpm test` 23 passed, `pnpm e2e` 14 passed (1280 px and 375 px).
+- Seen failing first: 4 service tests and 5 HTTP tests for the dashboard (compile error on the missing `dashboard`), and 7 web unit tests (missing `fetchDashboard` and panel). Written after the code and passing at once, because they check behavior built in slice 2: `deleting_the_account_ends_its_browser_sessions` and `losing_every_session_forces_a_new_sign_in_but_loses_no_data` (the second is also the sign-in after a Redis reset: same workspace id and characters). Not mutation-checked in this slice. Two Playwright tests first failed on a test locator that also matched the new list items; the test was narrowed, not the shell.
+- P01 acceptance, with the test that proves each:
+  - Second account cannot read the first: `one_account_never_sees_the_dashboard_data_of_another`, `me_shows_only_the_signed_in_workspace`, `another_actors_workspace_is_indistinguishable_from_a_missing_one`, `dashboard_of_another_workspace_is_not_found_like_a_missing_one`.
+  - Linked and unlinked views: `dashboard_of_a_web_only_workspace_has_no_discord_data`, `dashboard_shows_consent_delivery_and_alerts_without_the_discord_id`, web unit tests for connected, not connected, notifications off or blocked, unknown alert count.
+  - Forwarded link isolation: `/eve-dashboard` replies with a plain address (slice 5); a browser without the session cookie gets `401` (`dashboard_needs_a_session_and_is_never_cached`); sign-in is bound to the browser that started it.
+  - Expired session, logout, store outage: `an_expired_session_is_refused_and_its_cookie_cleared`, the logout matrix, `dashboard_during_a_session_store_outage_is_unavailable`.
+  - Disabled web: `the_web_api_exists_only_when_web_is_enabled_and_never_disturbs_the_operational_routes`, `the_dashboard_command_exists_only_when_web_is_enabled`. Roll back by setting `EVE_COMPANION__WEB__ENABLED=false`; sessions then stop being served and no account data is touched.
+  - Deleted account: `deleting_the_account_ends_its_browser_sessions` and the slice 2 service tests.
+  - Discord-only functionality preserved: every existing command test and the Discord end-to-end tests pass unchanged; the six commands stay registered with web on or off.
+- Not done in P01: same-user preference edits (no preference exists yet; P01 has no write from the web besides sign-out), and rekeying market alerts to workspaces (not needed while the web cannot create alerts).
+- Not run, owner action needed: a real EVE SSO sign-in in a real browser (that live tokens carry `owner` and that it changes on transfer is unverified), the Discord commands in a real client, migration `0011` against the HACKTOP database (back up first), the full image build and `scripts/compose-smoke.sh`, the CI `web` job on GitHub. Members linked before P01 must run `/eve-login` once before signing in on the web.
+- Open: sign-in starts have a global rate limit, not a per-address one; no favicon; no screen reader or contrast tool was run; the alert count reuses a Discord-keyed port.
+- Next: owner review of P01, then P02. Nothing past P01 has been started.
 
 P01 slice 5 test evidence, 2026-12-17 (rustc 1.99.1, Redis 7.4 in an isolated local podman container, `REDIS_URL` set):
 - `cargo test --workspace --all-features`: 693 passed, 0 failed, 7 ignored (opt-in live and load tests). `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features -- -D warnings`, `cargo build --workspace --release --locked` and `bash scripts/check-docs.sh`: pass. `apps/web` was not touched in this slice, so its checks from slice 4 were not repeated.

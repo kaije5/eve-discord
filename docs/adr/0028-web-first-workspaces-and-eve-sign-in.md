@@ -29,3 +29,6 @@ New migration rebuilding the accounts tables around `accounts_workspaces`. Kerne
 
 ## Reconsider when
 CCP offers an account-level identity, notifications gain a non-Discord channel, or a use case needs Discord identity in the browser.
+
+## Update 2026-12-17 (P01 slice 6)
+The dashboard only reads data, and the web cannot create alerts yet, so market alerts and `UserDataEraser` stay keyed by Discord user ID for now. The dashboard reaches them through the existing alert-count port of the accounts module using the Discord user attached to the signed-in workspace. The rekeying migration in the consequences above moves to the first phase in which the web creates or edits alerts.

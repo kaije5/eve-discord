@@ -14,6 +14,14 @@ const me: Me = {
   csrf_token: "c".repeat(64),
 };
 
+const quiet = { status: 200, body: { discord: null } };
+const discordStatus = {
+  consent_at_unix_ms: "1765000000000",
+  delivery: "ok",
+  delivery_reason: null,
+  active_alerts: 2,
+};
+
 type Step = { status: number; body?: unknown };
 function script(steps: Record<string, Step[]>) {
   const f = vi.fn(async (url: string, _init?: RequestInit) => {
@@ -42,7 +50,7 @@ describe("App", () => {
   });
 
   it("lists the characters of the signed-in workspace and marks the primary", async () => {
-    script({ "/api/v1/me": [{ status: 200, body: me }] });
+    script({ "/api/v1/me": [{ status: 200, body: me }], "/api/v1/dashboard": [quiet] });
     render(<App path="/app/" />);
     expect(await screen.findByRole("heading", { name: /your workspace/i })).toBeInTheDocument();
     const items = screen.getAllByRole("listitem");
@@ -55,27 +63,86 @@ describe("App", () => {
   });
 
   it("says when Discord is connected", async () => {
-    script({ "/api/v1/me": [{ status: 200, body: { ...me, discord_connected: true } }] });
+    script({
+      "/api/v1/me": [{ status: 200, body: { ...me, discord_connected: true } }],
+      "/api/v1/dashboard": [{ status: 200, body: { discord: discordStatus } }],
+    });
     render(<App path="/app/" />);
     expect(await screen.findByText(/discord is connected/i)).toBeInTheDocument();
+    expect(await screen.findByText(/notifications are on since 2025-12-06/i)).toBeInTheDocument();
+    expect(screen.getByText(/direct messages work/i)).toBeInTheDocument();
+    expect(screen.getByText(/active alerts: 2/i)).toBeInTheDocument();
+  });
+
+  it("explains how to connect Discord when none is attached", async () => {
+    script({ "/api/v1/me": [{ status: 200, body: me }], "/api/v1/dashboard": [quiet] });
+    render(<App path="/app/" />);
+    expect(await screen.findByText(/run \/eve-login in discord/i)).toBeInTheDocument();
+    expect(screen.queryByText(/active alerts/i)).toBeNull();
+  });
+
+  it("says what to do when notifications are off or blocked, and never shows zero for an unknown count", async () => {
+    const connected = { ...me, discord_connected: true };
+    script({
+      "/api/v1/me": [{ status: 200, body: connected }],
+      "/api/v1/dashboard": [
+        {
+          status: 200,
+          body: {
+            discord: {
+              consent_at_unix_ms: null,
+              delivery: "needs_attention",
+              delivery_reason: "blocked",
+              active_alerts: null,
+            },
+          },
+        },
+      ],
+    });
+    render(<App path="/app/" />);
+    expect(await screen.findByText(/notifications are off/i)).toBeInTheDocument();
+    expect(screen.getByText(/run \/eve-test-notification/i)).toBeInTheDocument();
+    expect(screen.getByText(/blocked the app or closed direct messages/i)).toBeInTheDocument();
+    expect(screen.getByText(/active alerts: unavailable/i)).toBeInTheDocument();
+  });
+
+  it("keeps the workspace visible when the Discord details cannot be loaded", async () => {
+    script({
+      "/api/v1/me": [{ status: 200, body: { ...me, discord_connected: true } }],
+      "/api/v1/dashboard": [{ status: 503 }],
+    });
+    render(<App path="/app/" />);
+    expect(await screen.findByText(/discord details are unavailable/i)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /your workspace/i })).toBeInTheDocument();
+  });
+
+  it("returns to sign-in when the session ends while the dashboard loads", async () => {
+    script({
+      "/api/v1/me": [{ status: 200, body: me }],
+      "/api/v1/dashboard": [{ status: 401 }],
+    });
+    render(<App path="/app/" />);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/session ended/i);
   });
 
   it("signs out with the anti-forgery token and returns to the signed-out view", async () => {
     const f = script({
       "/api/v1/me": [{ status: 200, body: me }],
+      "/api/v1/dashboard": [quiet],
       "/api/v1/session/logout": [{ status: 204 }],
     });
     render(<App path="/app/" />);
     await userEvent.click(await screen.findByRole("button", { name: /sign out/i }));
     expect(await screen.findByRole("link", { name: /sign in with eve online/i })).toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent(/signed out/i);
-    const init = f.mock.calls[1]?.[1];
+    const init = f.mock.calls.find(([url]) => url === "/api/v1/session/logout")?.[1];
     expect((init?.headers as Record<string, string>)["X-CSRF-Token"]).toBe(me.csrf_token);
   });
 
   it("explains an expired session when sign-out finds it already ended", async () => {
     script({
       "/api/v1/me": [{ status: 200, body: me }],
+      "/api/v1/dashboard": [quiet],
       "/api/v1/session/logout": [{ status: 401 }],
     });
     render(<App path="/app/" />);
@@ -87,6 +154,7 @@ describe("App", () => {
   it("stays signed in and says so when sign-out fails", async () => {
     script({
       "/api/v1/me": [{ status: 200, body: me }],
+      "/api/v1/dashboard": [quiet],
       "/api/v1/session/logout": [{ status: 503 }],
     });
     render(<App path="/app/" />);
@@ -101,6 +169,7 @@ describe("App", () => {
         { status: 503, body: { error: "unavailable" } },
         { status: 200, body: me },
       ],
+      "/api/v1/dashboard": [quiet],
     });
     render(<App path="/app/" />);
     expect(await screen.findByRole("alert")).toHaveTextContent(/temporarily unavailable/i);

@@ -30,7 +30,7 @@ pub use ports::{
 };
 pub use rate_limit::RateLimiter;
 pub use service::{
-    AccountsConfig, AccountsService, CallbackOutcome, LinkOutcome, Profile, TestOutcome,
-    WebLoginStart, WebSession, WorkspaceView, TEST_COOLDOWN,
+    AccountsConfig, AccountsService, CallbackOutcome, DashboardView, DiscordStatus, LinkOutcome,
+    Profile, TestOutcome, WebLoginStart, WebSession, WorkspaceView, TEST_COOLDOWN,
 };
 pub use sqlite::SqliteAccountStore;
