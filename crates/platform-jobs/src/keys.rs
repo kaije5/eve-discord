@@ -60,6 +60,12 @@ impl Keys {
         self.key(&format!("session:{digest}"))
     }
 
+    /// The common prefix of every workspace index, for scripts that build the key themselves.
+    #[must_use]
+    pub fn session_workspace_prefix(&self) -> String {
+        self.key("session-ws:")
+    }
+
     /// The digests of a workspace's sessions: `{namespace}:session-ws:{workspace}`.
     #[must_use]
     pub fn session_workspace(&self, workspace: &kernel::WorkspaceId) -> String {

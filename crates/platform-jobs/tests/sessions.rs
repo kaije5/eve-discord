@@ -100,3 +100,46 @@ async fn sessions_vanish_when_redis_loses_its_data() {
     assert_eq!(s.get("d1").await.unwrap(), None);
     t.cleanup().await;
 }
+
+async fn indexed(t: &common::TestRedis, n: u8) -> Vec<String> {
+    let mut conn = t.pool.connection();
+    let mut members: Vec<String> = redis::cmd("ZRANGE")
+        .arg(t.keys.session_workspace(&workspace(n)))
+        .arg(0)
+        .arg(-1)
+        .query_async(&mut conn)
+        .await
+        .unwrap();
+    members.sort();
+    members
+}
+
+#[tokio::test]
+async fn signing_out_removes_the_session_from_the_workspace_index() {
+    let t = common::test_redis().await;
+    let s = store(&t);
+    s.create("d1", &record(1), TTL).await.unwrap();
+    s.create("d2", &record(1), TTL).await.unwrap();
+    s.create("other", &record(2), TTL).await.unwrap();
+    s.revoke("d1").await.unwrap();
+    s.revoke("unknown").await.unwrap();
+    assert_eq!(indexed(&t, 1).await, ["d2"]);
+    assert_eq!(indexed(&t, 2).await, ["other"]);
+    t.cleanup().await;
+}
+
+#[tokio::test]
+async fn expired_sessions_are_pruned_from_the_index_when_the_workspace_signs_in_again() {
+    let t = common::test_redis().await;
+    let s = store(&t);
+    s.create("old", &record(1), Duration::from_millis(60))
+        .await
+        .unwrap();
+    s.create("long", &record(1), TTL).await.unwrap();
+    assert_eq!(indexed(&t, 1).await, ["long", "old"]);
+    // A short bounded wait for the real Redis expiry; nothing else in the test depends on time.
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    s.create("new", &record(1), TTL).await.unwrap();
+    assert_eq!(indexed(&t, 1).await, ["long", "new"]);
+    t.cleanup().await;
+}

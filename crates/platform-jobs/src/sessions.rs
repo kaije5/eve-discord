@@ -1,5 +1,5 @@
 //! Redis implementation of the kernel's session store. A session is one key holding its
-//! absolute end and workspace, with a TTL; a per-workspace set of digests lets account deletion
+//! absolute end and workspace, with a TTL; a per-workspace sorted set of digests (scored by end time, pruned on sign-in, trimmed on sign-out) lets account deletion
 //! sign every browser out. Losing Redis signs everyone out and loses nothing else.
 
 use std::time::Duration;
@@ -9,11 +9,16 @@ use kernel::{PortError, SessionRecord, SessionStore, UnixMillis, WorkspaceId};
 
 use crate::{JobsError, Keys, RedisPool};
 
-/// Creates the session unless the digest exists, and indexes it under its workspace. The index
-/// lives at least as long as its longest session.
+/// Creates the session unless the digest exists, and indexes it under its workspace in a sorted
+/// set scored by the session's end (Redis time, milliseconds). Entries that have already ended are
+/// pruned on every create, so the index holds only live sessions plus the few that ended since the
+/// last sign-in. The index lives at least as long as its longest session.
 const CREATE: &str = r"
 if redis.call('SET', KEYS[1], ARGV[1], 'NX', 'PX', ARGV[2]) then
-  redis.call('SADD', KEYS[2], ARGV[3])
+  local t = redis.call('TIME')
+  local now = t[1] * 1000 + math.floor(t[2] / 1000)
+  redis.call('ZREMRANGEBYSCORE', KEYS[2], '-inf', now)
+  redis.call('ZADD', KEYS[2], now + tonumber(ARGV[2]), ARGV[3])
   if redis.call('PTTL', KEYS[2]) < tonumber(ARGV[2]) then
     redis.call('PEXPIRE', KEYS[2], ARGV[2])
   end
@@ -22,10 +27,24 @@ end
 return 0
 ";
 
+/// Deletes one session and removes it from its workspace's index (the workspace is read from the
+/// stored value). Idempotent.
+const REVOKE: &str = r"
+local value = redis.call('GET', KEYS[1])
+if value then
+  local workspace = string.match(value, '^%d+:(.+)$')
+  if workspace then
+    redis.call('ZREM', ARGV[2] .. workspace, ARGV[1])
+  end
+  redis.call('DEL', KEYS[1])
+end
+return 1
+";
+
 /// Deletes every session in the workspace's index and the index; returns how many existed.
 const REVOKE_WORKSPACE: &str = r"
 local removed = 0
-for _, digest in ipairs(redis.call('SMEMBERS', KEYS[1])) do
+for _, digest in ipairs(redis.call('ZRANGE', KEYS[1], 0, -1)) do
   removed = removed + redis.call('DEL', ARGV[1] .. digest)
 end
 redis.call('DEL', KEYS[1])
@@ -105,11 +124,15 @@ impl SessionStore for RedisSessionStore {
 
     fn revoke(&self, digest: &str) -> BoxFuture<'_, Result<(), PortError>> {
         let key = self.keys.session(digest);
+        let prefix = self.keys.session_workspace_prefix();
+        let digest = digest.to_owned();
         Box::pin(async move {
             let mut conn = self.pool.connection();
-            let _: i64 = redis::cmd("DEL")
-                .arg(key)
-                .query_async(&mut conn)
+            let _: i64 = redis::Script::new(REVOKE)
+                .key(key)
+                .arg(digest)
+                .arg(prefix)
+                .invoke_async(&mut conn)
                 .await
                 .map_err(port_error)?;
             Ok(())

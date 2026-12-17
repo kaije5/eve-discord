@@ -139,6 +139,27 @@ describe("App", () => {
     expect((init?.headers as Record<string, string>)["X-CSRF-Token"]).toBe(me.csrf_token);
   });
 
+  it("stays signed out when the dashboard answer arrives after a successful sign-out", async () => {
+    let release: (r: Response) => void = () => {};
+    const late = new Promise<Response>((resolve) => (release = resolve));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, _init?: RequestInit) => {
+        if (url === "/api/v1/me") return new Response(JSON.stringify(me), { status: 200 });
+        if (url === "/api/v1/dashboard") return late;
+        if (url === "/api/v1/session/logout") return new Response(null, { status: 204 });
+        throw new Error(`unexpected request ${url}`);
+      }),
+    );
+    render(<App path="/app/" />);
+    await userEvent.click(await screen.findByRole("button", { name: /sign out/i }));
+    expect(await screen.findByRole("link", { name: /sign in with eve online/i })).toBeInTheDocument();
+    release(new Response(JSON.stringify({ discord: null }), { status: 200 }));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.queryByRole("heading", { name: /your workspace/i })).toBeNull();
+    expect(screen.getByRole("link", { name: /sign in with eve online/i })).toBeInTheDocument();
+  });
+
   it("explains an expired session when sign-out finds it already ended", async () => {
     script({
       "/api/v1/me": [{ status: 200, body: me }],

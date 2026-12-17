@@ -19,10 +19,14 @@ export function App({ path }: { path: string }) {
   const [view, setView] = useState<View>({ kind: "loading" });
   const heading = useRef<HTMLHeadingElement>(null);
   const home = isHome(path);
+  // Counts loads and sign-outs; an answer that belongs to an older number is ignored.
+  const generation = useRef(0);
 
   const load = useCallback(async () => {
     setView({ kind: "loading" });
+    const mine = ++generation.current;
     const result = await fetchMe();
+    if (mine !== generation.current) return;
     if (result.kind !== "signed-in") {
       setView(result);
       return;
@@ -30,15 +34,14 @@ export function App({ path }: { path: string }) {
     const { me } = result;
     setView({ kind: "signed-in", me, details: "loading" });
     const dashboard = await fetchDashboard();
+    // A newer load, or a sign-out that finished meanwhile, makes this answer stale.
+    if (mine !== generation.current) return;
     if (dashboard.kind === "signed-out") {
       setView({ kind: "signed-out", notice: "expired" });
       return;
     }
-    setView({
-      kind: "signed-in",
-      me,
-      details: dashboard.kind === "ok" ? dashboard.dashboard : "unavailable",
-    });
+    const details = dashboard.kind === "ok" ? dashboard.dashboard : "unavailable";
+    setView((current) => (current.kind === "signed-in" ? { ...current, details } : current));
   }, []);
 
   useEffect(() => {
@@ -53,6 +56,7 @@ export function App({ path }: { path: string }) {
 
   const signOut = async (me: Me, details: Dashboard | "loading" | "unavailable") => {
     const outcome = await logout(me.csrf_token);
+    if (outcome !== "failed") generation.current += 1;
     if (outcome === "done") setView({ kind: "signed-out", notice: "signed-out" });
     else if (outcome === "expired") setView({ kind: "signed-out", notice: "expired" });
     else setView({ kind: "signed-in", me, details, problem: "sign-out-failed" });
