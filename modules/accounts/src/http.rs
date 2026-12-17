@@ -65,6 +65,7 @@ fn failure(error: &AccountsError) -> Response {
         }
         AccountsError::Identity(ErrorCategory::Authentication) => StatusCode::BAD_REQUEST,
         AccountsError::Identity(_) => StatusCode::BAD_GATEWAY,
+        AccountsError::NotFound => StatusCode::NOT_FOUND,
         AccountsError::Store(_) => StatusCode::INTERNAL_SERVER_ERROR,
     };
     page(status, "Login failed", &escape(&error.user_message()))

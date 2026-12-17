@@ -1,11 +1,11 @@
 use std::time::Duration;
 
 use futures_util::future::BoxFuture;
-use kernel::{DiscordUserId, EveCharacterId, UnixMillis};
+use kernel::{DiscordUserId, EveCharacterId, UnixMillis, WorkspaceId};
 use secrecy::SecretString;
 use url::Url;
 
-use crate::{AccountsError, DeliveryState, LinkedCharacter, UserRecord};
+use crate::{AccountsError, DeliveryState, LinkedCharacter, UserRecord, WorkspaceRecord};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum AccountsStoreError {
@@ -58,6 +58,17 @@ pub trait AccountStore: Send + Sync {
         state: DeliveryState,
         now: UnixMillis,
     ) -> Reply<'_, ()>;
+    /// The workspace the Discord user is attached to, if they have one.
+    fn discord_workspace(&self, user: DiscordUserId) -> Reply<'_, Option<WorkspaceId>>;
+    /// The Discord user's workspace, created on first use. Two concurrent first uses resolve to
+    /// the same workspace.
+    fn ensure_discord_workspace(
+        &self,
+        user: DiscordUserId,
+        now: UnixMillis,
+    ) -> Reply<'_, WorkspaceId>;
+    fn workspace(&self, workspace: &WorkspaceId) -> Reply<'_, Option<WorkspaceRecord>>;
+    fn workspace_characters(&self, workspace: &WorkspaceId) -> Reply<'_, Vec<LinkedCharacter>>;
     /// Checks the cooldown and stamps `last_test_at` in one transaction, so two concurrent
     /// callers cannot both pass. A refused claim changes nothing.
     fn claim_test_slot(

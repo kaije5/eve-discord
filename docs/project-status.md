@@ -1,14 +1,28 @@
 # Project status
 
-Last updated: 2026-12-16 (private candidate deployed on HACKTOP). Update this file whenever a phase task finishes or a blocker appears. Do not mark unexecuted tests as passing.
+Last updated: 2026-12-17 (P01 slice 1, workspace boundary). Update this file whenever a phase task finishes or a blocker appears. Do not mark unexecuted tests as passing.
 
 Private release testing uses the [tag workflow](operations/release.md#private-candidates-and-container-publication). Candidate publication does not complete the live release checks.
 
-## Personal-first expansion · approved sequence, planning only (2026-12-17)
+## Personal-first expansion · P01 in progress (2026-12-17)
 
-[Personal-first roadmap](product/expansion-roadmap.md) · [P01–P10 delivery plan](superpowers/plans/2026-12-17-personal-first.md) · [Personal module specs](superpowers/specs/2026-12-17-personal-modules.md) · [Corporation scenarios](product/corporation-roadmap.md) · [Shared services decision](adr/0027-companion-web-and-discord.md) · [Corporation backlog](superpowers/plans/2026-12-16-wormhole-operations.md) · [Wanderer integration](integrations/wanderer.md) · [Platform design](superpowers/specs/2026-12-16-platform-expansion-design.md) · [P01 web plan](superpowers/plans/2026-12-16-w01-web-foundation.md)
+[Personal-first roadmap](product/expansion-roadmap.md) · [P01–P10 delivery plan](superpowers/plans/2026-12-17-personal-first.md) · [Personal module specs](superpowers/specs/2026-12-17-personal-modules.md) · [Corporation scenarios](product/corporation-roadmap.md) · [Shared services decision](adr/0027-companion-web-and-discord.md) · [Corporation backlog](superpowers/plans/2026-12-16-wormhole-operations.md) · [Wanderer integration](integrations/wanderer.md) · [Platform design](superpowers/specs/2026-12-16-platform-expansion-design.md) · [P01 web plan](superpowers/plans/2026-12-16-w01-web-foundation.md) · [Web-first workspaces](adr/0028-web-first-workspaces-and-eve-sign-in.md)
 
-Next: review P01 browser entry and session policy, then prove cross-account isolation. P01–P05 deliver one personal round trip. P06–P10 cover PI, manufacturing, integrated planning, finance and recommendations. C01–C06 follow separately. No app changes or new permissions here. Hosted `wanderer.ltd` access awaits map administrator approval for C03 only. Existing Phase 9 monitoring and MVP release gates are unchanged.
+Owner decisions 2026-12-17 ([ADR 0028](adr/0028-web-first-workspaces-and-eve-sign-in.md)): the web is the main surface, browser sign-in is EVE SSO only (no Discord OAuth), a workspace with its own ID owns private data, Discord is an optional attachment, sessions are Redis-backed with a 12-hour absolute lifetime, and the frontend uses pnpm. P01–P05 deliver one personal round trip; P06–P10 and C01–C06 follow. Hosted `wanderer.ltd` access awaits map administrator approval for C03 only. Existing Phase 9 monitoring and MVP release gates are unchanged.
+
+### P01 progress
+| Slice | State |
+|---|---|
+| 1 Workspace boundary | Done on `feat/personal-workspace-foundation-1`: `kernel::WorkspaceId`, migration `0011` (workspaces, characters by workspace, Discord as unique attachment, `owner_hash` column, backfill), `AccountsService::discord_actor` and `workspace_view` (foreign workspace answered as `NotFound`), account deletion removes the workspace. No Discord behavior changed. |
+| 2 EVE web sign-in and sessions | Next. Not started. |
+| 3–6 HTTP, web shell, `/eve-dashboard`, dashboard and acceptance | Not started. |
+
+P01 slice 1 test evidence, 2026-12-17 (rustc 1.99.1, Redis 7.4 in an isolated local podman container, `REDIS_URL` set):
+- `cargo test --workspace --all-features`: 607 passed, 0 failed, 7 ignored (opt-in live and load tests). `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features -- -D warnings` and `bash scripts/check-docs.sh`: pass. `cargo build --workspace --release --locked`: pass.
+- Seen failing first, for the missing API: `workspace_id_accepts_32_lowercase_hex`, `workspace_id_rejects_other_shapes` (kernel); `migration_0011_gives_each_existing_user_one_workspace_with_their_characters` (database at 0010 with two users, consent, blocked delivery and an alt, migrated to latest); `another_actors_workspace_is_indistinguishable_from_a_missing_one`, `discord_actor_is_created_once_and_reused`, `deleted_account_workspace_is_gone_and_a_new_one_is_not_the_old_one` (service).
+- Written after the code and passed at once (not seen failing): `concurrent_first_uses_create_one_workspace` (eight concurrent first uses, one workspace) and `delete_user_removes_the_workspace_and_leaves_others`.
+- Adjusted for the new schema, behavior unchanged: `operations_e2e` counts characters through the user's workspace; `dbtool` compares the applied count with `Database::known_migrations()` instead of the literal 10.
+- Open: market alerts and `kernel::UserDataEraser` are still keyed by Discord user ID; they move to workspaces in a later P01 slice. A workspace without Discord cannot exist yet (slice 2 creates them). The migration was not run against the HACKTOP database; take a backup first (`docs/operations/backup-restore.md`).
 
 ## Phases
 | Phase | State |

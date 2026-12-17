@@ -783,7 +783,8 @@ async fn account_deletion_removes_user_data_and_stops_collection() {
     assert_eq!(removed, 8);
     for sql in [
         "SELECT COUNT(*) FROM accounts_users WHERE discord_user_id = ?",
-        "SELECT COUNT(*) FROM accounts_characters WHERE discord_user_id = ?",
+        "SELECT COUNT(*) FROM accounts_characters c JOIN accounts_users u USING (workspace_id) \
+         WHERE u.discord_user_id = ?",
         "SELECT COUNT(*) FROM market_alerts_alerts WHERE owner_id = ?",
         "SELECT COUNT(*) FROM market_alerts_events WHERE owner_id = ?",
     ] {

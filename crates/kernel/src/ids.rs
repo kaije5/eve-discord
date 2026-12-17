@@ -7,6 +7,8 @@ pub enum IdError {
     Overflow,
     #[error("database id is negative")]
     Negative,
+    #[error("workspace id must be 32 lowercase hexadecimal characters")]
+    InvalidWorkspace,
 }
 
 macro_rules! wide_id {
@@ -69,6 +71,43 @@ small_id!(/// An EVE region id.
 small_id!(/// An EVE item type id.
     TypeId);
 
+/// The owner of a player's private data (ADR 0028): 128 random bits as 32 lowercase hex
+/// characters. It is an identifier, not a credential: knowing it grants nothing, every access is
+/// authorized against the actor's own workspace.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct WorkspaceId(String);
+
+impl WorkspaceId {
+    const LEN: usize = 32;
+
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::str::FromStr for WorkspaceId {
+    type Err = IdError;
+
+    fn from_str(raw: &str) -> Result<Self, Self::Err> {
+        let valid = raw.len() == Self::LEN
+            && raw
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+        if valid {
+            Ok(Self(raw.to_owned()))
+        } else {
+            Err(IdError::InvalidWorkspace)
+        }
+    }
+}
+
+impl std::fmt::Display for WorkspaceId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -96,6 +135,32 @@ mod tests {
     fn small_ids_expose_their_value() {
         assert_eq!(RegionId::new(10_000_002).get(), 10_000_002);
         assert_eq!(TypeId::new(34).get(), 34);
+    }
+
+    #[test]
+    fn workspace_id_accepts_32_lowercase_hex() {
+        let raw = "0123456789abcdef0123456789abcdef";
+        let id: WorkspaceId = raw.parse().unwrap();
+        assert_eq!(id.as_str(), raw);
+        assert_eq!(id.to_string(), raw);
+    }
+
+    #[test]
+    fn workspace_id_rejects_other_shapes() {
+        for raw in [
+            "",
+            "0123456789abcdef0123456789abcde",
+            "0123456789abcdef0123456789abcdef0",
+            "0123456789ABCDEF0123456789ABCDEF",
+            "0123456789abcdef0123456789abcdeg",
+            "../../etc/passwd0123456789abcdef",
+        ] {
+            assert_eq!(
+                raw.parse::<WorkspaceId>(),
+                Err(IdError::InvalidWorkspace),
+                "{raw}"
+            );
+        }
     }
 
     proptest! {

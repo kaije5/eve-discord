@@ -8,7 +8,7 @@ use futures_util::future::BoxFuture;
 use kernel::{
     ActiveAlertCount, Clock, CommandAdmission, DeliveryFailure, DirectMessage, DiscordUserId,
     EveCharacterId, NotificationPermission, NotificationPolicy, NotificationSink, OneTimeStore,
-    PortError, UnixMillis, UserDataEraser,
+    PortError, UnixMillis, UserDataEraser, WorkspaceId,
 };
 use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
@@ -50,6 +50,16 @@ pub struct Profile {
     pub consent_at: Option<UnixMillis>,
     pub active_alerts: u32,
     pub member_since: Option<UnixMillis>,
+}
+
+/// The owner's view of a workspace. Only ever built for the actor's own workspace.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorkspaceView {
+    pub id: WorkspaceId,
+    pub created_at: UnixMillis,
+    pub characters: Vec<LinkedCharacter>,
+    /// The attached Discord user, if Discord is connected.
+    pub discord_user: Option<DiscordUserId>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -240,6 +250,45 @@ impl AccountsService {
             })?;
         }
         Ok(removed)
+    }
+
+    /// The workspace a Discord interaction acts for, created on first use (ADR 0028). The
+    /// Discord user ID comes from the interaction, never from user input.
+    pub async fn discord_actor(&self, user: DiscordUserId) -> Result<WorkspaceId, AccountsError> {
+        self.store
+            .ensure_discord_workspace(user, self.clock.now())
+            .await
+            .map_err(store_err)
+    }
+
+    /// The `requested` workspace as seen by `actor`. A workspace other than the actor's own is
+    /// refused with the same `NotFound` as one that does not exist, so its existence is not
+    /// revealed.
+    pub async fn workspace_view(
+        &self,
+        actor: &WorkspaceId,
+        requested: &WorkspaceId,
+    ) -> Result<WorkspaceView, AccountsError> {
+        if actor != requested {
+            return Err(AccountsError::NotFound);
+        }
+        let record = self
+            .store
+            .workspace(requested)
+            .await
+            .map_err(store_err)?
+            .ok_or(AccountsError::NotFound)?;
+        let characters = self
+            .store
+            .workspace_characters(requested)
+            .await
+            .map_err(store_err)?;
+        Ok(WorkspaceView {
+            id: record.id,
+            created_at: record.created_at,
+            characters,
+            discord_user: record.discord_user,
+        })
     }
 
     /// Unlinks every character. Consent and delivery state stay; no credentials exist to revoke.
@@ -620,6 +669,59 @@ mod tests {
         assert_eq!(h.svc.logout(u(1)).await.unwrap(), 1);
         assert_eq!(h.svc.logout(u(1)).await.unwrap(), 0);
         assert!(h.store.characters(u(1)).await.unwrap().is_empty());
+    }
+
+    /// P01 boundary (personal-first plan): two Discord users whose linked characters share a
+    /// name; the second asks for the first's workspace and learns nothing, not even that it
+    /// exists.
+    #[tokio::test]
+    async fn another_actors_workspace_is_indistinguishable_from_a_missing_one() {
+        let h = harness().await;
+        h.store
+            .link_character(u(1), EveCharacterId::new(9001), "Same Name", UnixMillis(1))
+            .await
+            .unwrap();
+        let first = h.svc.discord_actor(u(1)).await.unwrap();
+        let second = h.svc.discord_actor(u(2)).await.unwrap();
+        assert_ne!(first, second);
+
+        let foreign = h.svc.workspace_view(&second, &first).await.unwrap_err();
+        let missing: kernel::WorkspaceId = "0123456789abcdef0123456789abcdef".parse().unwrap();
+        let absent = h.svc.workspace_view(&second, &missing).await.unwrap_err();
+        assert_eq!(foreign, AccountsError::NotFound);
+        assert_eq!(foreign, absent);
+        assert_eq!(foreign.user_message(), absent.user_message());
+
+        let own = h.svc.workspace_view(&first, &first).await.unwrap();
+        assert_eq!(own.id, first);
+        assert_eq!(own.characters.len(), 1);
+        assert_eq!(own.characters[0].name, "Same Name");
+        assert_eq!(own.discord_user, Some(u(1)));
+        let empty = h.svc.workspace_view(&second, &second).await.unwrap();
+        assert!(empty.characters.is_empty());
+    }
+
+    #[tokio::test]
+    async fn discord_actor_is_created_once_and_reused() {
+        let h = harness().await;
+        let a = h.svc.discord_actor(u(5)).await.unwrap();
+        h.clock.advance(Duration::from_secs(60));
+        assert_eq!(h.svc.discord_actor(u(5)).await.unwrap(), a);
+        let view = h.svc.workspace_view(&a, &a).await.unwrap();
+        assert_eq!(view.created_at, UnixMillis(START_MS));
+    }
+
+    #[tokio::test]
+    async fn deleted_account_workspace_is_gone_and_a_new_one_is_not_the_old_one() {
+        let h = harness().await;
+        let old = h.svc.discord_actor(u(5)).await.unwrap();
+        h.svc.delete_account(u(5)).await.unwrap();
+        assert_eq!(
+            h.svc.workspace_view(&old, &old).await.unwrap_err(),
+            AccountsError::NotFound
+        );
+        let fresh = h.svc.discord_actor(u(5)).await.unwrap();
+        assert_ne!(fresh, old);
     }
 
     #[tokio::test]

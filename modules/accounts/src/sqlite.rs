@@ -2,7 +2,7 @@
 //! does not fit a signed 64-bit integer is an error, never wrapped.
 
 use futures_util::future::BoxFuture;
-use kernel::{DiscordUserId, EveCharacterId, IdError, UnixMillis};
+use kernel::{DiscordUserId, EveCharacterId, IdError, UnixMillis, WorkspaceId};
 use platform_storage::{Connection, Database, StorageError};
 use sqlx::Row;
 
@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use crate::{
     AccountStore, AccountsStoreError, DeliveryFailureCode, DeliveryState, LinkResult,
-    LinkedCharacter, TestClaim, UserRecord,
+    LinkedCharacter, TestClaim, UserRecord, WorkspaceRecord,
 };
 
 pub struct SqliteAccountStore {
@@ -72,18 +72,70 @@ fn decode_state(state: &str, code: Option<&str>) -> Result<DeliveryState, Accoun
     }
 }
 
+fn parse_workspace(raw: &str) -> Result<WorkspaceId, AccountsStoreError> {
+    raw.parse().map_err(id_err)
+}
+
+/// The workspace the Discord user is attached to, if any.
+async fn workspace_of(
+    conn: &mut Connection,
+    user: i64,
+) -> Result<Option<String>, AccountsStoreError> {
+    sqlx::query_scalar("SELECT workspace_id FROM accounts_users WHERE discord_user_id = ?")
+        .bind(user)
+        .fetch_optional(conn)
+        .await
+        .map_err(sql_err)
+}
+
+/// The Discord user's workspace, creating a personal workspace and the user row on first use.
+/// Callers hold a write transaction (`BEGIN IMMEDIATE`), so two first uses cannot both create.
 async fn ensure_user(
     conn: &mut Connection,
     user: i64,
     now: UnixMillis,
-) -> Result<(), AccountsStoreError> {
-    sqlx::query("INSERT OR IGNORE INTO accounts_users (discord_user_id, created_at) VALUES (?, ?)")
-        .bind(user)
-        .bind(now.as_i64())
-        .execute(conn)
+) -> Result<String, AccountsStoreError> {
+    if let Some(workspace) = workspace_of(conn, user).await? {
+        return Ok(workspace);
+    }
+    // 128 bits from SQLite's randomness source; the id is not a credential (ADR 0028).
+    let workspace: String = sqlx::query_scalar("SELECT lower(hex(randomblob(16)))")
+        .fetch_one(&mut *conn)
         .await
         .map_err(sql_err)?;
-    Ok(())
+    sqlx::query(
+        "INSERT INTO accounts_workspaces (workspace_id, kind, created_at) VALUES (?, 'personal', ?)",
+    )
+    .bind(&workspace)
+    .bind(now.as_i64())
+    .execute(&mut *conn)
+    .await
+    .map_err(sql_err)?;
+    sqlx::query(
+        "INSERT INTO accounts_users (discord_user_id, workspace_id, created_at) VALUES (?, ?, ?)",
+    )
+    .bind(user)
+    .bind(&workspace)
+    .bind(now.as_i64())
+    .execute(&mut *conn)
+    .await
+    .map_err(sql_err)?;
+    Ok(workspace)
+}
+
+fn character_rows(
+    rows: &[sqlx::sqlite::SqliteRow],
+) -> Result<Vec<LinkedCharacter>, AccountsStoreError> {
+    rows.iter()
+        .map(|row| {
+            Ok(LinkedCharacter {
+                character_id: EveCharacterId::from_db(row.get("character_id")).map_err(id_err)?,
+                name: row.get("character_name"),
+                is_primary: row.get::<i64, _>("is_primary") == 1,
+                linked_at: UnixMillis(row.get("linked_at")),
+            })
+        })
+        .collect()
 }
 
 impl AccountStore for SqliteAccountStore {
@@ -99,15 +151,18 @@ impl AccountStore for SqliteAccountStore {
             let user = user.to_db().map_err(id_err)?;
             let character = character.to_db().map_err(id_err)?;
             let mut tx = self.db.begin().await.map_err(store_err)?;
-            let owner: Option<i64> = sqlx::query_scalar(
-                "SELECT discord_user_id FROM accounts_characters WHERE character_id = ?",
+            let owner: Option<String> = sqlx::query_scalar(
+                "SELECT workspace_id FROM accounts_characters WHERE character_id = ?",
             )
             .bind(character)
             .fetch_optional(&mut *tx)
             .await
             .map_err(sql_err)?;
+            let mine = workspace_of(&mut tx, user).await?;
             let result = match owner {
-                Some(owner) if owner != user => return Err(AccountsStoreError::Conflict),
+                Some(owner) if Some(&owner) != mine.as_ref() => {
+                    return Err(AccountsStoreError::Conflict)
+                }
                 Some(_) => {
                     sqlx::query(
                         "UPDATE accounts_characters SET character_name = ? WHERE character_id = ?",
@@ -120,21 +175,21 @@ impl AccountStore for SqliteAccountStore {
                     LinkResult::AlreadyLinked
                 }
                 None => {
-                    ensure_user(&mut tx, user, now).await?;
+                    let workspace = ensure_user(&mut tx, user, now).await?;
                     let existing: i64 = sqlx::query_scalar(
-                        "SELECT COUNT(*) FROM accounts_characters WHERE discord_user_id = ?",
+                        "SELECT COUNT(*) FROM accounts_characters WHERE workspace_id = ?",
                     )
-                    .bind(user)
+                    .bind(&workspace)
                     .fetch_one(&mut *tx)
                     .await
                     .map_err(sql_err)?;
                     sqlx::query(
                         "INSERT INTO accounts_characters \
-                         (character_id, discord_user_id, character_name, is_primary, linked_at) \
+                         (character_id, workspace_id, character_name, is_primary, linked_at) \
                          VALUES (?, ?, ?, ?, ?)",
                     )
                     .bind(character)
-                    .bind(user)
+                    .bind(&workspace)
                     .bind(&name)
                     .bind(i64::from(existing == 0))
                     .bind(now.as_i64())
@@ -152,11 +207,14 @@ impl AccountStore for SqliteAccountStore {
     fn unlink_all(&self, user: DiscordUserId) -> BoxFuture<'_, Result<u32, AccountsStoreError>> {
         Box::pin(async move {
             let user = user.to_db().map_err(id_err)?;
-            let done = sqlx::query("DELETE FROM accounts_characters WHERE discord_user_id = ?")
-                .bind(user)
-                .execute(self.db.pool())
-                .await
-                .map_err(sql_err)?;
+            let done = sqlx::query(
+                "DELETE FROM accounts_characters WHERE workspace_id = \
+                 (SELECT workspace_id FROM accounts_users WHERE discord_user_id = ?)",
+            )
+            .bind(user)
+            .execute(self.db.pool())
+            .await
+            .map_err(sql_err)?;
             Ok(u32::try_from(done.rows_affected()).unwrap_or(u32::MAX))
         })
     }
@@ -165,18 +223,27 @@ impl AccountStore for SqliteAccountStore {
         Box::pin(async move {
             let user = user.to_db().map_err(id_err)?;
             let mut tx = self.db.begin().await.map_err(store_err)?;
+            let Some(workspace) = workspace_of(&mut tx, user).await? else {
+                return Ok(0);
+            };
             let mut removed = 0;
             for sql in [
-                "DELETE FROM accounts_characters WHERE discord_user_id = ?",
-                "DELETE FROM accounts_users WHERE discord_user_id = ?",
+                "DELETE FROM accounts_characters WHERE workspace_id = ?",
+                "DELETE FROM accounts_users WHERE workspace_id = ?",
             ] {
                 removed += sqlx::query(sql)
-                    .bind(user)
+                    .bind(&workspace)
                     .execute(&mut *tx)
                     .await
                     .map_err(sql_err)?
                     .rows_affected();
             }
+            // The workspace row goes with its user row and is not counted separately.
+            sqlx::query("DELETE FROM accounts_workspaces WHERE workspace_id = ?")
+                .bind(&workspace)
+                .execute(&mut *tx)
+                .await
+                .map_err(sql_err)?;
             tx.commit().await.map_err(sql_err)?;
             Ok(removed)
         })
@@ -189,24 +256,15 @@ impl AccountStore for SqliteAccountStore {
         Box::pin(async move {
             let user = user.to_db().map_err(id_err)?;
             let rows = sqlx::query(
-                "SELECT character_id, character_name, is_primary, linked_at \
-                 FROM accounts_characters WHERE discord_user_id = ? ORDER BY linked_at, character_id",
+                "SELECT c.character_id, c.character_name, c.is_primary, c.linked_at \
+                 FROM accounts_characters c JOIN accounts_users u USING (workspace_id) \
+                 WHERE u.discord_user_id = ? ORDER BY c.linked_at, c.character_id",
             )
             .bind(user)
             .fetch_all(self.db.pool())
             .await
             .map_err(sql_err)?;
-            rows.iter()
-                .map(|row| {
-                    Ok(LinkedCharacter {
-                        character_id: EveCharacterId::from_db(row.get("character_id"))
-                            .map_err(id_err)?,
-                        name: row.get("character_name"),
-                        is_primary: row.get::<i64, _>("is_primary") == 1,
-                        linked_at: UnixMillis(row.get("linked_at")),
-                    })
-                })
-                .collect()
+            character_rows(&rows)
         })
     }
 
@@ -288,6 +346,82 @@ impl AccountStore for SqliteAccountStore {
         })
     }
 
+    fn discord_workspace(
+        &self,
+        user: DiscordUserId,
+    ) -> BoxFuture<'_, Result<Option<WorkspaceId>, AccountsStoreError>> {
+        Box::pin(async move {
+            let user = user.to_db().map_err(id_err)?;
+            let mut conn = self.db.pool().acquire().await.map_err(sql_err)?;
+            workspace_of(&mut conn, user)
+                .await?
+                .as_deref()
+                .map(parse_workspace)
+                .transpose()
+        })
+    }
+
+    fn ensure_discord_workspace(
+        &self,
+        user: DiscordUserId,
+        now: UnixMillis,
+    ) -> BoxFuture<'_, Result<WorkspaceId, AccountsStoreError>> {
+        Box::pin(async move {
+            let user = user.to_db().map_err(id_err)?;
+            let mut tx = self.db.begin().await.map_err(store_err)?;
+            let workspace = ensure_user(&mut tx, user, now).await?;
+            tx.commit().await.map_err(sql_err)?;
+            parse_workspace(&workspace)
+        })
+    }
+
+    fn workspace(
+        &self,
+        workspace: &WorkspaceId,
+    ) -> BoxFuture<'_, Result<Option<WorkspaceRecord>, AccountsStoreError>> {
+        let workspace = workspace.clone();
+        Box::pin(async move {
+            let row = sqlx::query(
+                "SELECT w.created_at, u.discord_user_id FROM accounts_workspaces w \
+                 LEFT JOIN accounts_users u USING (workspace_id) WHERE w.workspace_id = ?",
+            )
+            .bind(workspace.as_str())
+            .fetch_optional(self.db.pool())
+            .await
+            .map_err(sql_err)?;
+            row.map(|row| {
+                Ok(WorkspaceRecord {
+                    created_at: UnixMillis(row.get("created_at")),
+                    discord_user: row
+                        .get::<Option<i64>, _>("discord_user_id")
+                        .map(DiscordUserId::from_db)
+                        .transpose()
+                        .map_err(id_err)?,
+                    id: workspace.clone(),
+                })
+            })
+            .transpose()
+        })
+    }
+
+    fn workspace_characters(
+        &self,
+        workspace: &WorkspaceId,
+    ) -> BoxFuture<'_, Result<Vec<LinkedCharacter>, AccountsStoreError>> {
+        let workspace = workspace.clone();
+        Box::pin(async move {
+            let rows = sqlx::query(
+                "SELECT character_id, character_name, is_primary, linked_at \
+                 FROM accounts_characters WHERE workspace_id = ? ORDER BY linked_at, character_id",
+            )
+            .bind(workspace.as_str())
+            .fetch_all(self.db.pool())
+            .await
+            .map_err(sql_err)?;
+            character_rows(&rows)
+        })
+    }
+
     fn claim_test_slot(
         &self,
         user: DiscordUserId,
@@ -333,6 +467,7 @@ impl AccountStore for SqliteAccountStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::LinkedCharacter;
     use crate::{
         AccountStore, AccountsStoreError, DeliveryFailureCode, DeliveryState, LinkResult, TestClaim,
     };
@@ -567,6 +702,105 @@ mod tests {
             }
         }
         assert_eq!(claimed, 1);
+    }
+
+    /// A database at migration 0010 with two pre-workspace users, migrated to the latest.
+    #[tokio::test]
+    async fn migration_0011_gives_each_existing_user_one_workspace_with_their_characters() {
+        let dir = TempDir::new().unwrap();
+        let db = Database::connect(&StorageConfig {
+            path: dir.path().join("t.db"),
+            max_connections: 4,
+            busy_timeout: Duration::from_secs(5),
+        })
+        .await
+        .unwrap();
+        db.migrate_to(10).await.unwrap();
+        for sql in [
+            "INSERT INTO accounts_users (discord_user_id, created_at, consent_at, delivery_state, \
+             delivery_code, delivery_checked_at, last_test_at) \
+             VALUES (1, 100, 150, 'needs_attention', 'blocked', 160, 170)",
+            "INSERT INTO accounts_users (discord_user_id, created_at) VALUES (2, 200)",
+            "INSERT INTO accounts_characters VALUES (11, 1, 'One', 1, 110)",
+            "INSERT INTO accounts_characters VALUES (12, 1, 'Alt', 0, 120)",
+            "INSERT INTO accounts_characters VALUES (21, 2, 'Two', 1, 210)",
+        ] {
+            sqlx::query(sql).execute(db.pool()).await.unwrap();
+        }
+        db.migrate().await.unwrap();
+        let s = SqliteAccountStore::new(db.clone());
+
+        let w1 = s.discord_workspace(u(1)).await.unwrap().unwrap();
+        let w2 = s.discord_workspace(u(2)).await.unwrap().unwrap();
+        assert_ne!(w1, w2);
+        let ws: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM accounts_workspaces")
+            .fetch_one(db.pool())
+            .await
+            .unwrap();
+        assert_eq!(ws, 2);
+        let names = |cs: Vec<LinkedCharacter>| cs.into_iter().map(|c| c.name).collect::<Vec<_>>();
+        assert_eq!(
+            names(s.workspace_characters(&w1).await.unwrap()),
+            ["One", "Alt"]
+        );
+        assert_eq!(names(s.workspace_characters(&w2).await.unwrap()), ["Two"]);
+        // The Discord view is unchanged.
+        assert_eq!(names(s.characters(u(1)).await.unwrap()), ["One", "Alt"]);
+        let user = s.user(u(1)).await.unwrap().unwrap();
+        assert_eq!(user.created_at, t(100));
+        assert_eq!(user.consent_at, Some(t(150)));
+        assert_eq!(
+            user.delivery,
+            DeliveryState::NeedsAttention(DeliveryFailureCode::Blocked)
+        );
+        assert_eq!(user.last_test_at, Some(t(170)));
+        let created: i64 =
+            sqlx::query_scalar("SELECT created_at FROM accounts_workspaces WHERE workspace_id = ?")
+                .bind(w1.as_str())
+                .fetch_one(db.pool())
+                .await
+                .unwrap();
+        assert_eq!(created, 100);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn concurrent_first_uses_create_one_workspace() {
+        let (s, db, _d) = store().await;
+        let s = std::sync::Arc::new(s);
+        let mut tasks = Vec::new();
+        for _ in 0..8 {
+            let s = s.clone();
+            tasks.push(tokio::spawn(async move {
+                s.ensure_discord_workspace(u(7), t(1)).await.unwrap()
+            }));
+        }
+        let mut ids = Vec::new();
+        for task in tasks {
+            ids.push(task.await.unwrap());
+        }
+        ids.dedup();
+        assert_eq!(ids.len(), 1);
+        let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM accounts_workspaces")
+            .fetch_one(db.pool())
+            .await
+            .unwrap();
+        assert_eq!(n, 1);
+    }
+
+    #[tokio::test]
+    async fn delete_user_removes_the_workspace_and_leaves_others() {
+        let (s, db, _d) = store().await;
+        s.link_character(u(1), c(1), "One", t(1)).await.unwrap();
+        s.link_character(u(2), c(2), "Two", t(2)).await.unwrap();
+        let w1 = s.discord_workspace(u(1)).await.unwrap().unwrap();
+        s.delete_user(u(1)).await.unwrap();
+        assert!(s.workspace(&w1).await.unwrap().is_none());
+        assert!(s.discord_workspace(u(1)).await.unwrap().is_none());
+        let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM accounts_workspaces")
+            .fetch_one(db.pool())
+            .await
+            .unwrap();
+        assert_eq!(n, 1);
     }
 
     #[tokio::test]

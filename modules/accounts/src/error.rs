@@ -18,6 +18,10 @@ pub enum AccountsError {
     TestTooSoon { retry_in: Duration },
     #[error("identity provider failed ({0:?})")]
     Identity(ErrorCategory),
+    /// The resource does not exist or belongs to another workspace. The two are deliberately
+    /// indistinguishable.
+    #[error("not found")]
+    NotFound,
     #[error("storage failure: {0}")]
     Store(String),
 }
@@ -31,6 +35,7 @@ impl AccountsError {
             Self::CharacterOwnedByAnotherUser => ErrorCategory::Authorization,
             Self::ConsentRequired => ErrorCategory::Validation,
             Self::Identity(category) => *category,
+            Self::NotFound => ErrorCategory::MissingData,
             Self::Store(_) => ErrorCategory::TransientInfra,
         }
     }
@@ -62,6 +67,7 @@ impl AccountsError {
                 "EVE login is not available right now. Try /eve-login again in a few minutes."
                     .into()
             }
+            Self::NotFound => "Nothing was found at this address.".into(),
             Self::Store(_) => {
                 "Something went wrong on our side. Please try again in a moment.".into()
             }

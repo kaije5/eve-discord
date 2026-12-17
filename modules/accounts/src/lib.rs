@@ -17,7 +17,9 @@ mod sqlite;
 mod testkit;
 
 pub use discord::{commands, Error as CommandError};
-pub use domain::{DeliveryFailureCode, DeliveryState, LinkedCharacter, UserRecord};
+pub use domain::{
+    DeliveryFailureCode, DeliveryState, LinkedCharacter, UserRecord, WorkspaceRecord,
+};
 pub use error::AccountsError;
 pub use eve_adapter::{EveIdentityProvider, OsLoginSecrets};
 pub use http::callback_router;
@@ -27,6 +29,7 @@ pub use ports::{
 };
 pub use rate_limit::RateLimiter;
 pub use service::{
-    AccountsConfig, AccountsService, LinkOutcome, Profile, TestOutcome, TEST_COOLDOWN,
+    AccountsConfig, AccountsService, LinkOutcome, Profile, TestOutcome, WorkspaceView,
+    TEST_COOLDOWN,
 };
 pub use sqlite::SqliteAccountStore;
