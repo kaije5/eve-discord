@@ -456,6 +456,7 @@ dependencies = [
  "platform-eve",
  "platform-jobs",
  "platform-storage",
+ "poise",
  "redis",
  "rust_decimal",
  "secrecy 0.10.3",

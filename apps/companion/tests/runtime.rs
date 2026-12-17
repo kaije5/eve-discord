@@ -158,6 +158,8 @@ struct FakeGateway {
     mode: Mode,
     stopped: Arc<AtomicBool>,
     accounts: Mutex<Option<Arc<AccountsService>>>,
+    /// The dashboard link Discord was offered: `None` until connected, then `Some(link)`.
+    dashboard: Arc<Mutex<Option<Option<String>>>>,
 }
 
 struct FakeRunner {
@@ -193,6 +195,7 @@ impl DiscordGateway for FakeGateway {
         services: CommandServices,
     ) -> BoxFuture<'_, Result<Box<dyn DiscordRunner>, RunError>> {
         *self.accounts.lock().unwrap() = Some(services.accounts);
+        *self.dashboard.lock().unwrap() = Some(services.dashboard.map(|d| d.as_str().to_owned()));
         let (mode, stopped) = (self.mode, self.stopped.clone());
         Box::pin(async move {
             if matches!(mode, Mode::FailConnect) {
@@ -212,6 +215,7 @@ fn gateway(mode: Mode) -> (Arc<dyn DiscordGateway>, Arc<AtomicBool>) {
             mode,
             stopped: stopped.clone(),
             accounts: Mutex::new(None),
+            dashboard: Arc::default(),
         }),
         stopped,
     )
@@ -472,6 +476,39 @@ async fn web_enabled_without_a_built_shell_stops_start_up_with_a_clear_error() {
         .expect("start-up must fail")
         .to_string();
     assert!(error.contains("index.html"), "{error}");
+}
+
+#[tokio::test]
+async fn discord_is_offered_the_dashboard_link_only_when_web_is_enabled() {
+    let site = TempDir::new().unwrap();
+    std::fs::write(site.path().join("index.html"), "<title>x</title>").unwrap();
+    for web in [false, true] {
+        let dir = TempDir::new().unwrap();
+        let cfg = config_full(
+            &redis_url(),
+            dir.path().join("c.db").to_str().unwrap(),
+            "http://localhost:10000/auth/callback",
+            web.then(|| site.path().to_str().unwrap()),
+        );
+        let seen = Arc::new(Mutex::new(None));
+        let gateway = Arc::new(FakeGateway {
+            mode: Mode::Idle,
+            stopped: Arc::new(AtomicBool::new(false)),
+            accounts: Mutex::new(None),
+            dashboard: seen.clone(),
+        });
+        let shutdown = CancellationToken::new();
+        let running = runtime::start_with(&cfg, shutdown.clone(), gateway)
+            .await
+            .unwrap();
+        let expected = web.then(|| "http://localhost:10000/app/".to_owned());
+        assert_eq!(*seen.lock().unwrap(), Some(expected), "web={web}");
+        shutdown.cancel();
+        tokio::time::timeout(Duration::from_secs(10), running.wait())
+            .await
+            .unwrap()
+            .unwrap();
+    }
 }
 
 /// A TCP forwarder in front of Redis that can be cut and restored, to simulate an outage.

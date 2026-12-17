@@ -1,6 +1,6 @@
 # Project status
 
-Last updated: 2026-12-17 (P01 slice 4, web shell). Update this file whenever a phase task finishes or a blocker appears. Do not mark unexecuted tests as passing.
+Last updated: 2026-12-17 (P01 slice 5, Discord dashboard handoff). Update this file whenever a phase task finishes or a blocker appears. Do not mark unexecuted tests as passing.
 
 Private release testing uses the [tag workflow](operations/release.md#private-candidates-and-container-publication). Candidate publication does not complete the live release checks.
 
@@ -17,7 +17,14 @@ Owner decisions 2026-12-17 ([ADR 0028](adr/0028-web-first-workspaces-and-eve-sig
 | 2 EVE web sign-in and sessions | Done on the branch, service and stores only (no HTTP route, cookie or CSRF yet, so no browser can sign in): token `owner` claim, `web_sign_in` rules (new, existing, sold character, unconfirmed link), `begin_web_login` / `complete_web_login`, session service over `kernel::SessionStore` with a Redis store, return-target validation, session revocation on account deletion, Discord `/eve-login` attaching to a web workspace. See [authentication](security/authentication.md#browser-sign-in-and-sessions-p01-adr-0028). |
 | 3 HTTP | Done on the branch (pending owner review): `WEB__ENABLED` and `WEB__SESSION_TTL_SECS`, sign-in start, shared callback dispatch between `login:` and `weblogin:` states, login and session cookies, `GET /api/v1/me`, `POST /api/v1/session/logout` with Origin and CSRF checks, `no-store` headers, JSON 404 for unknown `/api` paths. See [web API](integrations/web-api.md). |
 | 4 Web shell | Done on the branch (pending owner review): `apps/web` (Vite, React, TypeScript, pnpm 10.34.6, committed lockfile), states signed-out, signed-in, ended session, unavailable and not-found; Axum serves the built files from memory under `/app/` with a CSP; `Dockerfile` Node build stage (runtime image has no Node); CI `web` job. See [web API](integrations/web-api.md#web-shell-under-app). |
-| 5–6 `/eve-dashboard`, dashboard and acceptance | Not started. |
+| 5 `/eve-dashboard` | Done on the branch (pending owner review): private command that replies with the plain `<public origin>/app/` address; registered only when web is enabled; every other command is unchanged. See [Discord integration](integrations/discord.md). |
+| 6 Dashboard and acceptance | Not started. |
+
+P01 slice 5 test evidence, 2026-12-17 (rustc 1.99.1, Redis 7.4 in an isolated local podman container, `REDIS_URL` set):
+- `cargo test --workspace --all-features`: 693 passed, 0 failed, 7 ignored (opt-in live and load tests). `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features -- -D warnings`, `cargo build --workspace --release --locked` and `bash scripts/check-docs.sh`: pass. `apps/web` was not touched in this slice, so its checks from slice 4 were not repeated.
+- Seen failing first: the three `accounts` unit tests (compile error on the missing `DashboardLink`). Written after the code and passing at once, then mutation-checked: `discord_commands` (2 tests; making `command_set` always include the command failed both) and `discord_is_offered_the_dashboard_link_only_when_web_is_enabled` (offering the link with web off failed it); all restored.
+- Not run: the command in a real Discord client. Registration, the ephemeral reply and the interaction contexts of `/eve-dashboard` rest on the same helpers as the other commands but are unverified live.
+- Open: the reply does not check whether the caller has a linked character; it always gives the same text.
 
 P01 slice 4 test evidence, 2026-12-17 (rustc 1.99.1, Node 24.24.0, pnpm 10.34.6, Chromium from the local Playwright 1.66 cache, Redis 7.4 in an isolated local podman container, `REDIS_URL` set):
 - `cargo test --workspace --all-features`: 687 passed, 0 failed, 7 ignored (opt-in live and load tests). `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features -- -D warnings`, `cargo build --workspace --release --locked` and `bash scripts/check-docs.sh`: pass.

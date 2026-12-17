@@ -369,6 +369,30 @@ async fn eve_help(ctx: Context<'_>) -> Result<(), Error> {
     Ok(())
 }
 
+/// Get the link to your web dashboard
+#[poise::command(slash_command, rename = "eve-dashboard", check = "admit")]
+async fn eve_dashboard(ctx: Context<'_>) -> Result<(), Error> {
+    ctx.defer_ephemeral().await?;
+    let link = ctx
+        .data()
+        .get::<crate::discord::DashboardLink>()
+        .ok_or_else(|| Box::new(MissingService("dashboard link")) as Error)?;
+    ctx.send(to_reply(
+        &render::dashboard_reply(&link),
+        caller(ctx),
+        "dashboard",
+    ))
+    .await?;
+    Ok(())
+}
+
+/// The dashboard command. Registered only when the web interface is enabled, so it is not part of
+/// [`commands`].
+#[must_use]
+pub fn dashboard_command() -> poise::Command<BotData, Error> {
+    apply_contexts(eve_dashboard())
+}
+
 /// Every account command, installable to a guild or a user.
 #[must_use]
 pub fn commands() -> Vec<poise::Command<BotData, Error>> {
@@ -426,6 +450,22 @@ mod tests {
             );
             assert!(c.slash_action.is_some(), "{} is a slash command", c.name);
         }
+    }
+
+    #[test]
+    fn the_dashboard_command_is_separate_limited_and_installable_like_the_others() {
+        let command = dashboard_command();
+        assert_eq!(command.name, "eve-dashboard");
+        assert_eq!(command.checks.len(), 1, "must run the shared command limit");
+        assert!(command.slash_action.is_some());
+        let description = command.description.as_deref().unwrap_or_default();
+        assert!((1..=100).contains(&description.chars().count()));
+        assert_eq!(
+            command.install_context,
+            Some(vec![InstallationContext::Guild, InstallationContext::User])
+        );
+        // Web off must leave the command out, so it is never part of the default set.
+        assert!(commands().iter().all(|c| c.name != "eve-dashboard"));
     }
 
     #[test]

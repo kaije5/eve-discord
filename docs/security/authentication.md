@@ -48,3 +48,6 @@ The owner value is stored in `accounts_characters.owner_hash`. It is not a crede
 
 ### HTTP layer (P01 slice 3)
 Routes, cookies, headers and error codes are specified in [web API](../integrations/web-api.md). Security rules enforced there: the session cookie is the only credential (`__Host-` prefix, `HttpOnly`, `SameSite=Lax`, `Secure` over https, host-only); the EVE callback is shared with Discord, so a state started in a browser needs the matching login cookie and any other state is a Discord login; every `POST` needs an `Origin` equal to the public origin and an `X-CSRF-Token` derived from the session and compared in constant time; every `/api` response is `no-store`; a session store failure answers `503` and never grants access. Anonymous sign-in starts share one global rate limit (60 a minute) because no trusted client address exists.
+
+### Discord to web handoff (P01 slice 5)
+`/eve-dashboard` answers only with the plain `/app/` address. It never embeds a token, session or one-time code, so the Discord message is not a credential and Discord cannot be used to sign a browser in. Linking Discord to a web workspace still goes through `/eve-login` and the EVE owner check above.

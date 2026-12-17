@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use accounts::AccountsService;
+use accounts::{AccountsService, DashboardLink};
 use futures_util::future::BoxFuture;
 use kernel::NotificationSink;
 use market_alerts::AlertService;
@@ -27,6 +27,22 @@ pub trait DiscordRunner: Send {
 pub struct CommandServices {
     pub accounts: Arc<AccountsService>,
     pub alerts: Arc<AlertService>,
+    /// Present only when the web interface is enabled; it adds `/eve-dashboard`.
+    pub dashboard: Option<DashboardLink>,
+}
+
+/// The slash commands of every enabled module. `/eve-dashboard` is included only with the web
+/// interface, so disabling web removes it from Discord again.
+#[must_use]
+pub fn command_set(
+    dashboard: bool,
+) -> Vec<poise::Command<BotData, Box<dyn std::error::Error + Send + Sync>>> {
+    let mut commands = accounts::commands();
+    if dashboard {
+        commands.push(accounts::dashboard_command());
+    }
+    commands.extend(market_alerts::commands());
+    commands
 }
 
 /// How the app reaches Discord.
@@ -83,12 +99,14 @@ impl DiscordGateway for SerenityGateway {
         services: CommandServices,
     ) -> BoxFuture<'_, Result<Box<dyn DiscordRunner>, RunError>> {
         Box::pin(async move {
-            let mut commands = accounts::commands();
-            commands.extend(market_alerts::commands());
-            let data = BotData::new()
+            let commands = command_set(services.dashboard.is_some());
+            let mut data = BotData::new()
                 .with(services.accounts)
                 .with_actions("market", services.alerts.clone())
                 .with(services.alerts);
+            if let Some(link) = services.dashboard {
+                data = data.with(Arc::new(link));
+            }
             let service = DiscordService::connect(
                 &self.token,
                 self.application_id,

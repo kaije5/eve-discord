@@ -157,6 +157,10 @@ pub async fn start_with(
         .connect(CommandServices {
             accounts: accounts.clone(),
             alerts: alerts.service.clone(),
+            dashboard: config
+                .web
+                .enabled
+                .then(|| ::accounts::DashboardLink::from_public_url(&config.app.public_base_url)),
         })
         .await?;
     let callback = wiring::callback_path(config);

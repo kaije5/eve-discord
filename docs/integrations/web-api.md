@@ -57,5 +57,8 @@ Files are looked up by exact relative path in memory, so no request reads the fi
 
 The shell calls only `GET /api/v1/me` and `POST /api/v1/session/logout`, and starts sign-in with a plain link to `/api/v1/session/login?return=<path>`. It shows loading, signed-out (with a notice after sign-out or an ended session), signed-in (characters, primary marker, Discord connected or not, sign out) and unavailable (retry) states, and a not-found page. Focus moves to the page heading when the view changes; there is a skip link. The anti-forgery token stays in memory and is never rendered or stored.
 
+## Discord handoff
+The private Discord command `/eve-dashboard` ([Discord integration](discord.md#account-commands-module-accounts)) replies with `<public origin>/app/`. The address carries no credential, so a forwarded or leaked link lets nobody in: the browser still needs its own EVE sign-in and session cookie. The command exists only when web is enabled.
+
 ## Not in this slice
-`/eve-dashboard` (slice 5), preferences and alert summaries (slice 6). No per-address rate limiting: sign-in starts share one global bucket because visitors are anonymous and no trusted client address exists. A flood can delay sign-ins for a minute but cannot fill the state store.
+preferences and alert summaries (slice 6). No per-address rate limiting: sign-in starts share one global bucket because visitors are anonymous and no trusted client address exists. A flood can delay sign-ins for a minute but cannot fill the state store.
