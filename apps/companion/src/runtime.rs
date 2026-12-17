@@ -165,7 +165,11 @@ pub async fn start_with(
             "EVE redirect path {callback} collides with an operational route"
         )));
     }
-    let callback_routes = ::accounts::callback_router(accounts, &callback);
+    let web = config
+        .web
+        .enabled
+        .then(|| ::accounts::WebSettings::from_public_url(&config.app.public_base_url));
+    let callback_routes = ::accounts::callback_router(accounts, &callback, web);
 
     let mut registry = Registry::new();
     market.module.register_jobs(&mut registry);

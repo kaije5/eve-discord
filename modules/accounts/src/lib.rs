@@ -23,14 +23,14 @@ pub use domain::{
 };
 pub use error::AccountsError;
 pub use eve_adapter::{EveIdentityProvider, OsLoginSecrets};
-pub use http::callback_router;
+pub use http::{callback_router, WebSettings};
 pub use ports::{
     AccountStore, AccountsStoreError, IdentityClaim, IdentityProvider, LinkResult, LoginSecrets,
     TestClaim,
 };
 pub use rate_limit::RateLimiter;
 pub use service::{
-    AccountsConfig, AccountsService, LinkOutcome, Profile, TestOutcome, WebLoginStart, WebSession,
-    WorkspaceView, TEST_COOLDOWN,
+    AccountsConfig, AccountsService, CallbackOutcome, LinkOutcome, Profile, TestOutcome,
+    WebLoginStart, WebSession, WorkspaceView, TEST_COOLDOWN,
 };
 pub use sqlite::SqliteAccountStore;

@@ -78,6 +78,11 @@ pub enum TestOutcome {
 /// Longest session token or login binding accepted; ours are 43 characters.
 const MAX_TOKEN_LEN: usize = 128;
 
+/// Browser sign-in starts allowed per minute across all visitors. Visitors are anonymous and
+/// there is no trusted client address, so the bucket is global: a flood can delay sign-ins for a
+/// minute, but cannot fill the state store.
+const WEB_LOGIN_STARTS_PER_MINUTE: u32 = 60;
+
 /// Where a browser lands when no safe return target was given.
 const DEFAULT_RETURN: &str = "/app/";
 
@@ -98,6 +103,15 @@ pub struct WebLoginStart {
     /// Unpredictable value for a short-lived cookie on the initiating browser. The callback
     /// must present it, so a link started elsewhere cannot be completed here.
     pub binding: SecretString,
+}
+
+/// What the shared OAuth callback finished.
+#[derive(Debug)]
+pub enum CallbackOutcome {
+    /// A Discord login: a character was linked to the Discord user.
+    Linked(LinkOutcome),
+    /// A browser sign-in: a session was opened.
+    SignedIn(WebSession),
 }
 
 /// A signed-in browser. `Debug` is safe: `SecretString` redacts itself.
@@ -131,6 +145,8 @@ pub struct AccountsService {
     clock: Arc<dyn Clock>,
     config: AccountsConfig,
     limiter: RateLimiter,
+    /// One bucket for every anonymous sign-in start: each writes a state entry to Redis.
+    web_login_limiter: RateLimiter,
 }
 
 fn login_key(state: &str) -> String {
@@ -205,6 +221,7 @@ impl AccountsService {
     ) -> Self {
         Self {
             limiter: RateLimiter::new(config.rate_limit_per_minute),
+            web_login_limiter: RateLimiter::new(WEB_LOGIN_STARTS_PER_MINUTE),
             store,
             one_time,
             sessions,
@@ -305,6 +322,12 @@ impl AccountsService {
         &self,
         return_to: Option<&str>,
     ) -> Result<WebLoginStart, AccountsError> {
+        if !self
+            .web_login_limiter
+            .allow(DiscordUserId::new(0), self.clock.now())
+        {
+            return Err(AccountsError::RateLimited);
+        }
         let state = self.secrets.state()?;
         let (verifier, challenge) = self.secrets.pkce()?;
         let binding = SecretString::from(self.secrets.state()?);
@@ -343,7 +366,45 @@ impl AccountsService {
             .await
             .map_err(port_err)?
             .ok_or(AccountsError::InvalidOrExpiredLogin)?;
-        let pending: PendingWebLogin = serde_json::from_str(&raw).map_err(|_| {
+        self.finish_web_login(&raw, code, binding).await
+    }
+
+    /// Finishes whichever login the callback belongs to: a browser sign-in when the state was
+    /// started by [`AccountsService::begin_web_login`], otherwise a Discord login. `binding` is
+    /// the browser's login cookie, if it sent one; only a browser sign-in needs it.
+    pub async fn complete_callback(
+        &self,
+        state: &str,
+        code: &str,
+        binding: Option<&str>,
+    ) -> Result<CallbackOutcome, AccountsError> {
+        if state.is_empty() || state.len() > MAX_STATE_LEN {
+            return Err(AccountsError::InvalidOrExpiredLogin);
+        }
+        match self
+            .one_time
+            .take(&web_login_key(state))
+            .await
+            .map_err(port_err)?
+        {
+            Some(raw) => self
+                .finish_web_login(&raw, code, binding.unwrap_or(""))
+                .await
+                .map(CallbackOutcome::SignedIn),
+            None => self
+                .complete_login(state, code)
+                .await
+                .map(CallbackOutcome::Linked),
+        }
+    }
+
+    async fn finish_web_login(
+        &self,
+        raw: &str,
+        code: &str,
+        binding: &str,
+    ) -> Result<WebSession, AccountsError> {
+        let pending: PendingWebLogin = serde_json::from_str(raw).map_err(|_| {
             tracing::warn!("stored web login state could not be read");
             AccountsError::InvalidOrExpiredLogin
         })?;
@@ -422,6 +483,35 @@ impl AccountsService {
         Ok(record.workspace)
     }
 
+    /// How long a browser session lasts, for the cookie's `Max-Age`.
+    #[must_use]
+    pub fn session_ttl(&self) -> Duration {
+        self.config.session_ttl
+    }
+
+    /// The anti-forgery token of a session: derived from the cookie value, so it needs no
+    /// storage and no other site can read it. Handed to the page by `/api/v1/me`, sent back in
+    /// a header on every state-changing request.
+    #[must_use]
+    pub fn csrf_token(&self, session_token: &str) -> String {
+        session_digest(&format!("csrf:{session_token}"))
+    }
+
+    /// Whether `presented` is the anti-forgery token of `session_token`. Compares in constant
+    /// time, and never matches an empty session.
+    #[must_use]
+    pub fn csrf_matches(&self, session_token: &str, presented: &str) -> bool {
+        if session_token.is_empty() || presented.len() != 64 {
+            return false;
+        }
+        let expected = self.csrf_token(session_token);
+        expected
+            .bytes()
+            .zip(presented.bytes())
+            .fold(0_u8, |diff, (a, b)| diff | (a ^ b))
+            == 0
+    }
+
     /// Signs the browser out. Idempotent. Does not touch linked characters (unlike
     /// [`AccountsService::logout`]).
     pub async fn end_session(&self, token: &str) -> Result<(), AccountsError> {
@@ -439,8 +529,10 @@ impl AccountsService {
         if state.is_empty() || state.len() > MAX_STATE_LEN {
             return;
         }
-        if let Err(error) = self.one_time.take(&login_key(state)).await {
-            tracing::warn!(category = ?error.category, "could not discard login state");
+        for key in [login_key(state), web_login_key(state)] {
+            if let Err(error) = self.one_time.take(&key).await {
+                tracing::warn!(category = ?error.category, "could not discard login state");
+            }
         }
     }
 
@@ -1256,6 +1348,100 @@ mod tests {
         let error = h.svc.complete_login(&s, "c").await.unwrap_err();
         assert_eq!(error, AccountsError::WorkspaceMergeRefused);
         assert!(error.user_message().contains("cannot be joined"));
+    }
+
+    #[tokio::test]
+    async fn one_callback_path_serves_both_kinds_of_login() {
+        let h = harness().await;
+        h.identity.set(Ok(owned_claim(5, "Five", "A")));
+        let web = h.svc.begin_web_login(None).await.unwrap();
+        let outcome = h
+            .svc
+            .complete_callback(&state_of(&web.url), "c", Some(web.binding.expose_secret()))
+            .await
+            .unwrap();
+        assert!(matches!(outcome, CallbackOutcome::SignedIn(_)));
+        // A Discord login still lands as a link, even when the browser carries a binding.
+        let discord = state_of(&h.svc.begin_login(u(9)).await.unwrap());
+        h.identity.set(Ok(owned_claim(6, "Six", "B")));
+        let outcome = h
+            .svc
+            .complete_callback(&discord, "c", Some("a-stale-binding-cookie"))
+            .await
+            .unwrap();
+        assert!(matches!(outcome, CallbackOutcome::Linked(link) if link.user == u(9)));
+    }
+
+    #[tokio::test]
+    async fn a_web_state_without_its_binding_is_burned_and_never_reaches_eve() {
+        let h = harness().await;
+        let web = h.svc.begin_web_login(None).await.unwrap();
+        let state = state_of(&web.url);
+        assert_eq!(
+            h.svc
+                .complete_callback(&state, "c", None)
+                .await
+                .unwrap_err(),
+            AccountsError::InvalidOrExpiredLogin
+        );
+        assert_eq!(h.identity.calls(), 0);
+        assert_eq!(
+            h.svc
+                .complete_callback(&state, "c", Some(web.binding.expose_secret()))
+                .await
+                .unwrap_err(),
+            AccountsError::InvalidOrExpiredLogin
+        );
+    }
+
+    #[tokio::test]
+    async fn cancelling_burns_a_web_state_as_well_as_a_discord_one() {
+        let h = harness().await;
+        let web = h.svc.begin_web_login(None).await.unwrap();
+        let state = state_of(&web.url);
+        h.svc.cancel_login(&state).await;
+        assert!(h.one_time.entries.lock().unwrap().is_empty());
+        assert_eq!(
+            h.svc
+                .complete_web_login(&state, "c", web.binding.expose_secret())
+                .await
+                .unwrap_err(),
+            AccountsError::InvalidOrExpiredLogin
+        );
+    }
+
+    #[tokio::test]
+    async fn the_csrf_token_belongs_to_one_session_and_is_not_the_cookie() {
+        let h = harness().await;
+        h.identity.set(Ok(owned_claim(5, "Five", "A")));
+        let first = web_sign_in(&h, None).await.unwrap();
+        h.identity.set(Ok(owned_claim(6, "Six", "B")));
+        let second = web_sign_in(&h, None).await.unwrap();
+        let (a, b) = (first.token.expose_secret(), second.token.expose_secret());
+        let csrf = h.svc.csrf_token(a);
+        assert_eq!(csrf, h.svc.csrf_token(a));
+        assert_ne!(csrf, h.svc.csrf_token(b));
+        assert_ne!(csrf, a);
+        assert!(h.svc.csrf_matches(a, &csrf));
+        assert!(!h.svc.csrf_matches(b, &csrf));
+        assert!(!h.svc.csrf_matches(a, ""));
+        assert!(!h.svc.csrf_matches(a, a));
+        assert!(!h.svc.csrf_matches("", &h.svc.csrf_token("")));
+    }
+
+    #[tokio::test]
+    async fn anonymous_web_sign_in_starts_are_limited_so_they_cannot_flood_the_state_store() {
+        let h = harness().await;
+        for _ in 0..60 {
+            h.svc.begin_web_login(None).await.unwrap();
+        }
+        assert_eq!(
+            h.svc.begin_web_login(None).await.unwrap_err(),
+            AccountsError::RateLimited
+        );
+        assert_eq!(h.one_time.entries.lock().unwrap().len(), 60);
+        h.clock.advance(Duration::from_secs(61));
+        h.svc.begin_web_login(None).await.unwrap();
     }
 
     #[tokio::test]

@@ -6,7 +6,7 @@ Source specification: [master prompt](product/master-prompt.md). Approved design
 
 ## Product
 
-[Personal-first roadmap](product/expansion-roadmap.md) · [P01–P10 delivery plan](superpowers/plans/2026-12-17-personal-first.md) · [Personal module specs](superpowers/specs/2026-12-17-personal-modules.md) · [Corporation scenarios](product/corporation-roadmap.md) · [Shared services decision](adr/0027-companion-web-and-discord.md) · [Web-first workspaces](adr/0028-web-first-workspaces-and-eve-sign-in.md) · [Corporation backlog](superpowers/plans/2026-12-16-wormhole-operations.md) · [Wanderer integration](integrations/wanderer.md) · [Platform design](superpowers/specs/2026-12-16-platform-expansion-design.md) · [P01 web plan](superpowers/plans/2026-12-16-w01-web-foundation.md)
+[Personal-first roadmap](product/expansion-roadmap.md) · [P01–P10 delivery plan](superpowers/plans/2026-12-17-personal-first.md) · [Personal module specs](superpowers/specs/2026-12-17-personal-modules.md) · [Corporation scenarios](product/corporation-roadmap.md) · [Shared services decision](adr/0027-companion-web-and-discord.md) · [Web-first workspaces](adr/0028-web-first-workspaces-and-eve-sign-in.md) · [Web API](integrations/web-api.md) · [Corporation backlog](superpowers/plans/2026-12-16-wormhole-operations.md) · [Wanderer integration](integrations/wanderer.md) · [Platform design](superpowers/specs/2026-12-16-platform-expansion-design.md) · [P01 web plan](superpowers/plans/2026-12-16-w01-web-foundation.md)
 
 [vision](product/vision.md), [requirements](product/requirements.md), [MVP scope](product/mvp-scope.md), [user stories](product/user-stories.md), [acceptance criteria](product/acceptance-criteria.md)
 

@@ -132,7 +132,7 @@ async fn login_end_to_end_with_mock_eve_and_real_sqlite() {
             session_ttl: Duration::from_secs(12 * 3600),
         },
     ));
-    let app = callback_router(service.clone(), "/auth/callback");
+    let app = callback_router(service.clone(), "/auth/callback", None);
 
     let url = service.begin_login(DiscordUserId::new(555)).await.unwrap();
     let q: HashMap<_, _> = url.query_pairs().into_owned().collect();

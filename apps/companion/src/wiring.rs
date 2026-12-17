@@ -29,9 +29,6 @@ use crate::error::RunError;
 /// EVE's single sign-on host. Endpoints come from its metadata document.
 const EVE_SSO_BASE: &str = "https://login.eveonline.com";
 
-/// Absolute lifetime of a browser session (ADR 0028); use does not extend it.
-const SESSION_TTL: std::time::Duration = std::time::Duration::from_secs(12 * 60 * 60);
-
 /// CCP's static data export host.
 const SDE_BASE: &str = "https://sde.evetech.net";
 
@@ -94,7 +91,7 @@ pub fn accounts_service(
             state_ttl: config.security.oauth_state_ttl,
             rate_limit_per_minute: config.security.command_rate_limit_per_minute,
             scopes: config.eve.scopes.clone(),
-            session_ttl: SESSION_TTL,
+            session_ttl: config.web.session_ttl,
         },
     )))
 }

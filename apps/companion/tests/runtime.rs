@@ -28,8 +28,13 @@ fn config(redis: &str, db_path: &str) -> AppConfig {
 }
 
 fn config_with_redirect(redis: &str, db_path: &str, redirect: &str) -> AppConfig {
+    config_full(redis, db_path, redirect, false)
+}
+
+fn config_full(redis: &str, db_path: &str, redirect: &str, web: bool) -> AppConfig {
     let p = "EVE_COMPANION__";
     let pairs = [
+        ("WEB__ENABLED", web.to_string()),
         ("APP__ENVIRONMENT", "development".to_owned()),
         ("APP__BIND_ADDR", "127.0.0.1:0".to_owned()),
         ("APP__PUBLIC_BASE_URL", "http://localhost:10000".to_owned()),
@@ -378,6 +383,55 @@ async fn callback_path_colliding_with_an_operational_route_fails_start() {
         .err()
         .expect("must fail");
     assert!(err.to_string().contains("/metrics"), "{err}");
+}
+
+#[tokio::test]
+async fn the_web_api_exists_only_when_web_is_enabled_and_never_disturbs_the_operational_routes() {
+    for web in [false, true] {
+        let dir = TempDir::new().unwrap();
+        let cfg = config_full(
+            &redis_url(),
+            dir.path().join("c.db").to_str().unwrap(),
+            "http://localhost:10000/auth/callback",
+            web,
+        );
+        let shutdown = CancellationToken::new();
+        let running = runtime::start_with(&cfg, shutdown.clone(), idle().0)
+            .await
+            .unwrap();
+        let addr = running.http_addr();
+        let me = get_path(addr, "/api/v1/me").await;
+        let expected = if web { "HTTP/1.1 401" } else { "HTTP/1.1 404" };
+        assert!(me.starts_with(expected), "web={web}: {me}");
+        for path in ["/healthz", "/readyz", "/metrics"] {
+            let response = get_path(addr, path).await;
+            assert!(
+                response.starts_with("HTTP/1.1 200"),
+                "web={web} {path}: {response}"
+            );
+        }
+        // The EVE callback answers either way: an unknown state is refused, not missing.
+        let callback = get_path(addr, "/auth/callback?code=c&state=unknown").await;
+        assert!(
+            callback.starts_with("HTTP/1.1 400"),
+            "web={web}: {callback}"
+        );
+        if web {
+            let login = get_path(addr, "/api/v1/session/login").await;
+            assert!(login.starts_with("HTTP/1.1 303"), "{login}");
+            let lowered = login.to_lowercase();
+            assert!(
+                lowered.contains("location: https://login.eveonline.com/"),
+                "{login}"
+            );
+            assert!(lowered.contains("set-cookie: eve_login="), "{login}");
+        }
+        shutdown.cancel();
+        tokio::time::timeout(Duration::from_secs(10), running.wait())
+            .await
+            .unwrap()
+            .unwrap();
+    }
 }
 
 /// A TCP forwarder in front of Redis that can be cut and restored, to simulate an outage.

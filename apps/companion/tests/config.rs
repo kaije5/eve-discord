@@ -592,3 +592,71 @@ fn malformed_env_file_names_the_line_and_loads_nothing() {
     assert!(!shown.contains("s3cr3t"), "value leaked: {shown}");
     assert!(!shown.contains("missing"), "half-loaded: {shown}");
 }
+
+#[test]
+fn web_is_off_by_default_with_a_twelve_hour_session() {
+    let cfg = AppConfig::from_pairs(required()).unwrap();
+    assert!(!cfg.web.enabled);
+    assert_eq!(cfg.web.session_ttl, Duration::from_secs(12 * 3600));
+}
+
+#[test]
+fn web_can_be_enabled_with_a_shorter_session() {
+    let pairs = with(required(), &k("WEB", "ENABLED"), "true");
+    let pairs = with(pairs, &k("WEB", "SESSION_TTL_SECS"), "3600");
+    let cfg = AppConfig::from_pairs(pairs).unwrap();
+    assert!(cfg.web.enabled);
+    assert_eq!(cfg.web.session_ttl, Duration::from_secs(3600));
+}
+
+#[test]
+fn web_settings_that_are_not_understood_are_rejected_naming_the_key() {
+    for (name, value) in [
+        ("ENABLED", "yes"),
+        ("ENABLED", "1"),
+        ("SESSION_TTL_SECS", "0"),
+        ("SESSION_TTL_SECS", "-5"),
+        ("SESSION_TTL_SECS", "604801"),
+        ("SESSION_TTL_SECS", "soon"),
+    ] {
+        let key = k("WEB", name);
+        let err = AppConfig::from_pairs(with(required(), &key, value)).unwrap_err();
+        assert!(
+            matches!(err, ConfigError::Invalid { key: ref got, .. } if *got == key),
+            "{name}={value}: {err}"
+        );
+    }
+}
+
+#[test]
+fn web_needs_the_eve_callback_on_the_public_origin_so_the_login_cookie_comes_back() {
+    let web = with(required(), &k("WEB", "ENABLED"), "true");
+    let other_host = with(
+        web.clone(),
+        &k("EVE", "REDIRECT_URI"),
+        "http://localhost:10001/auth/callback",
+    );
+    let err = AppConfig::from_pairs(other_host.clone()).unwrap_err();
+    assert!(
+        matches!(err, ConfigError::Invalid { ref key, .. } if *key == k("WEB", "ENABLED")),
+        "{err}"
+    );
+    // The same address without web stays valid: the Discord-only setup is unchanged.
+    let without_web = without(other_host, &k("WEB", "ENABLED"));
+    assert!(AppConfig::from_pairs(without_web).is_ok());
+}
+
+#[test]
+fn web_keeps_the_api_prefix_free_of_the_eve_callback() {
+    let pairs = with(required(), &k("WEB", "ENABLED"), "true");
+    let pairs = with(
+        pairs,
+        &k("EVE", "REDIRECT_URI"),
+        "http://localhost:10000/api/v1/callback",
+    );
+    let err = AppConfig::from_pairs(pairs).unwrap_err();
+    assert!(
+        matches!(err, ConfigError::Invalid { ref key, .. } if *key == k("EVE", "REDIRECT_URI")),
+        "{err}"
+    );
+}

@@ -1,12 +1,12 @@
 # Project status
 
-Last updated: 2026-12-17 (P01 slice 2, EVE web sign-in and sessions). Update this file whenever a phase task finishes or a blocker appears. Do not mark unexecuted tests as passing.
+Last updated: 2026-12-17 (P01 slice 3, web HTTP routes). Update this file whenever a phase task finishes or a blocker appears. Do not mark unexecuted tests as passing.
 
 Private release testing uses the [tag workflow](operations/release.md#private-candidates-and-container-publication). Candidate publication does not complete the live release checks.
 
 ## Personal-first expansion · P01 in progress (2026-12-17)
 
-[Personal-first roadmap](product/expansion-roadmap.md) · [P01–P10 delivery plan](superpowers/plans/2026-12-17-personal-first.md) · [Personal module specs](superpowers/specs/2026-12-17-personal-modules.md) · [Corporation scenarios](product/corporation-roadmap.md) · [Shared services decision](adr/0027-companion-web-and-discord.md) · [Corporation backlog](superpowers/plans/2026-12-16-wormhole-operations.md) · [Wanderer integration](integrations/wanderer.md) · [Platform design](superpowers/specs/2026-12-16-platform-expansion-design.md) · [P01 web plan](superpowers/plans/2026-12-16-w01-web-foundation.md) · [Web-first workspaces](adr/0028-web-first-workspaces-and-eve-sign-in.md)
+[Personal-first roadmap](product/expansion-roadmap.md) · [P01–P10 delivery plan](superpowers/plans/2026-12-17-personal-first.md) · [Personal module specs](superpowers/specs/2026-12-17-personal-modules.md) · [Corporation scenarios](product/corporation-roadmap.md) · [Shared services decision](adr/0027-companion-web-and-discord.md) · [Corporation backlog](superpowers/plans/2026-12-16-wormhole-operations.md) · [Wanderer integration](integrations/wanderer.md) · [Platform design](superpowers/specs/2026-12-16-platform-expansion-design.md) · [P01 web plan](superpowers/plans/2026-12-16-w01-web-foundation.md) · [Web-first workspaces](adr/0028-web-first-workspaces-and-eve-sign-in.md) · [Web API](integrations/web-api.md)
 
 Owner decisions 2026-12-17 ([ADR 0028](adr/0028-web-first-workspaces-and-eve-sign-in.md)): the web is the main surface, browser sign-in is EVE SSO only (no Discord OAuth), a workspace with its own ID owns private data, Discord is an optional attachment, sessions are Redis-backed with a 12-hour absolute lifetime, and the frontend uses pnpm. P01–P05 deliver one personal round trip; P06–P10 and C01–C06 follow. Hosted `wanderer.ltd` access awaits map administrator approval for C03 only. Existing Phase 9 monitoring and MVP release gates are unchanged.
 
@@ -15,8 +15,15 @@ Owner decisions 2026-12-17 ([ADR 0028](adr/0028-web-first-workspaces-and-eve-sig
 |---|---|
 | 1 Workspace boundary | Done on `feat/personal-workspace-foundation-1`: `kernel::WorkspaceId`, migration `0011` (workspaces, characters by workspace, Discord as unique attachment, `owner_hash` column, backfill), `AccountsService::discord_actor` and `workspace_view` (foreign workspace answered as `NotFound`), account deletion removes the workspace. No Discord behavior changed. |
 | 2 EVE web sign-in and sessions | Done on the branch, service and stores only (no HTTP route, cookie or CSRF yet, so no browser can sign in): token `owner` claim, `web_sign_in` rules (new, existing, sold character, unconfirmed link), `begin_web_login` / `complete_web_login`, session service over `kernel::SessionStore` with a Redis store, return-target validation, session revocation on account deletion, Discord `/eve-login` attaching to a web workspace. See [authentication](security/authentication.md#browser-sign-in-and-sessions-p01-adr-0028). |
-| 3 HTTP | Next. Must also dispatch the shared callback path between `login:` and `weblogin:` states, set the binding and session cookies, and add `WEB__ENABLED` and the session lifetime to configuration (the 12 hours are a constant in `wiring.rs` until then). |
+| 3 HTTP | Done on the branch (pending owner review): `WEB__ENABLED` and `WEB__SESSION_TTL_SECS`, sign-in start, shared callback dispatch between `login:` and `weblogin:` states, login and session cookies, `GET /api/v1/me`, `POST /api/v1/session/logout` with Origin and CSRF checks, `no-store` headers, JSON 404 for unknown `/api` paths. See [web API](integrations/web-api.md). |
 | 4–6 Web shell, `/eve-dashboard`, dashboard and acceptance | Not started. |
+
+P01 slice 3 test evidence, 2026-12-17 (rustc 1.99.1, Redis 7.4 in an isolated local podman container, `REDIS_URL` set):
+- `cargo test --workspace --all-features`: 673 passed, 0 failed, 7 ignored (opt-in live and load tests). `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features -- -D warnings`, `cargo build --workspace --release --locked` and `bash scripts/check-docs.sh`: pass.
+- Written test-first or with the code in the same step: 21 HTTP tests in `modules/accounts/src/http/web_tests.rs` (cookie flags, hostile return targets, missing or foreign login cookie, cancelled sign-in, Discord login unaffected by a stale login cookie, `/me` isolation and expiry, store down gives 503, logout Origin and CSRF matrix, GET logout 405, JSON 404, rate limit, plain-http cookies), 5 service tests (dispatch, missing binding, cancel burns a web state, CSRF, rate limit), 5 configuration tests.
+- Mutation-checked: an Origin check that always passes failed 2 tests; a CSRF check that always passes failed 1; a callback that ignores the login cookie failed many. All restored.
+- Written after the code and passing at once (not seen failing): `the_web_api_exists_only_when_web_is_enabled_and_never_disturbs_the_operational_routes` (runtime wiring).
+- Open: no real browser or live EVE SSO run; the web shell (slice 4) does not exist, so only `curl` or an address bar reaches the routes. Sign-in starts have a global, not a per-address, limit. Market alerts and `kernel::UserDataEraser` are still keyed by Discord user id.
 
 P01 slice 2 test evidence, 2026-12-17 (rustc 1.99.1, Redis 7.4 in an isolated local podman container, `REDIS_URL` set):
 - `cargo test --workspace --all-features`: 641 passed, 0 failed, 7 ignored (opt-in live and load tests). `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features -- -D warnings` and `bash scripts/check-docs.sh`: pass. `cargo build --workspace --release --locked`: pass.
