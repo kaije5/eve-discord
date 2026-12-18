@@ -15,10 +15,18 @@ The owner waived the live rehearsal. No deployment or data import has occurred.
 
 SQLite baseline with isolated Redis 7.4 passed 19 tests across backup, stock, contracts,
 transport and operations. The PostgreSQL 16 schema check passed, including the
-completion trigger and rollback. The baseline is pending importer and
-repository integration. Run the schema check against an empty disposable
+completion trigger and rollback. Run the schema check against an empty disposable
 PostgreSQL 16 database with `bash scripts/check-postgres-schema.sh` using
 standard psql connection settings. The check rolls back its changes.
+
+Assignment 1 is complete on `feat/postgresql-a1-schema`: the baseline matches SQLite
+version 23 on tables, columns, keys, foreign keys, indexes, identity columns, trigger and
+`CHECK` counts, so it needed no change. The schema check now pins those totals and exercises
+cascades, partial indexes, constraints, identity and bytes. `tools/sqlite-to-postgres`
+imports and verifies a snapshot (see [schema and transfer](architecture/postgres-schema.md)):
+10 source-only tests and 17 tests against a disposable PostgreSQL 16 server passed. Repository
+conversion (assignments 2 to 5), workspace metadata for checked queries and the operational
+changes (assignment 6) are pending. No live data or backup was read.
 
 ## Release validation (2026-12-18)
 
