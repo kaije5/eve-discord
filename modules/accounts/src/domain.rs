@@ -61,4 +61,6 @@ pub enum WebSignInOutcome {
 pub struct WebSignIn {
     pub workspace: WorkspaceId,
     pub outcome: WebSignInOutcome,
+    /// The workspace the character just left, when `outcome` is `Transferred`.
+    pub previous_workspace: Option<WorkspaceId>,
 }

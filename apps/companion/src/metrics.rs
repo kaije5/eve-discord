@@ -28,6 +28,17 @@ pub struct MetricSources {
     pub reader: Arc<MarketReader>,
     pub evaluator: Arc<Evaluator>,
     pub delivery: Arc<NotificationWorker>,
+    /// Present only when grants are enabled.
+    pub grants: Option<GrantMetrics>,
+}
+
+/// What the scrape reads from the grants module. Every label is a fixed word: never a
+/// character, workspace, grant id or key id.
+#[derive(Clone)]
+pub struct GrantMetrics {
+    pub store: Arc<grants::SqliteGrantStore>,
+    pub stats: Arc<grants::GrantStats>,
+    pub rotation: Arc<grants::KeyRotation>,
 }
 
 impl MetricSources {
@@ -165,6 +176,10 @@ impl MetricSources {
             ],
         );
 
+        if let Some(g) = &self.grants {
+            render_grants(&mut out, g).await;
+        }
+
         let pending: Vec<(&[(&str, &str)], u64)> =
             tokio::time::timeout(SOURCE_TIMEOUT, outbox::pending_count(&self.db))
                 .await
@@ -180,5 +195,140 @@ impl MetricSources {
             self.db.write_wait(),
         );
         out.finish()
+    }
+}
+
+async fn render_grants(out: &mut PromText, g: &GrantMetrics) {
+    let status = tokio::time::timeout(SOURCE_TIMEOUT, g.store.status_counts())
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .unwrap_or_default();
+    let rows: Vec<_> = status
+        .iter()
+        .map(|(s, n)| {
+            let label = match s {
+                kernel::GrantStatus::Active => "active",
+                kernel::GrantStatus::NeedsReauth => "needs_reauth",
+            };
+            ([("status", label)], *n)
+        })
+        .collect();
+    let series: Vec<(&[(&str, &str)], u64)> = rows.iter().map(|(l, n)| (&l[..], *n)).collect();
+    out.gauge_labelled("grants_total", "Stored grants by status.", &series);
+
+    let refresh: Vec<_> = g
+        .stats
+        .refresh_counts()
+        .into_iter()
+        .map(|(o, n)| ([("outcome", o)], n))
+        .collect();
+    let series: Vec<(&[(&str, &str)], u64)> = refresh.iter().map(|(l, n)| (&l[..], *n)).collect();
+    out.counter_labelled(
+        "grants_refresh_total",
+        "Access token refreshes by outcome.",
+        &series,
+    );
+    let sync: Vec<_> = g
+        .stats
+        .sync_counts()
+        .into_iter()
+        .map(|(s, o, n)| ([("source", s), ("outcome", o)], n))
+        .collect();
+    let series: Vec<(&[(&str, &str)], u64)> = sync.iter().map(|(l, n)| (&l[..], *n)).collect();
+    out.counter_labelled(
+        "grants_sync_total",
+        "Grant sync runs by source and outcome.",
+        &series,
+    );
+    let purge: Vec<_> = g
+        .stats
+        .purge_counts()
+        .into_iter()
+        .map(|(o, n)| ([("outcome", o)], n))
+        .collect();
+    let series: Vec<(&[(&str, &str)], u64)> = purge.iter().map(|(l, n)| (&l[..], *n)).collect();
+    out.counter_labelled(
+        "grants_purge_total",
+        "Data purges after disconnects and stale syncs, by outcome.",
+        &series,
+    );
+    let keys = tokio::time::timeout(SOURCE_TIMEOUT, g.rotation.row_counts())
+        .await
+        .ok()
+        .and_then(Result::ok);
+    let key_rows: Vec<_> = keys
+        .into_iter()
+        .flat_map(|(current, old)| [([("state", "current")], current), ([("state", "old")], old)])
+        .collect();
+    let series: Vec<(&[(&str, &str)], u64)> = key_rows.iter().map(|(l, n)| (&l[..], *n)).collect();
+    out.gauge_labelled(
+        "grants_key_rows",
+        "Stored credentials sealed with the current key and with an older one.",
+        &series,
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, clippy::expect_used)]
+
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use kernel::ManualClock;
+    use observability::PromText;
+    use platform_storage::{Database, StorageConfig};
+
+    use super::{render_grants, GrantMetrics};
+
+    async fn metrics(dir: &tempfile::TempDir) -> GrantMetrics {
+        let db = Database::connect(&StorageConfig {
+            path: dir.path().join("m.db"),
+            max_connections: 2,
+            busy_timeout: Duration::from_secs(5),
+        })
+        .await
+        .unwrap();
+        db.migrate().await.unwrap();
+        let store = Arc::new(grants::SqliteGrantStore::new(db));
+        let clock = Arc::new(ManualClock::new(kernel::UnixMillis(1_000)));
+        GrantMetrics {
+            rotation: Arc::new(grants::KeyRotation::new(
+                store.clone(),
+                Arc::new(grants::KeyRing::new([7; 32], None)),
+                clock,
+            )),
+            stats: Arc::new(grants::GrantStats::default()),
+            store,
+        }
+    }
+
+    #[tokio::test]
+    async fn metrics_have_no_character_or_workspace_label() {
+        let dir = tempfile::tempdir().unwrap();
+        let g = metrics(&dir).await;
+        g.stats.refresh("ok");
+        g.stats.sync("assets", "rate_limited");
+        g.stats.purge("error");
+        let mut out = PromText::new();
+        render_grants(&mut out, &g).await;
+        let text = out.finish();
+        for family in [
+            "grants_total",
+            "grants_refresh_total{outcome=\"ok\"} 1",
+            "grants_sync_total{source=\"assets\",outcome=\"rate_limited\"} 1",
+            "grants_purge_total{outcome=\"error\"} 1",
+            "grants_key_rows{state=\"current\"} 0",
+            "grants_key_rows{state=\"old\"} 0",
+        ] {
+            assert!(text.contains(family), "missing {family} in:\n{text}");
+        }
+        for forbidden in ["character", "workspace", "grant_id", "key_id", "owner"] {
+            assert!(
+                !text.contains(forbidden),
+                "{forbidden} leaked into:\n{text}"
+            );
+        }
     }
 }

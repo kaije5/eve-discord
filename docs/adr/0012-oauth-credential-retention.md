@@ -20,3 +20,6 @@ Unlinking removes stored credentials and revokes them when the endpoint allows.
 
 ## Reconsider when
 A feature needs authenticated ESI access.
+
+## Update 2026-12-18
+P02 revisits this decision for features that need scopes: see [ADR 0029](0029-credential-retention-and-grants-module.md). Identity-only login still keeps no token.

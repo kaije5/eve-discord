@@ -7,6 +7,16 @@ Status: unlink behavior implemented (Phase 3). Automated retention implemented i
 ## Unlinking
 `/eve-logout` asks for confirmation, then removes every character link of the Discord user. It keeps the account row, consent and delivery state, so a later login does not repeat the opt-in and alerts are not lost. Nothing else is deleted by it. The operation is idempotent. No credential exists to revoke because none is retained.
 
+## EVE credentials
+The grants module keeps one encrypted refresh token per granted character. Access tokens are held in memory only and are never written. The credential is deleted, in one transaction with the grant, its feature rows, its sync rows and its schedules, when:
+- the user disconnects the grant,
+- the character is removed from the workspace (including logout and a character moving to another workspace),
+- the account or workspace is deleted,
+- a refresh shows the token now belongs to another character or account, or
+- EVE rejects the token and the grant is removed by the user.
+
+After the delete the module asks EVE to revoke the token (best effort) and purges the data each feature source holds for that character. The delete and a row in `grants_pending_purges` are written in one transaction, and the row is cleared only after every source has purged. A failed purge is logged and counted in `grants_purge_total{outcome="error"}`, and the owed purge is retried by the hourly `grants-rotate-keys` job, by the next removal of that character and by workspace erasure. A new consent for the same character replaces the owed purge of the features it enables, because its first sync replaces that data; features it does not enable stay owed. Before purging an owed row, the sweep leaves out features a live grant covers again. Row numbers come from a counter (`grants_purge_seq`, migration 0014) that never goes back, so an old attempt cannot clear a newer row. A per-character lock (`purge::lock_character`) serializes the purge of an owed row, a sync commit and a consent write, so a sweep that read a row earlier cannot erase data a reconnect has just synced. The lock is held in one process, which matches the single-instance deployment. A disconnect whose database delete fails reports the failure; only the revoke and the purge are best effort. Character removal is likewise recorded in `accounts_pending_removals` in the same transaction as the unlink, and cleared after every removal listener has run (with grants off no listener exists, so the rows wait until grants are on); the next sign-in, logout or start-up retries it. `/eve-logout` and a sign-in that moves a character therefore unlink first and run the listeners after, and a failing listener no longer blocks the unlink or the sign-in. A consent that finishes after its character was unlinked removes the grant it just stored. An owner change found during a refresh deletes the grant and purges its data like any other removal. A grant that EVE no longer honors is marked as needing reconnection and stops syncing, and its ciphertext is kept until the user reconnects or disconnects.
+
 ## Short-lived data
 Login state and PKCE verifier live in Redis for at most `SECURITY__OAUTH_STATE_TTL_SECS` and are removed on first use.
 
@@ -31,6 +41,7 @@ Redis stream messages can survive indefinitely before acknowledgement. When SQLi
 | Module | Removed |
 |---|---|
 | `market-alerts` | Every alert (any status), its crossings and their notification records. The alerts' market-demand holders are released, so a market nobody else wants stops being collected |
+| `grants` | Every EVE grant of the workspace: ciphertext, features, sync state and schedules, then the data of each feature source |
 | `accounts` | Linked characters and the user row with consent and delivery state |
 
 Order ([ADR 0025](../adr/0025-account-deletion-across-modules.md)): the alerts are first marked deleted (an evaluation already running loses its write), the holders released, the alert rows deleted; then the account rows in one transaction; then the alert step again, for anything created meanwhile. Every step is idempotent. If one fails the user sees "run the command again". A failure in the first pass leaves the account row in place. A failure in the final pass happens after the account rows are gone, and running the command again finishes the alert data.

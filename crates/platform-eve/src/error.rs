@@ -12,6 +12,9 @@ pub enum SsoError {
     /// The token endpoint answered with an error status.
     #[error("EVE SSO token endpoint returned status {status}")]
     TokenRejected { status: u16 },
+    /// EVE refused a refresh token (`invalid_grant`): the player must grant access again.
+    #[error("EVE SSO rejected the stored grant")]
+    GrantRejected,
     /// The token failed validation; the reason is a fixed phrase.
     #[error("EVE SSO token is not valid: {0}")]
     InvalidToken(&'static str),
@@ -36,7 +39,9 @@ impl SsoError {
             }
             Self::TokenRejected { status } if *status == 429 => ErrorCategory::RateLimited,
             Self::TokenRejected { status } if *status >= 500 => ErrorCategory::TransientInfra,
-            Self::TokenRejected { .. } | Self::InvalidToken(_) => ErrorCategory::Authentication,
+            Self::TokenRejected { .. } | Self::InvalidToken(_) | Self::GrantRejected => {
+                ErrorCategory::Authentication
+            }
         }
     }
 

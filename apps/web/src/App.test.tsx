@@ -25,7 +25,7 @@ const discordStatus = {
 type Step = { status: number; body?: unknown };
 function script(steps: Record<string, Step[]>) {
   const f = vi.fn(async (url: string, _init?: RequestInit) => {
-    const next = steps[url]?.shift();
+    const next = steps[url]?.shift() ?? (url === "/api/v1/grants" ? { status: 404 } : undefined);
     if (!next) throw new Error(`unexpected request ${url}`);
     return new Response(next.body === undefined ? null : JSON.stringify(next.body), { status: next.status });
   });
@@ -148,6 +148,7 @@ describe("App", () => {
         if (url === "/api/v1/me") return new Response(JSON.stringify(me), { status: 200 });
         if (url === "/api/v1/dashboard") return late;
         if (url === "/api/v1/session/logout") return new Response(null, { status: 204 });
+        if (url === "/api/v1/grants") return new Response(null, { status: 404 });
         throw new Error(`unexpected request ${url}`);
       }),
     );
@@ -212,5 +213,191 @@ describe("App", () => {
     await screen.findByRole("link", { name: /sign in with eve online/i });
     expect(screen.getByRole("link", { name: /skip to content/i })).toHaveAttribute("href", "#main");
     expect(screen.getAllByRole("main")).toHaveLength(1);
+  });
+});
+
+const grantsBody = {
+  offers: [{ id: "assets", scopes: ["esi-assets.read_assets.v1"] }],
+  grants: [
+    {
+      id: "0123456789abcdef0123456789abcdef",
+      character_id: "1",
+      scopes: ["esi-assets.read_assets.v1"],
+      features: ["assets"],
+      status: "active",
+      sources: [
+        { source: "assets", last_complete_at_unix_ms: null, next_eligible_at_unix_ms: null, state: "ok" },
+      ],
+    },
+  ],
+};
+const grantsId = grantsBody.grants[0]!.id;
+
+function signedInWithGrants(grants: Step, extra: Record<string, Step[]> = {}) {
+  return script({
+    "/api/v1/me": [{ status: 200, body: me }],
+    "/api/v1/dashboard": [quiet],
+    "/api/v1/grants": [grants],
+    ...extra,
+  });
+}
+
+describe("EVE permissions panel", () => {
+  it("lists_grants_and_sync_state", async () => {
+    signedInWithGrants({ status: 200, body: { offers: [], grants: [
+      { ...grantsBody.grants[0]!, sources: [{ source: "assets", last_complete_at_unix_ms: "1765000000000", next_eligible_at_unix_ms: null, state: "stale" }] },
+    ] } });
+    render(<App path="/app/" />);
+    const panel = await screen.findByRole("region", { name: /eve permissions/i });
+    expect(panel).toHaveTextContent("Main Pilot");
+    expect(panel).toHaveTextContent("esi-assets.read_assets.v1");
+    expect(panel).toHaveTextContent(/assets/i);
+    expect(panel).toHaveTextContent(/out of date/i);
+    expect(panel).toHaveTextContent(/last complete 2025-12-06/i);
+  });
+
+  it("shows not synced yet for a source that never finished", async () => {
+    signedInWithGrants({ status: 200, body: { offers: [], grants: grantsBody.grants } });
+    render(<App path="/app/" />);
+    expect(await screen.findByText(/not synced yet/i)).toBeInTheDocument();
+  });
+
+  it("empty_state_explains_no_permissions_granted", async () => {
+    signedInWithGrants({ status: 200, body: { offers: [], grants: [] } });
+    render(<App path="/app/" />);
+    const panel = await screen.findByRole("region", { name: /eve permissions/i });
+    expect(panel).toHaveTextContent(/no permissions have been granted/i);
+    expect(panel).toHaveTextContent(/signing in never gives this app access to your game data/i);
+  });
+
+  it("connect_hidden_when_no_offers", async () => {
+    signedInWithGrants({ status: 200, body: { offers: [], grants: [] } });
+    render(<App path="/app/" />);
+    await screen.findByRole("region", { name: /eve permissions/i });
+    expect(screen.queryByRole("button", { name: /connect/i })).toBeNull();
+  });
+
+  it("offers_connect_for_a_feature_and_sends_the_csrf_header", async () => {
+    const f = signedInWithGrants({ status: 200, body: { offers: grantsBody.offers, grants: [] } });
+    f.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === "/api/v1/me") return new Response(JSON.stringify(me), { status: 200 });
+      if (url === "/api/v1/dashboard") return new Response(JSON.stringify({ discord: null }), { status: 200 });
+      if (url === "/api/v1/grants" && init?.method === "POST") {
+        return new Response(JSON.stringify({ authorize_url: "https://login.eveonline.com/v2/oauth/authorize?x=1" }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ offers: grantsBody.offers, grants: [] }), { status: 200 });
+    });
+    const assign = vi.fn();
+    vi.stubGlobal("location", { ...window.location, assign });
+    render(<App path="/app/" />);
+    await userEvent.click(await screen.findByRole("button", { name: /connect assets for alt pilot/i }));
+    const post = f.mock.calls.find(([, init]) => init?.method === "POST");
+    expect((post?.[1]?.headers as Record<string, string>)["X-CSRF-Token"]).toBe(me.csrf_token);
+    expect(JSON.parse(String(post?.[1]?.body))).toEqual({ character_id: "2", features: ["assets"] });
+    await waitFor(() => expect(assign).toHaveBeenCalledWith("https://login.eveonline.com/v2/oauth/authorize?x=1"));
+  });
+
+  it("connecting_a_second_feature_keeps_the_first", async () => {
+    const offers = [...grantsBody.offers, { id: "wallet", scopes: ["esi-wallet.read_character_wallet.v1"] }];
+    const f = signedInWithGrants({ status: 200, body: { offers, grants: grantsBody.grants } });
+    f.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === "/api/v1/me") return new Response(JSON.stringify(me), { status: 200 });
+      if (url === "/api/v1/dashboard") return new Response(JSON.stringify({ discord: null }), { status: 200 });
+      if (url === "/api/v1/grants" && init?.method === "POST") {
+        return new Response(JSON.stringify({ authorize_url: "https://login.eveonline.com/v2/oauth/authorize?x=2" }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ offers, grants: grantsBody.grants }), { status: 200 });
+    });
+    vi.stubGlobal("location", { ...window.location, assign: vi.fn() });
+    render(<App path="/app/" />);
+    await userEvent.click(await screen.findByRole("button", { name: /connect wallet for main pilot/i }));
+    const post = f.mock.calls.find(([, init]) => init?.method === "POST");
+    expect(JSON.parse(String(post?.[1]?.body))).toEqual({ character_id: "1", features: ["assets", "wallet"] });
+  });
+
+  it("disconnect_confirms_then_calls_api_with_csrf", async () => {
+    const f = signedInWithGrants(
+      { status: 200, body: { offers: [], grants: grantsBody.grants } },
+      { [`/api/v1/grants/${grantsId}`]: [{ status: 204 }] },
+    );
+    render(<App path="/app/" />);
+    await userEvent.click(await screen.findByRole("button", { name: /^disconnect main pilot/i }));
+    // Nothing is sent until the user confirms.
+    expect(f.mock.calls.some(([, init]) => init?.method === "DELETE")).toBe(false);
+    expect(screen.getByText(/deletes the stored permission/i)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /yes, disconnect/i }));
+    await waitFor(() => expect(f.mock.calls.some(([, init]) => init?.method === "DELETE")).toBe(true));
+    const del = f.mock.calls.find(([, init]) => init?.method === "DELETE");
+    expect(del?.[0]).toBe(`/api/v1/grants/${grantsId}`);
+    expect((del?.[1]?.headers as Record<string, string>)["X-CSRF-Token"]).toBe(me.csrf_token);
+    await waitFor(() => expect(screen.queryByRole("button", { name: /^disconnect main pilot/i })).toBeNull());
+  });
+
+  it("cancelling_the_confirmation_sends_nothing", async () => {
+    const f = signedInWithGrants({ status: 200, body: { offers: [], grants: grantsBody.grants } });
+    render(<App path="/app/" />);
+    await userEvent.click(await screen.findByRole("button", { name: /^disconnect main pilot/i }));
+    await userEvent.click(screen.getByRole("button", { name: /cancel/i }));
+    expect(f.mock.calls.some(([, init]) => init?.method === "DELETE")).toBe(false);
+    expect(screen.getByRole("button", { name: /^disconnect main pilot/i })).toBeInTheDocument();
+  });
+
+  it("error_shows_actionable_message_without_internals", async () => {
+    signedInWithGrants(
+      { status: 200, body: { offers: [], grants: grantsBody.grants } },
+      { [`/api/v1/grants/${grantsId}`]: [{ status: 500, body: { error: "boom: SqliteError at /srv/x" } }] },
+    );
+    render(<App path="/app/" />);
+    await userEvent.click(await screen.findByRole("button", { name: /^disconnect main pilot/i }));
+    await userEvent.click(screen.getByRole("button", { name: /yes, disconnect/i }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/could not disconnect/i);
+    expect(alert).toHaveTextContent(/try again/i);
+    expect(document.body.textContent).not.toMatch(/sqlite|boom|\/srv/i);
+    // The confirmation stays open, so the user can try again.
+    expect(screen.getByRole("button", { name: /yes, disconnect/i })).toBeInTheDocument();
+  });
+
+  it("a_load_failure_is_explained_and_keeps_the_workspace", async () => {
+    signedInWithGrants({ status: 503 });
+    render(<App path="/app/" />);
+    expect(await screen.findByText(/permissions are unavailable right now/i)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /your workspace/i })).toBeInTheDocument();
+  });
+
+  it("reconnect_is_offered_when_a_grant_needs_it", async () => {
+    signedInWithGrants({ status: 200, body: { offers: [], grants: [{ ...grantsBody.grants[0]!, status: "needs_reauth" }] } });
+    render(<App path="/app/" />);
+    expect(await screen.findByText(/reconnect main pilot to keep syncing/i)).toBeInTheDocument();
+  });
+
+  it("the_panel_is_absent_when_grants_are_off", async () => {
+    script({ "/api/v1/me": [{ status: 200, body: me }], "/api/v1/dashboard": [quiet] });
+    render(<App path="/app/" />);
+    await screen.findByRole("heading", { name: /your workspace/i });
+    await waitFor(() => expect(screen.queryByText(/loading permissions/i)).toBeNull());
+    expect(screen.queryByRole("region", { name: /eve permissions/i })).toBeNull();
+  });
+
+  it("stale_grants_load_after_sign_out_is_ignored", async () => {
+    let release: (r: Response) => void = () => {};
+    const late = new Promise<Response>((resolve) => (release = resolve));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, _init?: RequestInit) => {
+        if (url === "/api/v1/me") return new Response(JSON.stringify(me), { status: 200 });
+        if (url === "/api/v1/dashboard") return new Response(JSON.stringify({ discord: null }), { status: 200 });
+        if (url === "/api/v1/grants") return late;
+        if (url === "/api/v1/session/logout") return new Response(null, { status: 204 });
+        throw new Error(`unexpected request ${url}`);
+      }),
+    );
+    render(<App path="/app/" />);
+    await userEvent.click(await screen.findByRole("button", { name: /sign out/i }));
+    expect(await screen.findByRole("link", { name: /sign in with eve online/i })).toBeInTheDocument();
+    release(new Response(JSON.stringify(grantsBody), { status: 200 }));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.queryByRole("region", { name: /eve permissions/i })).toBeNull();
+    expect(screen.queryByText(/main pilot/i)).toBeNull();
   });
 });

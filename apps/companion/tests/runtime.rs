@@ -33,8 +33,19 @@ fn config_with_redirect(redis: &str, db_path: &str, redirect: &str) -> AppConfig
 
 /// `web` is the assets directory of the built shell; `Some` also turns the web API on.
 fn config_full(redis: &str, db_path: &str, redirect: &str, web: Option<&str>) -> AppConfig {
+    config_grants(redis, db_path, redirect, web, false)
+}
+
+fn config_grants(
+    redis: &str,
+    db_path: &str,
+    redirect: &str,
+    web: Option<&str>,
+    grants: bool,
+) -> AppConfig {
     let p = "EVE_COMPANION__";
     let pairs = [
+        ("GRANTS__ENABLED", grants.to_string()),
         ("WEB__ENABLED", web.is_some().to_string()),
         ("WEB__ASSETS_DIR", web.unwrap_or("web").to_owned()),
         ("APP__ENVIRONMENT", "development".to_owned()),
@@ -458,6 +469,56 @@ async fn the_web_api_exists_only_when_web_is_enabled_and_never_disturbs_the_oper
             .unwrap()
             .unwrap();
     }
+}
+
+/// Starts the app with web on and returns the response of `/api/v1/grants`, of a grant callback
+/// state and the metrics text.
+async fn grants_probe(grants: bool) -> (String, String, String) {
+    let site = TempDir::new().unwrap();
+    std::fs::write(site.path().join("index.html"), "<title>x</title>").unwrap();
+    let dir = TempDir::new().unwrap();
+    let cfg = config_grants(
+        &redis_url(),
+        dir.path().join("c.db").to_str().unwrap(),
+        "http://localhost:10000/auth/callback",
+        Some(site.path().to_str().unwrap()),
+        grants,
+    );
+    let shutdown = CancellationToken::new();
+    let running = runtime::start_with(&cfg, shutdown.clone(), idle().0)
+        .await
+        .unwrap();
+    let addr = running.http_addr();
+    let api = get_path(addr, "/api/v1/grants").await;
+    let callback = get_path(addr, "/auth/callback?code=c&state=g1.unknown").await;
+    let metrics = get_path(addr, "/metrics").await;
+    shutdown.cancel();
+    tokio::time::timeout(Duration::from_secs(10), running.wait())
+        .await
+        .unwrap()
+        .unwrap();
+    (api, callback, metrics)
+}
+
+#[tokio::test]
+async fn grants_off_registers_no_routes_metrics_or_callback_routing() {
+    let (api, callback, metrics) = grants_probe(false).await;
+    assert!(api.starts_with("HTTP/1.1 404"), "{api}");
+    // Without grants a `g1.` state is an unknown state like any other.
+    assert!(callback.starts_with("HTTP/1.1 400"), "{callback}");
+    assert!(!metrics.contains("grants_"), "{metrics}");
+}
+
+#[tokio::test]
+async fn grants_on_serves_the_api_behind_a_session_and_exposes_metrics() {
+    let (api, callback, metrics) = grants_probe(true).await;
+    assert!(api.starts_with("HTTP/1.1 401"), "{api}");
+    assert!(callback.starts_with("HTTP/1.1 400"), "{callback}");
+    assert!(metrics.contains("grants_total"), "{metrics}");
+    assert!(
+        metrics.contains("grants_key_rows{state=\"old\"} 0"),
+        "{metrics}"
+    );
 }
 
 #[tokio::test]

@@ -311,7 +311,184 @@ impl UserDataEraser for FakeEraser {
     }
 }
 
+/// Stands in for the grants module: records what accounts hands over, answers as told.
+pub struct FakeGrants {
+    db: Database,
+    /// `(state, code, session workspace)` of every `complete`.
+    pub completes: Mutex<Vec<(String, String, Option<WorkspaceId>)>>,
+    pub cancels: Mutex<Vec<String>>,
+    pub complete_result: Mutex<Result<kernel::GrantId, kernel::GrantError>>,
+    /// `(workspace, character)` of every removal notice.
+    pub removed: Mutex<Vec<(WorkspaceId, u64)>>,
+    /// `(workspace, whether the workspace row existed at that moment)` of every erase.
+    pub erased: Mutex<Vec<(WorkspaceId, bool)>>,
+    pub erase_rows: Mutex<u64>,
+    pub fail_removal: std::sync::atomic::AtomicBool,
+    pub fail_erase: std::sync::atomic::AtomicBool,
+    /// The grants each workspace has, as the console lists them.
+    pub views: Mutex<HashMap<WorkspaceId, Vec<kernel::GrantView>>>,
+    /// The `(workspace, character)` pairs the console knows.
+    pub characters: Mutex<std::collections::HashSet<(WorkspaceId, u64)>>,
+    pub consents: Mutex<Vec<(WorkspaceId, u64, Vec<String>)>>,
+    pub disconnects: Mutex<Vec<(WorkspaceId, kernel::GrantId)>>,
+}
+
+impl FakeGrants {
+    pub fn new(db: Database) -> Self {
+        Self {
+            db,
+            completes: Mutex::default(),
+            cancels: Mutex::default(),
+            complete_result: Mutex::new(Ok("0123456789abcdef0123456789abcdef".parse().unwrap())),
+            removed: Mutex::default(),
+            erased: Mutex::default(),
+            erase_rows: Mutex::new(0),
+            fail_removal: std::sync::atomic::AtomicBool::new(false),
+            fail_erase: std::sync::atomic::AtomicBool::new(false),
+            views: Mutex::default(),
+            characters: Mutex::default(),
+            consents: Mutex::default(),
+            disconnects: Mutex::default(),
+        }
+    }
+}
+
+impl kernel::GrantCallback for FakeGrants {
+    fn owns_state(&self, state: &str) -> bool {
+        state.starts_with("g1.")
+    }
+    fn complete<'a>(
+        &'a self,
+        state: &'a str,
+        code: &'a str,
+        session: Option<&'a WorkspaceId>,
+    ) -> BoxFuture<'a, Result<kernel::GrantId, kernel::GrantError>> {
+        Box::pin(async move {
+            self.completes.lock().unwrap().push((
+                state.to_owned(),
+                code.to_owned(),
+                session.cloned(),
+            ));
+            self.complete_result.lock().unwrap().clone()
+        })
+    }
+    fn cancel<'a>(&'a self, state: &'a str) -> BoxFuture<'a, ()> {
+        Box::pin(async move { self.cancels.lock().unwrap().push(state.to_owned()) })
+    }
+}
+
+/// The console answers like the real one: only a workspace's own grants and characters exist
+/// for it, and only the offered feature is known.
+impl kernel::GrantConsole for FakeGrants {
+    fn offers(&self) -> Vec<kernel::FeatureOffer> {
+        vec![kernel::FeatureOffer {
+            id: "assets".to_owned(),
+            scopes: vec!["esi-assets.read_assets.v1".to_owned()],
+        }]
+    }
+    fn list<'a>(
+        &'a self,
+        w: &'a WorkspaceId,
+    ) -> BoxFuture<'a, Result<Vec<kernel::GrantView>, kernel::GrantError>> {
+        Box::pin(async move {
+            Ok(self
+                .views
+                .lock()
+                .unwrap()
+                .get(w)
+                .cloned()
+                .unwrap_or_default())
+        })
+    }
+    fn start_consent<'a>(
+        &'a self,
+        w: &'a WorkspaceId,
+        c: EveCharacterId,
+        features: Vec<String>,
+    ) -> BoxFuture<'a, Result<Url, kernel::GrantError>> {
+        Box::pin(async move {
+            if features.is_empty() || features.iter().any(|f| f != "assets") {
+                return Err(kernel::GrantError::Rejected(
+                    "That permission is not available.",
+                ));
+            }
+            if !self
+                .characters
+                .lock()
+                .unwrap()
+                .contains(&(w.clone(), c.get()))
+            {
+                return Err(kernel::GrantError::NotFound);
+            }
+            self.consents
+                .lock()
+                .unwrap()
+                .push((w.clone(), c.get(), features));
+            Ok(Url::parse("https://login.example.test/authorize?state=g1.x").unwrap())
+        })
+    }
+    fn disconnect<'a>(
+        &'a self,
+        w: &'a WorkspaceId,
+        g: &'a kernel::GrantId,
+    ) -> BoxFuture<'a, Result<(), kernel::GrantError>> {
+        Box::pin(async move {
+            let mut views = self.views.lock().unwrap();
+            let own = views.get_mut(w).ok_or(kernel::GrantError::NotFound)?;
+            let before = own.len();
+            own.retain(|v| &v.grant_id != g);
+            if own.len() == before {
+                return Err(kernel::GrantError::NotFound);
+            }
+            self.disconnects
+                .lock()
+                .unwrap()
+                .push((w.clone(), g.clone()));
+            Ok(())
+        })
+    }
+}
+
+impl kernel::CharacterRemovalListener for FakeGrants {
+    fn character_removed<'a>(
+        &'a self,
+        w: &'a WorkspaceId,
+        c: EveCharacterId,
+    ) -> BoxFuture<'a, Result<(), PortError>> {
+        Box::pin(async move {
+            self.removed.lock().unwrap().push((w.clone(), c.get()));
+            if self.fail_removal.load(Ordering::SeqCst) {
+                return Err(PortError::new(ErrorCategory::TransientInfra, "hook down"));
+            }
+            Ok(())
+        })
+    }
+}
+
+impl kernel::WorkspaceDataEraser for FakeGrants {
+    fn module(&self) -> &'static str {
+        "fake-grants"
+    }
+    fn erase_workspace<'a>(&'a self, w: &'a WorkspaceId) -> BoxFuture<'a, Result<u64, PortError>> {
+        Box::pin(async move {
+            let exists: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM accounts_workspaces WHERE workspace_id = ?",
+            )
+            .bind(w.as_str())
+            .fetch_one(self.db.pool())
+            .await
+            .unwrap();
+            self.erased.lock().unwrap().push((w.clone(), exists == 1));
+            if self.fail_erase.load(Ordering::SeqCst) {
+                return Err(PortError::new(ErrorCategory::TransientInfra, "erase down"));
+            }
+            Ok(*self.erase_rows.lock().unwrap())
+        })
+    }
+}
+
 pub struct Harness {
+    pub grants: Arc<FakeGrants>,
     pub eraser: Arc<FakeEraser>,
     pub svc: Arc<AccountsService>,
     pub store: Arc<SqliteAccountStore>,
@@ -333,6 +510,15 @@ pub async fn harness() -> Harness {
 }
 
 pub async fn harness_with_limit(limit: u32) -> Harness {
+    build_harness(limit, false).await
+}
+
+/// A harness whose service has the grants hooks and callback wired to [`FakeGrants`].
+pub async fn harness_with_grants() -> Harness {
+    build_harness(100, true).await
+}
+
+async fn build_harness(limit: u32, with_grants: bool) -> Harness {
     let dir = TempDir::new().unwrap();
     let db = Database::connect(&StorageConfig {
         path: dir.path().join("t.db"),
@@ -350,7 +536,8 @@ pub async fn harness_with_limit(limit: u32) -> Harness {
     let clock = Arc::new(ManualClock::new(UnixMillis(START_MS)));
     let eraser = Arc::new(FakeEraser::new(db.clone()));
     let sessions = Arc::new(FakeSessions::new(clock.clone()));
-    let svc = Arc::new(AccountsService::new(
+    let grants = Arc::new(FakeGrants::new(db.clone()));
+    let svc = AccountsService::new(
         store.clone(),
         one_time.clone(),
         sessions.clone(),
@@ -366,8 +553,19 @@ pub async fn harness_with_limit(limit: u32) -> Harness {
             scopes: Vec::new(),
             session_ttl: SESSION_TTL,
         },
-    ));
+    );
+    let svc = Arc::new(if with_grants {
+        svc.with_grants(
+            grants.clone(),
+            grants.clone(),
+            vec![grants.clone() as Arc<dyn kernel::CharacterRemovalListener>],
+            vec![grants.clone() as Arc<dyn kernel::WorkspaceDataEraser>],
+        )
+    } else {
+        svc
+    });
     Harness {
+        grants,
         eraser,
         svc,
         store,

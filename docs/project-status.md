@@ -1,8 +1,28 @@
 # Project status
 
-Last updated: 2026-12-17 (P01 slice 6, dashboard and acceptance; P01 awaiting owner review). Update this file whenever a phase task finishes or a blocker appears. Do not mark unexecuted tests as passing.
+Last updated: 2026-12-18 (P02 grants and sync runner done on `feat/p02-grants`, awaiting owner review; P01 awaiting owner review). Update this file whenever a phase task finishes or a blocker appears. Do not mark unexecuted tests as passing.
 
 Private release testing uses the [tag workflow](operations/release.md#private-candidates-and-container-publication). Candidate publication does not complete the live release checks.
+
+## P02 grants and synchronization · done on the branch, awaiting owner review (2026-12-18)
+
+[Design](superpowers/specs/2026-12-18-p02-grants-design.md) · [Plan](superpowers/plans/2026-12-18-p02-grants.md) · [ADR 0029](adr/0029-credential-retention-and-grants-module.md) · [Web API](integrations/web-api.md) · [Secrets management](security/secrets-management.md#key-rotation)
+
+What exists: `modules/grants` is the only holder of EVE credentials. A player grants one feature's scopes per character from the web panel; the refresh token is sealed with AES-256-GCM (grant, workspace and character bound as associated data) and the access token lives in memory only. A generic, generation-fenced sync runner runs registered sources. Disconnect, character removal and account deletion delete the credential, ask EVE to revoke it and purge each source's data. Grants are off by default (`EVE_COMPANION__GRANTS__ENABLED`) and need web sign-in. The production feature registry is empty until P03, so no ESI data is fetched and the panel offers nothing yet.
+
+P02 test evidence, 2026-12-18 (rustc 1.99.1, Node 24.24.0, pnpm 10.34.6, Chromium from the local Playwright 1.66 cache, Redis 7.4 in an isolated local podman container, `REDIS_URL` set):
+- `cargo test --workspace --all-features --no-fail-fast`: 855 passed, 0 failed, 7 ignored (opt-in live and load tests). `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features -- -D warnings` and `bash scripts/check-docs.sh` pass. `cargo build --workspace --release --locked` passes.
+- `apps/web`: `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm test` (41 passed) and `pnpm e2e` (20 passed, desktop and mobile) pass.
+- Acceptance, with the test that proves each:
+  - Consent stores only the registered feature's scopes, the state is single-use and the refresh token is not in the database files in clear: `apps/companion/tests/grants_e2e.rs`.
+  - Sync, refresh rotation (each refresh sends the previous result), a Redis flush that leaves the grant and ciphertext intact, disconnect with revoke and purge, a replayed old job that reaches neither EVE nor the source, and account deletion: the same test, over real SQLite and Redis.
+  - An owner change between consent start and callback is refused, the browser of another workspace is refused with the state burned, a refresh that finishes after a disconnect is dropped, a cancelled consent burns its state, and a token near expiry is refreshed once: `modules/grants` (`consent`, `tokens`, `lifecycle`) and `modules/accounts` (`grants_tests`, `grants_web_tests`) tests.
+  - Key rotation re-seals rows in batches without touching status or generation, skips rows changed meanwhile, and start-up fails on an unknown key id: `modules/grants/src/rotation.rs` tests.
+  - Grants off registers no routes, metrics or callback routing, and grants on exposes the API behind a session and the metrics: `apps/companion/tests/runtime.rs`. Metrics carry no character, workspace, grant or key label: `apps/companion/src/metrics.rs` test.
+  - The panel lists grants, scopes and per-source state, confirms before disconnecting, hides Connect without offers, and ignores a grants answer that arrives after sign-out: `apps/web` Vitest and Playwright tests.
+- Deviation from the plan: the end-to-end test uses a scripted `TokenSource` instead of Wiremock SSO. The SSO wire format with signed tokens is covered in `crates/platform-eve/tests/sso_grant.rs`.
+- Open live checks, owner action needed: a real EVE SSO consent with a registered scope; whether live SSO returns and rotates `refresh_token` and how its revoke endpoint answers; key rotation against the HACKTOP database (back it up first); that the EVE application registration lists the scopes future features will ask for; migrations `0012`, `0013` and `0014` (pending purges, pending removals and the purge counter) on HACKTOP.
+- Not started: any feature module that registers a source (P03).
 
 ## Personal-first expansion · P01 in progress (2026-12-17)
 

@@ -16,9 +16,20 @@ Status: implemented for Phase 3 secrets; credential retention does not exist yet
 Configuration errors name the key, never the value. `.env` files and real secrets are never committed; `.env.example` holds placeholders only.
 
 ## Encryption key
-The key stays unused until a feature needs to retain a credential (for example an authenticated ESI feature). At that point an authenticated cipher is added, with a key id stored beside each ciphertext so keys can rotate.
+`SECURITY__ENCRYPTION_KEY` seals the EVE refresh tokens kept by the grants module ([ADR 0029](../adr/0029-credential-retention-and-grants-module.md)). The cipher is AES-256-GCM. The grant id, workspace and character are bound as associated data, so a ciphertext copied to another row does not open. The key id stored beside each ciphertext is the first four bytes of the SHA-256 of the key, as eight hex characters. It identifies a key and does not reveal it.
+
+The key is used only when `EVE_COMPANION__GRANTS__ENABLED` is true. A process that holds a credential sealed with a key it does not have refuses to start. A wrong or missing key never produces a partial result: the credential is not opened, nothing is refreshed and the row is kept.
 
 ## Rotation
 - Discord token: reset in the developer portal, update the environment, restart.
 - EVE client secret: rotate in the EVE developer portal, update the environment, restart. Existing links stay valid because no token is kept.
-- Encryption key (once used): add a new key id, re-encrypt in a migration job, then retire the old key.
+- Encryption key: see [Key rotation](#key-rotation).
+
+### Key rotation
+1. Generate a new key: 32 random bytes, base64.
+2. Set `SECURITY__ENCRYPTION_KEY` to the new key and `SECURITY__ENCRYPTION_KEY_PREVIOUS` to the old key. Restart. The previous key only decrypts. The two must differ.
+3. The `grants.rotate_keys` job (Maintenance queue, hourly, 50 rows per run) re-seals every row that is not sealed with the current key. It re-checks the row before it writes, so a refresh or disconnect that happens at the same time wins. It does not change the grant status or generation.
+4. Wait until the metric `grants_key_rows{state="old"}` is 0.
+5. Remove `SECURITY__ENCRYPTION_KEY_PREVIOUS` and restart.
+
+Removing the previous key before step 4 finishes makes the next start fail with an unknown key id. Put the previous key back to recover. A row that cannot be opened is counted and skipped by the job; it does not stop the other rows.

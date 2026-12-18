@@ -9,6 +9,8 @@ pub enum IdError {
     Negative,
     #[error("workspace id must be 32 lowercase hexadecimal characters")]
     InvalidWorkspace,
+    #[error("grant id must be 32 lowercase hexadecimal characters")]
+    InvalidGrant,
 }
 
 macro_rules! wide_id {

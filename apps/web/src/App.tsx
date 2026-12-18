@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { GrantsPanel } from "./Grants";
 import { fetchDashboard, fetchMe, logout, signInUrl, type Dashboard, type DiscordDetails, type Me } from "./api";
 
 type View =
@@ -62,6 +63,13 @@ export function App({ path }: { path: string }) {
     else setView({ kind: "signed-in", me, details, problem: "sign-out-failed" });
   };
 
+  // A session that ended while a request ran: back to sign-in, and answers still in flight stop
+  // counting.
+  const expired = useCallback(() => {
+    generation.current += 1;
+    setView({ kind: "signed-out", notice: "expired" });
+  }, []);
+
   return (
     <>
       <a className="skip" href="#main">
@@ -82,7 +90,7 @@ export function App({ path }: { path: string }) {
             </a>
           </section>
         ) : (
-          <HomeView view={view} path={path} heading={heading} onRetry={load} onSignOut={signOut} />
+          <HomeView view={view} path={path} heading={heading} onRetry={load} onSignOut={signOut} onExpired={expired} />
         )}
       </main>
     </>
@@ -95,6 +103,7 @@ function HomeView(props: {
   heading: React.RefObject<HTMLHeadingElement | null>;
   onRetry: () => void;
   onSignOut: (me: Me, details: Dashboard | "loading" | "unavailable") => void;
+  onExpired: () => void;
 }) {
   const { view, path, heading } = props;
   switch (view.kind) {
@@ -140,6 +149,7 @@ function HomeView(props: {
           problem={view.problem}
           heading={heading}
           onSignOut={props.onSignOut}
+          onExpired={props.onExpired}
         />
       );
   }
@@ -151,6 +161,7 @@ function Workspace(props: {
   problem?: "sign-out-failed";
   heading: React.RefObject<HTMLHeadingElement | null>;
   onSignOut: (me: Me, details: Dashboard | "loading" | "unavailable") => void;
+  onExpired: () => void;
 }) {
   const { me } = props;
   const created = new Date(Number(me.workspace.created_at_unix_ms));
@@ -182,6 +193,7 @@ function Workspace(props: {
         </p>
       )}
       <DiscordPanel connected={me.discord_connected} details={props.details} />
+      <GrantsPanel me={me} onExpired={props.onExpired} />
       <button type="button" onClick={() => props.onSignOut(me, props.details)}>
         Sign out
       </button>
