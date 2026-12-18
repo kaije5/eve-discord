@@ -134,6 +134,38 @@ describe("StockPanel", () => {
     expect(screen.getByText(/main pilot: assets read 2025-12-06/i)).toBeInTheDocument();
   });
 
+  it("says whose stock each row is, so equal item and place rows can be told apart", async () => {
+    const two: Me = { ...me, characters: [...me.characters, { id: "2", name: "Alt Pilot", primary: false }] };
+    script([
+      {
+        status: 200,
+        body: stock({
+          lines: [line({ character_id: "1" }), line({ character_id: "2", eligible: 5, available: 5 }), line({ source: "manual", character_id: null })],
+        }),
+      },
+    ]);
+    render(<StockPanel me={two} onExpired={vi.fn()} />);
+    const table = await screen.findByRole("table", { name: /stock by place and item/i });
+    const rows = within(table).getAllByRole("row").slice(1);
+    expect(within(table).getByRole("columnheader", { name: "Whose" })).toBeInTheDocument();
+    expect(rows[0]).toHaveTextContent("Main Pilot");
+    expect(rows[1]).toHaveTextContent("Alt Pilot");
+    expect(rows[2]).toHaveTextContent("Manual");
+  });
+
+  it("keeps existing holds and shortfalls visible when new reservations are switched off", async () => {
+    script([
+      {
+        status: 200,
+        body: stock({ reservations_enabled: false, lines: [line({ reserved: 40, deficit: 10, available: 0 })] }),
+      },
+    ]);
+    panel();
+    const table = await screen.findByRole("table", { name: /stock by place and item/i });
+    expect(within(table).getByRole("columnheader", { name: "Reserved" })).toBeInTheDocument();
+    expect(within(table).getAllByRole("row")[1]).toHaveTextContent("Short by 10");
+  });
+
   it("hides the reserved column when reservations are off", async () => {
     script([{ status: 200, body: stock({ reservations_enabled: false }) }]);
     panel();

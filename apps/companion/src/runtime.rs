@@ -166,7 +166,7 @@ pub async fn start_with_admin(
         gateway.sink(),
         clock.clone(),
     )?;
-    let accounts = wiring::attach_inventory(accounts, inventory.as_ref());
+    let accounts = wiring::attach_inventory(accounts, &db, inventory.as_ref());
     let accounts = wiring::attach_grants(accounts, grants.as_ref());
     // Finish any character-removal cleanup an earlier run left pending (a crash, or a listener
     // that was down). A failure only delays it: sign-ins and logouts retry too.

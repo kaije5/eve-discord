@@ -272,6 +272,12 @@ struct Rig {
 
 impl Rig {
     async fn start() -> Self {
+        Self::start_with(true).await
+    }
+
+    /// `inventory_on = false` is the production wiring with `INVENTORY__ENABLED=false`: no stock
+    /// routes, but the deletion hooks stay.
+    async fn start_with(inventory_on: bool) -> Self {
         let dir = TempDir::new().unwrap();
         let db_path = dir.path().join("g.db");
         let db = Database::connect(&StorageConfig {
@@ -311,10 +317,13 @@ impl Rig {
             clock.clone(),
             true,
         ));
-        let eraser = Arc::new(inventory::InventoryEraser::new(inventory_store.clone()));
         let grant_store = Arc::new(SqliteGrantStore::new(db.clone()));
         let ring = Arc::new(KeyRing::new([7; 32], None));
-        let registry = Arc::new(grants::FeatureRegistry::new(vec![source]));
+        let registry = Arc::new(grants::FeatureRegistry::new(if inventory_on {
+            vec![source]
+        } else {
+            Vec::new()
+        }));
         let account_store = Arc::new(accounts::SqliteAccountStore::new(db.clone()));
         let one_time = Arc::new(platform_jobs::RedisOneTimeStore::new(
             redis.clone(),
@@ -386,9 +395,13 @@ impl Rig {
             grants.clone(),
             vec![grants.clone()],
             vec![grants.clone()],
-        )
-        .with_stock(console.clone())
-        .with_workspace_modules(vec![eraser.clone()], vec![eraser]);
+        );
+        let accounts = companion::wiring::attach_inventory(accounts, &db, None);
+        let accounts = if inventory_on {
+            accounts.with_stock(console.clone())
+        } else {
+            accounts
+        };
         Self {
             clock,
             db,
@@ -561,5 +574,63 @@ async fn consent_sync_stock_stale_job_disconnect_and_account_deletion() {
         assert_eq!(rig.count(sql).await, 0, "{table} was not erased");
     }
     let _ = &rig.inventory_store;
+    rig.stop().await;
+}
+
+#[tokio::test]
+async fn account_deletion_erases_stock_even_when_inventory_is_switched_off() {
+    // Stock saved while inventory was on stays in the database after the feature is switched off.
+    let rig = Rig::start_with(false).await;
+    let ws = rig.link(1).await;
+    rig.console
+        .add_manual(&ws, JITA, kernel::TypeId::new(35), 7)
+        .await
+        .unwrap();
+    rig.inventory_store
+        .set_alias(&ws, JITA, "Home", UnixMillis(NOW))
+        .await
+        .unwrap();
+    assert_eq!(
+        rig.count("SELECT COUNT(*) FROM inventory_manual_stock")
+            .await,
+        1
+    );
+    rig.accounts
+        .delete_account(DiscordUserId::new(1))
+        .await
+        .unwrap();
+    for sql in [
+        "SELECT COUNT(*) FROM inventory_manual_stock",
+        "SELECT COUNT(*) FROM inventory_aliases",
+    ] {
+        assert_eq!(rig.count(sql).await, 0, "{sql}");
+    }
+    rig.stop().await;
+}
+
+#[tokio::test]
+async fn character_removal_drops_its_stock_even_when_inventory_is_switched_off() {
+    let rig = Rig::start_with(false).await;
+    let ws = rig.link(1).await;
+    rig.inventory_store
+        .commit_snapshot(&inventory::SnapshotCommit {
+            workspace: ws.clone(),
+            character: EveCharacterId::new(CHARACTER),
+            observed_at: None,
+            now: UnixMillis(NOW),
+            skipped_invalid: 0,
+            groups: Vec::new(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(
+        rig.count("SELECT COUNT(*) FROM inventory_snapshots").await,
+        1
+    );
+    rig.accounts.logout(DiscordUserId::new(1)).await.unwrap();
+    assert_eq!(
+        rig.count("SELECT COUNT(*) FROM inventory_snapshots").await,
+        0
+    );
     rig.stop().await;
 }

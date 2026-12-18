@@ -4,6 +4,7 @@
 use kernel::{TypeId, UnixMillis, WorkspaceId};
 use sqlx::sqlite::SqliteRow;
 use sqlx::Row;
+use sqlx::SqliteConnection;
 
 use crate::{InventoryError, SqliteInventoryStore};
 
@@ -88,6 +89,21 @@ fn is_unique_violation(error: &sqlx::Error) -> bool {
         .is_some_and(|e| e.is_unique_violation())
 }
 
+fn is_foreign_key_violation(error: &sqlx::Error) -> bool {
+    error
+        .as_database_error()
+        .is_some_and(|e| e.is_foreign_key_violation())
+}
+
+/// A write that failed because its workspace is gone is `NotFound`, not a storage fault.
+fn write_error(error: sqlx::Error) -> InventoryError {
+    if is_foreign_key_violation(&error) {
+        InventoryError::NotFound
+    } else {
+        error.into()
+    }
+}
+
 fn entry_from_row(r: &SqliteRow) -> Result<ManualEntry, InventoryError> {
     let type_id: i64 = r.try_get("type_id")?;
     Ok(ManualEntry {
@@ -153,18 +169,28 @@ impl SqliteInventoryStore {
                 version: 1,
             }),
             Err(e) if is_unique_violation(&e) => Err(InventoryError::Conflict),
+            // The workspace was deleted while the request was in flight.
+            Err(e) if is_foreign_key_violation(&e) => Err(InventoryError::NotFound),
             Err(e) => Err(e.into()),
         }
     }
 
     pub async fn list_manual(&self, w: &WorkspaceId) -> Result<Vec<ManualEntry>, InventoryError> {
+        let mut conn = self.pool().acquire().await?;
+        Self::list_manual_in(&mut conn, w).await
+    }
+
+    pub(crate) async fn list_manual_in(
+        conn: &mut SqliteConnection,
+        w: &WorkspaceId,
+    ) -> Result<Vec<ManualEntry>, InventoryError> {
         let rows = sqlx::query(concat!(
             "SELECT ",
             entry_columns!(),
             " FROM inventory_manual_stock WHERE workspace_id = ? ORDER BY location_id, type_id"
         ))
         .bind(w.as_str())
-        .fetch_all(self.pool())
+        .fetch_all(&mut *conn)
         .await?;
         rows.iter().map(entry_from_row).collect()
     }
@@ -273,7 +299,8 @@ impl SqliteInventoryStore {
         .bind(alias)
         .bind(now.as_i64())
         .execute(self.pool())
-        .await?;
+        .await
+        .map_err(write_error)?;
         Ok(())
     }
 
@@ -292,12 +319,20 @@ impl SqliteInventoryStore {
     }
 
     pub async fn aliases(&self, w: &WorkspaceId) -> Result<Vec<Alias>, InventoryError> {
+        let mut conn = self.pool().acquire().await?;
+        Self::aliases_in(&mut conn, w).await
+    }
+
+    pub(crate) async fn aliases_in(
+        conn: &mut SqliteConnection,
+        w: &WorkspaceId,
+    ) -> Result<Vec<Alias>, InventoryError> {
         let rows = sqlx::query(
             "SELECT location_id, alias, updated_at FROM inventory_aliases
              WHERE workspace_id = ? ORDER BY location_id",
         )
         .bind(w.as_str())
-        .fetch_all(self.pool())
+        .fetch_all(&mut *conn)
         .await?;
         rows.iter()
             .map(|r| {
@@ -342,17 +377,26 @@ impl SqliteInventoryStore {
         .bind(to_i64(quantity)?)
         .bind(now.as_i64())
         .execute(self.pool())
-        .await?;
+        .await
+        .map_err(write_error)?;
         Ok(())
     }
 
     pub async fn floors(&self, w: &WorkspaceId) -> Result<Vec<Floor>, InventoryError> {
+        let mut conn = self.pool().acquire().await?;
+        Self::floors_in(&mut conn, w).await
+    }
+
+    pub(crate) async fn floors_in(
+        conn: &mut SqliteConnection,
+        w: &WorkspaceId,
+    ) -> Result<Vec<Floor>, InventoryError> {
         let rows = sqlx::query(
             "SELECT type_id, quantity, updated_at FROM inventory_floors
              WHERE workspace_id = ? ORDER BY type_id",
         )
         .bind(w.as_str())
-        .fetch_all(self.pool())
+        .fetch_all(&mut *conn)
         .await?;
         rows.iter()
             .map(|r| {
@@ -384,6 +428,32 @@ mod tests {
         let t = test_db().await;
         let s = SqliteInventoryStore::new(t.db.clone());
         (t, s)
+    }
+
+    #[tokio::test]
+    async fn writes_that_lose_the_race_with_workspace_deletion_are_refused_and_leave_nothing() {
+        let (t, s) = store().await;
+        // The request passed its session check, then the account was deleted.
+        crate::testkit::delete_workspace_row(&t.db, WS).await;
+        assert_eq!(
+            s.add_manual(&ws(WS), "web", JITA, TypeId::new(34), 1, T)
+                .await
+                .unwrap_err(),
+            InventoryError::NotFound
+        );
+        assert_eq!(
+            s.set_alias(&ws(WS), JITA, "Home", T).await.unwrap_err(),
+            InventoryError::NotFound
+        );
+        assert_eq!(
+            s.set_floor(&ws(WS), TypeId::new(34), 5, T)
+                .await
+                .unwrap_err(),
+            InventoryError::NotFound
+        );
+        assert!(s.list_manual(&ws(WS)).await.unwrap().is_empty());
+        assert!(s.aliases(&ws(WS)).await.unwrap().is_empty());
+        assert!(s.floors(&ws(WS)).await.unwrap().is_empty());
     }
 
     #[tokio::test]

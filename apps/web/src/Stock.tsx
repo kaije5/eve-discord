@@ -127,6 +127,10 @@ export function StockPanel({ me, onExpired }: { me: Me; onExpired: () => void })
     ).values(),
   ];
 
+  // Holds made earlier still reduce what is available after new ones are switched off, so they
+  // stay visible: a row with a hold or a shortfall always explains itself.
+  const showReserved = stock.reservations_enabled || stock.lines.some((l) => l.reserved > 0 || l.deficit > 0);
+
   return (
     <section aria-labelledby="stock-heading" className="stock">
       <h2 id="stock-heading">Stock</h2>
@@ -150,11 +154,19 @@ export function StockPanel({ me, onExpired }: { me: Me; onExpired: () => void })
           columns={[
             { header: "Item", cell: (l) => itemName(l) },
             {
+              header: "Whose",
+              cell: (l) =>
+                l.source === "manual" || l.character_id === null ? (
+                  <StatusChip>Manual</StatusChip>
+                ) : (
+                  nameOf(l.character_id)
+                ),
+            },
+            {
               header: "Place",
               cell: (l) => (
                 <>
                   {placeName(l)}
-                  {l.source === "manual" && <> <StatusChip>Manual</StatusChip></>}
                   {l.location_class === "missing" && <> <StatusChip tone="caution">Unresolved</StatusChip></>}
                 </>
               ),
@@ -170,7 +182,7 @@ export function StockPanel({ me, onExpired }: { me: Me; onExpired: () => void })
               ),
             },
             { header: "Available", numeric: true, cell: (l) => number.format(l.available) },
-            ...(stock.reservations_enabled
+            ...(showReserved
               ? [
                   {
                     header: "Reserved",

@@ -105,6 +105,24 @@ pub(crate) async fn load_states(
         );
     }
 
+    // When each character's current snapshot was committed: the observation that decides whether
+    // a group missing from it still has consumed units pending.
+    let snapshot_rows = sqlx::query(
+        "SELECT character_id, committed_at FROM inventory_snapshots
+         WHERE workspace_id = ? AND is_current = 1",
+    )
+    .bind(w.as_str())
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(storage)?;
+    let mut snapshot_at: BTreeMap<i64, UnixMillis> = BTreeMap::new();
+    for r in &snapshot_rows {
+        snapshot_at.insert(
+            r.try_get("character_id").map_err(storage)?,
+            UnixMillis(r.try_get("committed_at").map_err(storage)?),
+        );
+    }
+
     let held = sqlx::query(
         "SELECT source_character_id, location_id, type_id, quantity, state, updated_at
          FROM inventory_reservations
@@ -132,16 +150,22 @@ pub(crate) async fn load_states(
             type_id: type_of(r.try_get("type_id").map_err(storage)?)?,
         };
         let quantity = u64::try_from(quantity).map_err(storage)?;
+        // A group the latest observation does not contain holds no stock, so nothing consumed
+        // from it can still be counted: it is observed as of its source's latest snapshot, and
+        // not at all (never pending) when the source has none.
+        let absent_observed = character
+            .and_then(|c| snapshot_at.get(&c).copied())
+            .unwrap_or(UnixMillis(i64::MAX));
         let group = states.entry(key).or_insert(GroupState {
             key,
             eligible: 0,
-            observed_at: UnixMillis(0),
+            observed_at: absent_observed,
             active_reserved: 0,
             consumed_pending: 0,
         });
         if state == "active" {
             group.active_reserved = group.active_reserved.saturating_add(quantity);
-        } else if at > group.observed_at {
+        } else if at >= group.observed_at {
             group.consumed_pending = group.consumed_pending.saturating_add(quantity);
         }
     }
@@ -406,8 +430,9 @@ impl InventoryReservations for ReservationService {
         group: GroupKey,
     ) -> BoxFuture<'a, Result<Availability, ReservationError>> {
         Box::pin(async move {
-            let mut conn = self.store.pool().acquire().await.map_err(storage)?;
-            availability_in(&mut conn, w, group).await
+            // One read transaction: the stock, holds and floors come from one database state.
+            let mut tx = self.store.pool().begin().await.map_err(storage)?;
+            availability_in(&mut tx, w, group).await
         })
     }
 
@@ -684,6 +709,87 @@ mod tests {
         sync(&r.store, 40, 30_000).await;
         let a = r.svc.available(&ws(WS), k).await.unwrap();
         assert_eq!((a.reserved, a.available, a.deficit), (0, 40, 0));
+    }
+
+    #[tokio::test]
+    async fn consume_in_the_same_millisecond_as_the_observation_stays_deducted() {
+        let r = rig(100).await;
+        let k = key(crate::testkit::CHARACTER);
+        let res = r.svc.reserve(&ws(WS), req("a", k, 60)).await.unwrap();
+        // A snapshot and the consume share one millisecond: no newer observation exists yet.
+        sync(&r.store, 100, 20_000).await;
+        r.clock.set(UnixMillis(20_000));
+        r.svc.consume(&ws(WS), &res.id).await.unwrap();
+        let a = r.svc.available(&ws(WS), k).await.unwrap();
+        assert_eq!((a.reserved, a.available), (60, 40));
+        // The next observation, a millisecond later, is newer.
+        sync(&r.store, 40, 20_001).await;
+        let a = r.svc.available(&ws(WS), k).await.unwrap();
+        assert_eq!((a.reserved, a.available, a.deficit), (0, 40, 0));
+    }
+
+    #[tokio::test]
+    async fn manual_stock_consumed_in_the_same_millisecond_as_its_update_stays_deducted() {
+        let r = rig(0).await;
+        let w = ws(WS);
+        r.store
+            .add_manual(&w, "me", JITA, TypeId::new(34), 10, UnixMillis(10_000))
+            .await
+            .unwrap();
+        let k = GroupKey {
+            source: StockSource::Manual,
+            location_id: JITA,
+            type_id: TypeId::new(34),
+        };
+        let res = r.svc.reserve(&w, req("m", k, 4)).await.unwrap();
+        r.svc.consume(&w, &res.id).await.unwrap();
+        let a = r.svc.available(&w, k).await.unwrap();
+        assert_eq!((a.reserved, a.available), (4, 6));
+    }
+
+    #[tokio::test]
+    async fn a_consumed_group_missing_from_a_newer_snapshot_leaves_no_shortfall() {
+        let r = rig(100).await;
+        let k = key(crate::testkit::CHARACTER);
+        let res = r.svc.reserve(&ws(WS), req("a", k, 100)).await.unwrap();
+        r.clock.set(UnixMillis(20_000));
+        r.svc.consume(&ws(WS), &res.id).await.unwrap();
+        // The newer snapshot no longer holds any of this type at all.
+        r.store
+            .commit_snapshot(&SnapshotCommit {
+                workspace: ws(WS),
+                character: character(),
+                observed_at: None,
+                now: UnixMillis(30_000),
+                skipped_invalid: 0,
+                groups: vec![group(JITA, 35, 5)],
+            })
+            .await
+            .unwrap();
+        let a = r.svc.available(&ws(WS), k).await.unwrap();
+        assert_eq!(
+            (a.eligible, a.reserved, a.available, a.deficit),
+            (0, 0, 0, 0)
+        );
+        let all = crate::reservations::availability_all(
+            &mut r.store.pool().acquire().await.unwrap(),
+            &ws(WS),
+        )
+        .await
+        .unwrap();
+        assert!(all.iter().all(|(_, a)| a.deficit == 0));
+    }
+
+    #[tokio::test]
+    async fn a_reservation_cannot_be_made_for_a_deleted_workspace() {
+        let r = rig(100).await;
+        let k = key(crate::testkit::CHARACTER);
+        crate::testkit::delete_workspace_row(&r._t.db, WS).await;
+        // The workspace is gone and its stock with it.
+        assert_eq!(
+            r.svc.reserve(&ws(WS), req("late", k, 1)).await.unwrap_err(),
+            ReservationError::Insufficient { available: 0 }
+        );
     }
 
     #[tokio::test]

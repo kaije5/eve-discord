@@ -22,8 +22,8 @@ What exists: `modules/inventory` stores a workspace's stock. Manual stock, priva
 
 Test evidence, 2026-12-18 (rustc 1.99.1, Node 24.24.0, pnpm 10.34.6, Redis 7.4 in an isolated local podman container with `REDIS_URL` set):
 - `cargo fmt --all -- --check` and `cargo clippy --workspace --all-targets --all-features -- -D warnings` pass. `cargo build --workspace --release --locked` passes. `bash scripts/check-docs.sh` passes.
-- `cargo test --workspace --all-features --no-fail-fast`: 1182 passed, 1 failed, 8 ignored. The failure was `monitoring::tests::a_hung_redis_probe_is_unknown_after_the_timeout` (`apps/companion/src/monitoring.rs`, a 50 ms probe timeout) under full-workspace load; it passed in three isolated reruns and the code is unchanged by P03, so it is a timing flake that this change did not cause or fix. The 8 ignored tests are the opt-in live and load tests.
-- `apps/web`: `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm test` (64 passed) and `pnpm e2e` (64 passed, 2 skipped, desktop and mobile, including axe at 1280 and 375 px with the stock section) pass.
+- `cargo test --workspace --all-features --no-fail-fast`: 1191 passed, 0 failed, 8 ignored (the 8 are opt-in live and load tests). An earlier run of the same command showed one failure of `monitoring::tests::a_hung_redis_probe_is_unknown_after_the_timeout` (a 50 ms timeout, unrelated code) that did not recur.
+- `apps/web`: `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm test` (66 passed) and `pnpm e2e` (64 passed, 2 skipped, desktop and mobile, including axe at 1280 and 375 px with the stock section) pass.
 - Acceptance, with the test that proves each:
   - Nested hangars, containers and ships, an inaccessible location, a missing parent, cycles, deep chains and unknown flags resolve into the right categories and never lose or invent a unit (proptest on quantity conservation): `modules/inventory/src/tree.rs`.
   - A partial sync (a page missing, an inconsistent `Last-Modified`, too many pages) commits nothing and the previous snapshot stays: `crates/platform-eve/src/esi/assets.rs` and `modules/inventory/src/source.rs` tests.
@@ -32,7 +32,9 @@ Test evidence, 2026-12-18 (rustc 1.99.1, Node 24.24.0, pnpm 10.34.6, Redis 7.4 i
   - Guarded manual writes, aliases and floors: `modules/inventory/src/manual.rs` tests; the web routes with CSRF, origin, foreign and malformed ids: `modules/accounts` `stock_api` tests.
   - Consent, a real sync through the grants runner into the console, a job for a stale generation that never reaches ESI, a second sync that reports the change, disconnect purging snapshots, and account deletion erasing stock and manual entries, over real SQLite and Redis: `apps/companion/tests/stock_e2e.rs`.
   - Inventory off registers no route; inventory on serves the stock routes behind a session with and without grants: `apps/companion/tests/runtime.rs`. The configuration keys are validated and documented: `apps/companion/tests/config.rs`.
-  - Erasure and character removal: `modules/inventory/src/eraser.rs` and `modules/accounts` `workspace_modules` tests.
+  - Erasure and character removal: `modules/inventory/src/eraser.rs` and `modules/accounts` `workspace_modules` tests. With inventory switched off the deletion hooks stay registered: `apps/companion/tests/stock_e2e.rs` (account deletion and character removal, the latter fails without the hooks).
+  - A write that races with account deletion is refused and leaves nothing (every inventory table references `accounts_workspaces` with `ON DELETE CASCADE`): `manual.rs` and `eraser.rs` tests.
+  - A consume in the same millisecond as the last observation stays deducted, and a consumed group absent from a newer snapshot leaves no shortfall: `reservations.rs` tests.
 - Deviations and limits, stated plainly:
   - The migration numbers are `0018` (volume) and `0019` (inventory); the plan said `0018` for inventory.
   - Only aggregates are stored (the plan listed an `inventory_assets` table); item level detail is not available.
@@ -41,6 +43,7 @@ Test evidence, 2026-12-18 (rustc 1.99.1, Node 24.24.0, pnpm 10.34.6, Redis 7.4 i
   - Consumed and released reservation rows are never pruned.
   - A mid-run generation change is covered by the grants runner tests (P02); the stock end-to-end test covers a stale job, not an in-flight fetch interrupted by a disconnect.
   - Structures are not named from ESI; the player names them privately.
+  - The one-transaction read of the overview has no deterministic race test; it is covered by construction (one read transaction) and the existing overview tests.
 - **Live checks not run, owner action needed:** a real asset sync against ESI with a granted character (the path `/characters/{id}/assets?page=N` has no trailing slash in the code and is unverified live, as is the handling of `Last-Modified` on authenticated pages); whether the real SDE `types` file carries a `volume` field for every item and the re-import on the next start; migrations `0018` and `0019` on HACKTOP (back the database up first); a real consent that adds `esi-assets.read_assets.v1` to the EVE application registration.
 - Not started: P04 and P05.
 

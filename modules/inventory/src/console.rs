@@ -184,16 +184,31 @@ impl StockConsole for StockService {
         w: &'a WorkspaceId,
     ) -> BoxFuture<'a, Result<StockOverview, StockError>> {
         Box::pin(async move {
-            let all = self.store.all_groups(w).await.map_err(console_error)?;
-            let manual = self.store.list_manual(w).await.map_err(console_error)?;
-            let floors = self.store.floors(w).await.map_err(console_error)?;
-            let aliases = self.aliases(w).await?;
-            let availability = {
-                let mut conn = self.store.pool().acquire().await.map_err(storage)?;
-                availability_all(&mut conn, w).await.map_err(|e| {
+            // One read transaction, so the stock, holds, floors and names all come from the same
+            // database state: a sync or an edit in between cannot make `eligible` and
+            // `available` disagree.
+            let (all, manual, floors, aliases, availability) = {
+                let mut tx = self.store.pool().begin().await.map_err(storage)?;
+                let all = SqliteInventoryStore::all_groups_in(&mut tx, w)
+                    .await
+                    .map_err(console_error)?;
+                let manual = SqliteInventoryStore::list_manual_in(&mut tx, w)
+                    .await
+                    .map_err(console_error)?;
+                let floors = SqliteInventoryStore::floors_in(&mut tx, w)
+                    .await
+                    .map_err(console_error)?;
+                let aliases: BTreeMap<u64, String> = SqliteInventoryStore::aliases_in(&mut tx, w)
+                    .await
+                    .map_err(console_error)?
+                    .into_iter()
+                    .map(|a| (a.location_id, a.alias))
+                    .collect();
+                let availability = availability_all(&mut tx, w).await.map_err(|e| {
                     tracing::warn!(error = %e, "availability failed");
                     StockError::Unavailable
-                })?
+                })?;
+                (all, manual, floors, aliases, availability)
             };
 
             // Draft rows keyed by (source, location, type).

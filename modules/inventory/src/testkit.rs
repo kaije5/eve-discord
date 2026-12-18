@@ -29,7 +29,28 @@ pub async fn test_db() -> TestDb {
     .await
     .unwrap();
     db.migrate().await.unwrap();
+    for workspace in [WS, OTHER_WS] {
+        seed_workspace(&db, workspace).await;
+    }
     TestDb { db, _dir: dir }
+}
+
+/// The platform's workspace row that every inventory row refers to.
+pub async fn seed_workspace(db: &Database, workspace: &str) {
+    sqlx::query("INSERT INTO accounts_workspaces (workspace_id, kind, created_at) VALUES (?, 'personal', 0)")
+        .bind(workspace)
+        .execute(db.pool())
+        .await
+        .unwrap();
+}
+
+/// Removes the workspace row the way account deletion does; inventory rows follow by cascade.
+pub async fn delete_workspace_row(db: &Database, workspace: &str) {
+    sqlx::query("DELETE FROM accounts_workspaces WHERE workspace_id = ?")
+        .bind(workspace)
+        .execute(db.pool())
+        .await
+        .unwrap();
 }
 
 pub fn ws(raw: &str) -> WorkspaceId {

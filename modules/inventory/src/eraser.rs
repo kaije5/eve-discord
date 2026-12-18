@@ -154,6 +154,31 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn deleting_the_workspace_row_removes_every_inventory_row_and_late_snapshots_fail() {
+        let t = test_db().await;
+        let store = SqliteInventoryStore::new(t.db.clone());
+        fill(&store, WS, &[CHARACTER]).await;
+        fill(&store, OTHER_WS, &[CHARACTER]).await;
+        crate::testkit::delete_workspace_row(&t.db, WS).await;
+        for table in ["snapshots", "manual", "aliases", "floors"] {
+            assert_eq!(count(&t.db, table, WS).await, 0, "{table}");
+            assert_eq!(count(&t.db, table, OTHER_WS).await, 1, "{table}");
+        }
+        let late = store
+            .commit_snapshot(&SnapshotCommit {
+                workspace: ws(WS),
+                character: character(),
+                observed_at: None,
+                now: UnixMillis(9_000),
+                skipped_invalid: 0,
+                groups: vec![group(JITA, 34, 1)],
+            })
+            .await;
+        assert!(late.is_err());
+        assert_eq!(count(&t.db, "snapshots", WS).await, 0);
+    }
+
+    #[tokio::test]
     async fn character_removed_purges_only_that_character() {
         let t = test_db().await;
         let store = SqliteInventoryStore::new(t.db.clone());

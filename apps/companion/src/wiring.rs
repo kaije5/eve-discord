@@ -266,7 +266,6 @@ pub struct InventoryServices {
     pub store: inventory::SqliteInventoryStore,
     pub console: Arc<inventory::StockService>,
     pub reservations: Arc<inventory::ReservationService>,
-    pub eraser: Arc<inventory::InventoryEraser>,
     /// Registered with the grants runner when grants are on.
     pub source: Arc<inventory::AssetsSource>,
 }
@@ -295,7 +294,6 @@ pub fn inventory_services(
             clock.clone(),
             config.inventory.reservations_enabled,
         )),
-        eraser: Arc::new(inventory::InventoryEraser::new(store.clone())),
         source: Arc::new(inventory::AssetsSource::new(
             Arc::new(inventory::EsiAssetsApi::new(market.esi.clone())),
             store.clone(),
@@ -305,17 +303,21 @@ pub fn inventory_services(
     })
 }
 
-/// Connects the accounts service to inventory: the stock routes, and the deletion hooks that run
-/// whether or not grants are on. Without inventory nothing is set.
+/// Connects the accounts service to inventory. The deletion hooks are always set, even with
+/// inventory switched off: stock saved earlier must still go when a workspace is deleted or a
+/// character leaves it. The stock routes are set only when inventory is on.
 #[must_use]
 pub fn attach_inventory(
     service: AccountsService,
+    db: &Database,
     inventory: Option<&InventoryServices>,
 ) -> AccountsService {
+    let eraser = Arc::new(inventory::InventoryEraser::new(
+        inventory::SqliteInventoryStore::new(db.clone()),
+    ));
+    let service = service.with_workspace_modules(vec![eraser.clone()], vec![eraser]);
     match inventory {
-        Some(i) => service
-            .with_stock(i.console.clone())
-            .with_workspace_modules(vec![i.eraser.clone()], vec![i.eraser.clone()]),
+        Some(i) => service.with_stock(i.console.clone()),
         None => service,
     }
 }

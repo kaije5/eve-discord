@@ -5,6 +5,7 @@ use kernel::{EveCharacterId, TypeId, UnixMillis, WorkspaceId};
 use platform_storage::Database;
 use sqlx::sqlite::SqliteRow;
 use sqlx::Row;
+use sqlx::SqliteConnection;
 
 use crate::{InventoryError, RootKind, StockGroup};
 
@@ -168,6 +169,16 @@ impl SqliteInventoryStore {
 
     /// The current and previous groups and snapshot metas of every character of the workspace.
     pub async fn all_groups(&self, w: &WorkspaceId) -> Result<AllGroups, InventoryError> {
+        let mut conn = self.db.pool().acquire().await?;
+        Self::all_groups_in(&mut conn, w).await
+    }
+
+    /// [`Self::all_groups`] on a connection the caller holds, so several reads can share one
+    /// read transaction.
+    pub(crate) async fn all_groups_in(
+        conn: &mut SqliteConnection,
+        w: &WorkspaceId,
+    ) -> Result<AllGroups, InventoryError> {
         let character_of = |r: &SqliteRow| -> Result<EveCharacterId, InventoryError> {
             EveCharacterId::from_db(r.try_get("character_id")?)
                 .map_err(|_| InventoryError::Range("character id"))
@@ -181,7 +192,7 @@ impl SqliteInventoryStore {
              ORDER BY s.character_id, g.root_location_id, g.root_kind, g.type_id",
         )
         .bind(w.as_str())
-        .fetch_all(self.db.pool())
+        .fetch_all(&mut *conn)
         .await?;
         let mut all = AllGroups::default();
         for r in &rows {
@@ -198,7 +209,7 @@ impl SqliteInventoryStore {
              FROM inventory_snapshots WHERE workspace_id = ? ORDER BY character_id",
         )
         .bind(w.as_str())
-        .fetch_all(self.db.pool())
+        .fetch_all(&mut *conn)
         .await?;
         let has_previous: std::collections::BTreeSet<EveCharacterId> = metas
             .iter()
