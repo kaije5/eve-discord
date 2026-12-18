@@ -3,7 +3,7 @@
 use kernel::{MarketId, RegionId, TypeId, UnixMillis};
 use platform_storage::Connection;
 
-use crate::domain::LocationBest;
+use crate::domain::{LocationBest, LocationLadder};
 use crate::MarketError;
 
 /// The stored header of a market's latest snapshot.
@@ -89,14 +89,16 @@ pub(crate) async fn store_snapshot(
     id: i64,
     snapshot: &NewSnapshot,
     rows: &[LocationBest],
+    ladders: &[LocationLadder],
 ) -> Result<(), MarketError> {
     sqlx::query(
         "INSERT INTO market_data_snapshots
-         (subscription_id, observed_at, fetched_at, etag, expires_at, order_count)
-         VALUES (?, ?, ?, ?, ?, ?)
+         (subscription_id, observed_at, fetched_at, etag, expires_at, order_count, levels_stored)
+         VALUES (?, ?, ?, ?, ?, ?, 1)
          ON CONFLICT (subscription_id) DO UPDATE SET observed_at = excluded.observed_at,
              fetched_at = excluded.fetched_at, etag = excluded.etag,
-             expires_at = excluded.expires_at, order_count = excluded.order_count",
+             expires_at = excluded.expires_at, order_count = excluded.order_count,
+             levels_stored = 1",
     )
     .bind(id)
     .bind(snapshot.observed_at.as_i64())
@@ -107,6 +109,10 @@ pub(crate) async fn store_snapshot(
     .execute(&mut *conn)
     .await?;
     sqlx::query("DELETE FROM market_data_snapshot_locations WHERE subscription_id = ?")
+        .bind(id)
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query("DELETE FROM market_data_snapshot_levels WHERE subscription_id = ?")
         .bind(id)
         .execute(&mut *conn)
         .await?;
@@ -124,6 +130,36 @@ pub(crate) async fn store_snapshot(
         .bind(i64::try_from(row.buy_volume).unwrap_or(i64::MAX))
         .execute(&mut *conn)
         .await?;
+    }
+    for ladder in ladders {
+        let location = i64::try_from(ladder.location_id).unwrap_or(i64::MAX);
+        sqlx::query(
+            "UPDATE market_data_snapshot_locations SET asks_truncated = ?, bids_truncated = ?
+             WHERE subscription_id = ? AND location_id = ?",
+        )
+        .bind(i64::from(ladder.asks_truncated))
+        .bind(i64::from(ladder.bids_truncated))
+        .bind(id)
+        .bind(location)
+        .execute(&mut *conn)
+        .await?;
+        for (side, levels) in [("ask", &ladder.asks), ("bid", &ladder.bids)] {
+            for (rank, level) in levels.iter().enumerate() {
+                sqlx::query(
+                    "INSERT INTO market_data_snapshot_levels
+                     (subscription_id, location_id, side, rank, price, volume)
+                     VALUES (?, ?, ?, ?, ?, ?)",
+                )
+                .bind(id)
+                .bind(location)
+                .bind(side)
+                .bind(i64::try_from(rank).unwrap_or(i64::MAX))
+                .bind(level.price.hundredths())
+                .bind(i64::try_from(level.volume).unwrap_or(i64::MAX))
+                .execute(&mut *conn)
+                .await?;
+            }
+        }
     }
     Ok(())
 }

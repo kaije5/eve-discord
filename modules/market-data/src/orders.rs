@@ -8,7 +8,7 @@ use kernel::{Clock, Job, JobContext, JobEnvelope, MarketId, MarketSnapshotUpdate
 use platform_eve::{EsiClient, EsiError, OrdersResult};
 use platform_storage::{outbox, Database};
 
-use crate::domain::{aggregate, OrderInput};
+use crate::domain::{aggregate, ladders, OrderInput};
 use crate::jobs::FetchMarketOrders;
 use crate::sqlite::collect;
 use crate::MarketError;
@@ -173,6 +173,7 @@ impl OrdersCollector {
                     );
                 }
                 let rows = aggregate(&orders);
+                let ladders = ladders(&orders);
                 let mut tx = self.db.begin().await?;
                 let stored = collect::snapshot_head(&mut tx, job.subscription_id).await?;
                 if stored.is_some_and(|s| s.observed_at > observed_at.as_i64()) {
@@ -189,6 +190,7 @@ impl OrdersCollector {
                         order_count: orders.len(),
                     },
                     &rows,
+                    &ladders,
                 )
                 .await?;
                 if self.publish_events {

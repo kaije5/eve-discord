@@ -15,9 +15,9 @@ use crate::sqlite::{history, read, subscriptions};
 use crate::{MarketError, StoredSnapshot};
 
 pub struct MarketReader {
-    db: Database,
-    clock: Arc<dyn Clock>,
-    freshness_limit: Duration,
+    pub(crate) db: Database,
+    pub(crate) clock: Arc<dyn Clock>,
+    pub(crate) freshness_limit: Duration,
 }
 
 /// How old the order data of the markets in demand is, for metrics.
