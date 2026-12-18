@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Button, Notice, StatusChip } from "./components";
 import {
   disconnectGrant,
   fetchGrants,
@@ -53,10 +54,18 @@ export function GrantsPanel({ me, onExpired }: { me: Me; onExpired: () => void }
     };
   }, [onExpired]);
 
-  if (load === "loading") return <p className="muted" role="status">Loading permissions…</p>;
+  if (load === "loading") return (
+      <p className="muted" role="status">
+        Loading permissions…
+      </p>
+    );
   if (load === "off") return null;
   if (load === "unavailable") {
-    return <p role="alert">Permissions are unavailable right now. Reload the page to try again.</p>;
+    return (
+      <Notice role="alert" tone="caution">
+        Permissions are unavailable right now. Reload the page to try again.
+      </Notice>
+    );
   }
   const { offers, grants } = load.data;
   const nameOf = (id: string) => me.characters.find((c) => c.id === id)?.name ?? `Character ${id}`;
@@ -103,7 +112,11 @@ export function GrantsPanel({ me, onExpired }: { me: Me; onExpired: () => void }
   return (
     <section aria-labelledby="grants-heading" className="grants">
       <h2 id="grants-heading">EVE permissions</h2>
-      {problem && <p role="alert">{problem}</p>}
+      {problem && (
+        <Notice role="alert" tone="problem">
+          {problem}
+        </Notice>
+      )}
       {grants.length === 0 ? (
         <p className="muted">
           No permissions have been granted. Signing in never gives this app access to your game data;
@@ -117,7 +130,7 @@ export function GrantsPanel({ me, onExpired }: { me: Me; onExpired: () => void }
               <li key={grant.id}>
                 <div className="grant-head">
                   <strong>{name}</strong>
-                  {grant.status === "needs_reauth" && <span className="tag warn">Reconnect needed</span>}
+                  {grant.status === "needs_reauth" && <StatusChip tone="caution">Reconnect needed</StatusChip>}
                 </div>
                 <ul className="scopes">
                   {grant.scopes.map((scope) => (
@@ -137,9 +150,9 @@ export function GrantsPanel({ me, onExpired }: { me: Me; onExpired: () => void }
                 {grant.status === "needs_reauth" && (
                   <p>
                     <span>Reconnect {name} to keep syncing.</span>{" "}
-                    <button type="button" disabled={busy} aria-label={`Reconnect ${name}`} onClick={() => void connect(grant.character_id, grant.features)}>
+                    <Button disabled={busy} aria-label={`Reconnect ${name}`} onClick={() => void connect(grant.character_id, grant.features)}>
                       Reconnect
-                    </button>
+                    </Button>
                   </p>
                 )}
                 {confirming === grant.id ? (
@@ -148,17 +161,19 @@ export function GrantsPanel({ me, onExpired }: { me: Me; onExpired: () => void }
                       Disconnect {name}? This deletes the stored permission and the data synced with it,
                       and asks EVE to revoke it.
                     </p>
-                    <button type="button" disabled={busy} onClick={() => void disconnect(grant)}>
-                      Yes, disconnect
-                    </button>{" "}
-                    <button type="button" disabled={busy} onClick={() => { setConfirming(null); setProblem(null); }}>
-                      Cancel
-                    </button>
+                    <div className="button-row">
+                      <Button disabled={busy} onClick={() => void disconnect(grant)}>
+                        Yes, disconnect
+                      </Button>
+                      <Button disabled={busy} onClick={() => { setConfirming(null); setProblem(null); }}>
+                        Cancel
+                      </Button>
+                    </div>
                   </div>
                 ) : (
-                  <button type="button" disabled={busy} aria-label={`Disconnect ${name}`} onClick={() => { setConfirming(grant.id); setProblem(null); }}>
+                  <Button disabled={busy} aria-label={`Disconnect ${name}`} onClick={() => { setConfirming(grant.id); setProblem(null); }}>
                     Disconnect
-                  </button>
+                  </Button>
                 )}
               </li>
             );
@@ -169,12 +184,12 @@ export function GrantsPanel({ me, onExpired }: { me: Me; onExpired: () => void }
         <div className="connect">
           <h3>Connect a permission</h3>
           {connectable.map(({ offer, character }) => (
-            <p key={`${offer.id}:${character.id}`}>
-              <button type="button" disabled={busy} onClick={() => void connect(character.id, withExisting(character.id, offer.id))}>
+            <div key={`${offer.id}:${character.id}`} className="connect__item">
+              <Button disabled={busy} onClick={() => void connect(character.id, withExisting(character.id, offer.id))}>
                 Connect {offer.id} for {character.name}
-              </button>{" "}
+              </Button>
               <span className="muted">Asks EVE for: {offer.scopes.join(", ")}</span>
-            </p>
+            </div>
           ))}
         </div>
       )}

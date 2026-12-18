@@ -2,7 +2,7 @@
 version: 1
 slug: "apps-web-src-app-tsx"
 primary_target: "apps/web/src/App.tsx"
-related_targets: ["apps/web/src/styles.css"]
+related_targets: ["apps/web/src/styles/", "apps/web/src/components/"]
 ---
 
 # Surface brief: workspace web app (/app)

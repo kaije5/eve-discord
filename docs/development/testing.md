@@ -16,7 +16,7 @@ Test-driven: write a failing test, watch it fail for the expected reason, write 
 | Mocked external APIs (`wiremock`) | integration tests, from Phase 3 | same |
 | Live external (Discord, ESI, SSO) | opt-in only, never in CI with production credentials | documented per feature |
 | Web shell unit (Vitest, jsdom) | `apps/web/src/*.test.ts(x)` | `cd apps/web && pnpm install --frozen-lockfile && pnpm typecheck && pnpm test` |
-| Web shell browser (Playwright, Chromium, desktop 1280 and mobile 375 widths, API answered by the test) | `apps/web/e2e` | `cd apps/web && pnpm build && pnpm exec playwright install chromium && pnpm e2e` |
+| Web shell browser and accessibility (Playwright, Chromium, axe-core, desktop 1280 and mobile 375 widths, API answered by the test) | `apps/web/e2e` | `cd apps/web && pnpm build && pnpm exec playwright install chromium && pnpm e2e` |
 | Docs | `scripts/check-docs.sh` | `bash scripts/check-docs.sh` |
 
 ## Redis for integration tests

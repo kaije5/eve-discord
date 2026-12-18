@@ -29,7 +29,7 @@ apps/web/src/
   features/<module>/  one folder per product module (workspace, inventory, contracts, trips, alerts)
 ```
 
-This is the target layout. The P01 shell is still flat (`App.tsx`, `api.ts`, `styles.css`); move to it when the first new view lands, not as a separate refactor.
+Implemented: `styles/` (tokens, base, shell, button, components), `components/` (`Shell`, `Button`/`ButtonLink`, `StatusChip`, `Notice`, `DataTable`, `StatusList`) and `fonts/`. Not yet created, because no P01 screen needs them: `features/<module>/` (the P01 workspace and sign-in views stay in `App.tsx` until the first new view lands) and the line diagram component. `public/` holds the favicon files, copied to the site root by Vite (so `/app/favicon.svg`).
 
 - A feature folder mirrors a backend module. Features may import `components/` and `api.ts`, never another feature, matching the module rule in `AGENTS.md`.
 - Components are function components with typed props. No class components, no default exports.
@@ -50,7 +50,8 @@ This is the target layout. The P01 shell is still flat (`App.tsx`, `api.ts`, `st
 - Tokens from DESIGN.md become CSS custom properties in `styles/tokens.css`; components use only those properties. A colour, radius or spacing value outside the tokens is a DESIGN.md change first.
 - Plain CSS files with component-scoped class names (`.line-diagram__stop`). No CSS-in-JS runtime.
 - Mobile-first media queries; breakpoints 640px and 1024px as in DESIGN.md Layout.
-- Fonts: Overpass, Latin-subset WOFF2 files and its OFL licence under `apps/web`, `font-display: swap`, preloaded from `index.html`. Do not pull it from an npm font package or a CDN.
+- Fonts: Overpass, Latin-subset WOFF2 files and its OFL licence under `apps/web/src/fonts/` (provenance and rebuild steps in its README), `font-display: swap`, preloaded from `index.html`; Vite hashes the file into `assets/`, which the server caches as immutable. Do not pull it from an npm font package or a CDN.
+- Icons: `public/favicon.svg` (source), `favicon.ico` (16/32/48) and `apple-touch-icon.png` (180), linked from `index.html`. The mark is a line with three stops on Graphite Ground in Signal Blue and Signboard White; it is a placeholder like `assets/icon.svg` and uses no CCP imagery. `src/assets.test.ts` checks the links and files.
 - Respect `prefers-reduced-motion`: transitions are short and optional; nothing depends on animation to be understood.
 
 ## Accessibility (WCAG 2.2 AA)
@@ -71,7 +72,8 @@ Plain, actionable, no internals: say what happened, whether anything changed, an
 Test-driven, as in `AGENTS.md`. Commands are in [testing](testing.md).
 
 - **Unit (Vitest + Testing Library, jsdom):** every view state, every `api.ts` result kind including malformed responses, formatting of ISK and volumes, stale-response handling. Query by role and accessible name, not by class.
-- **Browser (Playwright, built app, desktop 1280 and mobile 375):** sign-in and sign-out flows, keyboard reachability, no horizontal scroll, focus after navigation. The API is answered by the test; the server side is covered by Rust tests.
+- **Browser (Playwright, built app, desktop 1280 and mobile 375):** sign-in and sign-out flows, keyboard reachability and order (skip link, navigation sheet, Escape), focus ring, no horizontal scroll, focus after navigation, font and favicon loading. The API is answered by the test; the server side is covered by Rust tests.
+- **Accessibility (`e2e/a11y.spec.ts`):** `@axe-core/playwright` (dev only, pinned; MPL-2.0, replaces manual contrast checks for the automatable rules) scans every view state with the WCAG 2.0/2.1/2.2 A and AA rule tags at both widths, including the open navigation sheet. A new view adds a scan for each of its states. Axe does not replace a screen-reader pass; record what was and was not checked by hand in the change.
 - Live tests against EVE SSO or Discord are opt-in and never run in CI.
 
 ## Definition of done for a frontend change
