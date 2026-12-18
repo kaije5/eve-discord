@@ -3,7 +3,7 @@
 Persistent instructions for coding agents working on EVE Companion. Read this file first, then the documents it points to.
 
 ## Project purpose
-EVE Companion is a personal Discord application that links a player's EVE Online character and sends private notifications. The MVP delivers market price alerts. It is a platform: later use cases are added as separate modules. Source specification: `docs/product/master-prompt.md`. Approved design: `docs/superpowers/specs/2026-12-14-eve-companion-mvp-design.md`. Status: `docs/project-status.md`.
+EVE Companion is a personal Discord application that links a player's EVE Online character and sends private notifications. The MVP delivers market price alerts. It is a platform: later use cases are added as separate modules. Source specification: `docs/product/master-prompt.md`. Approved design: `docs/superpowers/specs/2026-12-14-eve-companion-mvp-design.md`. Status: `docs/project-status.md`. Web frontend: visual rules in `DESIGN.md`, product context in `PRODUCT.md`, build rules in `docs/development/frontend.md`.
 
 Before changing architecture, read the relevant specification sections, the design document and the ADRs in `docs/adr/`. Do not reopen a decision without a new ADR that explains the alternatives and trade-offs.
 
