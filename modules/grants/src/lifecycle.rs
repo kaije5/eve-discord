@@ -8,13 +8,16 @@ use kernel::{
     PortError, WorkspaceDataEraser, WorkspaceId,
 };
 
+use secrecy::SecretString;
+
 use crate::consent::storage_error;
 use crate::{Aad, GrantRecord, GrantsService};
 
 impl GrantsService {
-    /// Deletes the grant, then revokes its refresh token at EVE when it can still be read, then
-    /// purges what the grant's sources stored. Only the purge result is reported.
-    async fn remove_grant(&self, record: &GrantRecord) -> Result<(), PortError> {
+    /// Deletes the grant (and records the purge its sources owe) in one transaction, and
+    /// returns the refresh token when it can still be read, for revoking. A failed delete is an
+    /// error: the credential is then still stored and still works.
+    async fn delete_grant(&self, record: &GrantRecord) -> Result<Option<SecretString>, PortError> {
         let aad = Aad {
             grant_id: record.grant_id.clone(),
             workspace: record.workspace.clone(),
@@ -26,36 +29,44 @@ impl GrantsService {
             .await
             .map_err(|e| PortError::new(ErrorCategory::TransientInfra, e.to_string()))?;
         match opened {
-            Ok(refresh_token) => {
-                if let Err(error) = self.tokens.revoke(&refresh_token).await {
-                    tracing::warn!(%error, "revoking a deleted grant at EVE failed");
-                }
-            }
+            Ok(token) => Ok(Some(token)),
             Err(error) => {
                 tracing::warn!(%error, "a deleted credential could not be read, so it was not revoked");
+                Ok(None)
             }
         }
-        self.purge(&record.workspace, record.character, &record.features)
-            .await
     }
 
-    async fn purge(
+    /// What follows a successful delete: ask EVE to revoke, then purge what the sources stored.
+    /// Only the purge result is reported; the purge stays owed until it succeeds.
+    async fn finish_removal(
         &self,
-        workspace: &WorkspaceId,
-        character: EveCharacterId,
-        features: &[String],
+        record: &GrantRecord,
+        token: Option<SecretString>,
     ) -> Result<(), PortError> {
-        let mut failed = None;
-        for source in self.registry.sources_for(features) {
-            let purged = source.purge(workspace, character).await;
-            self.stats
-                .purge(if purged.is_ok() { "ok" } else { "error" });
-            if let Err(error) = purged {
-                tracing::warn!(%error, source = source.spec().source, "purging a source failed");
-                failed = Some(error);
+        if let Some(token) = token {
+            if let Err(error) = self.tokens.revoke(&token).await {
+                tracing::warn!(%error, "revoking a deleted grant at EVE failed");
             }
         }
-        failed.map_or(Ok(()), Err)
+        crate::purge::settle(
+            &self.store,
+            &self.registry,
+            &self.stats,
+            Some(&record.workspace),
+            Some(record.character),
+        )
+        .await
+    }
+
+    pub(crate) async fn remove_grant(&self, record: &GrantRecord) -> Result<(), PortError> {
+        let token = self.delete_grant(record).await?;
+        self.finish_removal(record, token).await
+    }
+
+    /// Retries every purge a removed grant still owes. Run by the periodic job.
+    pub async fn sweep_purges(&self) -> Result<(), PortError> {
+        crate::purge::settle(&self.store, &self.registry, &self.stats, None, None).await
     }
 
     /// Disconnects one grant of `workspace`. A grant of another workspace is `NotFound`.
@@ -71,9 +82,14 @@ impl GrantsService {
             .map_err(|e| storage_error(&e))?
             .filter(|r| &r.workspace == workspace)
             .ok_or(GrantError::NotFound)?;
-        // The credentials are gone once this returns; a failed purge is retried by the
-        // runner's post-job purge and by character removal, so it is logged, not shown.
-        if let Err(error) = self.remove_grant(&record).await {
+        // A failed delete means the credential and its schedules are still live: say so.
+        let token = self.delete_grant(&record).await.map_err(|error| {
+            tracing::warn!(category = ?error.category, "disconnect could not delete the grant");
+            GrantError::Unavailable
+        })?;
+        // From here the credential is gone. A failed purge stays owed and is retried by the
+        // sweep, workspace erasure and character removal, so it is logged, not shown.
+        if let Err(error) = self.finish_removal(&record, token).await {
             tracing::warn!(%error, "grant removed but a purge failed");
         }
         Ok(())
@@ -125,14 +141,17 @@ impl CharacterRemovalListener for GrantsService {
             if let Some(record) = found {
                 return self.remove_grant(&record).await;
             }
-            // No grant left (an earlier attempt deleted it): purge every source again.
+            // No grant left (an earlier attempt deleted it, or the character never had one):
+            // finish what is owed, then purge every source once more.
+            crate::purge::settle(&self.store, &self.registry, &self.stats, Some(w), Some(c))
+                .await?;
             let all: Vec<String> = self
                 .registry
                 .all()
                 .iter()
                 .map(|s| s.spec().feature.id.to_owned())
                 .collect();
-            self.purge(w, c, &all).await
+            crate::purge::purge_sources(&self.registry, &self.stats, w, c, &all).await
         })
     }
 }
@@ -156,6 +175,13 @@ impl WorkspaceDataEraser for GrantsService {
                 if let Err(error) = self.remove_grant(record).await {
                     failed = Some(error);
                 }
+            }
+            // Purges owed by grants removed earlier (a failed attempt, an owner change) are not
+            // reachable through grant rows: finish them before reporting the workspace erased.
+            if let Err(error) =
+                crate::purge::settle(&self.store, &self.registry, &self.stats, Some(w), None).await
+            {
+                failed = Some(error);
             }
             failed.map_or(Ok(removed), Err)
         })
@@ -352,7 +378,9 @@ mod tests {
         // A retry purges again even though the grant is gone.
         h.source.fail_purge.store(false, Ordering::SeqCst);
         h.svc.character_removed(&ws(WS), character()).await.unwrap();
-        assert_eq!(h.source.purges.load(Ordering::SeqCst), 2);
+        // The failed attempt, the owed purge and the every-source pass.
+        assert_eq!(h.source.purges.load(Ordering::SeqCst), 3);
+        assert!(h.store.pending_purges(None).await.unwrap().is_empty());
     }
 
     #[tokio::test]

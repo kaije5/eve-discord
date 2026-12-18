@@ -320,6 +320,38 @@ impl AccountsService {
         Ok(())
     }
 
+    /// Tells the removal listeners about every character that left a workspace and was not yet
+    /// handled: a logout, or a sold character moving to another workspace through Discord or
+    /// web sign-in. The rows are written in the transaction that removes the character, so a
+    /// failure or a restart here only delays the cleanup. Each row is cleared after every
+    /// listener ran; a failure leaves it for the next call and is returned after the rest ran.
+    pub async fn run_pending_removals(&self) -> Result<(), AccountsError> {
+        let pending = self.store.pending_removals().await.map_err(store_err)?;
+        let mut failed = false;
+        for (workspace, character) in pending {
+            match self.characters_removed(&workspace, &[character]).await {
+                Ok(()) => self
+                    .store
+                    .clear_removal(&workspace, character)
+                    .await
+                    .map_err(store_err)?,
+                Err(_) => failed = true,
+            }
+        }
+        if failed {
+            return Err(AccountsError::Store("character removal hook failed".into()));
+        }
+        Ok(())
+    }
+
+    /// Like [`Self::run_pending_removals`] for callers that already succeeded at their own job:
+    /// a failure is logged and the rows stay for the next attempt.
+    async fn retry_pending_removals(&self) {
+        if let Err(error) = self.run_pending_removals().await {
+            tracing::warn!(%error, "character removal cleanup is still pending");
+        }
+    }
+
     /// The scopes the login link requests, for the message shown to the user.
     #[must_use]
     pub fn requested_scopes(&self) -> &[String] {
@@ -393,6 +425,8 @@ impl AccountsService {
             .link_character(user, &claim, self.clock.now())
             .await
             .map_err(store_err)?;
+        // A sold character moved here: its old workspace must lose the grant (see below).
+        self.retry_pending_removals().await;
         Ok(LinkOutcome {
             user,
             character_id: claim.character_id,
@@ -506,11 +540,9 @@ impl AccountsService {
             .web_sign_in(&claim, self.clock.now())
             .await
             .map_err(store_err)?;
-        if let Some(previous) = &signed_in.previous_workspace {
-            // The character changed accounts: the old workspace must stop holding its grant.
-            self.characters_removed(previous, &[claim.character_id])
-                .await?;
-        }
+        // A character that changed accounts left its old workspace in the sign-in transaction,
+        // which also recorded the removal; this runs it, and any that an earlier attempt missed.
+        self.retry_pending_removals().await;
         let (token, expires_at) = self.open_session(&signed_in.workspace).await?;
         Ok(WebSession {
             token,
@@ -758,27 +790,15 @@ impl AccountsService {
 
     /// Unlinks every character. Consent and delivery state stay; no credentials exist to revoke.
     pub async fn logout(&self, user: DiscordUserId) -> Result<u32, AccountsError> {
-        // Tell the grants module first: its removal is idempotent, so if the unlink then fails
-        // the user repeats the command, whereas the other order would never tell it again.
-        if self.grants.is_some() {
-            if let Some(workspace) = self
-                .store
-                .discord_workspace(user)
-                .await
-                .map_err(store_err)?
-            {
-                let characters: Vec<EveCharacterId> = self
-                    .store
-                    .characters(user)
-                    .await
-                    .map_err(store_err)?
-                    .iter()
-                    .map(|c| c.character_id)
-                    .collect();
-                self.characters_removed(&workspace, &characters).await?;
-            }
-        }
-        self.store.unlink_all(user).await.map_err(store_err)
+        // The unlink records the removal of each character in its own transaction, then the
+        // listeners run. Unlinking first matters: a consent that finishes while this runs checks
+        // membership again after storing its grant, so it either sees the character gone and
+        // undoes itself, or stores before the listener runs and is removed by it. If a listener
+        // fails the characters stay unlinked and the removal stays pending; running logout again
+        // (or any later sign-in) retries it.
+        let removed = self.store.unlink_all(user).await.map_err(store_err)?;
+        self.run_pending_removals().await?;
+        Ok(removed)
     }
 
     pub async fn profile(&self, user: DiscordUserId) -> Result<Profile, AccountsError> {

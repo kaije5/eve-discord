@@ -283,6 +283,7 @@ impl Rig {
                     redis.clone(),
                     keys.clone(),
                 )),
+                registry: registry.clone(),
                 clock: clock.clone(),
             })
             .with_stats(stats.clone()),

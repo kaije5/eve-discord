@@ -8,7 +8,10 @@ mod consent;
 mod error;
 mod eve_adapter;
 mod lifecycle;
+mod purge;
 mod registry;
+#[cfg(test)]
+mod review_tests;
 mod rotation;
 mod runner;
 mod sqlite;
@@ -26,7 +29,7 @@ pub use rotation::{
     rotation_schedule, KeyCheckError, KeyRotation, RotateKeysJob, RotationReport, ROTATION_BATCH,
 };
 pub use runner::{GrantSyncJob, GrantsModule, RunnerDeps, SyncRunner};
-pub use sqlite::{GrantRecord, SqliteGrantStore};
+pub use sqlite::{GrantRecord, PendingPurge, SqliteGrantStore};
 pub use stats::GrantStats;
 pub use tokens::{CharacterLeases, LeaseGuard, TokenDeps, TokenService, TokenSource};
 pub use vault::{Aad, KeyRing, Sealed};

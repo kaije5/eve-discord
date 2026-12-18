@@ -21,7 +21,7 @@ P02 test evidence, 2026-12-18 (rustc 1.99.1, Node 24.24.0, pnpm 10.34.6, Chromiu
   - Grants off registers no routes, metrics or callback routing, and grants on exposes the API behind a session and the metrics: `apps/companion/tests/runtime.rs`. Metrics carry no character, workspace, grant or key label: `apps/companion/src/metrics.rs` test.
   - The panel lists grants, scopes and per-source state, confirms before disconnecting, hides Connect without offers, and ignores a grants answer that arrives after sign-out: `apps/web` Vitest and Playwright tests.
 - Deviation from the plan: the end-to-end test uses a scripted `TokenSource` instead of Wiremock SSO. The SSO wire format with signed tokens is covered in `crates/platform-eve/tests/sso_grant.rs`.
-- Open live checks, owner action needed: a real EVE SSO consent with a registered scope; whether live SSO returns and rotates `refresh_token` and how its revoke endpoint answers; key rotation against the HACKTOP database (back it up first); that the EVE application registration lists the scopes future features will ask for; migration `0012` on HACKTOP.
+- Open live checks, owner action needed: a real EVE SSO consent with a registered scope; whether live SSO returns and rotates `refresh_token` and how its revoke endpoint answers; key rotation against the HACKTOP database (back it up first); that the EVE application registration lists the scopes future features will ask for; migrations `0012` and `0013` (pending purges and pending removals) on HACKTOP.
 - Not started: any feature module that registers a source (P03).
 
 ## Personal-first expansion · P01 in progress (2026-12-17)

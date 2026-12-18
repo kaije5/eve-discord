@@ -46,7 +46,7 @@ pub fn rotation_schedule(now: UnixMillis) -> ScheduleSpec {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Rotated {
+pub(crate) enum Rotated {
     Rewritten,
     /// Disconnected or reconnected meanwhile.
     Skipped,
@@ -98,7 +98,7 @@ impl KeyRotation {
         Ok(report)
     }
 
-    async fn rotate_one(&self, record: &GrantRecord) -> Result<Rotated, StorageError> {
+    pub(crate) async fn rotate_one(&self, record: &GrantRecord) -> Result<Rotated, StorageError> {
         let aad = Aad {
             grant_id: record.grant_id.clone(),
             workspace: record.workspace.clone(),
@@ -114,9 +114,13 @@ impl KeyRotation {
         };
         let written = self
             .store
-            .replace_ciphertext(
+            // Compared against the ciphertext this row was read with: a refresh token stored
+            // since (a refresh rotates it without changing the generation) is never replaced
+            // by the older one.
+            .replace_ciphertext_if(
                 &record.grant_id,
                 record.generation,
+                &record.sealed,
                 &sealed,
                 self.clock.now(),
             )

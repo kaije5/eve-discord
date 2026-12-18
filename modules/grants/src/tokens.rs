@@ -80,6 +80,7 @@ pub struct TokenDeps {
     pub keys: Arc<KeyRing>,
     pub tokens: Arc<dyn TokenSource>,
     pub leases: Arc<dyn CharacterLeases>,
+    pub registry: Arc<crate::FeatureRegistry>,
     pub clock: Arc<dyn Clock>,
 }
 
@@ -90,6 +91,7 @@ pub struct TokenService {
     keys: Arc<KeyRing>,
     tokens: Arc<dyn TokenSource>,
     leases: Arc<dyn CharacterLeases>,
+    registry: Arc<crate::FeatureRegistry>,
     clock: Arc<dyn Clock>,
     cache: Mutex<HashMap<CacheKey, AccessToken>>,
     /// One async lock per grant: concurrent callers in this process share a single refresh.
@@ -110,6 +112,7 @@ impl TokenService {
             keys: deps.keys,
             tokens: deps.tokens,
             leases: deps.leases,
+            registry: deps.registry,
             clock: deps.clock,
             cache: Mutex::new(HashMap::new()),
             locks: Mutex::new(HashMap::new()),
@@ -174,16 +177,9 @@ impl TokenService {
         if let Some(token) = self.cached(&key) {
             return Ok(token);
         }
-        // Read again under the lock: the grant may have changed while this caller waited.
-        let record = self
-            .store
-            .get(&record.grant_id)
-            .await
-            .map_err(|e| storage(&e))?
-            .ok_or(GrantError::NotFound)?;
-        if record.status == GrantStatus::NeedsReauth {
-            return Err(GrantError::Rejected(RECONNECT));
-        }
+        // The lease comes first, and the grant is read only after it: another process may have
+        // refreshed and stored a rotated token while this one waited, and refreshing with the
+        // copy read earlier would present a token EVE has already replaced.
         let lease_key = format!("grants-refresh:{workspace}:{}", character.get());
         let lease = self
             .leases
@@ -194,6 +190,27 @@ impl TokenService {
                 GrantError::Unavailable
             })?
             .ok_or(GrantError::Unavailable)?;
+        let record = match self.store.get(&record.grant_id).await {
+            Ok(Some(record)) => record,
+            Ok(None) => {
+                lease.release().await;
+                return Err(GrantError::NotFound);
+            }
+            Err(error) => {
+                lease.release().await;
+                return Err(storage(&error));
+            }
+        };
+        if record.status == GrantStatus::NeedsReauth {
+            lease.release().await;
+            return Err(GrantError::Rejected(RECONNECT));
+        }
+        // A rotation by another process may have produced a usable token meanwhile.
+        let key = (record.grant_id.as_str().to_owned(), record.generation.0);
+        if let Some(token) = self.cached(&key) {
+            lease.release().await;
+            return Ok(token);
+        }
         let result = self.refresh(&record).await;
         self.stats.refresh(match &result {
             Ok(_) => "ok",
@@ -220,11 +237,18 @@ impl TokenService {
         let granted = match self.tokens.refresh(&refresh_token).await {
             Ok(granted) => granted,
             Err(GrantError::Rejected(_)) => {
-                self.store
-                    .set_status(&record.grant_id, GrantStatus::NeedsReauth, self.clock.now())
+                // Only the connection this refresh belongs to is marked: a reconnect that
+                // happened meanwhile has a new generation and keeps working.
+                let marked = self
+                    .store
+                    .mark_needs_reauth(&record.grant_id, record.generation, self.clock.now())
                     .await
                     .map_err(|e| storage(&e))?;
-                return Err(GrantError::Rejected(RECONNECT));
+                return Err(if marked {
+                    GrantError::Rejected(RECONNECT)
+                } else {
+                    GrantError::NotFound
+                });
             }
             Err(other) => return Err(other),
         };
@@ -235,10 +259,28 @@ impl TokenService {
             tracing::warn!(
                 "a refreshed token names another character or account; removing the grant"
             );
-            self.store
-                .delete(&record.grant_id)
+            let removed = self
+                .store
+                .delete_if_current(&record.grant_id, record.generation)
                 .await
                 .map_err(|e| storage(&e))?;
+            if removed.is_none() {
+                // Reconnected or disconnected meanwhile: this answer is about an older grant.
+                return Err(GrantError::NotFound);
+            }
+            // What the sources fetched for the old owner goes too. A failed purge stays owed
+            // (`grants_pending_purges`) and is retried by the sweep and by erasure.
+            if let Err(error) = crate::purge::settle(
+                &self.store,
+                &self.registry,
+                &self.stats,
+                Some(&record.workspace),
+                Some(record.character),
+            )
+            .await
+            {
+                tracing::warn!(%error, "purging after an owner change failed; it stays owed");
+            }
             return Err(GrantError::Rejected(CHANGED_HANDS));
         }
         let rotated = granted.refresh_token.expose_secret() != refresh_token.expose_secret();

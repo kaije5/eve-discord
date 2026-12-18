@@ -60,6 +60,9 @@ impl OneTimeStore for FakeOneTime {
 #[derive(Default)]
 pub struct FakeCharacters {
     pub owners: Mutex<HashMap<(String, u64), Option<String>>>,
+    /// After this many more lookups every character is removed, as if a logout landed in
+    /// between two checks.
+    pub vanish_after: Mutex<Option<u32>>,
 }
 
 impl FakeCharacters {
@@ -84,12 +87,21 @@ impl WorkspaceCharacters for FakeCharacters {
         c: EveCharacterId,
     ) -> BoxFuture<'a, Result<Option<Option<String>>, PortError>> {
         Box::pin(async move {
-            Ok(self
+            let answer = self
                 .owners
                 .lock()
                 .unwrap()
                 .get(&(w.as_str().to_owned(), c.get()))
-                .cloned())
+                .cloned();
+            let mut vanish = self.vanish_after.lock().unwrap();
+            if let Some(left) = vanish.as_mut() {
+                *left = left.saturating_sub(1);
+                if *left == 0 {
+                    *vanish = None;
+                    self.owners.lock().unwrap().clear();
+                }
+            }
+            Ok(answer)
         })
     }
 }
@@ -268,6 +280,8 @@ impl TokenSource for FakeSso {
 /// An in-memory lease table; `refuse` makes every acquire fail as if someone else held it.
 #[derive(Default)]
 pub struct FakeLeases {
+    /// Runs once when a lease is granted: what another process did while this one waited.
+    pub on_acquire: Mutex<Option<RefreshHook>>,
     pub refuse: AtomicBool,
     pub acquired: AtomicU32,
     pub released: AtomicU32,
@@ -304,6 +318,10 @@ impl CharacterLeases for SharedLeases {
                 return Ok(None);
             }
             self.0.acquired.fetch_add(1, Ordering::SeqCst);
+            let hook = self.0.on_acquire.lock().unwrap().take();
+            if let Some(hook) = hook {
+                hook().await;
+            }
             Ok(Some(Box::new(FakeGuard {
                 leases: self.0.clone(),
                 key: key.to_owned(),
@@ -342,6 +360,8 @@ pub struct MockAssetsSource {
     pub run_error: Mutex<Option<SyncError>>,
     /// Awaited inside `run`, to change the world while a sync is in flight.
     pub during_run: Mutex<Option<RunHook>>,
+    /// Awaited inside `commit`, after the data is written.
+    pub during_commit: Mutex<Option<RunHook>>,
     /// Reported by `commit` as the ESI cache expiry.
     pub report_next: Mutex<Option<Duration>>,
     pub fail_purge: AtomicBool,
@@ -381,6 +401,10 @@ impl SyncSource for MockAssetsSource {
     ) -> BoxFuture<'a, Result<SyncReport, SyncError>> {
         Box::pin(async move {
             self.commits.fetch_add(1, Ordering::SeqCst);
+            let hook = self.during_commit.lock().unwrap().clone();
+            if let Some(hook) = hook {
+                hook().await;
+            }
             Ok(SyncReport {
                 next_eligible_in: *self.report_next.lock().unwrap(),
             })
@@ -430,6 +454,7 @@ pub fn token_service(h: &Harness, keys: Arc<KeyRing>) -> Arc<TokenService> {
         keys,
         tokens: h.sso.clone(),
         leases: Arc::new(SharedLeases(h.leases.clone())),
+        registry: h.registry.clone(),
         clock: h.clock.clone(),
     }))
 }
@@ -499,6 +524,7 @@ pub async fn harness() -> Harness {
             keys: keys.clone(),
             tokens: sso.clone(),
             leases: Arc::new(SharedLeases(leases.clone())),
+            registry: registry.clone(),
             clock: clock.clone(),
         })
         .with_stats(stats.clone()),

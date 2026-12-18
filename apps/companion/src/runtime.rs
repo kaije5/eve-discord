@@ -143,6 +143,11 @@ pub async fn start_with(
         clock.clone(),
     )?;
     let accounts = wiring::attach_grants(accounts, grants.as_ref());
+    // Finish any character-removal cleanup an earlier run left pending (a crash, or a listener
+    // that was down). A failure only delays it: sign-ins and logouts retry too.
+    if let Err(error) = accounts.run_pending_removals().await {
+        tracing::warn!(%error, "pending character-removal cleanup did not finish");
+    }
     let alerts = wiring::alert_services(
         config,
         &db,

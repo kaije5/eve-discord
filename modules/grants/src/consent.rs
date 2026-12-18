@@ -251,12 +251,10 @@ impl GrantsService {
             return Err(GrantError::Rejected(SCOPES));
         }
         // The character may have left this workspace, or changed hands, while the player was at EVE.
-        let current = self
-            .characters
-            .owner_of(&workspace, character)
-            .await
-            .map_err(|_| GrantError::Unavailable)?;
-        if current != Some(Some(pending.owner_hash.clone())) {
+        if !self
+            .still_member(&workspace, character, &pending.owner_hash)
+            .await?
+        {
             return Err(GrantError::Rejected(MISMATCH));
         }
         let existing = self
@@ -291,10 +289,12 @@ impl GrantsService {
                 (spec.source.to_owned(), spec.interval)
             })
             .collect();
-        self.store
+        let owner_hash = pending.owner_hash.clone();
+        let record = self
+            .store
             .upsert_connected(&NewGrant {
                 grant_id: grant_id.clone(),
-                workspace,
+                workspace: workspace.clone(),
                 character,
                 owner_hash: pending.owner_hash,
                 scopes: pending.scopes,
@@ -305,7 +305,35 @@ impl GrantsService {
             })
             .await
             .map_err(|e| storage_error(&e))?;
+        // The membership check above and this write are separate steps, and a removal can land
+        // between them. Accounts takes a character out of the workspace first and tells the
+        // removal listener afterwards, so checking again once the grant is stored closes the
+        // gap: if the character is still a member now, the listener has not run yet and will
+        // find this grant; if it is not, this grant is undone here.
+        if !self
+            .still_member(&workspace, character, &owner_hash)
+            .await?
+        {
+            if let Err(error) = self.remove_grant(&record).await {
+                tracing::warn!(%error, "undoing a consent for a removed character failed");
+            }
+            return Err(GrantError::Rejected(MISMATCH));
+        }
         Ok(grant_id)
+    }
+
+    async fn still_member(
+        &self,
+        workspace: &WorkspaceId,
+        character: EveCharacterId,
+        owner_hash: &str,
+    ) -> Result<bool, GrantError> {
+        let current = self
+            .characters
+            .owner_of(workspace, character)
+            .await
+            .map_err(|_| GrantError::Unavailable)?;
+        Ok(current == Some(Some(owner_hash.to_owned())))
     }
 }
 

@@ -297,6 +297,24 @@ describe("EVE permissions panel", () => {
     await waitFor(() => expect(assign).toHaveBeenCalledWith("https://login.eveonline.com/v2/oauth/authorize?x=1"));
   });
 
+  it("connecting_a_second_feature_keeps_the_first", async () => {
+    const offers = [...grantsBody.offers, { id: "wallet", scopes: ["esi-wallet.read_character_wallet.v1"] }];
+    const f = signedInWithGrants({ status: 200, body: { offers, grants: grantsBody.grants } });
+    f.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === "/api/v1/me") return new Response(JSON.stringify(me), { status: 200 });
+      if (url === "/api/v1/dashboard") return new Response(JSON.stringify({ discord: null }), { status: 200 });
+      if (url === "/api/v1/grants" && init?.method === "POST") {
+        return new Response(JSON.stringify({ authorize_url: "https://login.eveonline.com/v2/oauth/authorize?x=2" }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ offers, grants: grantsBody.grants }), { status: 200 });
+    });
+    vi.stubGlobal("location", { ...window.location, assign: vi.fn() });
+    render(<App path="/app/" />);
+    await userEvent.click(await screen.findByRole("button", { name: /connect wallet for main pilot/i }));
+    const post = f.mock.calls.find(([, init]) => init?.method === "POST");
+    expect(JSON.parse(String(post?.[1]?.body))).toEqual({ character_id: "1", features: ["assets", "wallet"] });
+  });
+
   it("disconnect_confirms_then_calls_api_with_csrf", async () => {
     const f = signedInWithGrants(
       { status: 200, body: { offers: [], grants: grantsBody.grants } },

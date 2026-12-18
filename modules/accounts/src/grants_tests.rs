@@ -67,15 +67,24 @@ async fn logout_notifies_removal_listeners_for_every_character() {
 }
 
 #[tokio::test]
-async fn a_failing_removal_hook_keeps_the_characters_so_logout_can_be_repeated() {
+async fn a_failing_removal_hook_leaves_the_removal_pending_and_logout_can_be_repeated() {
     let h = harness_with_grants().await;
     link(&h, 1, claim(5, "Five", "A")).await;
+    let workspace = workspace_of(&h, 1).await;
     h.grants.fail_removal.store(true, Ordering::SeqCst);
     assert!(h.svc.logout(u(1)).await.is_err());
-    assert_eq!(h.store.characters(u(1)).await.unwrap().len(), 1);
-    h.grants.fail_removal.store(false, Ordering::SeqCst);
-    assert_eq!(h.svc.logout(u(1)).await.unwrap(), 1);
+    // The characters are unlinked at once (so a consent finishing now sees them gone) and the
+    // removal is kept until every listener has run.
     assert!(h.store.characters(u(1)).await.unwrap().is_empty());
+    assert_eq!(h.store.pending_removals().await.unwrap().len(), 1);
+    h.grants.fail_removal.store(false, Ordering::SeqCst);
+    assert_eq!(h.svc.logout(u(1)).await.unwrap(), 0);
+    assert_eq!(
+        h.grants.removed.lock().unwrap().clone(),
+        // The fake records every attempt: the failed one and the retry.
+        vec![(workspace.clone(), 5), (workspace, 5)]
+    );
+    assert!(h.store.pending_removals().await.unwrap().is_empty());
 }
 
 #[tokio::test]
@@ -98,13 +107,48 @@ async fn transferred_sign_in_notifies_old_workspace_listener() {
 }
 
 #[tokio::test]
-async fn a_failing_hook_fails_the_transferred_sign_in_and_opens_no_session() {
+async fn a_failing_hook_does_not_lose_the_transfer_cleanup() {
+    let h = harness_with_grants().await;
+    let first = web_sign_in(&h, claim(5, "Five", "A")).await.unwrap();
+    h.grants.fail_removal.store(true, Ordering::SeqCst);
+    // The transfer itself succeeds and is recorded durably.
+    let moved = web_sign_in(&h, claim(5, "Five", "B")).await.unwrap();
+    assert_eq!(moved.outcome, WebSignInOutcome::Transferred);
+    assert_eq!(h.store.pending_removals().await.unwrap().len(), 1);
+    // The next sign-in finds the character already in its new workspace (`Existing`), and
+    // still runs the cleanup the earlier attempt could not finish.
+    h.grants.fail_removal.store(false, Ordering::SeqCst);
+    let again = web_sign_in(&h, claim(5, "Five", "B")).await.unwrap();
+    assert_eq!(again.outcome, WebSignInOutcome::Existing);
+    assert_eq!(
+        h.grants.removed.lock().unwrap().clone(),
+        vec![(first.workspace.clone(), 5), (first.workspace, 5)]
+    );
+    assert!(h.store.pending_removals().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn pending_removals_can_be_run_at_start_up() {
     let h = harness_with_grants().await;
     web_sign_in(&h, claim(5, "Five", "A")).await.unwrap();
-    let sessions = h.sessions.count();
     h.grants.fail_removal.store(true, Ordering::SeqCst);
-    assert!(web_sign_in(&h, claim(5, "Five", "B")).await.is_err());
-    assert_eq!(h.sessions.count(), sessions);
+    web_sign_in(&h, claim(5, "Five", "B")).await.unwrap();
+    assert!(h.svc.run_pending_removals().await.is_err());
+    h.grants.fail_removal.store(false, Ordering::SeqCst);
+    h.svc.run_pending_removals().await.unwrap();
+    assert!(h.store.pending_removals().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_character_sold_and_linked_through_discord_notifies_the_old_workspace() {
+    let h = harness_with_grants().await;
+    link(&h, 1, claim(5, "Five", "A")).await;
+    let old = workspace_of(&h, 1).await;
+    // Another player proves control with a different owner: the character moves.
+    link(&h, 2, claim(5, "Five", "B")).await;
+    assert_ne!(workspace_of(&h, 2).await, old);
+    assert_eq!(h.grants.removed.lock().unwrap().clone(), vec![(old, 5)]);
+    assert!(h.store.pending_removals().await.unwrap().is_empty());
 }
 
 #[tokio::test]

@@ -104,6 +104,7 @@ pub async fn grant_services(
                 redis.clone(),
                 keys.clone(),
             )),
+            registry: registry.clone(),
             clock: clock.clone(),
         })
         .with_stats(stats.clone()),
@@ -139,9 +140,12 @@ pub async fn grant_services(
         .await
         .map_err(|e| RunError::Task(e.to_string()))?;
     schedule::upsert(db, &grants::rotation_schedule(clock.now()), clock.now()).await?;
+    let module = grants::GrantsModule::new(runner)
+        .with_rotation(rotation.clone())
+        .with_purge_sweep(service.clone());
     Ok(Some(GrantServices {
         service,
-        module: grants::GrantsModule::new(runner).with_rotation(rotation.clone()),
+        module,
         rotation,
         store,
         stats,

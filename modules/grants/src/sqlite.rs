@@ -70,6 +70,15 @@ pub struct GrantRecord {
     pub updated_at: UnixMillis,
 }
 
+/// A purge a removed grant's sources still owe (`grants_pending_purges`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingPurge {
+    pub workspace: WorkspaceId,
+    pub character: EveCharacterId,
+    pub features: Vec<String>,
+    pub(crate) seq: i64,
+}
+
 /// One `grants_sync_state` row.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SyncRow {
@@ -230,6 +239,33 @@ impl SqliteGrantStore {
         Ok(result.rows_affected() > 0)
     }
 
+    /// Replaces the ciphertext only while the stored one is still `expected` and the generation
+    /// matches. Key rotation uses it so a refresh token stored after its batch was read is never
+    /// overwritten with the older one. `false`: changed meanwhile, nothing written.
+    pub async fn replace_ciphertext_if(
+        &self,
+        grant_id: &GrantId,
+        generation: GrantGeneration,
+        expected: &Sealed,
+        sealed: &Sealed,
+        now: UnixMillis,
+    ) -> Result<bool, StorageError> {
+        let generation = i64::try_from(generation.0).map_err(q)?;
+        let result = sqlx::query(
+            "UPDATE grants_grants SET refresh_ciphertext = ?, key_id = ?, updated_at = ?              WHERE grant_id = ? AND generation = ? AND refresh_ciphertext = ? AND key_id = ?",
+        )
+        .bind(&sealed.bytes)
+        .bind(&sealed.key_id)
+        .bind(now.as_i64())
+        .bind(grant_id.as_str())
+        .bind(generation)
+        .bind(&expected.bytes)
+        .bind(&expected.key_id)
+        .execute(self.db.pool())
+        .await?;
+        Ok(result.rows_affected() > 0)
+    }
+
     /// Whether the grant exists with exactly this generation.
     pub async fn is_current(
         &self,
@@ -246,13 +282,45 @@ impl SqliteGrantStore {
         Ok(found.is_some())
     }
 
-    /// Removes the grant with its features, sync state and scheduled syncs in one transaction
-    /// and returns what was removed.
+    /// Removes the grant with its features, sync state and scheduled syncs in one transaction,
+    /// records the purge its sources still owe, and returns what was removed.
     pub async fn delete(&self, grant_id: &GrantId) -> Result<Option<GrantRecord>, StorageError> {
-        let Some(record) = self.get(grant_id).await? else {
-            return Ok(None);
-        };
+        self.delete_fenced(grant_id, None).await
+    }
+
+    /// Like [`Self::delete`], but only while the grant still has `generation`: an operation that
+    /// started before a reconnect cannot remove the new connection. `None`: nothing was removed.
+    pub async fn delete_if_current(
+        &self,
+        grant_id: &GrantId,
+        generation: GrantGeneration,
+    ) -> Result<Option<GrantRecord>, StorageError> {
+        self.delete_fenced(grant_id, Some(generation)).await
+    }
+
+    async fn delete_fenced(
+        &self,
+        grant_id: &GrantId,
+        generation: Option<GrantGeneration>,
+    ) -> Result<Option<GrantRecord>, StorageError> {
         let mut tx = self.db.begin().await?;
+        // Read inside the write transaction, so the record returned is the one removed.
+        let row = sqlx::query("SELECT * FROM grants_grants WHERE grant_id = ?")
+            .bind(grant_id.as_str())
+            .fetch_optional(&mut *tx)
+            .await?;
+        let Some(row) = row else { return Ok(None) };
+        let stored = u64::try_from(row.try_get::<i64, _>("generation")?).map_err(q)?;
+        if generation.is_some_and(|g| g.0 != stored) {
+            return Ok(None);
+        }
+        let features: Vec<String> = sqlx::query_scalar(
+            "SELECT feature FROM grants_features WHERE grant_id = ? ORDER BY feature",
+        )
+        .bind(grant_id.as_str())
+        .fetch_all(&mut *tx)
+        .await?;
+        let record = record_from(&row, features)?;
         let prefix = format!("grants-sync:{}:", grant_id.as_str());
         for key in schedule::keys_with_prefix_in(&mut tx, &prefix).await? {
             schedule::remove_in_tx(&mut tx, &key).await?;
@@ -261,8 +329,106 @@ impl SqliteGrantStore {
             .bind(grant_id.as_str())
             .execute(&mut *tx)
             .await?;
+        sqlx::query(
+            "INSERT OR REPLACE INTO grants_pending_purges (workspace_id, character_id, features, seq) \
+             VALUES (?, ?, ?, (SELECT COALESCE(MAX(seq), 0) + 1 FROM grants_pending_purges))",
+        )
+        .bind(record.workspace.as_str())
+        .bind(record.character.to_db().map_err(q)?)
+        .bind(record.features.join(","))
+        .execute(&mut *tx)
+        .await?;
         tx.commit().await?;
         Ok(Some(record))
+    }
+
+    /// The purges still owed, of one workspace or of all.
+    pub async fn pending_purges(
+        &self,
+        workspace: Option<&WorkspaceId>,
+    ) -> Result<Vec<PendingPurge>, StorageError> {
+        let rows = match workspace {
+            Some(w) => {
+                sqlx::query(
+                    "SELECT * FROM grants_pending_purges WHERE workspace_id = ? ORDER BY seq",
+                )
+                .bind(w.as_str())
+                .fetch_all(self.db.pool())
+                .await?
+            }
+            None => {
+                sqlx::query("SELECT * FROM grants_pending_purges ORDER BY seq")
+                    .fetch_all(self.db.pool())
+                    .await?
+            }
+        };
+        rows.iter()
+            .map(|row| {
+                let features: String = row.try_get("features")?;
+                Ok(PendingPurge {
+                    workspace: row
+                        .try_get::<String, _>("workspace_id")?
+                        .parse()
+                        .map_err(q)?,
+                    character: EveCharacterId::from_db(row.try_get("character_id")?).map_err(q)?,
+                    features: features
+                        .split(',')
+                        .filter(|f| !f.is_empty())
+                        .map(str::to_owned)
+                        .collect(),
+                    seq: row.try_get("seq")?,
+                })
+            })
+            .collect()
+    }
+
+    /// Marks a purge done, unless the row was rewritten (a newer removal) since it was read.
+    pub async fn clear_pending_purge(&self, done: &PendingPurge) -> Result<(), StorageError> {
+        sqlx::query(
+            "DELETE FROM grants_pending_purges \
+             WHERE workspace_id = ? AND character_id = ? AND seq = ?",
+        )
+        .bind(done.workspace.as_str())
+        .bind(done.character.to_db().map_err(q)?)
+        .bind(done.seq)
+        .execute(self.db.pool())
+        .await?;
+        Ok(())
+    }
+
+    /// Marks the grant as needing reconnection and turns its schedules off, together, and only
+    /// while it still has `generation`. `false`: it was removed or reconnected meanwhile, so the
+    /// failure belongs to an older connection and nothing changed.
+    pub async fn mark_needs_reauth(
+        &self,
+        grant_id: &GrantId,
+        generation: GrantGeneration,
+        now: UnixMillis,
+    ) -> Result<bool, StorageError> {
+        let generation = i64::try_from(generation.0).map_err(q)?;
+        let mut tx = self.db.begin().await?;
+        let changed = sqlx::query(
+            "UPDATE grants_grants SET status = 'needs_reauth', updated_at = ? \
+             WHERE grant_id = ? AND generation = ?",
+        )
+        .bind(now.as_i64())
+        .bind(grant_id.as_str())
+        .bind(generation)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected()
+            > 0;
+        if changed {
+            sqlx::query(
+                "UPDATE scheduled_jobs SET enabled = 0 \
+                 WHERE substr(schedule_key, 1, length(?1)) = ?1",
+            )
+            .bind(format!("grants-sync:{}:", grant_id.as_str()))
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(changed)
     }
 
     /// Stores a consented grant. A new character gets generation 1; the same character in the
@@ -274,6 +440,14 @@ impl SqliteGrantStore {
         let now = new.now.as_i64();
         let scopes = new.scopes.join(" ");
         let mut tx = self.db.begin().await?;
+        // A new connection supersedes an owed purge: its first sync replaces the data.
+        sqlx::query(
+            "DELETE FROM grants_pending_purges WHERE workspace_id = ? AND character_id = ?",
+        )
+        .bind(new.workspace.as_str())
+        .bind(character)
+        .execute(&mut *tx)
+        .await?;
         let existing: Option<(String,)> = sqlx::query_as(
             "SELECT grant_id FROM grants_grants WHERE workspace_id = ? AND character_id = ?",
         )
@@ -479,28 +653,32 @@ impl SqliteGrantStore {
         .bind(&grant_id)
         .fetch_all(self.db.pool())
         .await?;
-        let scopes: String = row.try_get("scopes")?;
-        let generation = u64::try_from(row.try_get::<i64, _>("generation")?).map_err(q)?;
-        Ok(Some(GrantRecord {
-            grant_id: grant_id.parse().map_err(q)?,
-            workspace: row
-                .try_get::<String, _>("workspace_id")?
-                .parse()
-                .map_err(q)?,
-            character: EveCharacterId::from_db(row.try_get("character_id")?).map_err(q)?,
-            owner_hash: row.try_get("owner_hash")?,
-            scopes: scopes.split_whitespace().map(str::to_owned).collect(),
-            features,
-            generation: GrantGeneration(generation),
-            status: parse_status(&row.try_get::<String, _>("status")?)?,
-            sealed: Sealed {
-                key_id: row.try_get("key_id")?,
-                bytes: row.try_get("refresh_ciphertext")?,
-            },
-            created_at: UnixMillis(row.try_get("created_at")?),
-            updated_at: UnixMillis(row.try_get("updated_at")?),
-        }))
+        Ok(Some(record_from(&row, features)?))
     }
+}
+
+fn record_from(row: &SqliteRow, features: Vec<String>) -> Result<GrantRecord, StorageError> {
+    let scopes: String = row.try_get("scopes")?;
+    let generation = u64::try_from(row.try_get::<i64, _>("generation")?).map_err(q)?;
+    Ok(GrantRecord {
+        grant_id: row.try_get::<String, _>("grant_id")?.parse().map_err(q)?,
+        workspace: row
+            .try_get::<String, _>("workspace_id")?
+            .parse()
+            .map_err(q)?,
+        character: EveCharacterId::from_db(row.try_get("character_id")?).map_err(q)?,
+        owner_hash: row.try_get("owner_hash")?,
+        scopes: scopes.split_whitespace().map(str::to_owned).collect(),
+        features,
+        generation: GrantGeneration(generation),
+        status: parse_status(&row.try_get::<String, _>("status")?)?,
+        sealed: Sealed {
+            key_id: row.try_get("key_id")?,
+            bytes: row.try_get("refresh_ciphertext")?,
+        },
+        created_at: UnixMillis(row.try_get("created_at")?),
+        updated_at: UnixMillis(row.try_get("updated_at")?),
+    })
 }
 
 #[cfg(test)]
@@ -535,7 +713,7 @@ mod tests {
         .fetch_one(db.pool())
         .await
         .unwrap();
-        assert_eq!(after, 3);
+        assert_eq!(after, 4);
     }
 
     #[tokio::test]

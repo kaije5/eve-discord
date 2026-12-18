@@ -164,8 +164,8 @@ impl SyncRunner {
             Ok(staged) => staged,
             Err(error) => return self.failed(&record, &spec, error, now).await,
         };
+        // Nothing was written yet, so a stale run has nothing to undo.
         if !self.is_current(&grant_id, record.generation).await? {
-            self.purge(&source, &record).await;
             return Ok(());
         }
         let report = match source.commit(&run, staged).await {
@@ -197,8 +197,18 @@ impl SyncRunner {
             .await
             .map_err(|e| storage(&e))?;
         if !recorded {
-            // Disconnected or reconnected after the commit: remove what it wrote.
-            self.purge(&source, &record).await;
+            // Disconnected or reconnected after the commit. Only a grant that is gone leaves
+            // data nobody will replace; after a reconnect the new generation's sync owns the
+            // data, and purging here would erase what it may already have written.
+            if self
+                .store
+                .get(&grant_id)
+                .await
+                .map_err(|e| storage(&e))?
+                .is_none()
+            {
+                self.purge(&source, &record).await;
+            }
             return Ok(());
         }
         if let Some(cache) = report.next_eligible_in.filter(|c| *c > spec.interval) {
@@ -262,16 +272,18 @@ impl SyncRunner {
         spec: &SyncSourceSpec,
         now: UnixMillis,
     ) -> Result<(), JobError> {
-        self.store
-            .set_status(&record.grant_id, GrantStatus::NeedsReauth, now)
+        // Status and schedules change together, and only for the generation this run belongs
+        // to: a failure that arrives after a reconnect must not disable the new connection.
+        let marked = self
+            .store
+            .mark_needs_reauth(&record.grant_id, record.generation, now)
             .await
             .map_err(|e| storage(&e))?;
+        if !marked {
+            return Ok(());
+        }
         self.record_failure(record, spec, now, SyncState::ReauthRequired, None)
-            .await?;
-        self.store
-            .stop_schedules(&record.grant_id)
             .await
-            .map_err(|e| storage(&e))
     }
 
     async fn failed(
@@ -322,6 +334,7 @@ impl SyncRunner {
 pub struct GrantsModule {
     runner: Arc<SyncRunner>,
     rotation: Option<Arc<crate::KeyRotation>>,
+    sweeper: Option<Arc<crate::GrantsService>>,
 }
 
 impl GrantsModule {
@@ -330,7 +343,15 @@ impl GrantsModule {
         Self {
             runner,
             rotation: None,
+            sweeper: None,
         }
+    }
+
+    /// Makes the recurring maintenance job also retry the purges removed grants still owe.
+    #[must_use]
+    pub fn with_purge_sweep(mut self, service: Arc<crate::GrantsService>) -> Self {
+        self.sweeper = Some(service);
+        self
     }
 
     /// Also registers the recurring key re-encryption job.
@@ -361,6 +382,7 @@ impl Module for GrantsModule {
         );
         if let Some(rotation) = &self.rotation {
             let rotation = Arc::clone(rotation);
+            let sweeper = self.sweeper.clone();
             register::<crate::RotateKeysJob, _, _>(
                 registrar,
                 WorkerOptions {
@@ -369,7 +391,16 @@ impl Module for GrantsModule {
                 },
                 move |_ctx, _job| {
                     let rotation = Arc::clone(&rotation);
-                    async move { rotation.run_job().await }
+                    let sweeper = sweeper.clone();
+                    async move {
+                        rotation.run_job().await?;
+                        if let Some(service) = sweeper {
+                            service.sweep_purges().await.map_err(|e| {
+                                JobError::new(ErrorCategory::TransientInfra, e.to_string())
+                            })?;
+                        }
+                        Ok(())
+                    }
                 },
             );
         }
@@ -539,7 +570,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn generation_bumped_during_run_purges_and_skips_commit() {
+    async fn generation_bumped_during_run_skips_commit_and_purges_nothing() {
         let h = harness().await;
         let id = connect(&h).await;
         let pool = h.db.pool().clone();
@@ -554,7 +585,8 @@ mod tests {
         }));
         run(&h, &id, 1).await.unwrap();
         assert_eq!(h.source.commits.load(Ordering::SeqCst), 0);
-        assert_eq!(h.source.purges.load(Ordering::SeqCst), 1);
+        // The new generation owns the data: a stale run must not erase it.
+        assert_eq!(h.source.purges.load(Ordering::SeqCst), 0);
         assert!(h.store.sync_rows(&id).await.unwrap().is_empty());
     }
 
@@ -573,8 +605,8 @@ mod tests {
         }));
         run(&h, &id, 1).await.unwrap();
         assert_eq!(h.source.commits.load(Ordering::SeqCst), 0);
-        // One purge from the disconnect, one from the runner after the run.
-        assert_eq!(h.source.purges.load(Ordering::SeqCst), 2);
+        // The disconnect purged; the stale run wrote nothing, so it has nothing to undo.
+        assert_eq!(h.source.purges.load(Ordering::SeqCst), 1);
         assert!(h.store.get(&id).await.unwrap().is_none());
     }
 

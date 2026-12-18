@@ -85,6 +85,15 @@ export function GrantsPanel({ me, onExpired }: { me: Me; onExpired: () => void }
     setProblem(outcome.kind === "rejected" ? outcome.message : "Could not start the connection. Try again.");
   };
 
+  // The server treats `features` as the complete set the character should end up with, so an
+  // additive Connect must repeat what the character already has.
+  const withExisting = (characterId: string, feature: string) => [
+    ...new Set([
+      ...grants.filter((g) => g.character_id === characterId).flatMap((g) => g.features),
+      feature,
+    ]),
+  ];
+
   const connectable = offers.flatMap((offer) =>
     me.characters
       .filter((c) => !grants.some((g) => g.character_id === c.id && g.features.includes(offer.id)))
@@ -161,7 +170,7 @@ export function GrantsPanel({ me, onExpired }: { me: Me; onExpired: () => void }
           <h3>Connect a permission</h3>
           {connectable.map(({ offer, character }) => (
             <p key={`${offer.id}:${character.id}`}>
-              <button type="button" disabled={busy} onClick={() => void connect(character.id, [offer.id])}>
+              <button type="button" disabled={busy} onClick={() => void connect(character.id, withExisting(character.id, offer.id))}>
                 Connect {offer.id} for {character.name}
               </button>{" "}
               <span className="muted">Asks EVE for: {offer.scopes.join(", ")}</span>
