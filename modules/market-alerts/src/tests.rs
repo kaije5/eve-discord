@@ -81,18 +81,8 @@ async fn create_holds_the_market_and_queues_a_first_evaluation() {
     assert_eq!(key, format!("alert-created:{}", id.0));
     assert_eq!(r.service.active_count(user(1)).await.unwrap(), 1);
     let counter = crate::AlertCounter(r.t.db.clone());
-    assert_eq!(
-        kernel::ActiveAlertCount::active_alerts(&counter, user(1))
-            .await
-            .unwrap(),
-        1
-    );
-    assert_eq!(
-        kernel::ActiveAlertCount::active_alerts(&counter, user(2))
-            .await
-            .unwrap(),
-        0
-    );
+    assert_eq!(counter.active_for_user(user(1)).await.unwrap(), 1);
+    assert_eq!(counter.active_for_user(user(2)).await.unwrap(), 0);
 
     r.view.set_price(PriceSide::Sell, Some(150), START, true);
     let list = r.service.list(user(1)).await.unwrap();

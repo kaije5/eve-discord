@@ -2,11 +2,12 @@
 //! Every reply is `no-store`; the session cookie is the only credential; state-changing requests
 //! also need the configured origin and the session's anti-forgery token.
 
+use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
 
 use axum::body::Bytes;
-use axum::extract::{Path, RawQuery, State};
+use axum::extract::{ConnectInfo, Path, RawQuery, Request, State};
 use axum::http::{header, HeaderMap, HeaderName, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::{any, delete, get, post};
@@ -19,6 +20,7 @@ use serde_json::json;
 use url::Url;
 
 use super::failure;
+use crate::client_address::{client_address, TrustedProxies};
 use crate::{AccountsError, AccountsService, DeliveryFailureCode, DeliveryState, WebSession};
 
 const CSRF_HEADER: &str = "x-csrf-token";
@@ -33,6 +35,9 @@ pub struct WebSettings {
     secure: bool,
     pub(super) session_cookie: String,
     pub(super) login_cookie: String,
+    /// Proxies whose `X-Forwarded-For` is believed when counting sign-in starts. Empty by
+    /// default: the connection's own address is used.
+    trusted_proxies: TrustedProxies,
 }
 
 impl WebSettings {
@@ -45,7 +50,16 @@ impl WebSettings {
             secure,
             session_cookie: format!("{prefix}eve_session"),
             login_cookie: format!("{prefix}eve_login"),
+            trusted_proxies: TrustedProxies::default(),
         }
+    }
+
+    /// Believes `X-Forwarded-For` from these proxies when it names the client of a sign-in
+    /// start. Only for counting; the address never identifies or authorizes anyone.
+    #[must_use]
+    pub fn with_trusted_proxies(mut self, trusted: TrustedProxies) -> Self {
+        self.trusted_proxies = trusted;
+        self
     }
 
     fn cookie(&self, name: &str, value: &str, max_age: Duration) -> String {
@@ -146,11 +160,43 @@ fn session_failure(state: &WebState, error: &AccountsError, had_cookie: bool) ->
     }
 }
 
-async fn login(State(state): State<WebState>, RawQuery(query): RawQuery) -> Response {
+/// The address a request came from, for rate limits only; `None` when the server did not record
+/// the connection (tests that call the router directly).
+fn client_of(state: &WebState, request: &Request) -> Option<IpAddr> {
+    let peer = request
+        .extensions()
+        .get::<ConnectInfo<SocketAddr>>()?
+        .0
+        .ip();
+    // Several header lines count as one comma-separated list (RFC 9110, section 5.3).
+    let forwarded = request
+        .headers()
+        .get_all("x-forwarded-for")
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .collect::<Vec<_>>()
+        .join(",");
+    Some(client_address(
+        peer,
+        Some(forwarded.as_str()).filter(|h| !h.is_empty()),
+        &state.settings.trusted_proxies,
+    ))
+}
+
+async fn login(
+    State(state): State<WebState>,
+    RawQuery(query): RawQuery,
+    request: Request,
+) -> Response {
+    let client = client_of(&state, &request);
     let return_to = url::form_urlencoded::parse(query.unwrap_or_default().as_bytes())
         .find(|(key, _)| key == "return")
         .map(|(_, value)| value.into_owned());
-    match state.service.begin_web_login(return_to.as_deref()).await {
+    match state
+        .service
+        .begin_web_login_from(client, return_to.as_deref())
+        .await
+    {
         Ok(start) => {
             use secrecy::ExposeSecret;
             let mut response = Redirect::to(start.url.as_str()).into_response();

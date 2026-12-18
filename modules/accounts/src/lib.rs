@@ -5,6 +5,7 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
 mod characters;
+mod client_address;
 mod discord;
 mod domain;
 mod error;
@@ -20,6 +21,7 @@ mod sqlite;
 mod testkit;
 
 pub use characters::AccountCharacters;
+pub use client_address::{client_address, Cidr, CidrError, TrustedProxies};
 pub use discord::{commands, dashboard_command, DashboardLink, Error as CommandError};
 pub use domain::{
     DeliveryFailureCode, DeliveryState, LinkedCharacter, UserRecord, WebSignIn, WebSignInOutcome,

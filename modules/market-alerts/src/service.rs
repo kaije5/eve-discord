@@ -4,11 +4,10 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use futures_util::future::BoxFuture;
 use kernel::{
-    ActiveAlertCount, BaselineView, CatalogLookup, Clock, CommandAdmission, DiscordUserId, Isk,
-    JobEnvelope, MarketView, NotificationPermission, NotificationPolicy, PortError,
-    PriceObservation, Scope, UnixMillis,
+    BaselineView, CatalogLookup, Clock, CommandAdmission, DiscordUserId, Isk, JobEnvelope,
+    MarketView, NotificationPermission, NotificationPolicy, PortError, PriceObservation, Scope,
+    UnixMillis,
 };
 use platform_storage::{outbox, Database, StorageError};
 use rust_decimal::Decimal;
@@ -438,16 +437,17 @@ pub(crate) async fn enqueue_evaluation(
 /// can be built before the alert service (which depends on accounts for admission and consent).
 pub struct AlertCounter(pub Database);
 
-impl ActiveAlertCount for AlertCounter {
-    fn active_alerts(&self, user: DiscordUserId) -> BoxFuture<'_, Result<u32, PortError>> {
-        Box::pin(async move {
-            let mut conn = self.0.pool().acquire().await.map_err(|e| {
+impl AlertCounter {
+    /// The active alerts of one Discord user, the key market alerts are stored under. The
+    /// composition root maps a workspace to its Discord user and calls this.
+    pub async fn active_for_user(&self, user: DiscordUserId) -> Result<u32, PortError> {
+        let mut conn =
+            self.0.pool().acquire().await.map_err(|e| {
                 PortError::new(kernel::ErrorCategory::TransientInfra, e.to_string())
             })?;
-            store::count_active(&mut conn, user)
-                .await
-                .map_err(|e| PortError::new(e.category(), e.to_string()))
-        })
+        store::count_active(&mut conn, user)
+            .await
+            .map_err(|e| PortError::new(e.category(), e.to_string()))
     }
 }
 

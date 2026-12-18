@@ -662,6 +662,54 @@ fn web_keeps_the_api_prefix_free_of_the_eve_callback() {
 }
 
 #[test]
+fn sign_in_starts_are_limited_per_address_and_no_forwarded_header_is_trusted_by_default() {
+    let cfg = AppConfig::from_pairs(required()).unwrap();
+    assert_eq!(cfg.web.sign_in_per_address_per_minute, 20);
+    assert!(cfg.web.trusted_proxies.is_empty());
+}
+
+#[test]
+fn trusted_proxies_and_the_address_limit_can_be_set() {
+    let pairs = with(
+        required(),
+        &k("WEB", "TRUSTED_PROXIES"),
+        "127.0.0.1, 10.0.0.0/8 ,fd00::/8",
+    );
+    let pairs = with(pairs, &k("WEB", "SIGN_IN_PER_ADDRESS_PER_MINUTE"), "5");
+    let cfg = AppConfig::from_pairs(pairs).unwrap();
+    assert_eq!(cfg.web.sign_in_per_address_per_minute, 5);
+    for trusted in ["127.0.0.1", "10.20.30.40", "fd12::1"] {
+        assert!(cfg.web.trusted_proxies.contains(trusted.parse().unwrap()));
+    }
+    assert!(!cfg
+        .web
+        .trusted_proxies
+        .contains("203.0.113.9".parse().unwrap()));
+}
+
+#[test]
+fn unreadable_proxy_lists_and_limits_are_rejected_naming_the_key() {
+    for (name, value) in [
+        ("TRUSTED_PROXIES", "10.0.0.0/33"),
+        ("TRUSTED_PROXIES", "proxy.example"),
+        ("TRUSTED_PROXIES", "10.0.0.1,,10.0.0.2"),
+        // Trusting every address would let any client choose its own.
+        ("TRUSTED_PROXIES", "0.0.0.0/0"),
+        ("TRUSTED_PROXIES", "::/0"),
+        ("SIGN_IN_PER_ADDRESS_PER_MINUTE", "0"),
+        ("SIGN_IN_PER_ADDRESS_PER_MINUTE", "-1"),
+        ("SIGN_IN_PER_ADDRESS_PER_MINUTE", "many"),
+    ] {
+        let key = k("WEB", name);
+        let err = AppConfig::from_pairs(with(required(), &key, value)).unwrap_err();
+        assert!(
+            matches!(err, ConfigError::Invalid { key: ref got, .. } if *got == key),
+            "{name}={value}: {err}"
+        );
+    }
+}
+
+#[test]
 fn web_assets_default_to_the_web_directory_and_can_be_moved() {
     let cfg = AppConfig::from_pairs(required()).unwrap();
     assert_eq!(cfg.web.assets_dir, std::path::PathBuf::from("web"));

@@ -74,6 +74,113 @@ async fn web_app() -> (Router, Harness) {
     )
 }
 
+/// A router whose sign-in starts are limited to `per_minute` per address.
+async fn limited_app(per_minute: u32, settings: WebSettings) -> (Router, Harness) {
+    let counter = std::sync::Arc::new(FakeCounter::default());
+    let h = harness_configured(100, move |svc| svc.with_sign_in_limit(counter, per_minute)).await;
+    (callback_router(h.svc.clone(), CALLBACK, Some(settings)), h)
+}
+
+/// A sign-in start from `peer`, with the given `X-Forwarded-For` header lines.
+async fn start_from(app: &Router, peer: &str, forwarded: &[&str]) -> StatusCode {
+    let mut request = Request::get("/api/v1/session/login");
+    for value in forwarded {
+        request = request.header("x-forwarded-for", *value);
+    }
+    let mut request = request.body(Body::empty()).unwrap();
+    request.extensions_mut().insert(axum::extract::ConnectInfo(
+        format!("{peer}:50000")
+            .parse::<std::net::SocketAddr>()
+            .unwrap(),
+    ));
+    send(app, request).await.status
+}
+
+#[tokio::test]
+async fn sign_in_starts_are_limited_per_peer_address() {
+    let (app, _h) = limited_app(2, settings()).await;
+    assert_eq!(
+        start_from(&app, "203.0.113.9", &[]).await,
+        StatusCode::SEE_OTHER
+    );
+    assert_eq!(
+        start_from(&app, "203.0.113.9", &[]).await,
+        StatusCode::SEE_OTHER
+    );
+    assert_eq!(
+        start_from(&app, "203.0.113.9", &[]).await,
+        StatusCode::TOO_MANY_REQUESTS
+    );
+    assert_eq!(
+        start_from(&app, "203.0.113.10", &[]).await,
+        StatusCode::SEE_OTHER
+    );
+}
+
+#[tokio::test]
+async fn a_forwarded_header_is_not_believed_unless_the_peer_is_a_trusted_proxy() {
+    let (app, _h) = limited_app(1, settings()).await;
+    assert_eq!(
+        start_from(&app, "203.0.113.9", &["198.51.100.1"]).await,
+        StatusCode::SEE_OTHER
+    );
+    // Same peer, a different claimed client: still the same budget.
+    assert_eq!(
+        start_from(&app, "203.0.113.9", &["198.51.100.2"]).await,
+        StatusCode::TOO_MANY_REQUESTS
+    );
+    // A peer in the trusted list is not enough when the list is empty, and a trusted list does
+    // not help a peer outside it.
+    let trusted =
+        settings().with_trusted_proxies(["10.0.0.0/8".parse().unwrap()].into_iter().collect());
+    let (app, _h) = limited_app(1, trusted).await;
+    assert_eq!(
+        start_from(&app, "203.0.113.9", &["198.51.100.1"]).await,
+        StatusCode::SEE_OTHER
+    );
+    assert_eq!(
+        start_from(&app, "203.0.113.9", &["198.51.100.2"]).await,
+        StatusCode::TOO_MANY_REQUESTS
+    );
+}
+
+#[tokio::test]
+async fn behind_a_trusted_proxy_each_client_has_its_own_budget() {
+    let trusted =
+        settings().with_trusted_proxies(["10.0.0.1".parse().unwrap()].into_iter().collect());
+    let (app, _h) = limited_app(1, trusted).await;
+    assert_eq!(
+        start_from(&app, "10.0.0.1", &["198.51.100.1"]).await,
+        StatusCode::SEE_OTHER
+    );
+    assert_eq!(
+        start_from(&app, "10.0.0.1", &["198.51.100.2"]).await,
+        StatusCode::SEE_OTHER
+    );
+    assert_eq!(
+        start_from(&app, "10.0.0.1", &["198.51.100.1"]).await,
+        StatusCode::TOO_MANY_REQUESTS
+    );
+    // A client that prepends addresses of its own, even over several header lines, gains nothing.
+    assert_eq!(
+        start_from(&app, "10.0.0.1", &["9.9.9.9", "198.51.100.1"]).await,
+        StatusCode::TOO_MANY_REQUESTS
+    );
+    assert_eq!(
+        start_from(&app, "10.0.0.1", &["9.9.9.9, 198.51.100.1"]).await,
+        StatusCode::TOO_MANY_REQUESTS
+    );
+}
+
+#[tokio::test]
+async fn a_request_without_a_known_peer_is_only_limited_globally() {
+    let (app, _h) = limited_app(1, settings()).await;
+    for _ in 0..3 {
+        let res = get(&app, "/api/v1/session/login", None).await;
+        assert_eq!(res.status, StatusCode::SEE_OTHER);
+    }
+}
+
 fn claim(id: u64, name: &str, owner: &str) -> IdentityClaim {
     IdentityClaim {
         character_id: EveCharacterId::new(id),

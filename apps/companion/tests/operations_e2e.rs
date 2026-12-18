@@ -763,7 +763,10 @@ fn accounts_over(rig: &Rig) -> (accounts::AccountsService, Arc<accounts::SqliteA
         Arc::new(NoIdentity),
         Arc::new(accounts::OsLoginSecrets),
         rig.inbox.clone(),
-        Arc::new(market_alerts::AlertCounter(rig.db.clone())),
+        Arc::new(companion::wiring::WorkspaceAlertCount::new(
+            Arc::new(accounts::SqliteAccountStore::new(rig.db.clone())),
+            market_alerts::AlertCounter(rig.db.clone()),
+        )),
         vec![eraser],
         rig.clock.clone(),
         accounts::AccountsConfig {

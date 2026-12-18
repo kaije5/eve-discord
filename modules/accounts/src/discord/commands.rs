@@ -377,8 +377,12 @@ async fn eve_dashboard(ctx: Context<'_>) -> Result<(), Error> {
         .data()
         .get::<crate::discord::DashboardLink>()
         .ok_or_else(|| Box::new(MissingService("dashboard link")) as Error)?;
+    let character = match accounts(ctx)?.linked_character(caller(ctx)).await {
+        Ok(character) => character,
+        Err(error) => return report(ctx, &error).await,
+    };
     ctx.send(to_reply(
-        &render::dashboard_reply(&link),
+        &render::dashboard_reply(&link, character.as_ref().map(|c| c.name.as_str())),
         caller(ctx),
         "dashboard",
     ))

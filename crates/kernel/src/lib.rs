@@ -51,6 +51,6 @@ pub use monitoring::{
 pub use ports::{
     ActiveAlertCount, CommandAdmission, DeliveryBlock, DeliveryFailure, DirectMessage,
     MessageAction, NotificationPermission, NotificationPolicy, NotificationSink, OneTimeStore,
-    PortError, SessionRecord, SessionStore, UserDataEraser,
+    PortError, SessionRecord, SessionStore, UserDataEraser, WindowCounter,
 };
 pub use queue::Queue;

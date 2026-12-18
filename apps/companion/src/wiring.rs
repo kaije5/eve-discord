@@ -3,10 +3,9 @@
 use std::sync::Arc;
 
 use accounts::{
-    AccountCharacters, AccountsConfig, AccountsService, EveIdentityProvider, OsLoginSecrets,
-    SqliteAccountStore,
+    AccountCharacters, AccountStore, AccountsConfig, AccountsService, EveIdentityProvider,
+    OsLoginSecrets, SqliteAccountStore,
 };
-use kernel::{ActiveAlertCount, Clock, Job, NotificationSink, RegionId, UserDataEraser};
 use market_alerts::{
     AlertCounter, AlertEraser, AlertPorts, AlertService, AlertSettings, DemandSync, Evaluator,
     MarketAlertsModule,
@@ -18,7 +17,7 @@ use market_data::{
     SyncStaticData,
 };
 use platform_eve::{EsiClient, EsiConfig, SdeClient, SdeConfig, SsoClient, SsoConfig};
-use platform_jobs::{Keys, RedisOneTimeStore, RedisPool, RedisSessionStore};
+use platform_jobs::{Keys, RedisOneTimeStore, RedisPool, RedisSessionStore, RedisWindowCounter};
 use platform_storage::schedule::{self, ScheduleSpec};
 use platform_storage::Database;
 use secrecy::{ExposeSecret, SecretString};
@@ -152,6 +151,40 @@ pub async fn grant_services(
     }))
 }
 
+/// The alert count of a workspace. Market alerts are still keyed by Discord user, so the count is
+/// that of the Discord user attached to the workspace; a workspace without Discord has none.
+/// Rekeying the alerts themselves waits for the phase in which the web creates alerts (ADR 0028).
+pub struct WorkspaceAlertCount {
+    accounts: Arc<dyn AccountStore>,
+    alerts: AlertCounter,
+}
+
+impl WorkspaceAlertCount {
+    #[must_use]
+    pub fn new(accounts: Arc<dyn AccountStore>, alerts: AlertCounter) -> Self {
+        Self { accounts, alerts }
+    }
+}
+
+impl ActiveAlertCount for WorkspaceAlertCount {
+    fn active_alerts<'a>(
+        &'a self,
+        workspace: &'a WorkspaceId,
+    ) -> BoxFuture<'a, Result<u32, PortError>> {
+        Box::pin(async move {
+            let record = self
+                .accounts
+                .workspace(workspace)
+                .await
+                .map_err(|e| PortError::new(ErrorCategory::TransientInfra, e.to_string()))?;
+            match record.and_then(|r| r.discord_user) {
+                Some(user) => self.alerts.active_for_user(user).await,
+                None => Ok(0),
+            }
+        })
+    }
+}
+
 pub fn accounts_service(
     config: &AppConfig,
     db: &Database,
@@ -163,7 +196,10 @@ pub fn accounts_service(
 ) -> Result<AccountsService, RunError> {
     // The count needs only the database, so accounts can be built before the alert service,
     // which uses accounts for consent and the command limit.
-    let alerts: Arc<dyn ActiveAlertCount> = Arc::new(AlertCounter(db.clone()));
+    let alerts: Arc<dyn ActiveAlertCount> = Arc::new(WorkspaceAlertCount::new(
+        Arc::new(SqliteAccountStore::new(db.clone())),
+        AlertCounter(db.clone()),
+    ));
     // Every module that stores per-user data registers its eraser here (ADR 0025).
     let erasers: Vec<Arc<dyn UserDataEraser>> = vec![Arc::new(AlertEraser::new(
         db.clone(),
@@ -188,6 +224,15 @@ pub fn accounts_service(
             session_ttl: config.web.session_ttl,
         },
     );
+    // The per-address limit exists with the web routes it protects.
+    let service = if config.web.enabled {
+        service.with_sign_in_limit(
+            Arc::new(RedisWindowCounter::new(redis.clone(), keys.clone())),
+            config.web.sign_in_per_address_per_minute,
+        )
+    } else {
+        service
+    };
     Ok(service)
 }
 

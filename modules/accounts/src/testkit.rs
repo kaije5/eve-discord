@@ -238,10 +238,18 @@ impl NotificationSink for FakeSink {
     }
 }
 
-pub struct FakeAlerts(pub Mutex<Result<u32, ()>>);
+/// The count to answer, and the workspaces it was asked about.
+pub struct FakeAlerts(
+    pub Mutex<Result<u32, ()>>,
+    pub Mutex<Vec<kernel::WorkspaceId>>,
+);
 
 impl ActiveAlertCount for FakeAlerts {
-    fn active_alerts(&self, _user: DiscordUserId) -> BoxFuture<'_, Result<u32, PortError>> {
+    fn active_alerts<'a>(
+        &'a self,
+        workspace: &'a kernel::WorkspaceId,
+    ) -> BoxFuture<'a, Result<u32, PortError>> {
+        self.1.lock().unwrap().push(workspace.clone());
         let result = *self.0.lock().unwrap();
         Box::pin(async move {
             result.map_err(|()| PortError::new(ErrorCategory::TransientInfra, "alerts down"))
@@ -509,16 +517,51 @@ pub async fn harness() -> Harness {
     harness_with_limit(100).await
 }
 
+/// An in-memory window counter. Keys carry their window, so expiry is not simulated.
+#[derive(Default)]
+pub struct FakeCounter {
+    pub counts: Mutex<HashMap<String, u64>>,
+    pub ttls: Mutex<Vec<Duration>>,
+    pub fail: Mutex<bool>,
+}
+
+impl kernel::WindowCounter for FakeCounter {
+    fn increment(&self, key: &str, ttl: Duration) -> BoxFuture<'_, Result<u64, PortError>> {
+        let result = if *self.fail.lock().unwrap() {
+            Err(PortError::new(ErrorCategory::TransientInfra, "redis down"))
+        } else {
+            self.ttls.lock().unwrap().push(ttl);
+            let mut counts = self.counts.lock().unwrap();
+            let n = counts.entry(key.to_owned()).or_insert(0);
+            *n += 1;
+            Ok(*n)
+        };
+        Box::pin(async move { result })
+    }
+}
+
 pub async fn harness_with_limit(limit: u32) -> Harness {
-    build_harness(limit, false).await
+    harness_configured(limit, |svc| svc).await
 }
 
 /// A harness whose service has the grants hooks and callback wired to [`FakeGrants`].
 pub async fn harness_with_grants() -> Harness {
-    build_harness(100, true).await
+    build_harness(100, true, |svc| svc).await
 }
 
-async fn build_harness(limit: u32, with_grants: bool) -> Harness {
+/// A harness whose service is adjusted before it is shared, for builder options.
+pub async fn harness_configured(
+    limit: u32,
+    configure: impl FnOnce(AccountsService) -> AccountsService,
+) -> Harness {
+    build_harness(limit, false, configure).await
+}
+
+async fn build_harness(
+    limit: u32,
+    with_grants: bool,
+    configure: impl FnOnce(AccountsService) -> AccountsService,
+) -> Harness {
     let dir = TempDir::new().unwrap();
     let db = Database::connect(&StorageConfig {
         path: dir.path().join("t.db"),
@@ -532,7 +575,7 @@ async fn build_harness(limit: u32, with_grants: bool) -> Harness {
     let one_time = Arc::new(FakeOneTime::default());
     let identity = Arc::new(FakeIdentity::ok(2_112_625_428, "Test Pilot"));
     let sink = Arc::new(FakeSink::new());
-    let alerts = Arc::new(FakeAlerts(Mutex::new(Ok(0))));
+    let alerts = Arc::new(FakeAlerts(Mutex::new(Ok(0)), Mutex::new(Vec::new())));
     let clock = Arc::new(ManualClock::new(UnixMillis(START_MS)));
     let eraser = Arc::new(FakeEraser::new(db.clone()));
     let sessions = Arc::new(FakeSessions::new(clock.clone()));
@@ -554,7 +597,7 @@ async fn build_harness(limit: u32, with_grants: bool) -> Harness {
             session_ttl: SESSION_TTL,
         },
     );
-    let svc = Arc::new(if with_grants {
+    let svc = Arc::new(configure(if with_grants {
         svc.with_grants(
             grants.clone(),
             grants.clone(),
@@ -563,7 +606,7 @@ async fn build_harness(limit: u32, with_grants: bool) -> Harness {
         )
     } else {
         svc
-    });
+    }));
     Harness {
         grants,
         eraser,
