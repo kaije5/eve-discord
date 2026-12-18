@@ -12,12 +12,16 @@ workspace = true
 [dependencies]
 futures-util.workspace = true
 kernel = { path = "../../crates/kernel" }
+platform-eve = { path = "../../crates/platform-eve" }
 platform-storage = { path = "../../crates/platform-storage" }
+secrecy.workspace = true
 sqlx.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+url.workspace = true
+wiremock.workspace = true
 proptest.workspace = true
 tempfile.workspace = true
 tokio.workspace = true

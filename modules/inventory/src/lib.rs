@@ -5,12 +5,16 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
 mod error;
+mod source;
 mod sqlite;
 #[cfg(test)]
 mod testkit;
 mod tree;
 
 pub use error::InventoryError;
+pub use source::{
+    AssetsApi, AssetsSource, EsiAssetsApi, FetchedAssets, ASSETS_FEATURE, ASSETS_SCOPE,
+};
 pub use sqlite::{SnapshotCommit, SnapshotMeta, SqliteInventoryStore};
 
 pub use tree::{
