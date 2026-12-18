@@ -1,6 +1,6 @@
 # Project status
 
-Last updated: 2026-12-18 (P03 stock done on `feat/p03-stock`, awaiting owner review; P01 web design pass merged from `feat/web-design-system`; P02 grants and sync runner done, awaiting owner review; Phase 9 jobs 9.4 to 9.6 on `feat/phase-9-monitoring`; P01 awaiting owner review). Update this file whenever a phase task finishes or a blocker appears. Do not mark unexecuted tests as passing.
+Last updated 2026-12-18. P04 obligations is on `feat/p04-obligations`. P03 stock and the P01 web design pass are on main. Phase 9 jobs 9.4 to 9.6 are on `feat/phase-9-monitoring`. Update this file whenever a phase task finishes or a blocker appears. Record only checks that ran as passing.
 
 Private release testing uses the [tag workflow](operations/release.md#private-candidates-and-container-publication). Candidate publication does not complete the live release checks.
 
@@ -14,7 +14,24 @@ Validated main `9d845a7` with Rust and Cargo 1.99.1. Earlier phase notes describ
 - **GitHub CI passed** on [main c46e23c](https://github.com/kaije5/eve-discord/actions/runs/50192334872) with the same workflow. The web job ran frozen pnpm install, typecheck, 24 Vitest tests, build and 14 Chromium tests. The test job used the health-checked `redis:7.4` service on loopback port 6379. All nine validation jobs passed. Tag publication was skipped.
 - **Local checks passed** with `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features -- -D warnings`, `REDIS_URL=redis://127.0.0.1:40163 cargo test --workspace --all-features` (875 passed, 7 ignored, disposable Redis 7.4.12), `cargo build --workspace --release --locked` and `bash scripts/check-docs.sh`.
 
-## P03 stock · done on the branch, awaiting owner review (2026-12-18)
+## P04 obligations · awaiting owner review (2026-12-18)
+
+[Plan](superpowers/plans/2026-12-18-p04-obligations.md) · [ADR 0031](adr/0031-contracts-and-obligations.md) · [Web API](integrations/web-api.md#obligations-p04) · [Configuration](operations/configuration.md)
+
+The Obligations panel shows personal item exchanges and sealed couriers, with manual entries available without an ESI grant. The appraisal uses shared, station-specific bids and asks. It labels partial and stale quotes and leaves the net estimate blank when any line lacks full pricing. Sealed couriers contribute committed volume. When an imported exchange settles, the panel uses the character's asset timestamp to show whether the player needs a fresh read or can review the settlement. Acknowledging a review records the version the player saw. All goods and ISK transfers stay in EVE.
+
+The module is off by default. Imports and private Discord reminders have independent switches. SQLite migrations `0020` and `0021` add market depth and workspace-owned obligations. Grant disconnect and character removal purge their imported records. Account deletion erases the workspace's manual and imported records.
+
+Local test evidence (Rust 1.99.1, Redis 7.4.12 in a disposable Podman container, Node 24.24.0 and pnpm 10.34.6):
+
+- `cargo test --workspace --all-features` with `REDIS_URL` set reported 1,308 passed, 0 failed and 8 ignored (live and load tests). `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features -- -D warnings`, `cargo build --workspace --release --locked` and `bash scripts/check-docs.sh` passed.
+- An earlier run hit the previously recorded timeout in `monitoring::tests::a_hung_redis_probe_is_unknown_after_the_timeout`. The two fresh workspace runs passed that test.
+- The contracts suite covers price direction, partial depth, hidden items, sealed volume, expiry, repeated acceptance evidence and stale asset refresh. Review regressions failed before the fixes and passed afterward for split stacks sharing depth, Discord nonce length and skipping a pending reminder after ESI stops listing the obligation.
+- Companion integration tests use SQLite and Redis and substitute ESI responses. They cover grant sync replay, imports disabled, disconnect and account erasure. Accounts HTTP tests cover workspace isolation and version-guarded writes. Reminder tests cover disabled delivery, consent and permanent failure.
+- The web passed frozen dependency install, typecheck, 88 Vitest tests, build and Chromium checks (76 passed, 2 viewport-specific skips). The obligations panel passed keyboard and axe checks at both 1280 and 375 pixels.
+- Pending live checks include an opted-in character granting the contracts scope, real ESI list and item responses, a real private Discord reminder, and migrations on the deployment database. The complete Release 1 rehearsal includes P05 transport and has yet to run with a consenting pilot.
+
+## P03 stock · merged (2026-12-18)
 
 [Plan](superpowers/plans/2026-12-18-p03-stock.md) · [ADR 0030](adr/0030-inventory-and-reservations.md) · [Web API](integrations/web-api.md#stock-p03) · [Domain model](architecture/domain-model.md#inventory-p03-adr-0030)
 
@@ -45,7 +62,6 @@ Test evidence, 2026-12-18 (rustc 1.99.1, Node 24.24.0, pnpm 10.34.6, Redis 7.4 i
   - Structures are not named from ESI; the player names them privately.
   - The one-transaction read of the overview has no deterministic race test; it is covered by construction (one read transaction) and the existing overview tests.
 - **Live checks not run, owner action needed:** a real asset sync against ESI with a granted character (the path `/characters/{id}/assets?page=N` has no trailing slash in the code and is unverified live, as is the handling of `Last-Modified` on authenticated pages); whether the real SDE `types` file carries a `volume` field for every item and the re-import on the next start; migrations `0018` and `0019` on HACKTOP (back the database up first); a real consent that adds `esi-assets.read_assets.v1` to the EVE application registration.
-- Not started: P04 and P05.
 
 ## P02 grants and synchronization · done on the branch, awaiting owner review (2026-12-18)
 
