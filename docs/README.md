@@ -31,4 +31,6 @@ Source specification: [master prompt](product/master-prompt.md). Approved design
 [getting started](development/getting-started.md), [testing](development/testing.md), [coding standards](development/coding-standards.md), [adding commands](development/adding-commands.md), [adding workers](development/adding-workers.md), [adding modules](development/adding-modules.md), [MVP release review](development/release-review.md), [frontend](development/frontend.md) · Web visual system: [DESIGN.md](../DESIGN.md), product context: [PRODUCT.md](../PRODUCT.md)
 
 ## Decisions and plans
+
+[PostgreSQL migration assignments](superpowers/plans/2026-12-18-postgresql.md) · [Storage decision](adr/0033-postgresql-and-checked-sql.md)
 [ADRs](adr/), [specs](superpowers/specs/), [plans](superpowers/plans/)

@@ -16,7 +16,7 @@ Review direct browser sign-in versus prior bot enrollment and session policy wit
 
 ### Release 1 acceptance rehearsal
 
-Use synthetic fixtures in tests, then a consenting pilot for live acceptance. Keep these results separate. No corp, wallet, guild or mapper access.
+Use synthetic fixtures in tests. The owner waived the live pilot rehearsal on 2026-12-18. No corp, wallet, guild or mapper access.
 
 1. Select the linked character. Inspect dated home inventory, reserve some for local use and allocate only surplus to the outbound leg.
 2. Add a private exchange and a sealed courier obligation. Refresh both twice: no extra stock, package contents or duplicate reminder appears.
@@ -26,11 +26,11 @@ Use synthetic fixtures in tests, then a consenting pilot for live acceptance. Ke
 
 ## Infrastructure · PostgreSQL and SQLx before P06
 
-- [ ] Merge P04 and P05, reconcile their migrations and record the Release 1 rehearsal results on SQLite.
-- [ ] Before changing storage, document the decision in a new ADR superseding [ADR 0004](../../adr/0004-sqlite-source-of-truth.md). Cover concurrency, data transfer and rollback.
+- [x] Merge P04 and P05 and reconcile migrations through 0023.
+- [x] Before changing storage, document the decision in [ADR 0033](../../adr/0033-postgresql-and-checked-sql.md) superseding [ADR 0004](../../adr/0004-sqlite-source-of-truth.md). Cover concurrency, data transfer and rollback.
 - [ ] Port the schema and repositories to PostgreSQL. Convert eligible static queries to SQLx compile-time checked macros, verify offline metadata in CI and test dynamic queries separately.
 - [ ] Update deployment, monitoring and recovery tooling. Verify migrated data, backup restoration and rollback. Test concurrent reservations, duplicate deliveries and outbox replay.
-- [ ] Repeat the Release 1 rehearsal on PostgreSQL and resolve discrepancies with the SQLite results before starting P06.
+- [ ] Complete the [migration assignments and cutover checks](2026-12-18-postgresql.md) before starting P06.
 
 ## Release 2 · produce and replenish
 

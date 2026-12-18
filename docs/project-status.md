@@ -1,8 +1,24 @@
 # Project status
 
-Last updated 2026-12-18. P04 obligations is on main and P05 transport is on `feat/p05-transport`. P03 stock and the P01 web design pass are on main. Phase 9 jobs 9.4 to 9.6 are on `feat/phase-9-monitoring`. Update this file whenever a phase task finishes or a blocker appears. Record only checks that ran as passing.
+Last updated 2026-12-18. P04 obligations and P05 transport are on main. P03 stock and the P01 web design pass are on main. Phase 9 jobs 9.4 to 9.6 are on `feat/phase-9-monitoring`. Update this file whenever a phase task finishes or a blocker appears. Record only checks that ran as passing.
 
 Private release testing uses the [tag workflow](operations/release.md#private-candidates-and-container-publication). Candidate publication does not complete the live release checks.
+
+## PostgreSQL handoff (2026-12-18)
+
+[Assignments and dependencies](superpowers/plans/2026-12-18-postgresql.md) · [ADR 0033](adr/0033-postgresql-and-checked-sql.md)
+
+SQLite remains live. The online version 10 snapshot and its restricted host copy
+matched by SHA-256. A fresh restore passed the deployed verifier. Main reported
+13 pending migrations. These copies share a host. Take a final backup at cutover.
+The owner waived the live rehearsal. No deployment or data import has occurred.
+
+SQLite baseline with isolated Redis 7.4 passed 19 tests across backup, stock, contracts,
+transport and operations. The PostgreSQL 16 schema check passed, including the
+completion trigger and rollback. The baseline is pending importer and
+repository integration. Run the schema check against an empty disposable
+PostgreSQL 16 database with `bash scripts/check-postgres-schema.sh` using
+standard psql connection settings. The check rolls back its changes.
 
 ## Release validation (2026-12-18)
 
