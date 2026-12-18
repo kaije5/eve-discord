@@ -7,9 +7,14 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
 mod appraisal;
+mod demand;
 mod domain;
+mod eraser;
 mod error;
 mod model;
+mod service;
+#[cfg(test)]
+mod service_tests;
 mod source;
 mod sqlite;
 #[cfg(test)]
@@ -20,15 +25,18 @@ mod testkit;
 pub use appraisal::{
     appraise, appraise_line, Appraisal, AppraisedLine, Basis, ItemKind, LineInput, LineStatus, Side,
 };
+pub use demand::{DemandPublisher, MAX_HOLDS};
 pub use domain::{
     deadline, normalize_status, perspective, phase, side_of, ContractKind, Perspective, Phase,
     Role, Status,
 };
+pub use eraser::ContractsEraser;
 pub use error::ContractsError;
 pub use model::{
     CommitReport, Evidence, EvidenceKind, Imported, ItemsState, NewItem, NewManual, Obligation,
     Origin, SourceInfo, SyncCommit,
 };
+pub use service::{ObligationsDeps, ObligationsService, MAX_MANUAL};
 pub use source::{
     ContractsApi, ContractsSource, EsiContractsApi, CONTRACTS_FEATURE, CONTRACTS_SCOPE,
     MAX_ITEM_FETCHES,

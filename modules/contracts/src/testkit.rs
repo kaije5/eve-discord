@@ -153,3 +153,236 @@ pub fn manual_courier() -> NewManual {
         items: Vec::new(),
     }
 }
+
+// ---- fakes for the ports the service consumes -----------------------------------------------
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+use futures_util::future::BoxFuture;
+use kernel::{
+    AssetObservations, Availability, CatalogLookup, DepthQuote, DepthState, GroupKey,
+    InventoryReservations, ItemHit, MarketDemand, MarketDepth, MarketId, PortError, RegionHit,
+    RegionId, Reservation, ReservationError, ReservationId, ReserveRequest, StationHit,
+};
+
+#[derive(Default)]
+pub struct FakeDepth {
+    pub quotes: Mutex<HashMap<(u64, u32), DepthQuote>>,
+    pub calls: Mutex<u32>,
+}
+
+impl MarketDepth for FakeDepth {
+    fn depth(
+        &self,
+        location: u64,
+        type_id: TypeId,
+    ) -> BoxFuture<'_, Result<DepthQuote, PortError>> {
+        Box::pin(async move {
+            *self.calls.lock().unwrap() += 1;
+            Ok(self
+                .quotes
+                .lock()
+                .unwrap()
+                .get(&(location, type_id.get()))
+                .cloned()
+                .unwrap_or_else(|| DepthQuote::without_prices(DepthState::NotCollected)))
+        })
+    }
+}
+
+#[derive(Default)]
+pub struct FakeAssets {
+    pub latest: Mutex<HashMap<u64, UnixMillis>>,
+}
+
+impl AssetObservations for FakeAssets {
+    fn latest<'a>(
+        &'a self,
+        _w: &'a WorkspaceId,
+        c: EveCharacterId,
+    ) -> BoxFuture<'a, Result<Option<UnixMillis>, PortError>> {
+        Box::pin(async move { Ok(self.latest.lock().unwrap().get(&c.get()).copied()) })
+    }
+}
+
+#[derive(Default)]
+pub struct FakeDemand {
+    pub holds: Mutex<HashMap<String, Vec<(String, MarketId)>>>,
+}
+
+impl MarketDemand for FakeDemand {
+    fn hold(&self, _h: String, _m: MarketId) -> BoxFuture<'_, Result<(), PortError>> {
+        Box::pin(async { Ok(()) })
+    }
+    fn release(&self, _h: String) -> BoxFuture<'_, Result<(), PortError>> {
+        Box::pin(async { Ok(()) })
+    }
+    fn replace_holds(
+        &self,
+        prefix: String,
+        holds: Vec<(String, MarketId)>,
+    ) -> BoxFuture<'_, Result<Vec<String>, PortError>> {
+        Box::pin(async move {
+            self.holds.lock().unwrap().insert(prefix, holds);
+            Ok(Vec::new())
+        })
+    }
+}
+
+pub struct FakeCatalog;
+
+impl CatalogLookup for FakeCatalog {
+    fn items(&self, _p: &str, _l: u8) -> BoxFuture<'_, Result<Vec<ItemHit>, PortError>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+    fn regions(&self, _p: &str, _l: u8) -> BoxFuture<'_, Result<Vec<RegionHit>, PortError>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+    fn stations(
+        &self,
+        _p: &str,
+        _r: Option<RegionId>,
+        _l: u8,
+    ) -> BoxFuture<'_, Result<Vec<StationHit>, PortError>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+    fn item_name(&self, type_id: TypeId) -> BoxFuture<'_, Result<Option<String>, PortError>> {
+        Box::pin(async move {
+            Ok(match type_id.get() {
+                34 => Some("Tritanium".to_owned()),
+                35 => Some("Pyerite".to_owned()),
+                _ => None,
+            })
+        })
+    }
+    fn region_name(&self, _r: RegionId) -> BoxFuture<'_, Result<Option<String>, PortError>> {
+        Box::pin(async { Ok(None) })
+    }
+    fn station(&self, station_id: u64) -> BoxFuture<'_, Result<Option<StationHit>, PortError>> {
+        Box::pin(async move {
+            Ok((station_id == JITA).then(|| StationHit {
+                station_id,
+                name: "Jita IV - Moon 4".into(),
+                region_id: RegionId::new(10_000_002),
+            }))
+        })
+    }
+}
+
+/// Answers `available` from a table; the other calls are not used by this module.
+#[derive(Default)]
+pub struct FakeStock {
+    pub available: Mutex<HashMap<(u64, u64, u32), u64>>,
+}
+
+impl InventoryReservations for FakeStock {
+    fn available<'a>(
+        &'a self,
+        _w: &'a WorkspaceId,
+        group: GroupKey,
+    ) -> BoxFuture<'a, Result<Availability, ReservationError>> {
+        Box::pin(async move {
+            let kernel::StockSource::Character(c) = group.source else {
+                return Err(ReservationError::Invalid);
+            };
+            let n = self
+                .available
+                .lock()
+                .unwrap()
+                .get(&(c.get(), group.location_id, group.type_id.get()))
+                .copied()
+                .unwrap_or(0);
+            Ok(Availability {
+                eligible: n,
+                reserved: 0,
+                floor: 0,
+                available: n,
+                deficit: 0,
+            })
+        })
+    }
+    fn reserve<'a>(
+        &'a self,
+        _w: &'a WorkspaceId,
+        _r: ReserveRequest,
+    ) -> BoxFuture<'a, Result<Reservation, ReservationError>> {
+        Box::pin(async { Err(ReservationError::Unavailable) })
+    }
+    fn release<'a>(
+        &'a self,
+        _w: &'a WorkspaceId,
+        _id: &'a ReservationId,
+    ) -> BoxFuture<'a, Result<(), ReservationError>> {
+        Box::pin(async { Err(ReservationError::Unavailable) })
+    }
+    fn consume<'a>(
+        &'a self,
+        _w: &'a WorkspaceId,
+        _id: &'a ReservationId,
+    ) -> BoxFuture<'a, Result<(), ReservationError>> {
+        Box::pin(async { Err(ReservationError::Unavailable) })
+    }
+}
+
+/// A fresh quote with one ask and one bid level for Tritanium.
+pub fn trit_quote(ask: i64, bid: i64, volume: u64) -> DepthQuote {
+    use kernel::{DepthLevel, Freshness, Isk};
+    DepthQuote {
+        state: DepthState::Quoted,
+        observed_at: Some(UnixMillis(NOW - 60_000)),
+        freshness: Freshness::Fresh,
+        asks: vec![DepthLevel {
+            price: Isk::from_hundredths(ask),
+            volume,
+        }],
+        bids: vec![DepthLevel {
+            price: Isk::from_hundredths(bid),
+            volume,
+        }],
+        asks_truncated: false,
+        bids_truncated: false,
+    }
+}
+
+pub struct World {
+    pub t: TestDb,
+    pub store: crate::SqliteContractsStore,
+    pub clock: Arc<kernel::ManualClock>,
+    pub depth: Arc<FakeDepth>,
+    pub assets: Arc<FakeAssets>,
+    pub demand: Arc<FakeDemand>,
+    pub stock: Arc<FakeStock>,
+    pub service: crate::ObligationsService,
+}
+
+pub async fn world() -> World {
+    let t = test_db().await;
+    let store = crate::SqliteContractsStore::new(t.db.clone());
+    let clock = Arc::new(kernel::ManualClock::new(UnixMillis(NOW)));
+    let depth = Arc::new(FakeDepth::default());
+    let assets = Arc::new(FakeAssets::default());
+    let demand = Arc::new(FakeDemand::default());
+    let stock = Arc::new(FakeStock::default());
+    let service = crate::ObligationsService::new(crate::ObligationsDeps {
+        store: store.clone(),
+        clock: clock.clone(),
+        depth: depth.clone(),
+        assets: Some(assets.clone()),
+        demand: demand.clone(),
+        catalog: Arc::new(FakeCatalog),
+        stock: Some(stock.clone()),
+        imports_enabled: true,
+        reminders_enabled: true,
+    });
+    World {
+        t,
+        store,
+        clock,
+        depth,
+        assets,
+        demand,
+        stock,
+        service,
+    }
+}

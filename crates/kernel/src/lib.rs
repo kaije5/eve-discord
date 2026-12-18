@@ -5,6 +5,7 @@
 
 mod carry;
 mod clock;
+mod contracts;
 mod error;
 mod event;
 mod grants;
@@ -22,6 +23,11 @@ mod queue;
 
 pub use carry::carry_due_since;
 pub use clock::{Clock, ManualClock, SystemClock, UnixMillis};
+pub use contracts::{
+    AppraisalLineView, AppraisalView, ContractSourceView, EvidenceView, ManualItemRequest,
+    ManualRequest, ManualStatus, ObligationError, ObligationItemView, ObligationView,
+    ObligationsConsole, ObligationsOverview, PlaceView, StockCheckView,
+};
 pub use error::{ErrorCategory, RetryClass};
 pub use event::DomainEvent;
 pub use grants::{

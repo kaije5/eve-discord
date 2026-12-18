@@ -654,6 +654,18 @@ impl SqliteContractsStore {
             .collect()
     }
 
+    /// How many manual entries the workspace holds.
+    pub async fn count_manual(&self, w: &WorkspaceId) -> Result<u64, ContractsError> {
+        let n: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM contracts_obligations
+             WHERE workspace_id = ? AND origin = 'manual'",
+        )
+        .bind(w.as_str())
+        .fetch_one(self.pool())
+        .await?;
+        uint(n, "count")
+    }
+
     /// Adds a manual obligation. Returns its id.
     pub async fn insert_manual(
         &self,
