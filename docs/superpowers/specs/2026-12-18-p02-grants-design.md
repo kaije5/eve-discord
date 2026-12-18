@@ -64,7 +64,7 @@ Players sign in with identity only today, and Companion keeps no EVE credential.
 - `grants_grants`: `grant_id` (random), `workspace_id`, `character_id` (unique per workspace), `owner_hash`, `scopes` (sorted, space-joined), `generation` (integer, bumped on every disconnect, narrowing or reauthorization), `status` (`active`, `needs_reauth`), `refresh_ciphertext`, `key_id`, `created_at`, `updated_at`.
 - `grants_features`: `grant_id`, `feature`, `enabled_at`. The effective scope set is the union of the scopes of enabled features. A grant never holds a scope that no enabled feature needs; narrowing requires a fresh consent.
 - `grants_sync_state`: `grant_id`, `source`, `last_complete_at`, `last_attempt_at`, `next_eligible_at`, `error_state` (`ok`, `stale`, `rate_limited`, `reauth_required`, `upstream_error`), `failures`, `etag`.
-- Foreign keys cascade from the workspace. Removing a character deletes its grant and ciphertext in the same transaction.
+- No foreign key to accounts tables: modules do not reference each other's tables (market alerts do the same). `WorkspaceDataEraser` and `CharacterRemovalListener` delete the rows; each delete removes the grant, features, sync state and ciphertext in one transaction.
 
 ### Consent flow
 
@@ -86,7 +86,7 @@ Players sign in with identity only today, and Companion keeps no EVE credential.
 
 ### Synchronization runner
 
-- One job type, `grants.sync`, typed input `{grant_id, source, expected_generation}`, its own queue, idempotency key `grant_id:source:expected_generation:slot`. Scheduling uses the existing SQLite scheduler; recurrence respects each source's interval and ESI `Expires`.
+- One job type, `grants.sync`, typed input `{grant_id, source, expected_generation}`, queue `AuthRefresh` (already defined, unused), idempotency key `grant_id:source:expected_generation:slot`. Scheduling uses the existing SQLite scheduler; recurrence respects each source's interval and ESI `Expires`.
 - Handler order: load the grant; stop if the generation differs, the status is not `active`, or the feature is disabled; take the per-character lease; obtain an access token; call `SyncSource::run`; recheck the generation; `commit`; write sync state. If the generation went stale during the run, call `purge` again and skip the commit.
 - A paged result is staged by the source and committed atomically by it. A failed or partial run leaves the last complete generation in place and sets `stale` with a reason. Unknown, stale, unavailable and zero stay distinct states in what users see.
 - ESI calls use the existing error budget in `platform-eve`. A 420 or 429 sets `rate_limited` with the server's retry time and defers the schedule instead of sleeping.
