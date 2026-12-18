@@ -303,3 +303,73 @@ h3 {
   color: var(--color-text-muted);
   font-size: 0.8125rem;
 }
+
+/* Trips panel. Forms reuse the stock form look; selects and the copy box match its inputs. */
+.stock-form select,
+.trip-copy textarea {
+  min-height: var(--control-height);
+  padding: 0 var(--space-3);
+  font: inherit;
+  color: var(--color-text);
+  background: var(--color-panel);
+  border: 1px solid var(--color-control-edge);
+  border-radius: var(--radius-control);
+  max-width: 100%;
+}
+.trip-copy {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  font-size: 0.875rem;
+  margin: var(--space-3) 0;
+}
+.trip-copy textarea {
+  padding: var(--space-2) var(--space-3);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  resize: vertical;
+}
+.trip-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: flex-end;
+}
+.trip-step {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: flex-end;
+}
+.trip-step label {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  font-size: 0.875rem;
+}
+.trip-step input {
+  min-height: var(--control-height);
+  width: 7rem;
+  padding: 0 var(--space-3);
+  font: inherit;
+  color: var(--color-text);
+  background: var(--color-panel);
+  border: 1px solid var(--color-control-edge);
+  border-radius: var(--radius-control);
+}
+.trip-step input[aria-invalid="true"] {
+  border-color: var(--color-line-red);
+}
+.trips ul ul {
+  margin: var(--space-1) 0 0;
+  padding-left: var(--space-4);
+  list-style: disc;
+}
+@media (max-width: 30rem) {
+  .trip-actions,
+  .trip-step,
+  .trip-step input,
+  .stock-form select,
+  .trip-copy textarea {
+    width: 100%;
+  }
+}

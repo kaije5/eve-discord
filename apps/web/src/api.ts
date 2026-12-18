@@ -683,3 +683,264 @@ export const deleteObligation = (id: string, version: number, csrf: string) =>
 
 export const acknowledgeObligation = (id: string, version: number, csrf: string) =>
   obligationChange("POST", `/${encodeURIComponent(id)}/acknowledge`, csrf, { version });
+
+// --- Trips (P05, docs/integrations/web-api.md) ---
+
+export type TripPhase =
+  | "draft"
+  | "allocated"
+  | "partially_picked_up"
+  | "in_transit"
+  | "partially_delivered"
+  | "reconciled"
+  | "cancelled";
+
+export interface TripSummary {
+  id: string;
+  name: string;
+  version: number;
+  phase: TripPhase;
+  custody_open: boolean;
+  updated_at_unix_ms: string;
+  to_collect: number;
+  in_custody: number;
+}
+
+export interface TripHold {
+  id: string;
+  name: string;
+  capacity_micro_m3: string;
+  /** `null` is a general hold; otherwise only these item types fit. */
+  accepted: number[] | null;
+  used_outbound_micro_m3: string;
+  used_return_micro_m3: string;
+}
+
+export interface TripLine {
+  id: string;
+  leg: "outbound" | "return";
+  type_id: number;
+  type_name: string | null;
+  quantity: number;
+  hold_id: string;
+  loaded_volume_micro_m3: string;
+  source: { kind: "character" | "manual"; character_id: string | null; location_id: string } | null;
+  requirement_ref: string;
+  value_limit_hundredths: string | null;
+  allocated: boolean;
+  collected: number;
+  delivered: number;
+  returned: number;
+  lost: number;
+  in_custody: number;
+}
+
+export interface TripEvent {
+  at_unix_ms: string;
+  kind: "allocated" | "collected" | "delivered" | "returned" | "lost" | "released";
+  type_id: number;
+  quantity: number;
+  total_after: number;
+  channel: "web" | "discord";
+}
+
+export interface Trip {
+  id: string;
+  name: string;
+  version: number;
+  phase: TripPhase;
+  custody_open: boolean;
+  origin: string;
+  destination: string;
+  outbound: { gate_jumps: number | null; wormhole_crossings: number | null };
+  inbound: { gate_jumps: number | null; wormhole_crossings: number | null };
+  exit: { label: string; kind: "gate" | "wormhole"; reported_at_unix_ms: string; state: "fresh" | "stale" } | null;
+  holds: TripHold[];
+  lines: TripLine[];
+  history: TripEvent[];
+  dispatch_enabled: boolean;
+}
+
+export type TripsResult =
+  | { kind: "ok"; trips: TripSummary[] }
+  | { kind: "off" }
+  | { kind: "signed-out" }
+  | { kind: "unavailable" };
+
+export type TripResult =
+  | { kind: "ok"; trip: Trip }
+  | { kind: "not-found" }
+  | { kind: "signed-out" }
+  | { kind: "unavailable" };
+
+const isTripSummary = (v: unknown): v is TripSummary =>
+  isRecord(v) &&
+  typeof v.id === "string" &&
+  typeof v.name === "string" &&
+  typeof v.version === "number" &&
+  typeof v.phase === "string" &&
+  typeof v.custody_open === "boolean" &&
+  typeof v.to_collect === "number" &&
+  typeof v.in_custody === "number";
+
+const isTrip = (v: unknown): v is Trip =>
+  isRecord(v) &&
+  typeof v.id === "string" &&
+  typeof v.name === "string" &&
+  typeof v.version === "number" &&
+  typeof v.phase === "string" &&
+  typeof v.custody_open === "boolean" &&
+  typeof v.dispatch_enabled === "boolean" &&
+  isRecord(v.outbound) &&
+  isRecord(v.inbound) &&
+  Array.isArray(v.holds) &&
+  Array.isArray(v.history) &&
+  Array.isArray(v.lines) &&
+  v.lines.every(
+    (l) =>
+      isRecord(l) &&
+      typeof l.id === "string" &&
+      (l.leg === "outbound" || l.leg === "return") &&
+      typeof l.quantity === "number" &&
+      typeof l.collected === "number" &&
+      typeof l.delivered === "number" &&
+      typeof l.returned === "number" &&
+      typeof l.lost === "number",
+  );
+
+export async function fetchTrips(): Promise<TripsResult> {
+  try {
+    const response = await fetch("/api/v1/trips", {
+      credentials: "same-origin",
+      headers: { Accept: "application/json" },
+    });
+    if (response.status === 404) return { kind: "off" };
+    if (response.status === 401) return { kind: "signed-out" };
+    if (response.status !== 200) return { kind: "unavailable" };
+    const body: unknown = await response.json();
+    return isRecord(body) && Array.isArray(body.trips) && body.trips.every(isTripSummary)
+      ? { kind: "ok", trips: body.trips as TripSummary[] }
+      : { kind: "unavailable" };
+  } catch {
+    return { kind: "unavailable" };
+  }
+}
+
+export async function fetchTrip(id: string): Promise<TripResult> {
+  try {
+    const response = await fetch(`/api/v1/trips/${encodeURIComponent(id)}`, {
+      credentials: "same-origin",
+      headers: { Accept: "application/json" },
+    });
+    // The list already told the page whether logistics is on, so a 404 here is a missing trip.
+    if (response.status === 404) return { kind: "not-found" };
+    if (response.status === 401) return { kind: "signed-out" };
+    if (response.status !== 200) return { kind: "unavailable" };
+    const body: unknown = await response.json();
+    return isTrip(body) ? { kind: "ok", trip: body } : { kind: "unavailable" };
+  } catch {
+    return { kind: "unavailable" };
+  }
+}
+
+/**
+ * What a change to a trip returned. `conflict` means the version moved on (reload and look);
+ * `paused` is dispatch switched off; the others carry the server's own words or numbers.
+ */
+export type TripChange =
+  | { kind: "ok"; trip: Trip }
+  | { kind: "rejected"; message: string }
+  | { kind: "blocked"; message: string }
+  | { kind: "does_not_fit"; fits: number }
+  | { kind: "insufficient"; available: number }
+  | { kind: "conflict" }
+  | { kind: "paused" }
+  | { kind: "expired" }
+  | { kind: "failed" };
+
+async function tripChange(
+  method: "POST" | "PUT" | "DELETE",
+  path: string,
+  csrfToken: string,
+  body?: unknown,
+): Promise<TripChange> {
+  try {
+    const headers: Record<string, string> = { "X-CSRF-Token": csrfToken };
+    if (body !== undefined) headers["Content-Type"] = "application/json";
+    const response = await fetch(path, {
+      method,
+      credentials: "same-origin",
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    if (response.status === 200) {
+      const parsed: unknown = await response.json().catch(() => null);
+      return isTrip(parsed) ? { kind: "ok", trip: parsed } : { kind: "failed" };
+    }
+    if (response.status === 401) return { kind: "expired" };
+    const parsed: unknown = await response.json().catch(() => null);
+    const error = isRecord(parsed) ? parsed.error : undefined;
+    if (response.status === 409) return error === "paused" ? { kind: "paused" } : { kind: "conflict" };
+    if (response.status === 400 && isRecord(parsed) && error === "rejected" && typeof parsed.message === "string") {
+      return { kind: "rejected", message: parsed.message };
+    }
+    if (response.status === 422 && isRecord(parsed)) {
+      if (error === "blocked" && typeof parsed.message === "string") return { kind: "blocked", message: parsed.message };
+      if (error === "does_not_fit" && typeof parsed.fits === "number") return { kind: "does_not_fit", fits: parsed.fits };
+      if (error === "insufficient" && typeof parsed.available === "number") {
+        return { kind: "insufficient", available: parsed.available };
+      }
+    }
+    return { kind: "failed" };
+  } catch {
+    return { kind: "failed" };
+  }
+}
+
+export const createTrip = (name: string, origin: string, destination: string, csrf: string) =>
+  tripChange("POST", "/api/v1/trips", csrf, { name, origin, destination });
+
+export const addHold = (
+  trip: Trip,
+  hold: { name: string; capacity_m3: string; accepted: number[] | null },
+  csrf: string,
+) => tripChange("POST", `/api/v1/trips/${trip.id}/holds`, csrf, { version: trip.version, ...hold });
+
+export const removeHold = (trip: Trip, holdId: string, csrf: string) =>
+  tripChange("DELETE", `/api/v1/trips/${trip.id}/holds/${holdId}?version=${trip.version}`, csrf);
+
+export const reportExit = (trip: Trip, label: string, kind: "gate" | "wormhole", csrf: string) =>
+  tripChange("PUT", `/api/v1/trips/${trip.id}/exit`, csrf, { version: trip.version, label, kind });
+
+export interface LineInput {
+  leg: "outbound" | "return";
+  hold_id: string;
+  type_id: number;
+  quantity: number;
+  source: { kind: "manual"; character_id: null; location_id: string } | { kind: "character"; character_id: string; location_id: string } | null;
+  requirement_ref: string;
+}
+
+export const addLine = (trip: Trip, line: LineInput, csrf: string) =>
+  tripChange("POST", `/api/v1/trips/${trip.id}/lines`, csrf, { version: trip.version, ...line });
+
+export const removeLine = (trip: Trip, lineId: string, csrf: string) =>
+  tripChange("DELETE", `/api/v1/trips/${trip.id}/lines/${lineId}?version=${trip.version}`, csrf);
+
+export const allocateTrip = (trip: Trip, csrf: string) =>
+  tripChange("POST", `/api/v1/trips/${trip.id}/allocate`, csrf, { version: trip.version });
+
+export const cancelTrip = (trip: Trip, csrf: string) =>
+  tripChange("POST", `/api/v1/trips/${trip.id}/cancel`, csrf, { version: trip.version });
+
+/** "Collected (or delivered) is now `target`; I saw `expected`." Repeating it changes nothing. */
+export const confirmLine = (
+  step: "collect" | "deliver",
+  lineId: string,
+  expected: number,
+  target: number,
+  csrf: string,
+) => tripChange("POST", `/api/v1/trip-lines/${lineId}/${step}`, csrf, { expected, target });
+
+export const resolveLine = (lineId: string, expected: number, target: number, lost: boolean, csrf: string) =>
+  tripChange("POST", `/api/v1/trip-lines/${lineId}/resolve`, csrf, { expected, target, lost });

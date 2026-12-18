@@ -212,3 +212,100 @@ export async function noHorizontalScroll(page: Page) {
   );
   expect(overflow).toBeLessThanOrEqual(0);
 }
+
+export const TRIP_ID = "a".repeat(32);
+const HOLD_ID = "b".repeat(32);
+
+export const tripList = {
+  trips: [
+    {
+      id: TRIP_ID,
+      name: "Jita run with a long name that has to wrap on a narrow screen",
+      version: 7,
+      phase: "in_transit",
+      custody_open: true,
+      updated_at_unix_ms: "1765000000000",
+      to_collect: 0,
+      in_custody: 50,
+    },
+  ],
+};
+
+export const tripDetail = {
+  id: TRIP_ID,
+  name: "Jita run with a long name that has to wrap on a narrow screen",
+  version: 7,
+  phase: "in_transit",
+  custody_open: true,
+  origin: "Jita",
+  destination: "Home",
+  outbound: { gate_jumps: 8, wormhole_crossings: 1 },
+  inbound: { gate_jumps: 8, wormhole_crossings: 1 },
+  exit: { label: "J123456", kind: "wormhole", reported_at_unix_ms: "1765000000000", state: "stale" },
+  holds: [
+    {
+      id: HOLD_ID,
+      name: "Cargo",
+      capacity_micro_m3: "100000000",
+      accepted: null,
+      used_outbound_micro_m3: "500000",
+      used_return_micro_m3: "300000",
+    },
+  ],
+  lines: [
+    {
+      id: "c".repeat(32),
+      leg: "outbound",
+      type_id: 34,
+      type_name: "Tritanium",
+      quantity: 50,
+      hold_id: HOLD_ID,
+      loaded_volume_micro_m3: "500000",
+      source: { kind: "manual", character_id: null, location_id: "60003760" },
+      requirement_ref: "manual",
+      value_limit_hundredths: null,
+      allocated: true,
+      collected: 50,
+      delivered: 0,
+      returned: 0,
+      lost: 0,
+      in_custody: 50,
+    },
+    {
+      id: "d".repeat(32),
+      leg: "return",
+      type_id: 34,
+      type_name: "Tritanium",
+      quantity: 30,
+      hold_id: HOLD_ID,
+      loaded_volume_micro_m3: "300000",
+      source: null,
+      requirement_ref: "build A",
+      value_limit_hundredths: null,
+      allocated: false,
+      collected: 0,
+      delivered: 0,
+      returned: 0,
+      lost: 0,
+      in_custody: 0,
+    },
+  ],
+  history: [
+    { at_unix_ms: "1765000000000", kind: "collected", type_id: 34, quantity: 50, total_after: 50, channel: "discord" },
+  ],
+  dispatch_enabled: true,
+};
+
+/** Answers the trip routes; without a list the server behaves as if logistics were off. */
+export async function tripsApi(page: Page, list?: unknown, detail?: unknown) {
+  await page.route("**/api/v1/trips", (route) =>
+    list === undefined
+      ? route.fulfill({ status: 404, contentType: "application/json", body: '{"error":"not_found"}' })
+      : route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(list) }),
+  );
+  if (detail !== undefined) {
+    await page.route(`**/api/v1/trips/${TRIP_ID}`, (route) =>
+      route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(detail) }),
+    );
+  }
+}
