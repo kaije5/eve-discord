@@ -238,3 +238,21 @@ async fn rows_that_break_foreign_keys_are_rejected() {
         .unwrap_err();
     assert!(matches!(err, ImportError::SourceData(_)), "{err:?}");
 }
+
+#[tokio::test]
+async fn work_companion_files_cannot_be_the_source() {
+    let dir = tempfile::tempdir().unwrap();
+    let work = dir.path().join("work.db");
+    for suffix in [".partial", ".source-record"] {
+        let source = seeded_v23(dir.path(), &format!("work.db{suffix}")).await;
+        let before = std::fs::read(&source).unwrap();
+        let err = prepare_source(&source, &work).await.unwrap_err();
+        assert!(matches!(err, ImportError::Source(_)), "{suffix}: {err:?}");
+        assert_eq!(
+            std::fs::read(&source).unwrap(),
+            before,
+            "{suffix} untouched"
+        );
+        assert!(!work.exists());
+    }
+}

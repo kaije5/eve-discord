@@ -102,8 +102,23 @@ fn fk_text(from: &[String], parent: &str, to: &[String], on_delete: &str) -> Str
     )
 }
 
-fn index_text(unique: bool, partial: bool, cols: &[String]) -> String {
-    format!("unique={unique} partial={partial} cols={}", cols.join(","))
+/// Reduces a partial-index condition to a dialect-neutral token string: lower case, no
+/// whitespace, parentheses or casts, and PostgreSQL's `= ANY (ARRAY[..])` as `IN`.
+fn normalize_condition(raw: &str) -> String {
+    let mut s = raw.to_ascii_lowercase();
+    for cast in ["::text", "::bigint"] {
+        s = s.replace(cast, "");
+    }
+    s.retain(|c| !c.is_whitespace() && c != '(' && c != ')');
+    s.replace("=anyarray[", "in").replace(']', "")
+}
+
+fn index_text(unique: bool, condition: Option<&str>, cols: &[String]) -> String {
+    format!(
+        "unique={unique} where={} cols={}",
+        condition.map_or_else(String::new, normalize_condition),
+        cols.join(",")
+    )
 }
 
 pub(crate) async fn sqlite_model(pool: &SqlitePool) -> Result<SchemaModel, ImportError> {
@@ -208,8 +223,21 @@ pub(crate) async fn sqlite_model(pool: &SqlitePool) -> Result<SchemaModel, Impor
                     .await?;
             match origin.as_str() {
                 "c" => {
+                    let condition = if partial != 0 {
+                        let sql: String =
+                            sqlx::query_scalar("SELECT sql FROM sqlite_master WHERE name = ?")
+                                .bind(&iname)
+                                .fetch_one(pool)
+                                .await?;
+                        let at = sql.to_ascii_uppercase().find(" WHERE ").ok_or_else(|| {
+                            ImportError::Schema(format!("cannot read the condition of {iname}"))
+                        })?;
+                        Some(sql[at + 7..].to_owned())
+                    } else {
+                        None
+                    };
                     t.indexes
-                        .insert(iname, index_text(unique != 0, partial != 0, &cols));
+                        .insert(iname, index_text(unique != 0, condition.as_deref(), &cols));
                 }
                 "u" => {
                     t.uniques.insert(cols);
@@ -356,7 +384,7 @@ pub(crate) async fn pg_model(conn: &mut PgConnection) -> Result<SchemaModel, Imp
     }
 
     let indexes = sqlx::query(
-        "SELECT t.relname::text, i.relname::text, ix.indisunique, (ix.indpred IS NOT NULL),
+        "SELECT t.relname::text, i.relname::text, ix.indisunique, pg_get_expr(ix.indpred, ix.indrelid),
                 (SELECT c.contype::text FROM pg_constraint c
                   WHERE c.conindid = ix.indexrelid AND c.contype IN ('p', 'u') LIMIT 1),
                 (SELECT array_agg(a.attname::text ORDER BY k.ord)
@@ -375,7 +403,7 @@ pub(crate) async fn pg_model(conn: &mut PgConnection) -> Result<SchemaModel, Imp
         let table: String = r.try_get(0)?;
         let name: String = r.try_get(1)?;
         let unique: bool = r.try_get(2)?;
-        let partial: bool = r.try_get(3)?;
+        let condition: Option<String> = r.try_get(3)?;
         let constraint: Option<String> = r.try_get(4)?;
         let cols: Vec<String> = r.try_get(5)?;
         let Some(t) = model.tables.get_mut(&table) else {
@@ -387,7 +415,8 @@ pub(crate) async fn pg_model(conn: &mut PgConnection) -> Result<SchemaModel, Imp
                 t.uniques.insert(cols);
             }
             None => {
-                t.indexes.insert(name, index_text(unique, partial, &cols));
+                t.indexes
+                    .insert(name, index_text(unique, condition.as_deref(), &cols));
             }
         }
     }

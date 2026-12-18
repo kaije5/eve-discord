@@ -98,14 +98,23 @@ pub async fn prepare_source(source: &Path, work: &Path) -> Result<PreparedSource
     if !source.is_file() {
         return Err(ImportError::Source("source file not found".into()));
     }
-    let same = match (source.canonicalize(), work.canonicalize()) {
-        (Ok(a), Ok(b)) => a == b,
-        _ => source == work,
-    };
-    if same {
-        return Err(ImportError::Source(
-            "the work copy must be a different file from the source".into(),
-        ));
+    // The work path owns two companions. None of the three may be the source, or the
+    // partial copy would be deleted or the record would overwrite the snapshot.
+    for owned in [
+        work.to_path_buf(),
+        suffixed(work, ".partial"),
+        record_path(work),
+    ] {
+        let same = match (source.canonicalize(), owned.canonicalize()) {
+            (Ok(a), Ok(b)) => a == b,
+            _ => source == owned,
+        };
+        if same {
+            return Err(ImportError::Source(
+                "the work copy, its .partial file and its .source-record must differ from the source"
+                    .into(),
+            ));
+        }
     }
     reject_sidecars(source)?;
 

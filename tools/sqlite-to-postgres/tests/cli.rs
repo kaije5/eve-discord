@@ -64,14 +64,13 @@ fn import_verify_and_parity_run_end_to_end_without_printing_secrets() {
     let rt = tokio::runtime::Runtime::new().unwrap();
     let source = rt.block_on(seeded_v23(dir.path(), "src.db"));
     let pg = rt.block_on(TestPg::create());
-    let url = format!(
-        "postgres://{}:{}@{}:{}/{}",
-        pg.options.get_username(),
-        std::env::var("TEST_POSTGRES_PASSWORD").unwrap_or_else(|_| "pw".into()),
-        pg.options.get_host(),
-        pg.options.get_port(),
-        pg.options.get_database().unwrap()
-    );
+    // Keep the supplied credentials and swap only the database name.
+    let base = std::env::var("TEST_POSTGRES_URL").unwrap();
+    let url = {
+        let mut u = url::Url::parse(&base).unwrap();
+        u.set_path(&format!("/{}", pg.options.get_database().unwrap()));
+        u.to_string()
+    };
     let work = dir.path().join("work.db");
     let (source, work) = (source.to_str().unwrap(), work.to_str().unwrap());
 
@@ -80,7 +79,9 @@ fn import_verify_and_parity_run_end_to_end_without_printing_secrets() {
     assert!(o.status.success(), "{out}");
     assert!(out.contains("verified 50 tables"), "{out}");
     assert!(out.contains("sequence outbox.id high-water 3"), "{out}");
-    assert!(!out.contains(&format!(":{}@", "pw")), "{out}");
+    if let Some(password) = url::Url::parse(&url).unwrap().password() {
+        assert!(!out.contains(password), "{out}");
+    }
 
     let o = run(&["verify", "--work", work], Some(&url));
     assert!(o.status.success(), "{}", text(&o));

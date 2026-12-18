@@ -568,3 +568,27 @@ async fn work_copy_is_required_even_when_source_unchanged() {
     assert!(matches!(err, ImportError::Source(_)), "{err:?}");
     let _ = prepare_source;
 }
+
+#[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
+async fn parity_compares_partial_index_conditions() {
+    let (dir, _source, pg, pool) = imported().await;
+    // Same name, columns and uniqueness; the condition no longer prevents two current rows.
+    sqlx::query("DROP INDEX ux_inventory_snapshots_current")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "CREATE UNIQUE INDEX ux_inventory_snapshots_current
+             ON inventory_snapshots (workspace_id, character_id) WHERE is_current = 0",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let err = check_schema_parity(&dir.path().join("work.db"), &pg.options)
+        .await
+        .unwrap_err();
+    assert!(matches!(err, ImportError::Schema(_)), "{err:?}");
+    pool.close().await;
+    pg.cleanup().await;
+}
