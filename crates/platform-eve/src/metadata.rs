@@ -19,6 +19,7 @@ struct Raw {
     authorization_endpoint: Option<String>,
     token_endpoint: Option<String>,
     jwks_uri: Option<String>,
+    revocation_endpoint: Option<String>,
     #[serde(default)]
     code_challenge_methods_supported: Vec<String>,
 }
@@ -29,6 +30,8 @@ pub struct Metadata {
     pub authorization_endpoint: Url,
     pub token_endpoint: Url,
     pub jwks_uri: Url,
+    /// Absent when the issuer publishes none; revoking then fails with a metadata error.
+    pub revocation_endpoint: Option<Url>,
 }
 
 fn origin_of(url: &Url) -> String {
@@ -67,6 +70,10 @@ impl Raw {
             authorization_endpoint: endpoint(self.authorization_endpoint, base)?,
             token_endpoint: endpoint(self.token_endpoint, base)?,
             jwks_uri: endpoint(self.jwks_uri, base)?,
+            revocation_endpoint: match self.revocation_endpoint {
+                Some(raw) => Some(endpoint(Some(raw), base)?),
+                None => None,
+            },
         })
     }
 }
