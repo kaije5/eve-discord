@@ -1447,11 +1447,13 @@ dependencies = [
  "futures-util",
  "proptest",
  "rust_decimal",
+ "secrecy 0.10.3",
  "serde",
  "serde_json",
  "thiserror",
  "tokio",
  "tokio-util",
+ "url",
  "uuid",
 ]
 
