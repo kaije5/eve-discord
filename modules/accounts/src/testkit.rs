@@ -549,6 +549,12 @@ pub async fn harness_with_grants() -> Harness {
     build_harness(100, true, |svc| svc).await
 }
 
+/// A harness whose service has [`FakeGrants`] registered as a workspace module (the way
+/// inventory is), with the grants hooks also wired when `with_grants` is true.
+pub async fn harness_with_workspace_modules(with_grants: bool) -> Harness {
+    build_harness_full(100, with_grants, true, |svc| svc).await
+}
+
 /// A harness whose service is adjusted before it is shared, for builder options.
 pub async fn harness_configured(
     limit: u32,
@@ -560,6 +566,15 @@ pub async fn harness_configured(
 async fn build_harness(
     limit: u32,
     with_grants: bool,
+    configure: impl FnOnce(AccountsService) -> AccountsService,
+) -> Harness {
+    build_harness_full(limit, with_grants, false, configure).await
+}
+
+async fn build_harness_full(
+    limit: u32,
+    with_grants: bool,
+    workspace_modules: bool,
     configure: impl FnOnce(AccountsService) -> AccountsService,
 ) -> Harness {
     let dir = TempDir::new().unwrap();
@@ -597,6 +612,14 @@ async fn build_harness(
             session_ttl: SESSION_TTL,
         },
     );
+    let svc = if workspace_modules {
+        svc.with_workspace_modules(
+            vec![grants.clone() as Arc<dyn kernel::CharacterRemovalListener>],
+            vec![grants.clone() as Arc<dyn kernel::WorkspaceDataEraser>],
+        )
+    } else {
+        svc
+    };
     let svc = Arc::new(configure(if with_grants {
         svc.with_grants(
             grants.clone(),

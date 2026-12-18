@@ -164,8 +164,17 @@ struct GrantHooks {
     erasers: Vec<Arc<dyn WorkspaceDataEraser>>,
 }
 
+/// Modules that keep per-workspace data without holding credentials (inventory). They are told
+/// about removals and erased with the workspace whether or not grants are on.
+#[derive(Default)]
+struct WorkspaceModules {
+    listeners: Vec<Arc<dyn CharacterRemovalListener>>,
+    erasers: Vec<Arc<dyn WorkspaceDataEraser>>,
+}
+
 pub struct AccountsService {
     grants: Option<GrantHooks>,
+    workspace_modules: WorkspaceModules,
     store: Arc<dyn AccountStore>,
     one_time: Arc<dyn OneTimeStore>,
     sessions: Arc<dyn SessionStore>,
@@ -264,6 +273,7 @@ impl AccountsService {
     ) -> Self {
         Self {
             grants: None,
+            workspace_modules: WorkspaceModules::default(),
             limiter: RateLimiter::new(config.rate_limit_per_minute),
             web_login_limiter: RateLimiter::new(WEB_LOGIN_STARTS_PER_MINUTE),
             sign_in_limit: None,
@@ -300,6 +310,18 @@ impl AccountsService {
         self
     }
 
+    /// Registers modules with per-workspace data that must follow a character's removal and the
+    /// workspace's deletion even when grants are off. Their hooks are idempotent.
+    #[must_use]
+    pub fn with_workspace_modules(
+        mut self,
+        listeners: Vec<Arc<dyn CharacterRemovalListener>>,
+        erasers: Vec<Arc<dyn WorkspaceDataEraser>>,
+    ) -> Self {
+        self.workspace_modules = WorkspaceModules { listeners, erasers };
+        self
+    }
+
     /// Limits browser sign-in starts per client address, on top of the global limit. `counter`
     /// holds the counts (Redis in production, so every instance shares them and a restart only
     /// resets them). Without this call only the global limit applies.
@@ -331,10 +353,8 @@ impl AccountsService {
         workspace: &WorkspaceId,
         characters: &[EveCharacterId],
     ) -> Result<(), AccountsError> {
-        let Some(grants) = &self.grants else {
-            return Ok(());
-        };
-        for listener in &grants.listeners {
+        let grant_listeners = self.grants.iter().flat_map(|g| g.listeners.iter());
+        for listener in grant_listeners.chain(&self.workspace_modules.listeners) {
             for character in characters {
                 listener
                     .character_removed(workspace, *character)
@@ -354,20 +374,26 @@ impl AccountsService {
     /// failure or a restart here only delays the cleanup. Each row is cleared after every
     /// listener ran; a failure leaves it for the next call and is returned after the rest ran.
     pub async fn run_pending_removals(&self) -> Result<(), AccountsError> {
-        // Without listeners (grants off) nobody can act on the rows. Keep them, so a later start
-        // with grants on still cleans up what was removed meanwhile.
-        if self.grants.as_ref().is_none_or(|g| g.listeners.is_empty()) {
+        // The grants listeners hold credentials. Without them (grants off) the rows are kept,
+        // so a later start with grants on still cleans up what was removed meanwhile; the
+        // workspace modules are told again each time, which their idempotent hooks allow.
+        let grants_listening = self
+            .grants
+            .as_ref()
+            .is_some_and(|g| !g.listeners.is_empty());
+        if !grants_listening && self.workspace_modules.listeners.is_empty() {
             return Ok(());
         }
         let pending = self.store.pending_removals().await.map_err(store_err)?;
         let mut failed = false;
         for (workspace, character) in pending {
             match self.characters_removed(&workspace, &[character]).await {
-                Ok(()) => self
+                Ok(()) if grants_listening => self
                     .store
                     .clear_removal(&workspace, character)
                     .await
                     .map_err(store_err)?,
+                Ok(()) => {}
                 Err(_) => failed = true,
             }
         }
@@ -753,8 +779,9 @@ impl AccountsService {
         workspace: Option<&WorkspaceId>,
     ) -> Result<u64, AccountsError> {
         let mut removed = 0;
-        if let (Some(grants), Some(workspace)) = (&self.grants, workspace) {
-            for eraser in &grants.erasers {
+        if let Some(workspace) = workspace {
+            let grant_erasers = self.grants.iter().flat_map(|g| g.erasers.iter());
+            for eraser in grant_erasers.chain(&self.workspace_modules.erasers) {
                 removed += eraser.erase_workspace(workspace).await.map_err(|error| {
                     tracing::warn!(
                         module = eraser.module(),
