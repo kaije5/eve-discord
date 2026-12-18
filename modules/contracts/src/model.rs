@@ -157,6 +157,20 @@ pub struct SourceInfo {
     pub skipped_other: u32,
 }
 
+/// A reminder waiting to be sent, with the obligation as it is now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingReminder {
+    pub id: String,
+    pub workspace: WorkspaceId,
+    pub title: String,
+    /// The deadline the reminder was made for.
+    pub deadline_at: UnixMillis,
+    pub threshold_secs: u32,
+    /// The obligation's deadline now, `None` once it no longer has one.
+    pub current_deadline_at: Option<UnixMillis>,
+    pub status: Status,
+}
+
 // ---- text forms stored in SQLite ------------------------------------------------------------
 
 macro_rules! text_enum {

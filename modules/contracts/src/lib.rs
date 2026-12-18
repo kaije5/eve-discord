@@ -12,6 +12,9 @@ mod domain;
 mod eraser;
 mod error;
 mod model;
+mod reminders;
+#[cfg(test)]
+mod reminders_tests;
 mod service;
 #[cfg(test)]
 mod service_tests;
@@ -34,8 +37,9 @@ pub use eraser::ContractsEraser;
 pub use error::ContractsError;
 pub use model::{
     CommitReport, Evidence, EvidenceKind, Imported, ItemsState, NewItem, NewManual, Obligation,
-    Origin, SourceInfo, SyncCommit,
+    Origin, PendingReminder, SourceInfo, SyncCommit,
 };
+pub use reminders::{ReminderReport, ReminderRunner};
 pub use service::{ObligationsDeps, ObligationsService, MAX_MANUAL};
 pub use source::{
     ContractsApi, ContractsSource, EsiContractsApi, CONTRACTS_FEATURE, CONTRACTS_SCOPE,

@@ -11,8 +11,8 @@ use sqlx::{Row, SqliteConnection};
 
 use crate::{
     deadline, CommitReport, ContractKind, ContractsError, Evidence, EvidenceKind, Imported,
-    ItemKind, ItemsState, NewItem, NewManual, Obligation, Origin, Role, Side, SourceInfo, Status,
-    SyncCommit,
+    ItemKind, ItemsState, NewItem, NewManual, Obligation, Origin, PendingReminder, Role, Side,
+    SourceInfo, Status, SyncCommit,
 };
 
 /// Imported contracts in a closed or settled state are dropped this long after ESI last listed
@@ -834,6 +834,90 @@ impl SqliteContractsStore {
         } else {
             ContractsError::NotFound
         })
+    }
+
+    /// Creates the pending reminders that are due: one per obligation and deadline, for the
+    /// tightest threshold the deadline has reached (2 hours, then 24 hours). Repeating the call
+    /// creates nothing new. Offers not yet accepted and vanished contracts get none.
+    pub async fn enqueue_reminders(&self, now: UnixMillis) -> Result<u64, ContractsError> {
+        let mut tx = self.db.begin().await?;
+        let created = sqlx::query(
+            "INSERT OR IGNORE INTO contracts_reminders
+             (reminder_id, workspace_id, obligation_id, deadline_at, threshold_secs, state,
+              created_at)
+             SELECT lower(hex(randomblob(16))), workspace_id, obligation_id, deadline_at,
+                    CASE WHEN deadline_at - ?1 <= 7200000 THEN 7200 ELSE 86400 END,
+                    'pending', ?1
+             FROM contracts_obligations
+             WHERE status IN ('outstanding', 'in_progress') AND vanished = 0
+               AND (role IS NULL OR role <> 'assignee')
+               AND deadline_at IS NOT NULL AND deadline_at > ?1
+               AND deadline_at - ?1 <= 86400000",
+        )
+        .bind(now.as_i64())
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        tx.commit()
+            .await
+            .map_err(platform_storage::StorageError::from)?;
+        Ok(created)
+    }
+
+    /// Reminders waiting to be sent, oldest first.
+    pub async fn pending_reminders(
+        &self,
+        limit: u32,
+    ) -> Result<Vec<PendingReminder>, ContractsError> {
+        let rows: Vec<(String, String, i64, i64, String, Option<i64>, String)> = sqlx::query_as(
+            "SELECT r.reminder_id, r.workspace_id, r.deadline_at, r.threshold_secs, o.title,
+                    o.deadline_at, o.status
+             FROM contracts_reminders r
+             JOIN contracts_obligations o ON o.obligation_id = r.obligation_id
+             WHERE r.state = 'pending'
+             ORDER BY r.created_at, r.reminder_id LIMIT ?",
+        )
+        .bind(i64::from(limit))
+        .fetch_all(self.pool())
+        .await?;
+        rows.into_iter()
+            .map(
+                |(id, workspace, deadline, threshold, title, current, status)| {
+                    Ok(PendingReminder {
+                        id,
+                        workspace: workspace
+                            .parse()
+                            .map_err(|_| ContractsError::Range("workspace id"))?,
+                        title,
+                        deadline_at: UnixMillis(deadline),
+                        threshold_secs: u32::try_from(threshold)
+                            .map_err(|_| ContractsError::Range("threshold"))?,
+                        current_deadline_at: current.map(UnixMillis),
+                        status: parse(&status, Status::parse, "status")?,
+                    })
+                },
+            )
+            .collect()
+    }
+
+    /// Closes a pending reminder as sent or skipped. A reminder already closed stays as it was.
+    pub async fn resolve_reminder(
+        &self,
+        id: &str,
+        sent: bool,
+        now: UnixMillis,
+    ) -> Result<(), ContractsError> {
+        sqlx::query(
+            "UPDATE contracts_reminders SET state = CASE WHEN ? THEN 'sent' ELSE 'skipped' END,
+                 resolved_at = ?
+             WHERE reminder_id = ? AND state = 'pending'",
+        )
+        .bind(sent)
+        .bind(now.as_i64())
+        .bind(id)
+        .execute(self.pool())
+        .await?;
+        Ok(())
     }
 
     /// Removes a character's imported obligations and its source row. Manual entries stay.

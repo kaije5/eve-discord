@@ -1,0 +1,301 @@
+//! Private deadline reminders: once per obligation, deadline and threshold.
+
+use std::sync::{Arc, Mutex};
+
+use futures_util::future::BoxFuture;
+use kernel::{
+    DeliveryBlock, DeliveryFailure, DirectMessage, DiscordUserId, NotificationPermission,
+    NotificationPolicy, NotificationSink, PortError, UnixMillis, WorkspaceDiscord, WorkspaceId,
+};
+
+use crate::testkit::*;
+use crate::{ReminderReport, ReminderRunner};
+
+const HOUR: i64 = 3_600_000;
+
+struct Sink {
+    sent: Mutex<Vec<(DiscordUserId, DirectMessage)>>,
+    fail: Mutex<Option<DeliveryFailure>>,
+}
+
+impl NotificationSink for Sink {
+    fn send_direct(
+        &self,
+        user: DiscordUserId,
+        message: &DirectMessage,
+    ) -> BoxFuture<'_, Result<(), DeliveryFailure>> {
+        let message = message.clone();
+        Box::pin(async move {
+            if let Some(f) = self.fail.lock().unwrap().clone() {
+                return Err(f);
+            }
+            self.sent.lock().unwrap().push((user, message));
+            Ok(())
+        })
+    }
+}
+
+struct Policy {
+    permission: Mutex<NotificationPermission>,
+    blocked: Mutex<Vec<DeliveryBlock>>,
+}
+
+impl NotificationPolicy for Policy {
+    fn block(
+        &self,
+        _user: DiscordUserId,
+        reason: DeliveryBlock,
+        _at: UnixMillis,
+    ) -> BoxFuture<'_, Result<(), PortError>> {
+        Box::pin(async move {
+            self.blocked.lock().unwrap().push(reason);
+            Ok(())
+        })
+    }
+    fn permission(
+        &self,
+        _user: DiscordUserId,
+    ) -> BoxFuture<'_, Result<NotificationPermission, PortError>> {
+        Box::pin(async move { Ok(*self.permission.lock().unwrap()) })
+    }
+}
+
+struct Discord(Mutex<Option<DiscordUserId>>);
+
+impl WorkspaceDiscord for Discord {
+    fn discord_user<'a>(
+        &'a self,
+        _w: &'a WorkspaceId,
+    ) -> BoxFuture<'a, Result<Option<DiscordUserId>, PortError>> {
+        Box::pin(async move { Ok(*self.0.lock().unwrap()) })
+    }
+}
+
+struct Rig {
+    w: World,
+    sink: Arc<Sink>,
+    policy: Arc<Policy>,
+    discord: Arc<Discord>,
+    runner: ReminderRunner,
+}
+
+async fn rig(enabled: bool) -> Rig {
+    let w = world().await;
+    let sink = Arc::new(Sink {
+        sent: Mutex::default(),
+        fail: Mutex::default(),
+    });
+    let policy = Arc::new(Policy {
+        permission: Mutex::new(NotificationPermission::Allowed),
+        blocked: Mutex::default(),
+    });
+    let discord = Arc::new(Discord(Mutex::new(Some(DiscordUserId::new(42)))));
+    let runner = ReminderRunner::new(
+        w.store.clone(),
+        w.clock.clone(),
+        sink.clone(),
+        policy.clone(),
+        discord.clone(),
+        enabled,
+    );
+    Rig {
+        w,
+        sink,
+        policy,
+        discord,
+        runner,
+    }
+}
+
+async fn manual_due_in(r: &Rig, ms: i64) -> String {
+    let mut m = manual_courier();
+    m.expires_at = Some(UnixMillis(NOW + ms));
+    r.w.store
+        .insert_manual(&ws(WS), &m, "t", UnixMillis(NOW))
+        .await
+        .unwrap()
+}
+
+fn sent(r: &Rig) -> usize {
+    r.sink.sent.lock().unwrap().len()
+}
+
+#[tokio::test]
+async fn nothing_is_sent_while_the_deadline_is_far_away() {
+    let r = rig(true).await;
+    manual_due_in(&r, 3 * 24 * HOUR).await;
+    assert_eq!(
+        r.runner.run_once().await.unwrap(),
+        ReminderReport::default()
+    );
+    assert_eq!(sent(&r), 0);
+}
+
+#[tokio::test]
+async fn one_reminder_per_threshold_however_often_it_runs() {
+    let r = rig(true).await;
+    manual_due_in(&r, 20 * HOUR).await;
+    let first = r.runner.run_once().await.unwrap();
+    assert_eq!((first.sent, first.skipped), (1, 0));
+    for _ in 0..3 {
+        assert_eq!(
+            r.runner.run_once().await.unwrap(),
+            ReminderReport::default()
+        );
+    }
+    assert_eq!(sent(&r), 1);
+    let (user, message) = r.sink.sent.lock().unwrap()[0].clone();
+    assert_eq!(user, DiscordUserId::new(42));
+    assert!(message.body.contains("hand-off"));
+    assert!(message.body.contains("<t:"));
+    // The tighter threshold gives one more, once.
+    r.w.clock.set(UnixMillis(NOW + 19 * HOUR));
+    assert_eq!(r.runner.run_once().await.unwrap().sent, 1);
+    assert_eq!(r.runner.run_once().await.unwrap().sent, 0);
+    assert_eq!(sent(&r), 2);
+}
+
+#[tokio::test]
+async fn an_obligation_inside_both_windows_gets_only_the_tightest_reminder() {
+    let r = rig(true).await;
+    manual_due_in(&r, HOUR).await;
+    assert_eq!(r.runner.run_once().await.unwrap().sent, 1);
+    assert_eq!(sent(&r), 1);
+}
+
+#[tokio::test]
+async fn a_new_deadline_is_a_new_reminder() {
+    let r = rig(true).await;
+    let mut exchange = exchange(5);
+    exchange.expires_at = UnixMillis(NOW + 20 * HOUR);
+    r.w.store
+        .commit_sync(&commit(NOW, vec![exchange.clone()]))
+        .await
+        .unwrap();
+    assert_eq!(r.runner.run_once().await.unwrap().sent, 1);
+    // The same list again: nothing new.
+    r.w.store
+        .commit_sync(&commit(NOW + 1, vec![exchange.clone()]))
+        .await
+        .unwrap();
+    assert_eq!(r.runner.run_once().await.unwrap().sent, 0);
+    // The contract is replaced by one with a later deadline inside the window.
+    exchange.expires_at = UnixMillis(NOW + 22 * HOUR);
+    r.w.store
+        .commit_sync(&commit(NOW + 2, vec![exchange]))
+        .await
+        .unwrap();
+    assert_eq!(r.runner.run_once().await.unwrap().sent, 1);
+    assert_eq!(sent(&r), 2);
+}
+
+#[tokio::test]
+async fn settled_closed_and_expired_obligations_are_not_reminded() {
+    let r = rig(true).await;
+    let mut done = exchange(1);
+    done.status = crate::Status::Finished;
+    done.expires_at = UnixMillis(NOW + 20 * HOUR);
+    let mut closed = exchange(2);
+    closed.status = crate::Status::Closed;
+    closed.expires_at = UnixMillis(NOW + 20 * HOUR);
+    let mut past = exchange(3);
+    past.expires_at = UnixMillis(NOW - HOUR);
+    r.w.store
+        .commit_sync(&commit(NOW, vec![done, closed, past]))
+        .await
+        .unwrap();
+    let id = manual_due_in(&r, 20 * HOUR).await;
+    r.w.store
+        .set_manual_status(&ws(WS), &id, crate::Status::Closed, 1, UnixMillis(NOW))
+        .await
+        .unwrap();
+    assert_eq!(
+        r.runner.run_once().await.unwrap(),
+        ReminderReport::default()
+    );
+    assert_eq!(sent(&r), 0);
+}
+
+#[tokio::test]
+async fn no_discord_user_or_no_consent_skips_the_reminder_for_good() {
+    let r = rig(true).await;
+    manual_due_in(&r, 20 * HOUR).await;
+    *r.discord.0.lock().unwrap() = None;
+    let report = r.runner.run_once().await.unwrap();
+    assert_eq!((report.sent, report.skipped), (0, 1));
+    // Linking Discord later does not replay the old reminder.
+    *r.discord.0.lock().unwrap() = Some(DiscordUserId::new(42));
+    assert_eq!(
+        r.runner.run_once().await.unwrap(),
+        ReminderReport::default()
+    );
+
+    let r = rig(true).await;
+    manual_due_in(&r, 20 * HOUR).await;
+    *r.policy.permission.lock().unwrap() = NotificationPermission::NoConsent;
+    assert_eq!(r.runner.run_once().await.unwrap().skipped, 1);
+    *r.policy.permission.lock().unwrap() = NotificationPermission::Blocked;
+    assert_eq!(sent(&r), 0);
+}
+
+#[tokio::test]
+async fn a_permanent_discord_failure_blocks_the_user_and_is_not_retried() {
+    let r = rig(true).await;
+    manual_due_in(&r, 20 * HOUR).await;
+    *r.sink.fail.lock().unwrap() = Some(DeliveryFailure::Blocked);
+    let report = r.runner.run_once().await.unwrap();
+    assert_eq!((report.sent, report.skipped), (0, 1));
+    assert_eq!(
+        *r.policy.blocked.lock().unwrap(),
+        vec![DeliveryBlock::Blocked]
+    );
+    *r.sink.fail.lock().unwrap() = None;
+    assert_eq!(
+        r.runner.run_once().await.unwrap(),
+        ReminderReport::default()
+    );
+    assert_eq!(sent(&r), 0);
+}
+
+#[tokio::test]
+async fn a_transient_failure_is_retried_by_a_later_run() {
+    let r = rig(true).await;
+    manual_due_in(&r, 20 * HOUR).await;
+    *r.sink.fail.lock().unwrap() = Some(DeliveryFailure::Transient("down".into()));
+    let report = r.runner.run_once().await.unwrap();
+    assert_eq!((report.sent, report.skipped, report.deferred), (0, 0, 1));
+    *r.sink.fail.lock().unwrap() = None;
+    assert_eq!(r.runner.run_once().await.unwrap().sent, 1);
+    assert_eq!(
+        r.runner.run_once().await.unwrap(),
+        ReminderReport::default()
+    );
+}
+
+#[tokio::test]
+async fn a_reminder_that_became_late_is_dropped_not_sent() {
+    let r = rig(true).await;
+    manual_due_in(&r, 20 * HOUR).await;
+    *r.sink.fail.lock().unwrap() = Some(DeliveryFailure::Transient("down".into()));
+    r.runner.run_once().await.unwrap();
+    *r.sink.fail.lock().unwrap() = None;
+    r.w.clock.set(UnixMillis(NOW + 21 * HOUR));
+    let report = r.runner.run_once().await.unwrap();
+    assert_eq!((report.sent, report.skipped), (0, 1));
+}
+
+#[tokio::test]
+async fn with_reminders_switched_off_nothing_is_created_or_sent() {
+    let r = rig(false).await;
+    manual_due_in(&r, 20 * HOUR).await;
+    assert_eq!(
+        r.runner.run_once().await.unwrap(),
+        ReminderReport::default()
+    );
+    assert_eq!(sent(&r), 0);
+    let rows: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM contracts_reminders")
+        .fetch_one(r.w.store.pool())
+        .await
+        .unwrap();
+    assert_eq!(rows, 0);
+}
