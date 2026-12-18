@@ -11,9 +11,9 @@ use kernel::{
     TripError, TripView, WorkspaceId,
 };
 
-use crate::rules;
 use crate::service::{record, TripService};
 use crate::store::{self, LineRow, TripRow};
+use crate::{releases, rules};
 
 /// Tries after a key turned out to hold a released reservation.
 const MAX_REVISIONS: u64 = 3;
@@ -75,8 +75,16 @@ impl TripService {
             if made.state == ReservationState::Active {
                 return Ok((made.id, revision));
             }
-            revision += 1;
-            if revision > line.revision + MAX_REVISIONS {
+            revision = revision.checked_add(1).ok_or(TripError::Unavailable)?;
+            let mut conn = self
+                .store
+                .db()
+                .pool()
+                .acquire()
+                .await
+                .map_err(store::storage)?;
+            store::advance_revision(&mut conn, w, &line.id, revision).await?;
+            if revision - line.revision > MAX_REVISIONS {
                 return Err(TripError::Unavailable);
             }
         }
@@ -91,6 +99,7 @@ impl TripService {
         version: u64,
     ) -> Result<TripView, TripError> {
         self.require_dispatch()?;
+        let _stock = self.lock_stock(w).await;
         let (row, lines) = {
             let mut conn = self
                 .store
@@ -113,6 +122,7 @@ impl TripService {
         }
         self.require_fresh_exit(&row)?;
 
+        self.flush_releases(w).await;
         let mut made: Vec<(LineRow, ReservationId, u64)> = Vec::new();
         for line in lines
             .iter()
@@ -121,15 +131,15 @@ impl TripService {
             match self.reserve_line(w, trip, line).await {
                 Ok((id, revision)) => made.push((line.clone(), id, revision)),
                 Err(error) => {
-                    self.give_back(w, &made).await;
+                    self.give_back(w, &made).await?;
                     return Err(error);
                 }
             }
         }
 
         let now = self.clock.now();
-        let mut tx = self.store.db().begin().await.map_err(store::storage)?;
-        let saved: Result<(), TripError> = async {
+        let saved = async {
+            let mut tx = self.store.db().begin().await.map_err(store::storage)?;
             store::bump(&mut tx, w, trip, version, now).await?;
             for (line, id, revision) in &made {
                 if !store::set_reservation(&mut tx, w, &line.id, id.as_str(), *revision, now)
@@ -151,26 +161,49 @@ impl TripService {
                 )
                 .await?;
             }
-            Ok(())
+            let rec = record(&mut tx, w, trip).await?;
+            tx.commit().await.map_err(store::storage)?;
+            Ok::<_, TripError>(rec)
         }
         .await;
-        if let Err(error) = saved {
-            drop(tx);
-            self.give_back(w, &made).await;
-            return Err(error);
-        }
-        let rec = record(&mut tx, w, trip).await?;
-        tx.commit().await.map_err(store::storage)?;
-        Ok(self.view(rec).await)
-    }
-
-    /// Releases reservations made by a call that did not finish. A failure here is harmless: the
-    /// reservation sits under the line's key and the next allocation reuses or replaces it.
-    async fn give_back(&self, w: &WorkspaceId, made: &[(LineRow, ReservationId, u64)]) {
-        for (_, id, _) in made {
-            if self.reservations.release(w, id).await.is_err() {
-                tracing::warn!("could not release a reservation after a failed allocation");
+        match saved {
+            Ok(rec) => Ok(self.view(rec).await),
+            Err(error) => {
+                self.give_back(w, &made).await?;
+                Err(error)
             }
         }
+    }
+
+    /// Retire the keys and durably queue their release before returning the original error.
+    async fn give_back(
+        &self,
+        w: &WorkspaceId,
+        made: &[(LineRow, ReservationId, u64)],
+    ) -> Result<(), TripError> {
+        if made.is_empty() {
+            return Ok(());
+        }
+        let mut tx = self.store.db().begin().await.map_err(store::storage)?;
+        for (line, id, revision) in made {
+            let saved: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM logistics_lines
+                  WHERE workspace_id = ? AND line_id = ? AND reservation_id = ?)",
+            )
+            .bind(w.as_str())
+            .bind(&line.id)
+            .bind(id.as_str())
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(store::storage)?;
+            if !saved {
+                let next = revision.checked_add(1).ok_or(TripError::Unavailable)?;
+                store::advance_revision(&mut tx, w, &line.id, next).await?;
+                releases::queue(&mut tx, w, id.as_str()).await?;
+            }
+        }
+        tx.commit().await.map_err(store::storage)?;
+        self.flush_releases(w).await;
+        Ok(())
     }
 }

@@ -188,6 +188,11 @@ pub async fn start_with_admin(
     if let Err(error) = accounts.run_pending_removals().await {
         tracing::warn!(%error, "pending character-removal cleanup did not finish");
     }
+    if let Some(logistics) = &logistics {
+        if let Err(error) = logistics.console.recover_pending_releases().await {
+            tracing::warn!(%error, "pending trip stock releases did not finish");
+        }
+    }
     let alerts = wiring::alert_services(
         config,
         &db,

@@ -261,3 +261,35 @@ describe("TripsPanel", () => {
     expect(screen.getByRole("button", { name: "Deliver Tritanium" })).toBeInTheDocument();
   });
 });
+
+it("sends the selected character stock group without rounding the place ID", async () => {
+  const f = await open(trip({ phase: "draft", lines: [] }));
+  f.mockImplementationOnce(async () => new Response(JSON.stringify(trip()), { status: 200 }));
+  const form = within(screen.getByRole("form", { name: "Add outbound line" }));
+  await userEvent.selectOptions(form.getByLabelText("Stock source"), "character");
+  await userEvent.selectOptions(form.getByLabelText("Character"), "1");
+  await userEvent.type(form.getByLabelText("Item type id"), "34");
+  await userEvent.type(form.getByLabelText("Quantity"), "20");
+  await userEvent.type(form.getByLabelText("Place id"), "9007199254740993");
+  await userEvent.click(form.getByRole("button", { name: "Add outbound line" }));
+  expect(JSON.parse(String(call(f, 2)[1].body)).source).toEqual({
+    kind: "character", character_id: "1", location_id: "9007199254740993",
+  });
+});
+
+it("offers removal for an uncollected return line", async () => {
+  const f = await open(trip());
+  f.mockImplementationOnce(async () => new Response(JSON.stringify(trip()), { status: 200 }));
+  const shopping = within(screen.getByRole("region", { name: "Return shopping list" }));
+  await userEvent.click(shopping.getAllByRole("button", { name: "Remove Tritanium line" })[0]!);
+  expect(call(f, 2)[0]).toContain("d".repeat(32));
+});
+
+it("offers delivery and custody resolution but no collection after cancellation", async () => {
+  const partiallyBought = { ...trip().lines[1]!, collected: 5, in_custody: 5 };
+  await open(trip({ phase: "cancelled", custody_open: true, lines: [partiallyBought] }));
+  const shopping = within(screen.getByRole("region", { name: "Return shopping list" }));
+  expect(shopping.queryByRole("button", { name: /record bought/i })).toBeNull();
+  expect(shopping.getByRole("button", { name: "Deliver Tritanium" })).toBeEnabled();
+  expect(shopping.getByRole("button", { name: "Mark Tritanium returned" })).toBeEnabled();
+});

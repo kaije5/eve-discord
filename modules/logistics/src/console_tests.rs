@@ -174,3 +174,13 @@ async fn the_console_port_runs_the_same_confirmations() {
         .unwrap();
     assert_eq!(once.version, twice.version);
 }
+
+#[tokio::test]
+async fn suggestions_do_not_deduct_stock_already_reserved_by_the_trip() {
+    let h = harness().await;
+    let t = trip(&h).await;
+    let t = h.service.allocate(&ws(WS), &t.id, t.version).await.unwrap();
+    h.stock.0.lock().unwrap().lines = vec![stock_line(group(HOME, TRITANIUM), 60)];
+    let found = h.service.suggestions(&ws(WS), &t.id).await.unwrap();
+    assert_eq!((found[0].available, found[0].fits), (60, Some(60)));
+}

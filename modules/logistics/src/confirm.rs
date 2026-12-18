@@ -20,6 +20,7 @@ impl TripService {
         target: u64,
         channel: Channel,
     ) -> Result<TripView, TripError> {
+        let _stock = self.lock_stock(w).await;
         // Read first: the reservation is consumed outside the transaction (another module's
         // database work must not run while this one holds the write lock).
         let (trip_id, preread) = {

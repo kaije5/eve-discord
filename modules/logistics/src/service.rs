@@ -2,6 +2,7 @@
 //! both call it, so both show one state. Stock is reached only through kernel ports.
 
 use std::collections::BTreeMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -39,6 +40,7 @@ pub struct TripService {
     pub(crate) stock: Arc<dyn StockConsole>,
     pub(crate) clock: Arc<dyn Clock>,
     pub(crate) settings: TripSettings,
+    stock_locks: [tokio::sync::Mutex<()>; 64],
     pub(crate) discord: Option<Arc<dyn DiscordWorkspaces>>,
 }
 
@@ -60,7 +62,7 @@ pub(crate) fn new_id() -> String {
     uuid::Uuid::new_v4().simple().to_string()
 }
 
-fn line_state(l: &LineRow) -> LineState {
+pub(crate) fn line_state(l: &LineRow) -> LineState {
     LineState {
         leg: l.leg,
         quantity: l.quantity,
@@ -113,8 +115,20 @@ impl TripService {
             stock,
             clock,
             settings,
+            stock_locks: std::array::from_fn(|_| tokio::sync::Mutex::new(())),
             discord: None,
         }
+    }
+
+    /// Serialize stock mutations for a workspace in this process, without holding a SQLite
+    /// transaction across inventory calls. A fixed number of locks bounds memory use.
+    pub(crate) async fn lock_stock(
+        &self,
+        workspace: &WorkspaceId,
+    ) -> tokio::sync::MutexGuard<'_, ()> {
+        let mut hash = DefaultHasher::new();
+        workspace.as_str().hash(&mut hash);
+        self.stock_locks[(hash.finish() % 64) as usize].lock().await
     }
 
     /// Lets Discord find a user's workspace. Without it Discord users have no trips.
@@ -283,9 +297,9 @@ impl TripService {
         let id = new_id();
         let now = self.clock.now();
         let mut tx = self.store.db().begin().await.map_err(store::storage)?;
-        if store::count_trips(&mut tx, w).await? >= MAX_TRIPS {
+        if store::count_open_trips(&mut tx, w).await? >= MAX_TRIPS {
             return Err(TripError::Blocked(
-                "Too many trips. Delete or finish an old trip first.",
+                "Too many open trips. Finish or cancel one first.",
             ));
         }
         store::insert_trip(&mut tx, w, &id, &name, &origin, &destination, now).await?;

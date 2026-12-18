@@ -2,9 +2,9 @@
 
 use kernel::{Leg, NewLine, ReservationError, TripError, TripView, WorkspaceId};
 
-use crate::rules;
 use crate::service::{clean, new_id, record, TripService};
 use crate::store::{self, NewLineRow};
+use crate::{releases, rules};
 
 const MAX_LINES: usize = 200;
 /// Largest quantity of one line: far above any hold, far below `i64::MAX`.
@@ -21,6 +21,8 @@ impl TripService {
         line: NewLine,
     ) -> Result<TripView, TripError> {
         self.require_dispatch()?;
+        let _stock = self.lock_stock(w).await;
+        self.flush_releases(w).await;
         if !(1..=MAX_QUANTITY).contains(&line.quantity)
             || line.value_limit_hundredths.is_some_and(|v| v < 0)
         {
@@ -98,7 +100,9 @@ impl TripService {
         if let (Some(group), Some(available)) = (line.source, available) {
             let planned: u64 = lines
                 .iter()
-                .filter(|l| l.source == Some(group))
+                .filter(|l| {
+                    l.source == Some(group) && l.reservation_id.is_none() && l.collected == 0
+                })
                 .map(|l| l.quantity)
                 .sum();
             let free = available.saturating_sub(planned);
@@ -129,7 +133,7 @@ impl TripService {
         Ok(self.view(rec).await)
     }
 
-    /// Removes a line that has not been collected. An allocated line gives its stock back first.
+    /// Removes a line that has not been collected. An allocated line queues a stock release in the same transaction.
     pub async fn remove_line(
         &self,
         w: &WorkspaceId,
@@ -137,47 +141,18 @@ impl TripService {
         version: u64,
         line: &str,
     ) -> Result<TripView, TripError> {
-        // Look first, so a stale or foreign request never releases anything.
-        let (current, reservation) = {
-            let mut conn = self
-                .store
-                .db()
-                .pool()
-                .acquire()
-                .await
-                .map_err(store::storage)?;
-            let t = store::trip_row(&mut conn, w, trip).await?;
-            if t.version != version {
-                return Err(TripError::Conflict);
-            }
-            let l = store::line_row(&mut conn, w, trip, line).await?;
-            (l.collected, l.reservation_id)
-        };
-        if current > 0 {
-            return Err(TripError::Blocked(
-                "Collected goods stay in custody. Mark them delivered, returned or lost.",
-            ));
-        }
-        if let Some(raw) = reservation {
-            let id = raw.parse().map_err(|_| TripError::Unavailable)?;
-            self.reservations
-                .release(w, &id)
-                .await
-                .map_err(|e| match e {
-                    ReservationError::WrongState => {
-                        TripError::Blocked("This stock was already used. Reload the trip.")
-                    }
-                    _ => TripError::Unavailable,
-                })?;
-        }
+        let _stock = self.lock_stock(w).await;
         let now = self.clock.now();
         let mut tx = self.store.db().begin().await.map_err(store::storage)?;
         store::bump(&mut tx, w, trip, version, now).await?;
         let row = store::line_row(&mut tx, w, trip, line).await?;
         if row.collected > 0 {
-            return Err(TripError::Conflict);
+            return Err(TripError::Blocked(
+                "Collected goods stay in custody. Mark them delivered, returned or lost.",
+            ));
         }
-        if row.reservation_id.is_some() {
+        if let Some(id) = &row.reservation_id {
+            releases::queue(&mut tx, w, id).await?;
             store::insert_event(
                 &mut tx,
                 w,
@@ -195,6 +170,7 @@ impl TripService {
         store::delete_line(&mut tx, w, line).await?;
         let rec = record(&mut tx, w, trip).await?;
         tx.commit().await.map_err(store::storage)?;
+        self.flush_releases(w).await;
         Ok(self.view(rec).await)
     }
 }

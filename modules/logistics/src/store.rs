@@ -260,15 +260,25 @@ pub(crate) async fn insert_trip(
     Ok(())
 }
 
-pub(crate) async fn count_trips(
+pub(crate) async fn count_open_trips(
     conn: &mut SqliteConnection,
     w: &WorkspaceId,
 ) -> Result<u64, TripError> {
-    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM logistics_trips WHERE workspace_id = ?")
-        .bind(w.as_str())
-        .fetch_one(&mut *conn)
-        .await
-        .map_err(storage)?;
+    let n: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM logistics_trips t WHERE t.workspace_id = ? AND (
+            EXISTS (SELECT 1 FROM logistics_lines l WHERE l.trip_id = t.trip_id
+                    AND l.collected > l.delivered + l.returned + l.lost)
+            OR (t.cancelled_at IS NULL AND (
+                NOT EXISTS (SELECT 1 FROM logistics_lines l WHERE l.trip_id = t.trip_id)
+                OR EXISTS (SELECT 1 FROM logistics_lines l WHERE l.trip_id = t.trip_id
+                           AND l.collected < l.quantity)
+            ))
+        )",
+    )
+    .bind(w.as_str())
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(storage)?;
     uint(n)
 }
 
@@ -843,6 +853,41 @@ pub(crate) async fn mark_cancelled(
     .bind(trip)
     .bind(w.as_str())
     .execute(&mut *conn)
+    .await
+    .map_err(storage)?;
+    Ok(())
+}
+
+pub(crate) async fn clear_reservation(
+    conn: &mut SqliteConnection,
+    w: &WorkspaceId,
+    line: &str,
+) -> Result<(), TripError> {
+    sqlx::query(
+        "UPDATE logistics_lines SET reservation_id = NULL WHERE workspace_id = ? AND line_id = ?",
+    )
+    .bind(w.as_str())
+    .bind(line)
+    .execute(conn)
+    .await
+    .map_err(storage)?;
+    Ok(())
+}
+
+pub(crate) async fn advance_revision(
+    conn: &mut SqliteConnection,
+    w: &WorkspaceId,
+    line: &str,
+    revision: u64,
+) -> Result<(), TripError> {
+    sqlx::query(
+        "UPDATE logistics_lines SET revision = MAX(revision, ?)
+         WHERE workspace_id = ? AND line_id = ? AND reservation_id IS NULL",
+    )
+    .bind(int(revision)?)
+    .bind(w.as_str())
+    .bind(line)
+    .execute(conn)
     .await
     .map_err(storage)?;
     Ok(())

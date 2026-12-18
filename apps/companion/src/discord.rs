@@ -111,13 +111,16 @@ impl DiscordGateway for SerenityGateway {
         Box::pin(async move {
             let commands = command_set(services.dashboard.is_some(), services.trips.is_some());
             let mut data = BotData::new()
-                .with(services.accounts)
+                .with(services.accounts.clone())
                 .with(services.gateway)
                 .with_actions("market", services.alerts.clone())
                 .with(services.alerts);
             if let Some(trips) = services.trips {
                 let actions = Arc::new(logistics::TripActions::new(trips, services.workspaces));
                 data = data
+                    .with(Arc::new(logistics::discord::TripCommandAdmission(
+                        services.accounts,
+                    )))
                     .with_actions(logistics::ACTION_PREFIX, actions.clone())
                     .with(actions);
             }

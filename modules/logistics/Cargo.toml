@@ -17,10 +17,10 @@ poise.workspace = true
 platform-discord = { path = "../../crates/platform-discord" }
 sqlx.workspace = true
 thiserror.workspace = true
+tokio.workspace = true
 tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true
 tempfile.workspace = true
-tokio.workspace = true

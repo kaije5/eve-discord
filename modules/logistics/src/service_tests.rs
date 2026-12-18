@@ -207,3 +207,32 @@ async fn dispatch_pause_refuses_new_trips_but_keeps_reading() {
     );
     assert_eq!(h.service.list(&ws(WS)).await.unwrap(), vec![]);
 }
+
+#[tokio::test]
+async fn cancelled_history_does_not_count_toward_the_open_trip_limit() {
+    let h = harness().await;
+    let workspace = ws(WS);
+    let create = || NewTrip {
+        name: "Run".into(),
+        origin_label: "Home".into(),
+        destination_label: "Jita".into(),
+    };
+    sqlx::query(
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < 200)
+         INSERT INTO logistics_trips (trip_id, workspace_id, name, origin_label, destination_label, cancelled_at, version, created_at, updated_at)
+         SELECT printf('%032x', i), ?, 'Run', 'Home', 'Jita', NULL, 1, 0, 0 FROM n",
+    )
+    .bind(workspace.as_str())
+    .execute(h.db.db.pool())
+    .await
+    .unwrap();
+    assert!(matches!(
+        h.service.create(&workspace, create()).await,
+        Err(TripError::Blocked(_))
+    ));
+    h.service
+        .cancel(&workspace, &format!("{:032x}", 1), 1)
+        .await
+        .unwrap();
+    h.service.create(&workspace, create()).await.unwrap();
+}

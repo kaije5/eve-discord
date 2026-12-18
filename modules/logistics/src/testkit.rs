@@ -73,6 +73,7 @@ pub struct FakeInventory {
     reservations: Mutex<HashMap<String, (String, Reservation)>>,
     pub reserve_calls: Mutex<u32>,
     pub disabled: Mutex<bool>,
+    pub release_unavailable: Mutex<bool>,
 }
 
 impl FakeInventory {
@@ -171,7 +172,12 @@ impl InventoryReservations for FakeInventory {
         _w: &'a WorkspaceId,
         id: &'a ReservationId,
     ) -> BoxFuture<'a, Result<(), ReservationError>> {
-        Box::pin(async move { self.finish(id, ReservationState::Released) })
+        Box::pin(async move {
+            if *self.release_unavailable.lock().unwrap() {
+                return Err(ReservationError::Unavailable);
+            }
+            self.finish(id, ReservationState::Released)
+        })
     }
 
     fn consume<'a>(

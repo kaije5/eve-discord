@@ -10,7 +10,8 @@ use std::sync::Arc;
 
 use futures_util::future::BoxFuture;
 use kernel::{
-    Channel, DiscordUserId, DiscordWorkspaces, Leg, TripConsole, TripError, TripPhase, TripView,
+    Channel, CommandAdmission, DiscordUserId, DiscordWorkspaces, Leg, TripConsole, TripError,
+    TripPhase, TripView,
 };
 use platform_discord::{apply_contexts, ephemeral_reply, ActionHandler, BotData, MissingService};
 use poise::serenity_prelude as serenity;
@@ -65,34 +66,54 @@ pub fn card(trips: &[TripView]) -> Card {
     }
     let mut text = String::new();
     let mut buttons = Vec::new();
-    for trip in trips {
-        text.push_str(&format!("**{}** · {}\n", trip.name, phase_word(trip.phase)));
-        let cancelled = trip.phase == TripPhase::Cancelled;
-        if cancelled && trip.custody_open {
-            text.push_str("Cancelled. These goods are still with you: deliver them here or mark them returned or lost on the web.\n");
+    const MORE: &str = "More lines are on the web.\n";
+    let mut append = |row: &str, button: Option<(String, String)>| {
+        if text.chars().count() + row.chars().count() > MAX_TEXT - MORE.len()
+            || (button.is_some() && buttons.len() == MAX_BUTTONS)
+        {
+            return false;
         }
-        for line in &trip.lines {
+        text.push_str(row);
+        buttons.extend(button);
+        true
+    };
+    let mut truncated = false;
+    'trips: for (trip_index, trip) in trips.iter().enumerate() {
+        let cancelled = trip.phase == TripPhase::Cancelled;
+        let mut heading = format!("**{}** · {}\n", trip.name, phase_word(trip.phase));
+        if cancelled && trip.custody_open {
+            heading.push_str("Cancelled. These goods are still with you: deliver them here or mark them returned or lost on the web.\n");
+        }
+        if !append(&heading, None) {
+            truncated = true;
+            break;
+        }
+        for (line_index, line) in trip.lines.iter().enumerate() {
+            let reference = format!("[{}.{}]", trip_index + 1, line_index + 1);
             let name = name_of(line);
             let to_collect = if cancelled { 0 } else { line.to_collect() };
-            let collectible = line.leg == Leg::Return || line.allocated;
             if to_collect > 0 {
                 let verb = if line.leg == Leg::Outbound {
                     "Take"
                 } else {
                     "Buy"
                 };
-                text.push_str(&format!(
-                    "• {verb} {to_collect} × {name} ({})\n",
-                    line.requirement_ref
-                ));
-                if collectible {
-                    buttons.push((
+                let button = (line.leg == Leg::Return || line.allocated).then(|| {
+                    (
                         format!(
                             "{ACTION_PREFIX}:c:{}:{}:{}",
                             line.id, line.collected, line.quantity
                         ),
-                        label(format!("Collected {to_collect} {name}")),
-                    ));
+                        label(format!("{reference} Collected {to_collect} {name}")),
+                    )
+                });
+                let row = format!(
+                    "• {reference} {verb} {to_collect} × {name} ({})\n",
+                    line.requirement_ref
+                );
+                if !append(&row, button) {
+                    truncated = true;
+                    break 'trips;
                 }
             }
             let held = line.in_custody();
@@ -101,28 +122,31 @@ pub fn card(trips: &[TripView]) -> Card {
                     Leg::Outbound => &trip.destination_label,
                     Leg::Return => &trip.origin_label,
                 };
-                text.push_str(&format!("• Deliver {held} × {name} to {place}\n"));
-                buttons.push((
+                let row = format!("• {reference} Deliver {held} × {name} to {place}\n");
+                let button = (
                     format!(
                         "{ACTION_PREFIX}:d:{}:{}:{}",
                         line.id,
                         line.delivered,
                         line.delivered + held
                     ),
-                    label(format!("Delivered {held} {name}")),
-                ));
+                    label(format!("{reference} Delivered {held} {name}")),
+                );
+                if !append(&row, Some(button)) {
+                    truncated = true;
+                    break 'trips;
+                }
             }
         }
-        text.push('\n');
+        if !append("\n", None) {
+            truncated = true;
+            break;
+        }
     }
-    if buttons.len() > MAX_BUTTONS {
-        buttons.truncate(MAX_BUTTONS);
-        text.push_str("More lines are on the web.\n");
+    if truncated {
+        text.push_str(MORE);
     }
-    Card {
-        text: text.chars().take(MAX_TEXT).collect(),
-        buttons,
-    }
+    Card { text, buttons }
 }
 
 /// Handles `/eve-trips` and the buttons. Holds only ports.
@@ -222,14 +246,33 @@ impl ActionHandler for TripActions {
 
 type Context<'a> = poise::Context<'a, BotData, Error>;
 
+/// Shared command budget installed by the composition root.
+pub struct TripCommandAdmission(pub Arc<dyn CommandAdmission>);
+
+async fn admit(ctx: Context<'_>) -> Result<bool, Error> {
+    let budget = ctx
+        .data()
+        .get::<TripCommandAdmission>()
+        .ok_or_else(|| Box::new(MissingService("trip command admission")) as Error)?;
+    if budget.0.admit(DiscordUserId::new(ctx.author().id.get())) {
+        return Ok(true);
+    }
+    ctx.send(ephemeral_reply(
+        "You are sending commands too quickly. Wait a minute and try again.",
+    ))
+    .await?;
+    Ok(false)
+}
+
 /// Shows your trips in progress, with buttons to confirm collection and delivery.
-#[poise::command(slash_command, rename = "eve-trips")]
+#[poise::command(slash_command, rename = "eve-trips", check = "admit")]
 async fn eve_trips(ctx: Context<'_>) -> Result<(), Error> {
     let actions = ctx
         .data()
         .get::<TripActions>()
         .ok_or_else(|| Box::new(MissingService("logistics")) as Error)?;
     let user = DiscordUserId::new(ctx.author().id.get());
+    ctx.defer_ephemeral().await?;
     let card = match actions.card_for(user).await {
         Ok(card) => card,
         Err(error) => {

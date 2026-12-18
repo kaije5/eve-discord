@@ -11,6 +11,7 @@ mod console;
 pub mod discord;
 mod eraser;
 mod lines;
+mod releases;
 pub mod rules;
 mod service;
 mod store;

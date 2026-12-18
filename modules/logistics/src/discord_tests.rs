@@ -286,5 +286,25 @@ fn the_command_is_named_as_specified_and_installable_for_users() {
     let commands = crate::discord::commands();
     assert_eq!(commands.len(), 1);
     assert_eq!(commands[0].name, "eve-trips");
+    assert_eq!(commands[0].checks.len(), 1);
     assert!(commands[0].install_context.is_some());
+}
+
+#[tokio::test]
+async fn repeated_cargo_actions_have_distinct_references_and_matching_text() {
+    let h = harness().await;
+    let t = trip(&h).await;
+    let mut second = t.clone();
+    second.name = "Other trip".into();
+    let rendered = card(&[t.clone(), second.clone()]);
+    assert_ne!(rendered.buttons[0].1, rendered.buttons[2].1);
+
+    second.lines = (0..100).flat_map(|_| t.lines.clone()).collect();
+    let rendered = card(&[t, second]);
+    assert!(rendered.text.ends_with("More lines are on the web.\n"));
+    assert!(rendered.buttons.len() <= 25);
+    for (_, label) in rendered.buttons {
+        let reference = label.split_whitespace().next().unwrap();
+        assert!(rendered.text.contains(reference));
+    }
 }

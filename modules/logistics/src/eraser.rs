@@ -35,6 +35,7 @@ impl WorkspaceDataEraser for TripEraser {
                 let mut tx = self.store.db().begin().await.map_err(storage)?;
                 let mut removed = 0;
                 for sql in [
+                    "DELETE FROM logistics_pending_releases WHERE workspace_id = ?",
                     "DELETE FROM logistics_events WHERE workspace_id = ?",
                     "DELETE FROM logistics_lines WHERE workspace_id = ?",
                     "DELETE FROM logistics_holds WHERE workspace_id = ?",

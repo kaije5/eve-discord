@@ -13,6 +13,7 @@ import {
   removeLine,
   reportExit,
   resolveLine,
+  type LineInput,
   type Me,
   type Trip,
   type TripChange,
@@ -190,6 +191,7 @@ export function TripsPanel({ me, onExpired }: { me: Me; onExpired: () => void })
       {trip ? (
         <TripDetail
           trip={trip}
+          characters={me.characters}
           csrf={csrf}
           busy={busy}
           run={run}
@@ -274,7 +276,7 @@ function NewTripForm(props: { busy: boolean; onCreate: (name: string, from: stri
 
 type Run = (change: Promise<TripChange>) => Promise<boolean>;
 
-function TripDetail(props: { trip: Trip; csrf: string; busy: boolean; run: Run; onBack: () => void }) {
+function TripDetail(props: { trip: Trip; characters: Me["characters"]; csrf: string; busy: boolean; run: Run; onBack: () => void }) {
   const { trip, csrf, busy, run } = props;
   const phase = PHASE[trip.phase] ?? { word: trip.phase, tone: "neutral" as const };
   const live = trip.phase !== "cancelled" && trip.phase !== "reconciled";
@@ -343,7 +345,7 @@ function TripDetail(props: { trip: Trip; csrf: string; busy: boolean; run: Run; 
         />
       )}
       {canPlan && (
-        <AddLineForm trip={trip} leg="outbound" csrf={csrf} busy={busy} run={run} />
+        <AddLineForm trip={trip} characters={props.characters} leg="outbound" csrf={csrf} busy={busy} run={run} />
       )}
       {canPlan && outbound.length > 0 && unallocated && (
         <p>
@@ -564,12 +566,16 @@ function HoldsSection(props: { trip: Trip; csrf: string; busy: boolean; run: Run
   );
 }
 
-function AddLineForm(props: { trip: Trip; leg: "outbound" | "return"; csrf: string; busy: boolean; run: Run }) {
+function AddLineForm(props: { trip: Trip; leg: "outbound" | "return"; characters?: Me["characters"]; csrf: string; busy: boolean; run: Run }) {
   const { trip, leg, csrf, busy, run } = props;
   const [hold, setHold] = useState("");
   const [type, setType] = useState("");
   const [quantity, setQuantity] = useState("");
   const [place, setPlace] = useState("");
+  const [sourceKind, setSourceKind] = useState<"manual" | "character">("manual");
+  const [character, setCharacter] = useState("");
+  const characters = props.characters ?? [];
+  const characterId = characters.find((entry) => entry.id === character)?.id ?? characters[0]?.id;
   const [reference, setReference] = useState("");
   const [error, setError] = useState<string | null>(null);
   const title = leg === "outbound" ? "Add outbound line" : "Add return line";
@@ -581,14 +587,27 @@ function AddLineForm(props: { trip: Trip; leg: "outbound" | "return"; csrf: stri
     event.preventDefault();
     const typeId = whole(type, 1, MAX_QUANTITY);
     const count = whole(quantity, 1, MAX_QUANTITY);
-    const placeId = leg === "outbound" ? whole(place, 1, Number.MAX_SAFE_INTEGER) : 0;
-    if (typeId === null || count === null || placeId === null) {
+    const placeId = place.trim();
+    const validPlace = /^\d{1,19}$/.test(placeId) && BigInt(placeId) > BigInt(0) && BigInt(placeId) <= BigInt("9223372036854775807");
+    if (typeId === null || count === null || (leg === "outbound" && !validPlace)) {
       setError(
         leg === "outbound"
           ? "Enter whole numbers for the item type id, the quantity and the place id."
           : "Enter whole numbers for the item type id and the quantity.",
       );
       return;
+    }
+    let source: LineInput["source"] = null;
+    if (leg === "outbound") {
+      if (sourceKind === "character") {
+        if (!characterId) {
+          setError("Choose a linked character.");
+          return;
+        }
+        source = { kind: "character", character_id: characterId, location_id: placeId };
+      } else {
+        source = { kind: "manual", character_id: null, location_id: placeId };
+      }
     }
     setError(null);
     const ok = await run(
@@ -599,7 +618,7 @@ function AddLineForm(props: { trip: Trip; leg: "outbound" | "return"; csrf: stri
           hold_id: holdId,
           type_id: typeId,
           quantity: count,
-          source: leg === "outbound" ? { kind: "manual", character_id: null, location_id: String(placeId) } : null,
+          source,
           requirement_ref: reference.trim() || "manual",
         },
         csrf,
@@ -633,10 +652,27 @@ function AddLineForm(props: { trip: Trip; leg: "outbound" | "return"; csrf: stri
         <input value={quantity} inputMode="numeric" onChange={(e) => setQuantity(e.target.value)} />
       </label>
       {leg === "outbound" && (
-        <label>
-          Place id
-          <input value={place} inputMode="numeric" onChange={(e) => setPlace(e.target.value)} />
-        </label>
+        <>
+          <label>
+            Stock source
+            <select value={sourceKind} onChange={(e) => setSourceKind(e.target.value === "character" ? "character" : "manual")}>
+              <option value="manual">Manual stock</option>
+              {characters.length > 0 && <option value="character">Synced character stock</option>}
+            </select>
+          </label>
+          {sourceKind === "character" && (
+            <label>
+              Character
+              <select value={characterId ?? ""} onChange={(e) => setCharacter(e.target.value)}>
+                {characters.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
+              </select>
+            </label>
+          )}
+          <label>
+            Place id
+            <input value={place} inputMode="numeric" onChange={(e) => setPlace(e.target.value)} />
+          </label>
+        </>
       )}
       <label>
         What it is for (optional)
@@ -661,11 +697,14 @@ function LineActions(props: { line: TripLine; trip: Trip; csrf: string; busy: bo
   const toCollect = line.quantity - line.collected;
   return (
     <div className="trip-actions">
-      {!line.allocated && trip.phase !== "cancelled" && <span className="muted">Not reserved yet</span>}
+      {line.leg === "outbound" && !line.allocated && trip.phase !== "cancelled" && <span className="muted">Not reserved yet</span>}
       {line.allocated && line.leg === "outbound" && toCollect > 0 && trip.phase !== "cancelled" && (
         <Button disabled={busy} onClick={() => void run(confirmLine("collect", line.id, line.collected, line.quantity, csrf))}>
           {`Collect all of ${name}`}
         </Button>
+      )}
+      {line.leg === "return" && toCollect > 0 && trip.phase !== "cancelled" && (
+        <ReturnStep line={line} csrf={csrf} busy={busy} run={run} />
       )}
       {line.in_custody > 0 && <DeliverControl line={line} csrf={csrf} busy={busy} run={run} />}
       {line.in_custody > 0 && <ResolveControl line={line} csrf={csrf} busy={busy} run={run} />}
@@ -714,7 +753,7 @@ function ResolveControl(props: { line: TripLine; csrf: string; busy: boolean; ru
         disabled={busy || units === null}
         onClick={() => units !== null && void run(resolveLine(line.id, line.returned, line.returned + units, false, csrf))}
       >
-        {`Return ${name} to stock`}
+        {`Mark ${name} returned`}
       </Button>
       <Button
         disabled={busy || units === null}
@@ -761,11 +800,11 @@ function ShoppingList(props: { lines: TripLine[]; trip: Trip; csrf: string; busy
                     ))}
                   </ul>
                 </span>
-                <span className="trip-actions">
+                <div className="trip-actions">
                   {r.parts.map((p) => (
-                    <ReturnStep key={p.id} line={p} csrf={csrf} busy={busy} run={run} />
+                    <LineActions key={p.id} line={p} trip={trip} csrf={csrf} busy={busy} run={run} canPlan={canPlan} />
                   ))}
-                </span>
+                </div>
               </li>
             ))}
           </ul>
@@ -780,7 +819,7 @@ function ShoppingList(props: { lines: TripLine[]; trip: Trip; csrf: string; busy
   );
 }
 
-/** One return line: record what was bought, then what reached home. */
+/** Records the total bought for one return line. */
 function ReturnStep(props: { line: TripLine; csrf: string; busy: boolean; run: Run }) {
   const { line, csrf, busy, run } = props;
   const name = `${itemName(line)} for ${line.requirement_ref}`;
@@ -788,21 +827,16 @@ function ReturnStep(props: { line: TripLine; csrf: string; busy: boolean; run: R
   const target = whole(bought, line.collected + 1, line.quantity);
   return (
     <span className="trip-step">
-      {line.collected < line.quantity && (
-        <>
-          <label>
-            {`Bought total of ${name}`}
-            <input value={bought} inputMode="numeric" onChange={(e) => setBought(e.target.value)} aria-invalid={target === null} />
-          </label>
-          <Button
-            disabled={busy || target === null}
-            onClick={() => target !== null && void run(confirmLine("collect", line.id, line.collected, target, csrf))}
-          >
-            {`Record bought ${name}`}
-          </Button>
-        </>
-      )}
-      {line.in_custody > 0 && <DeliverControl line={line} csrf={csrf} busy={busy} run={run} />}
+      <label>
+        {`Bought total of ${name}`}
+        <input value={bought} inputMode="numeric" onChange={(e) => setBought(e.target.value)} aria-invalid={target === null} />
+      </label>
+      <Button
+        disabled={busy || target === null}
+        onClick={() => target !== null && void run(confirmLine("collect", line.id, line.collected, target, csrf))}
+      >
+        {`Record bought ${name}`}
+      </Button>
     </span>
   );
 }

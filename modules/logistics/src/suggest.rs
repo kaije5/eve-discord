@@ -44,7 +44,9 @@ impl TripService {
             let planned: u64 = rec
                 .lines
                 .iter()
-                .filter(|l| l.source == Some(group))
+                .filter(|l| {
+                    l.source == Some(group) && l.reservation_id.is_none() && l.collected == 0
+                })
                 .map(|l| l.quantity)
                 .sum();
             let free = line.available.saturating_sub(planned);

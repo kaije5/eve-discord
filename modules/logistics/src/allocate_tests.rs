@@ -311,3 +311,130 @@ async fn removing_an_allocated_line_releases_its_stock_and_keeps_the_trail() {
         .count();
     assert_eq!(released, 1);
 }
+
+#[tokio::test]
+async fn allocation_recovers_after_repeated_shortages() {
+    let h = harness().await;
+    let t = trip_with_two_lines(&h).await;
+    let workspace = ws(WS);
+    h.inventory.set_stock(group(HOME, 81_143), 5);
+    for _ in 0..6 {
+        assert_eq!(
+            h.service.allocate(&workspace, &t.id, t.version).await,
+            Err(TripError::Insufficient { available: 5 })
+        );
+    }
+    h.inventory.set_stock(group(HOME, 81_143), 20);
+    assert!(h
+        .service
+        .allocate(&workspace, &t.id, t.version)
+        .await
+        .unwrap()
+        .lines
+        .iter()
+        .all(|line| line.allocated));
+}
+
+#[tokio::test]
+async fn concurrent_allocation_preserves_the_winning_reservations() {
+    let h = harness().await;
+    let t = trip_with_two_lines(&h).await;
+    let workspace = ws(WS);
+    let (a, b) = tokio::join!(
+        h.service.allocate(&workspace, &t.id, t.version),
+        h.service.allocate(&workspace, &t.id, t.version),
+    );
+    let (saved, stale) = if a.is_ok() { (a, b) } else { (b, a) };
+    assert!(saved.unwrap().lines.iter().all(|line| line.allocated));
+    assert_eq!(stale, Err(TripError::Conflict));
+    assert_eq!(
+        h.inventory
+            .states()
+            .iter()
+            .filter(|(_, _, state)| *state == ReservationState::Active)
+            .count(),
+        2
+    );
+}
+
+#[tokio::test]
+async fn stale_changes_leave_stock_reserved_and_committed_removal_can_retry_release() {
+    let h = harness().await;
+    let workspace = ws(WS);
+    let t = trip_with_two_lines(&h).await;
+    let saved = h
+        .service
+        .allocate(&workspace, &t.id, t.version)
+        .await
+        .unwrap();
+    let line = &saved.lines[0].id;
+    assert_eq!(
+        h.service.cancel(&workspace, &t.id, t.version).await,
+        Err(TripError::Conflict)
+    );
+    assert_eq!(
+        h.service
+            .remove_line(&workspace, &t.id, t.version, line)
+            .await,
+        Err(TripError::Conflict)
+    );
+    assert!(h
+        .inventory
+        .states()
+        .iter()
+        .all(|(_, _, state)| *state == ReservationState::Active));
+
+    *h.inventory.release_unavailable.lock().unwrap() = true;
+    let removed = h
+        .service
+        .remove_line(&workspace, &t.id, saved.version, line)
+        .await
+        .unwrap();
+    assert!(removed.lines.iter().all(|row| row.id != *line));
+    assert!(h
+        .inventory
+        .states()
+        .iter()
+        .all(|(_, _, state)| *state == ReservationState::Active));
+    *h.inventory.release_unavailable.lock().unwrap() = false;
+    h.service.recover_pending_releases().await.unwrap();
+    assert_eq!(
+        h.inventory
+            .states()
+            .iter()
+            .filter(|(_, _, state)| *state == ReservationState::Released)
+            .count(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn adding_to_an_allocated_trip_uses_the_remaining_stock() {
+    let h = harness().await;
+    let workspace = ws(WS);
+    let source = group(HOME, TRITANIUM);
+    h.inventory.set_stock(source, 100);
+    let t = trip_with_two_lines(&h).await;
+    let t = h
+        .service
+        .allocate(&workspace, &t.id, t.version)
+        .await
+        .unwrap();
+    h.service
+        .add_line(
+            &workspace,
+            &t.id,
+            t.version,
+            NewLine {
+                leg: Leg::Outbound,
+                hold_id: t.holds[0].id.clone(),
+                type_id: TypeId::new(TRITANIUM),
+                quantity: 20,
+                source: Some(source),
+                requirement_ref: "extra".into(),
+                value_limit_hundredths: None,
+            },
+        )
+        .await
+        .unwrap();
+}
