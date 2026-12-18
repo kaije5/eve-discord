@@ -14,8 +14,8 @@ use platform_eve::{ContractsFetch, EsiClient, EsiContract, EsiContractItem, EsiE
 use secrecy::SecretString;
 
 use crate::{
-    normalize_status, perspective, side_of, ContractKind, Imported, ItemKind, ItemsState, NewItem,
-    Role, SqliteContractsStore, Status, SyncCommit,
+    normalize_status, perspective, side_of, ContractKind, ContractsError, Imported, ItemKind,
+    ItemsState, NewItem, Role, SqliteContractsStore, Status, SyncCommit,
 };
 
 pub const CONTRACTS_FEATURE: &str = "contracts";
@@ -358,11 +358,17 @@ impl SyncSource for ContractsSource {
         character: EveCharacterId,
     ) -> BoxFuture<'a, Result<(), PortError>> {
         Box::pin(async move {
+            let storage = |e: ContractsError| {
+                PortError::new(kernel::ErrorCategory::TransientInfra, e.to_string())
+            };
             self.store
                 .purge_character(workspace, character)
                 .await
-                .map(|_| ())
-                .map_err(|e| PortError::new(kernel::ErrorCategory::TransientInfra, e.to_string()))
+                .map_err(storage)?;
+            if let Some(demand) = &self.demand {
+                demand.refresh(workspace).await.map_err(storage)?;
+            }
+            Ok(())
         })
     }
 }
@@ -723,10 +729,21 @@ mod tests {
         let run = run_for(1);
         let staged = source.run(&run).await.unwrap();
         source.commit(&run, staged).await.unwrap();
-        let holds = demand.holds.lock().unwrap();
-        let held = holds.get(&format!("contracts:{WS}:")).unwrap();
-        assert_eq!(held.len(), 1);
-        assert_eq!(held[0].1.type_id, TypeId::new(34));
+        let holder = format!("contracts:{WS}:");
+        assert_eq!(
+            demand.holds.lock().unwrap()[&holder][0].1.type_id,
+            TypeId::new(34)
+        );
+        demand
+            .unavailable
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        assert!(source.purge(&ws(WS), character()).await.is_err());
+        assert!(stored(&rig).await.is_empty());
+        demand
+            .unavailable
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+        source.purge(&ws(WS), character()).await.unwrap();
+        assert!(demand.holds.lock().unwrap()[&holder].is_empty());
     }
 
     #[tokio::test]

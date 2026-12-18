@@ -326,3 +326,18 @@ async fn with_reminders_switched_off_nothing_is_created_or_sent() {
         .unwrap();
     assert_eq!(rows, 0);
 }
+
+#[tokio::test]
+async fn the_tighter_window_replaces_a_deferred_early_reminder() {
+    let r = rig(true).await;
+    manual_due_in(&r, 20 * HOUR).await;
+    *r.sink.fail.lock().unwrap() = Some(DeliveryFailure::Transient("down".into()));
+    assert_eq!(r.runner.run_once().await.unwrap().deferred, 1);
+    r.w.clock.set(UnixMillis(NOW + 19 * HOUR));
+    *r.sink.fail.lock().unwrap() = None;
+
+    let report = r.runner.run_once().await.unwrap();
+    assert_eq!((report.sent, report.skipped), (1, 1));
+    let sent = r.sink.sent.lock().unwrap();
+    assert!(sent[0].1.body.contains("less than 2 hours"));
+}

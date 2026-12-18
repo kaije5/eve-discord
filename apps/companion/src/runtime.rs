@@ -154,17 +154,18 @@ pub async fn start_with_admin(
     let contracts =
         wiring::contracts_services(config, &db, &market, inventory.as_ref(), clock.clone());
     // The sources are offered to players only when grants are on as well.
-    let sources: Vec<Arc<dyn kernel::SyncSource>> = inventory
+    let mut sources: Vec<Arc<dyn kernel::SyncSource>> = inventory
         .iter()
         .map(|i| i.source.clone() as Arc<dyn kernel::SyncSource>)
-        .chain(
-            contracts
-                .source
-                .iter()
-                .map(|c| c.clone() as Arc<dyn kernel::SyncSource>),
-        )
         .collect();
-    let grants = wiring::grant_services(config, &db, &redis, &keys, clock.clone(), sources).await?;
+    let grants_registry = if config.contracts.enabled && config.contracts.imports_enabled {
+        sources.push(contracts.source.clone());
+        grants::FeatureRegistry::new(sources)
+    } else {
+        grants::FeatureRegistry::new(sources).with_cleanup_only(contracts.source.clone())
+    };
+    let grants =
+        wiring::grant_services(config, &db, &redis, &keys, clock.clone(), grants_registry).await?;
     let accounts = wiring::accounts_service(
         config,
         &db,
@@ -257,7 +258,11 @@ pub async fn start_with_admin(
         crate::retention::Settings::from_config(config),
     );
     crate::sampler::register_job(&mut registry, sampler);
-    crate::contracts_job::register_job(&mut registry, reminders);
+    crate::contracts_job::register_job(
+        &mut registry,
+        reminders,
+        config.contracts.enabled.then_some(contracts.demand),
+    );
     let ready = registry.finish()?;
 
     let supervisor = Supervisor::new(

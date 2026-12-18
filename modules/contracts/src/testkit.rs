@@ -208,6 +208,7 @@ impl AssetObservations for FakeAssets {
 
 #[derive(Default)]
 pub struct FakeDemand {
+    pub unavailable: std::sync::atomic::AtomicBool,
     pub holds: Mutex<HashMap<String, Vec<(String, MarketId)>>>,
 }
 
@@ -224,6 +225,12 @@ impl MarketDemand for FakeDemand {
         holds: Vec<(String, MarketId)>,
     ) -> BoxFuture<'_, Result<Vec<String>, PortError>> {
         Box::pin(async move {
+            if self.unavailable.load(std::sync::atomic::Ordering::SeqCst) {
+                return Err(PortError::new(
+                    kernel::ErrorCategory::TransientInfra,
+                    "fixture unavailable",
+                ));
+            }
             self.holds.lock().unwrap().insert(prefix, holds);
             Ok(Vec::new())
         })

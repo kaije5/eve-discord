@@ -158,16 +158,23 @@ async fn bad_manual_input_is_refused_with_a_safe_message() {
 #[tokio::test]
 async fn the_number_of_manual_entries_is_limited() {
     let w = world().await;
-    for _ in 0..200 {
+    for _ in 0..199 {
         w.service
             .add_manual(&ws(WS), request_courier())
             .await
             .unwrap();
     }
-    assert!(matches!(
-        invalid(&w, request_courier()).await,
-        ObligationError::Invalid(_)
-    ));
+    let workspace = ws(WS);
+    let (a, b) = tokio::join!(
+        w.service.add_manual(&workspace, request_courier()),
+        w.service.add_manual(&workspace, request_courier()),
+    );
+    let error = match (a, b) {
+        (Ok(_), Err(error)) | (Err(error), Ok(_)) => error,
+        results => panic!("expected exactly one successful insert: {results:?}"),
+    };
+    assert!(matches!(error, ObligationError::Invalid(_)));
+    assert_eq!(w.store.list(&workspace).await.unwrap().len(), 200);
     // Another workspace is not affected.
     w.service
         .add_manual(&ws(OTHER_WS), request_courier())
@@ -712,4 +719,56 @@ async fn another_workspace_sees_none_of_it() {
         .unwrap();
     let other = w.service.overview(&ws(OTHER_WS)).await.unwrap();
     assert!(other.obligations.is_empty() && other.sources.is_empty());
+}
+
+#[tokio::test]
+async fn demand_repair_retries_publication_and_releases_expired_or_deleted_exchanges() {
+    use std::sync::{atomic::Ordering, Arc};
+    let w = world().await;
+    let workspace = ws(WS);
+    let prefix = format!("contracts:{WS}:");
+    let publisher = crate::DemandPublisher::new(
+        w.store.clone(),
+        w.demand.clone(),
+        Arc::new(FakeCatalog),
+        w.clock.clone(),
+    );
+    let mut request = request_exchange();
+    request.expires_at = Some(UnixMillis(NOW + DAY));
+    w.demand.unavailable.store(true, Ordering::SeqCst);
+    w.service.add_manual(&workspace, request).await.unwrap();
+    assert!(!w.demand.holds.lock().unwrap().contains_key(&prefix));
+    assert!(publisher.repair_all().await.is_err());
+    w.demand.unavailable.store(false, Ordering::SeqCst);
+    publisher.repair_all().await.unwrap();
+    assert!(!w.demand.holds.lock().unwrap()[&prefix].is_empty());
+
+    w.clock.set(UnixMillis(NOW + 2 * DAY));
+    publisher.repair_all().await.unwrap();
+    assert!(w.demand.holds.lock().unwrap()[&prefix].is_empty());
+
+    let mut request = request_exchange();
+    request.expires_at = None;
+    let created = w.service.add_manual(&workspace, request).await.unwrap();
+    assert!(!w.demand.holds.lock().unwrap()[&prefix].is_empty());
+    let expired = w
+        .store
+        .list(&workspace)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|obligation| obligation.id != created.id)
+        .unwrap();
+    w.service
+        .delete_manual(&workspace, &expired.id, expired.version)
+        .await
+        .unwrap();
+    w.demand.unavailable.store(true, Ordering::SeqCst);
+    w.service
+        .delete_manual(&workspace, &created.id, created.version)
+        .await
+        .unwrap();
+    w.demand.unavailable.store(false, Ordering::SeqCst);
+    publisher.repair_all().await.unwrap();
+    assert!(w.demand.holds.lock().unwrap()[&prefix].is_empty());
 }

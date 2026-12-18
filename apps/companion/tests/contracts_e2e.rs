@@ -319,6 +319,7 @@ struct Rig {
     console: Arc<contracts::ObligationsService>,
     store: contracts::SqliteContractsStore,
     grants: Arc<GrantsService>,
+    consent_while_enabled: Arc<GrantsService>,
     runner: Arc<SyncRunner>,
     accounts: accounts::AccountsService,
     account_store: Arc<accounts::SqliteAccountStore>,
@@ -331,7 +332,7 @@ impl Rig {
     }
 
     /// `imports_on = false` is the production wiring with `CONTRACTS__IMPORTS_ENABLED=false`: no
-    /// contracts source is registered, but obligations stay readable and the hooks stay.
+    /// contracts source runs, but obligations stay readable and the cleanup hooks stay.
     async fn start_with(imports_on: bool) -> Self {
         let dir = TempDir::new().unwrap();
         let db = Database::connect(&StorageConfig {
@@ -381,11 +382,11 @@ impl Rig {
         ));
         let grant_store = Arc::new(SqliteGrantStore::new(db.clone()));
         let ring = Arc::new(KeyRing::new([7; 32], None));
-        let registry = Arc::new(grants::FeatureRegistry::new(if imports_on {
-            vec![source as Arc<dyn kernel::SyncSource>]
+        let registry = Arc::new(if imports_on {
+            grants::FeatureRegistry::new(vec![source.clone()])
         } else {
-            Vec::new()
-        }));
+            grants::FeatureRegistry::new(vec![]).with_cleanup_only(source.clone())
+        });
         let account_store = Arc::new(accounts::SqliteAccountStore::new(db.clone()));
         let one_time = Arc::new(platform_jobs::RedisOneTimeStore::new(
             redis.clone(),
@@ -406,20 +407,25 @@ impl Rig {
             })
             .with_stats(stats.clone()),
         );
-        let grants = Arc::new(
-            GrantsService::new(GrantsDeps {
-                store: grant_store.clone(),
-                registry: registry.clone(),
-                tokens: eve.clone(),
-                characters: Arc::new(accounts::AccountCharacters::new(account_store.clone())),
-                one_time: one_time.clone(),
-                keys: ring,
-                clock: clock.clone(),
-                secrets: Arc::new(grants::OsConsentSecrets),
-                state_ttl: Duration::from_secs(600),
-            })
-            .with_stats(stats.clone()),
-        );
+        let grants_service = |registry| {
+            Arc::new(
+                GrantsService::new(GrantsDeps {
+                    store: grant_store.clone(),
+                    registry,
+                    tokens: eve.clone(),
+                    characters: Arc::new(accounts::AccountCharacters::new(account_store.clone())),
+                    one_time: one_time.clone(),
+                    keys: ring.clone(),
+                    clock: clock.clone(),
+                    secrets: Arc::new(grants::OsConsentSecrets),
+                    state_ttl: Duration::from_secs(600),
+                })
+                .with_stats(stats.clone()),
+            )
+        };
+        let grants = grants_service(registry.clone());
+        let consent_while_enabled =
+            grants_service(Arc::new(grants::FeatureRegistry::new(vec![source])));
         let runner = Arc::new(
             SyncRunner::new(RunnerDeps {
                 store: grant_store,
@@ -476,6 +482,7 @@ impl Rig {
             console,
             store,
             grants,
+            consent_while_enabled,
             runner,
             accounts,
             account_store,
@@ -505,12 +512,12 @@ impl Rig {
     /// Runs the whole consent for `ws`, as the browser would, and returns the grant.
     async fn consent(&self, ws: &WorkspaceId) -> GrantId {
         let url = self
-            .grants
+            .consent_while_enabled
             .start_consent(ws, EveCharacterId::new(CHARACTER), vec!["contracts".into()])
             .await
             .unwrap();
         let state = state_of(&url);
-        self.grants
+        self.consent_while_enabled
             .complete(&state, "code", Some(ws))
             .await
             .unwrap()
@@ -672,7 +679,7 @@ async fn consent_sync_overview_stale_job_disconnect_and_account_deletion() {
 }
 
 #[tokio::test]
-async fn with_imports_switched_off_no_source_exists_but_obligations_stay_readable_and_erasable() {
+async fn with_imports_switched_off_disconnect_still_purges_imports() {
     let rig = Rig::start_with(false).await;
     let ws = rig.link(1).await;
     // The permission cannot be requested: no source offers the feature.
@@ -694,16 +701,47 @@ async fn with_imports_switched_off_no_source_exists_but_obligations_stay_readabl
             observed_at: None,
             skipped_invalid: 0,
             skipped_other: 0,
-            contracts: Vec::new(),
+            contracts: vec![contracts::Imported {
+                contract_id: 42,
+                kind: contracts::ContractKind::Courier,
+                role: contracts::Role::Issuer,
+                status: contracts::Status::Outstanding,
+                title: "Existing courier".into(),
+                start_location_id: None,
+                end_location_id: None,
+                isk_in: 0,
+                isk_out: 0,
+                collateral: 0,
+                volume_micro_m3: Some(1_000_000),
+                issued_at: UnixMillis(NOW),
+                expires_at: UnixMillis(NOW + DAY),
+                accepted_at: None,
+                completed_at: None,
+                days_to_complete: None,
+                acceptor_id: 0,
+                items_state: contracts::ItemsState::Sealed,
+                items: vec![],
+            }],
         })
         .await
         .unwrap();
     let overview = rig.console.overview(&ws).await.unwrap();
     assert!(!overview.imports_enabled);
     assert_eq!(overview.sources.len(), 1);
+    assert_eq!(overview.obligations.len(), 1);
     assert_eq!(rig.api.fetches.load(Ordering::SeqCst), 0);
-    // Removing the character drops its source row even though imports are off.
-    rig.accounts.logout(DiscordUserId::new(1)).await.unwrap();
+    // Seed a grant saved by a previous run with imports enabled.
+    let grant_id = rig.consent(&ws).await;
+    rig.runner.run_job(job(&grant_id, 1)).await.unwrap();
+    assert_eq!(rig.api.fetches.load(Ordering::SeqCst), 0);
+    rig.grants.disconnect(&ws, &grant_id).await.unwrap();
+    assert!(rig
+        .console
+        .overview(&ws)
+        .await
+        .unwrap()
+        .obligations
+        .is_empty());
     assert_eq!(rig.count("SELECT COUNT(*) FROM contracts_sources").await, 0);
     rig.stop().await;
 }

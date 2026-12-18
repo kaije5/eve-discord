@@ -1,12 +1,11 @@
-//! The reminder job of the contracts module (P04): queues the reminders that are due and sends
-//! them. It lives in the composition root because it ties the module to accounts' Discord user
-//! and notification policy through kernel ports. With reminders switched off the handler stays
-//! registered and does nothing, so a schedule row left from an earlier run never dead-letters.
+//! Periodic contracts maintenance, using the existing reminder schedule. Repairs market demand
+//! even when reminders are off. When contracts is off the registered handler accepts old ticks
+//! without doing maintenance.
 
 use std::sync::Arc;
 use std::time::Duration;
 
-use contracts::ReminderRunner;
+use contracts::{DemandPublisher, ReminderRunner};
 use kernel::{register, Clock, ErrorCategory, Job, JobError, JobRegistrar, Queue};
 use platform_storage::schedule::{self, ScheduleSpec};
 use platform_storage::Database;
@@ -29,7 +28,11 @@ impl Job for ContractsReminderTick {
 }
 
 /// Registers [`ContractsReminderTick`]: one at a time, bounded by a timeout.
-pub fn register_job(registrar: &mut dyn JobRegistrar, runner: Arc<ReminderRunner>) {
+pub fn register_job(
+    registrar: &mut dyn JobRegistrar,
+    runner: Arc<ReminderRunner>,
+    demand: Option<Arc<DemandPublisher>>,
+) {
     register::<ContractsReminderTick, _, _>(
         registrar,
         kernel::WorkerOptions {
@@ -39,8 +42,15 @@ pub fn register_job(registrar: &mut dyn JobRegistrar, runner: Arc<ReminderRunner
         },
         move |ctx, _job| {
             let runner = Arc::clone(&runner);
+            let demand = demand.clone();
             async move {
-                let report = runner.run_once().await.map_err(|e| {
+                let (report, repaired) = tokio::join!(runner.run_once(), async {
+                    match demand {
+                        Some(demand) => demand.repair_all().await,
+                        None => Ok(()),
+                    }
+                });
+                let report = report.map_err(|e| {
                     JobError::new(ErrorCategory::TransientInfra, format!("reminders: {e}"))
                 })?;
                 if report.sent + report.skipped + report.deferred > 0 {
@@ -52,7 +62,12 @@ pub fn register_job(registrar: &mut dyn JobRegistrar, runner: Arc<ReminderRunner
                         "contract reminders handled"
                     );
                 }
-                Ok(())
+                repaired.map_err(|e| {
+                    JobError::new(
+                        ErrorCategory::TransientInfra,
+                        format!("contracts demand: {e}"),
+                    )
+                })
             }
         },
     );

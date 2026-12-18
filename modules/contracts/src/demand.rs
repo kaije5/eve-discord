@@ -12,6 +12,10 @@ use crate::{phase, ContractsError, ItemKind, ItemsState, Phase, SqliteContractsS
 /// Markets one workspace may hold; more are simply not appraised.
 pub const MAX_HOLDS: usize = 100;
 
+// Serialize reads and publications with erasure in the companion process. A repair that
+// started before an account deletion must not recreate holds after the eraser releases them.
+static DEMAND_WRITE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 pub(crate) fn prefix(w: &WorkspaceId) -> String {
     format!("contracts:{}:", w.as_str())
 }
@@ -45,6 +49,7 @@ impl DemandPublisher {
 
     /// Makes the holds of `w` exactly the markets of its open item exchanges.
     pub async fn refresh(&self, w: &WorkspaceId) -> Result<(), ContractsError> {
+        let _guard = DEMAND_WRITE.lock().await;
         let now = self.clock.now();
         let obligations = self.store.list(w).await?;
         let mut regions: HashMap<u64, Option<RegionId>> = HashMap::new();
@@ -97,8 +102,20 @@ impl DemandPublisher {
             .map(|_| ())
     }
 
+    /// Rebuilds demand after failed publications and clock-driven expiry.
+    pub async fn repair_all(&self) -> Result<(), ContractsError> {
+        let mut result = Ok(());
+        for workspace in self.store.workspace_ids().await? {
+            if let Err(error) = self.refresh(&workspace).await {
+                result = Err(error);
+            }
+        }
+        result
+    }
+
     /// Releases every hold of `w`.
     pub async fn release_all(&self, w: &WorkspaceId) -> Result<(), ContractsError> {
+        let _guard = DEMAND_WRITE.lock().await;
         self.demand
             .replace_holds(prefix(w), Vec::new())
             .await

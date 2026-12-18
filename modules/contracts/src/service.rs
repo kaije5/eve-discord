@@ -484,7 +484,6 @@ impl ObligationsService {
 
     async fn validate(
         &self,
-        w: &WorkspaceId,
         request: ManualRequest,
         now: UnixMillis,
     ) -> Result<NewManual, ObligationError> {
@@ -547,11 +546,6 @@ impl ObligationsService {
                 (None, self.validate_items(&request.items).await?)
             }
         };
-        if self.store.count_manual(w).await.map_err(map)? >= MAX_MANUAL {
-            return Err(ObligationError::Invalid(
-                "You have reached the limit of manual entries. Delete some first.",
-            ));
-        }
         Ok(NewManual {
             kind,
             title,
@@ -657,7 +651,7 @@ impl ObligationsConsole for ObligationsService {
     ) -> BoxFuture<'a, Result<ObligationView, ObligationError>> {
         Box::pin(async move {
             let now = self.clock.now();
-            let manual = self.validate(w, request, now).await?;
+            let manual = self.validate(request, now).await?;
             let id = self
                 .store
                 .insert_manual(w, &manual, AUTHOR, now)

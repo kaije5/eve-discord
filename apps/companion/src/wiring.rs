@@ -81,7 +81,7 @@ pub async fn grant_services(
     redis: &RedisPool,
     keys: &Keys,
     clock: Arc<dyn Clock>,
-    sources: Vec<Arc<dyn kernel::SyncSource>>,
+    registry: grants::FeatureRegistry,
 ) -> Result<Option<GrantServices>, RunError> {
     if !config.grants.enabled {
         return Ok(None);
@@ -95,8 +95,7 @@ pub async fn grant_services(
             .as_ref()
             .map(|k| *k.expose()),
     ));
-    // The sources of the enabled use cases (inventory's assets); none when none is enabled.
-    let registry = Arc::new(grants::FeatureRegistry::new(sources));
+    let registry = Arc::new(registry);
     let sso = Arc::new(SsoClient::new(sso_config(config)?, clock.clone())?);
     let source = Arc::new(grants::EveTokenSource::new(sso));
     let stats = Arc::new(grants::GrantStats::default());
@@ -327,8 +326,8 @@ pub fn attach_inventory(
 /// reminder handler must exist for data and schedules left from an earlier run.
 pub struct ContractsServices {
     pub console: Arc<contracts::ObligationsService>,
-    /// Registered with the grants runner when the module and its imports are on.
-    pub source: Option<Arc<contracts::ContractsSource>>,
+    pub source: Arc<contracts::ContractsSource>,
+    pub demand: Arc<contracts::DemandPublisher>,
     pub eraser: Arc<contracts::ContractsEraser>,
 }
 
@@ -339,7 +338,6 @@ pub fn contracts_services(
     inventory: Option<&InventoryServices>,
     clock: Arc<dyn Clock>,
 ) -> ContractsServices {
-    let on = config.contracts.enabled;
     let store = contracts::SqliteContractsStore::new(db.clone());
     let demand: Arc<dyn kernel::MarketDemand> = Arc::new(DemandPort(market.subscriptions.clone()));
     let publisher = Arc::new(contracts::DemandPublisher::new(
@@ -363,16 +361,14 @@ pub fn contracts_services(
             reminders_enabled: config.contracts.reminders_enabled,
         },
     ));
-    let source = (on && config.contracts.imports_enabled).then(|| {
-        Arc::new(
-            contracts::ContractsSource::new(
-                Arc::new(contracts::EsiContractsApi::new(market.esi.clone())),
-                store.clone(),
-                clock.clone(),
-            )
-            .with_demand(publisher),
+    let source = Arc::new(
+        contracts::ContractsSource::new(
+            Arc::new(contracts::EsiContractsApi::new(market.esi.clone())),
+            store.clone(),
+            clock.clone(),
         )
-    });
+        .with_demand(publisher.clone()),
+    );
     let eraser = Arc::new(contracts::ContractsEraser::new(
         store.clone(),
         demand,
@@ -382,6 +378,7 @@ pub fn contracts_services(
     ContractsServices {
         console,
         source,
+        demand: publisher,
         eraser,
     }
 }

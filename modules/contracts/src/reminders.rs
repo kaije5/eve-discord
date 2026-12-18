@@ -109,7 +109,9 @@ impl ReminderRunner {
         let open = matches!(reminder.status, Status::Outstanding | Status::InProgress);
         let still_due = open
             && reminder.current_deadline_at == Some(reminder.deadline_at)
-            && reminder.deadline_at > now;
+            && reminder.deadline_at > now
+            && (reminder.threshold_secs == 7_200
+                || reminder.deadline_at.as_i64().saturating_sub(now.as_i64()) > 7_200_000);
         if !still_due {
             return self.close(reminder, false, now).await;
         }

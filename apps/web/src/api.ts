@@ -553,6 +553,13 @@ export type ObligationsResult =
   | { kind: "unavailable" };
 
 const isText = (v: unknown): v is string => typeof v === "string";
+const isOptionalText = (v: unknown): v is string | null => v === null || isText(v);
+const isQuantity = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
+
+function isObligationPlace(v: unknown): v is ObligationPlace {
+  return isRecord(v) && isText(v.id) && isOptionalText(v.label);
+}
+
 const PHASES = ["open", "expired", "in_progress", "overdue", "settled", "closed"];
 const ITEMS_STATES = ["none", "pending", "known", "hidden", "sealed"];
 const RECONCILIATION = ["not_required", "awaiting_assets", "needs_review", "no_asset_data", "acknowledged"];
@@ -565,13 +572,14 @@ function isAppraisal(v: unknown): v is Appraisal {
     v.lines.every(
       (l) =>
         isRecord(l) &&
-        typeof l.type_id === "number" &&
-        typeof l.quantity === "number" &&
+        isQuantity(l.type_id) &&
+        isOptionalText(l.type_name) &&
+        isQuantity(l.quantity) &&
         (l.side === "give" || l.side === "receive") &&
         (l.basis === "bid" || l.basis === "ask") &&
         isText(l.status) &&
         LINE_STATUS.includes(l.status) &&
-        typeof l.priced_quantity === "number" &&
+        isQuantity(l.priced_quantity) &&
         isText(l.value) &&
         typeof l.ladder_cut === "boolean",
     ) &&
@@ -591,6 +599,9 @@ function isObligation(v: unknown): v is Obligation {
     isText(v.phase) &&
     PHASES.includes(v.phase) &&
     isText(v.title) &&
+    (v.role === null || v.role === "issuer" || v.role === "assignee" || v.role === "acceptor") &&
+    (v.start === null || isObligationPlace(v.start)) &&
+    (v.end === null || isObligationPlace(v.end)) &&
     isText(v.isk_in) &&
     isText(v.isk_out) &&
     isText(v.collateral) &&
@@ -600,10 +611,13 @@ function isObligation(v: unknown): v is Obligation {
     ITEMS_STATES.includes(v.items_state) &&
     Array.isArray(v.items) &&
     v.items.every(
-      (i) => isRecord(i) && typeof i.type_id === "number" && typeof i.quantity === "number" && (i.side === "give" || i.side === "receive"),
+      (i) => isRecord(i) && isQuantity(i.type_id) && isOptionalText(i.type_name) && isQuantity(i.quantity)
+        && (i.side === "give" || i.side === "receive"),
     ) &&
     (v.appraisal === null || isAppraisal(v.appraisal)) &&
     Array.isArray(v.stock) &&
+    v.stock.every((s) => isRecord(s) && isQuantity(s.type_id) && isOptionalText(s.type_name)
+      && isQuantity(s.needed) && (s.available === null || isQuantity(s.available))) &&
     typeof v.evidence_conflict === "boolean" &&
     typeof v.vanished === "boolean" &&
     isText(v.reconciliation) &&
@@ -618,7 +632,8 @@ function isObligations(v: unknown): v is Obligations {
     Array.isArray(v.obligations) &&
     v.obligations.every(isObligation) &&
     Array.isArray(v.sources) &&
-    v.sources.every((s) => isRecord(s) && isText(s.character_id) && isText(s.committed_at_unix_ms)) &&
+    v.sources.every((s) => isRecord(s) && isText(s.character_id) && isText(s.committed_at_unix_ms)
+      && isOptionalText(s.observed_at_unix_ms) && isQuantity(s.skipped_invalid) && isQuantity(s.skipped_other)) &&
     typeof v.imports_enabled === "boolean" &&
     typeof v.reminders_enabled === "boolean" &&
     isText(v.committed_volume_micro_m3)

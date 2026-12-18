@@ -654,16 +654,19 @@ impl SqliteContractsStore {
             .collect()
     }
 
-    /// How many manual entries the workspace holds.
-    pub async fn count_manual(&self, w: &WorkspaceId) -> Result<u64, ContractsError> {
-        let n: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM contracts_obligations
-             WHERE workspace_id = ? AND origin = 'manual'",
+    /// Includes workspaces whose last obligation was removed but whose holds may need repair.
+    pub(crate) async fn workspace_ids(&self) -> Result<Vec<WorkspaceId>, ContractsError> {
+        let ids: Vec<String> = sqlx::query_scalar(
+            "SELECT workspace_id FROM accounts_workspaces ORDER BY workspace_id",
         )
-        .bind(w.as_str())
-        .fetch_one(self.pool())
+        .fetch_all(self.pool())
         .await?;
-        uint(n, "count")
+        ids.into_iter()
+            .map(|id| {
+                id.parse()
+                    .map_err(|_| ContractsError::Range("workspace id"))
+            })
+            .collect()
     }
 
     /// Adds a manual obligation. Returns its id.
@@ -681,6 +684,19 @@ impl SqliteContractsStore {
             ContractKind::ItemExchange => ItemsState::Known,
         };
         let mut tx = self.db.begin().await?;
+        let count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM contracts_obligations
+             WHERE workspace_id = ? AND origin = 'manual'",
+        )
+        .bind(w.as_str())
+        .fetch_one(&mut *tx)
+        .await?;
+        if uint(count, "count")? >= crate::MAX_MANUAL {
+            return Err(ContractsError::Invalid(
+                "You have reached the limit of manual entries. Delete some first.",
+            ));
+        }
+
         sqlx::query(
             "INSERT INTO contracts_obligations
              (obligation_id, workspace_id, origin, kind, status, title, start_location_id,

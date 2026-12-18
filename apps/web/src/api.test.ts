@@ -176,6 +176,26 @@ describe("fetchObligations", () => {
     expect(await fetchObligations()).toEqual({ kind: "signed-out" });
   });
 
+  it.each([
+    { stock: [null] },
+    { stock: [{ type_id: 34, type_name: {}, needed: 10, available: null }] },
+    { start: { id: "1", label: {} } },
+    { end: { id: {}, label: null } },
+  ])("rejects malformed obligation details %j", async (malformed) => {
+    const obligation = {
+      id: "x", origin: "manual", kind: "courier", role: null, phase: "open", title: "Test",
+      start: null, end: null, isk_in: "0", isk_out: "0", collateral: "0",
+      volume_micro_m3: "1", deadline_at_unix_ms: null, items_state: "sealed", items: [],
+      appraisal: null, stock: [], evidence_conflict: false, vanished: false,
+      reconciliation: "not_required", version: 1,
+    };
+    const body = { sources: [], imports_enabled: true, reminders_enabled: true, committed_volume_micro_m3: "0" };
+    reply(200, { ...body, obligations: [obligation] });
+    expect((await fetchObligations()).kind).toBe("ok");
+    reply(200, { ...body, obligations: [{ ...obligation, ...malformed }] });
+    expect(await fetchObligations()).toEqual({ kind: "unavailable" });
+  });
+
   it("refuses an unknown phase and a missing field", async () => {
     const base = { obligations: [], sources: [], imports_enabled: true, reminders_enabled: true, committed_volume_micro_m3: "0" };
     reply(200, { ...base, committed_volume_micro_m3: 0 });
