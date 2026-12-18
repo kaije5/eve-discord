@@ -35,8 +35,9 @@ pub use incidents::{
     PLATFORM as PLATFORM_COMPONENT,
 };
 pub use inventory::{
-    Availability, GroupKey, InventoryReservations, Reservation, ReservationError, ReservationId,
-    ReservationState, ReserveRequest, StockSource, TypeVolumes, Volume,
+    Availability, FloorLine, GroupKey, InventoryReservations, LocationClass, ManualLine,
+    Reservation, ReservationError, ReservationId, ReservationState, ReserveRequest, SnapshotInfo,
+    StockConsole, StockError, StockLine, StockOverview, StockSource, TypeVolumes, Volume,
 };
 pub use job::{DecodeError, Job, JobEnvelope};
 pub use market::{

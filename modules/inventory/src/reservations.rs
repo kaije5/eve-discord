@@ -28,23 +28,29 @@ fn text_ok(text: &str) -> bool {
     (1..=MAX_TEXT_CHARS).contains(&text.chars().count()) && text.chars().all(|c| !c.is_control())
 }
 
-/// The states of every group of `type_id` in the workspace, and its floor.
-async fn load_type(
+/// The states of every group in the workspace (of one type when `only` is set) and the floors
+/// by type id.
+pub(crate) async fn load_states(
     conn: &mut SqliteConnection,
     w: &WorkspaceId,
-    type_id: TypeId,
-) -> Result<(Vec<GroupState>, u64), ReservationError> {
-    let t = i64::from(type_id.get());
+    only: Option<TypeId>,
+) -> Result<(Vec<GroupState>, BTreeMap<u32, u64>), ReservationError> {
+    let filter: Option<i64> = only.map(|t| i64::from(t.get()));
     let mut states: BTreeMap<GroupKey, GroupState> = BTreeMap::new();
+    let type_of = |raw: i64| -> Result<TypeId, ReservationError> {
+        Ok(TypeId::new(u32::try_from(raw).map_err(storage)?))
+    };
 
     let stock = sqlx::query(
-        "SELECT s.character_id, g.root_location_id, SUM(g.eligible) AS eligible, s.committed_at
+        "SELECT s.character_id, g.root_location_id, g.type_id, SUM(g.eligible) AS eligible,
+                s.committed_at
          FROM inventory_snapshots s JOIN inventory_groups g ON g.snapshot_id = s.snapshot_id
-         WHERE s.workspace_id = ? AND s.is_current = 1 AND g.type_id = ?
-         GROUP BY s.character_id, g.root_location_id",
+         WHERE s.workspace_id = ? AND s.is_current = 1 AND (? IS NULL OR g.type_id = ?)
+         GROUP BY s.character_id, g.root_location_id, g.type_id",
     )
     .bind(w.as_str())
-    .bind(t)
+    .bind(filter)
+    .bind(filter)
     .fetch_all(&mut *conn)
     .await
     .map_err(storage)?;
@@ -55,7 +61,7 @@ async fn load_type(
         let key = GroupKey {
             source: StockSource::Character(EveCharacterId::from_db(character).map_err(storage)?),
             location_id: u64::try_from(location).map_err(storage)?,
-            type_id,
+            type_id: type_of(r.try_get("type_id").map_err(storage)?)?,
         };
         states.insert(
             key,
@@ -70,11 +76,12 @@ async fn load_type(
     }
 
     let manual = sqlx::query(
-        "SELECT location_id, quantity, updated_at FROM inventory_manual_stock
-         WHERE workspace_id = ? AND type_id = ?",
+        "SELECT location_id, type_id, quantity, updated_at FROM inventory_manual_stock
+         WHERE workspace_id = ? AND (? IS NULL OR type_id = ?)",
     )
     .bind(w.as_str())
-    .bind(t)
+    .bind(filter)
+    .bind(filter)
     .fetch_all(&mut *conn)
     .await
     .map_err(storage)?;
@@ -84,7 +91,7 @@ async fn load_type(
         let key = GroupKey {
             source: StockSource::Manual,
             location_id: u64::try_from(location).map_err(storage)?,
-            type_id,
+            type_id: type_of(r.try_get("type_id").map_err(storage)?)?,
         };
         states.insert(
             key,
@@ -99,12 +106,14 @@ async fn load_type(
     }
 
     let held = sqlx::query(
-        "SELECT source_character_id, location_id, quantity, state, updated_at
+        "SELECT source_character_id, location_id, type_id, quantity, state, updated_at
          FROM inventory_reservations
-         WHERE workspace_id = ? AND type_id = ? AND state IN ('active', 'consumed')",
+         WHERE workspace_id = ? AND (? IS NULL OR type_id = ?)
+           AND state IN ('active', 'consumed')",
     )
     .bind(w.as_str())
-    .bind(t)
+    .bind(filter)
+    .bind(filter)
     .fetch_all(&mut *conn)
     .await
     .map_err(storage)?;
@@ -120,7 +129,7 @@ async fn load_type(
                 None => StockSource::Manual,
             },
             location_id: u64::try_from(location).map_err(storage)?,
-            type_id,
+            type_id: type_of(r.try_get("type_id").map_err(storage)?)?,
         };
         let quantity = u64::try_from(quantity).map_err(storage)?;
         let group = states.entry(key).or_insert(GroupState {
@@ -137,16 +146,46 @@ async fn load_type(
         }
     }
 
-    let floor: Option<i64> = sqlx::query_scalar(
-        "SELECT quantity FROM inventory_floors WHERE workspace_id = ? AND type_id = ?",
+    let floor_rows = sqlx::query(
+        "SELECT type_id, quantity FROM inventory_floors
+         WHERE workspace_id = ? AND (? IS NULL OR type_id = ?)",
     )
     .bind(w.as_str())
-    .bind(t)
-    .fetch_optional(&mut *conn)
+    .bind(filter)
+    .bind(filter)
+    .fetch_all(&mut *conn)
     .await
     .map_err(storage)?;
-    let floor = floor.map_or(Ok(0), u64::try_from).map_err(storage)?;
-    Ok((states.into_values().collect(), floor))
+    let mut floors = BTreeMap::new();
+    for r in &floor_rows {
+        let type_id: i64 = r.try_get("type_id").map_err(storage)?;
+        let quantity: i64 = r.try_get("quantity").map_err(storage)?;
+        floors.insert(
+            u32::try_from(type_id).map_err(storage)?,
+            u64::try_from(quantity).map_err(storage)?,
+        );
+    }
+    Ok((states.into_values().collect(), floors))
+}
+
+/// The availability of every group in the workspace, computed type by type.
+pub(crate) async fn availability_all(
+    conn: &mut SqliteConnection,
+    w: &WorkspaceId,
+) -> Result<Vec<(GroupKey, Availability)>, ReservationError> {
+    let (states, floors) = load_states(conn, w, None).await?;
+    let mut by_type: BTreeMap<u32, Vec<GroupState>> = BTreeMap::new();
+    for state in states {
+        by_type
+            .entry(state.key.type_id.get())
+            .or_default()
+            .push(state);
+    }
+    let mut all = Vec::new();
+    for (type_id, group) in by_type {
+        all.extend(compute(group, floors.get(&type_id).copied().unwrap_or(0)));
+    }
+    Ok(all)
 }
 
 async fn availability_in(
@@ -154,7 +193,8 @@ async fn availability_in(
     w: &WorkspaceId,
     group: GroupKey,
 ) -> Result<Availability, ReservationError> {
-    let (states, floor) = load_type(conn, w, group.type_id).await?;
+    let (states, floors) = load_states(conn, w, Some(group.type_id)).await?;
+    let floor = floors.get(&group.type_id.get()).copied().unwrap_or(0);
     Ok(compute(states, floor)
         .into_iter()
         .find(|(key, _)| *key == group)

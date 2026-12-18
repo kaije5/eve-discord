@@ -53,6 +53,16 @@ pub struct SnapshotMeta {
     pub skipped_invalid: u32,
 }
 
+/// Every character's snapshots of a workspace, for the overview.
+#[derive(Debug, Clone, Default)]
+pub struct AllGroups {
+    pub current: Vec<(EveCharacterId, StockGroup)>,
+    pub previous: Vec<(EveCharacterId, StockGroup)>,
+    /// One entry per character with a current snapshot: its meta and whether a previous
+    /// snapshot exists to compare with.
+    pub snapshots: Vec<(EveCharacterId, SnapshotMeta, bool)>,
+}
+
 #[derive(Clone)]
 pub struct SqliteInventoryStore {
     db: Database,
@@ -154,6 +164,66 @@ impl SqliteInventoryStore {
         .fetch_all(self.db.pool())
         .await?;
         rows.iter().map(group_from_row).collect()
+    }
+
+    /// The current and previous groups and snapshot metas of every character of the workspace.
+    pub async fn all_groups(&self, w: &WorkspaceId) -> Result<AllGroups, InventoryError> {
+        let character_of = |r: &SqliteRow| -> Result<EveCharacterId, InventoryError> {
+            EveCharacterId::from_db(r.try_get("character_id")?)
+                .map_err(|_| InventoryError::Range("character id"))
+        };
+        let rows = sqlx::query(
+            "SELECT s.character_id, s.is_current, g.root_location_id, g.root_kind, g.type_id,
+                    g.eligible, g.assembled, g.fitted, g.hold, g.non_transferable, g.unresolved
+             FROM inventory_groups g
+             JOIN inventory_snapshots s ON s.snapshot_id = g.snapshot_id
+             WHERE s.workspace_id = ?
+             ORDER BY s.character_id, g.root_location_id, g.root_kind, g.type_id",
+        )
+        .bind(w.as_str())
+        .fetch_all(self.db.pool())
+        .await?;
+        let mut all = AllGroups::default();
+        for r in &rows {
+            let entry = (character_of(r)?, group_from_row(r)?);
+            let current: i64 = r.try_get("is_current")?;
+            if current == 1 {
+                all.current.push(entry);
+            } else {
+                all.previous.push(entry);
+            }
+        }
+        let metas = sqlx::query(
+            "SELECT character_id, observed_at, committed_at, skipped_invalid, is_current
+             FROM inventory_snapshots WHERE workspace_id = ? ORDER BY character_id",
+        )
+        .bind(w.as_str())
+        .fetch_all(self.db.pool())
+        .await?;
+        let has_previous: std::collections::BTreeSet<EveCharacterId> = metas
+            .iter()
+            .filter(|r| r.try_get::<i64, _>("is_current").ok() == Some(0))
+            .map(character_of)
+            .collect::<Result<_, _>>()?;
+        for r in metas
+            .iter()
+            .filter(|r| r.try_get::<i64, _>("is_current").ok() == Some(1))
+        {
+            let character = character_of(r)?;
+            let observed: Option<i64> = r.try_get("observed_at")?;
+            let skipped: i64 = r.try_get("skipped_invalid")?;
+            all.snapshots.push((
+                character,
+                SnapshotMeta {
+                    observed_at: observed.map(UnixMillis),
+                    committed_at: UnixMillis(r.try_get("committed_at")?),
+                    skipped_invalid: u32::try_from(skipped)
+                        .map_err(|_| InventoryError::Range("skipped"))?,
+                },
+                has_previous.contains(&character),
+            ));
+        }
+        Ok(all)
     }
 
     /// The groups of the latest complete snapshot; empty when there is none.

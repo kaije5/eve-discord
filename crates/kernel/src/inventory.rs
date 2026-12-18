@@ -3,7 +3,7 @@
 
 use futures_util::future::BoxFuture;
 
-use crate::{EveCharacterId, IdError, PortError, TypeId, WorkspaceId};
+use crate::{EveCharacterId, IdError, PortError, TypeId, UnixMillis, WorkspaceId};
 
 /// A volume in micro cubic metres (1 m³ = 1_000_000), so SDE volumes stay exact integers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -164,6 +164,142 @@ impl From<PortError> for ReservationError {
     fn from(_: PortError) -> Self {
         ReservationError::Unavailable
     }
+}
+
+/// What kind of place a stock line is at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LocationClass {
+    Station,
+    SolarSystem,
+    /// A structure or any place the static data cannot name; the id and a private alias remain.
+    Other,
+    /// An id the asset list pointed to but did not contain.
+    Missing,
+}
+
+/// One row of the stock table: one source, one location, one item type.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StockLine {
+    pub source: StockSource,
+    pub location_id: u64,
+    pub location_class: LocationClass,
+    /// The private alias if there is one, else the NPC station name; `None` when unnamed.
+    pub location_label: Option<String>,
+    pub has_alias: bool,
+    pub type_id: TypeId,
+    pub type_name: Option<String>,
+    pub eligible: u64,
+    pub assembled: u64,
+    pub fitted: u64,
+    pub hold: u64,
+    pub non_transferable: u64,
+    pub unresolved: u64,
+    pub reserved: u64,
+    pub available: u64,
+    pub deficit: u64,
+    pub floor: u64,
+    /// Change of `eligible` since the previous complete snapshot; `None` for manual stock and
+    /// for a first snapshot.
+    pub eligible_change: Option<i64>,
+    /// Volume of the eligible units in micro cubic metres; `None` when the SDE has no volume.
+    pub eligible_volume_micro_m3: Option<u64>,
+}
+
+/// When a character's assets were last read completely.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SnapshotInfo {
+    pub character_id: EveCharacterId,
+    pub committed_at: UnixMillis,
+    pub observed_at: Option<UnixMillis>,
+    pub skipped_invalid: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ManualLine {
+    pub stock_id: String,
+    pub location_id: u64,
+    pub location_label: Option<String>,
+    pub type_id: TypeId,
+    pub type_name: Option<String>,
+    pub quantity: u64,
+    pub author: String,
+    pub updated_at: UnixMillis,
+    pub version: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FloorLine {
+    pub type_id: TypeId,
+    pub type_name: Option<String>,
+    pub quantity: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StockOverview {
+    pub lines: Vec<StockLine>,
+    pub snapshots: Vec<SnapshotInfo>,
+    pub manual: Vec<ManualLine>,
+    pub floors: Vec<FloorLine>,
+    pub reservations_enabled: bool,
+}
+
+/// A stock console failure. `Invalid` text is safe to show.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum StockError {
+    #[error("{0}")]
+    Invalid(&'static str),
+    #[error("not found")]
+    NotFound,
+    #[error("the entry changed or already exists")]
+    Conflict,
+    #[error("stock is unavailable")]
+    Unavailable,
+}
+
+/// What the web layer calls. Every method takes the workspace of the signed-in session.
+pub trait StockConsole: Send + Sync {
+    fn overview<'a>(
+        &'a self,
+        w: &'a WorkspaceId,
+    ) -> BoxFuture<'a, Result<StockOverview, StockError>>;
+    fn add_manual<'a>(
+        &'a self,
+        w: &'a WorkspaceId,
+        location_id: u64,
+        type_id: TypeId,
+        quantity: u64,
+    ) -> BoxFuture<'a, Result<ManualLine, StockError>>;
+    fn update_manual<'a>(
+        &'a self,
+        w: &'a WorkspaceId,
+        stock_id: &'a str,
+        quantity: u64,
+        expected_version: u64,
+    ) -> BoxFuture<'a, Result<ManualLine, StockError>>;
+    fn delete_manual<'a>(
+        &'a self,
+        w: &'a WorkspaceId,
+        stock_id: &'a str,
+        expected_version: u64,
+    ) -> BoxFuture<'a, Result<(), StockError>>;
+    fn set_alias<'a>(
+        &'a self,
+        w: &'a WorkspaceId,
+        location_id: u64,
+        alias: &'a str,
+    ) -> BoxFuture<'a, Result<(), StockError>>;
+    fn clear_alias<'a>(
+        &'a self,
+        w: &'a WorkspaceId,
+        location_id: u64,
+    ) -> BoxFuture<'a, Result<(), StockError>>;
+    /// Zero clears the floor.
+    fn set_floor<'a>(
+        &'a self,
+        w: &'a WorkspaceId,
+        type_id: TypeId,
+        quantity: u64,
+    ) -> BoxFuture<'a, Result<(), StockError>>;
 }
 
 #[cfg(test)]

@@ -5,6 +5,7 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
 mod availability;
+mod console;
 mod eraser;
 mod error;
 mod manual;
@@ -16,6 +17,7 @@ mod testkit;
 mod tree;
 
 pub use availability::{compute, GroupState};
+pub use console::StockService;
 pub use eraser::InventoryEraser;
 pub use error::InventoryError;
 pub use manual::{Alias, Floor, ManualEntry, MAX_QUANTITY};
@@ -23,7 +25,7 @@ pub use reservations::ReservationService;
 pub use source::{
     AssetsApi, AssetsSource, EsiAssetsApi, FetchedAssets, ASSETS_FEATURE, ASSETS_SCOPE,
 };
-pub use sqlite::{SnapshotCommit, SnapshotMeta, SqliteInventoryStore};
+pub use sqlite::{AllGroups, SnapshotCommit, SnapshotMeta, SqliteInventoryStore};
 
 pub use tree::{
     group, resolve, AssetRow, Category, LocationKind, ResolvedAsset, RootKind, StockGroup,
