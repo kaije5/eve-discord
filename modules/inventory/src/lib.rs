@@ -1,0 +1,12 @@
+//! Inventory module (P03): what a workspace owns and where, from manual entries and synced ESI
+//! assets, plus atomic reservations for later modules. Other modules reach it through the
+//! `kernel` inventory ports only. Domain code knows no ESI, SQLite or HTTP types.
+
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
+
+mod tree;
+
+pub use tree::{
+    group, resolve, AssetRow, Category, LocationKind, ResolvedAsset, RootKind, StockGroup,
+    UnresolvedReason, MAX_DEPTH,
+};
