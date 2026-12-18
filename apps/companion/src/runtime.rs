@@ -177,6 +177,9 @@ pub async fn start_with_admin(
     )?;
     let accounts = wiring::attach_inventory(accounts, &db, inventory.as_ref());
     let accounts = wiring::attach_contracts(accounts, &contracts, config.contracts.enabled);
+    let logistics =
+        wiring::logistics_services(config, &db, &market, inventory.as_ref(), clock.clone());
+    let accounts = wiring::attach_logistics(accounts, &db, logistics.as_ref());
     let accounts = wiring::attach_grants(accounts, grants.as_ref());
     let reminders =
         wiring::contracts_reminders(config, &db, &accounts, gateway.sink(), clock.clone());
@@ -219,6 +222,8 @@ pub async fn start_with_admin(
                 .enabled
                 .then(|| ::accounts::DashboardLink::from_public_url(&config.app.public_base_url)),
             gateway: gateway_health.clone(),
+            trips: logistics.as_ref().map(|l| l.console.clone()),
+            workspaces: Arc::new(::accounts::SqliteAccountStore::new(db.clone())),
         })
         .await?;
     let callback = wiring::callback_path(config);

@@ -423,6 +423,65 @@ pub fn attach_contracts(
     }
 }
 
+/// The logistics module (P05): trips, custody and their Discord buttons. Built only when
+/// logistics is enabled.
+pub struct LogisticsServices {
+    pub console: Arc<logistics::TripService>,
+}
+
+/// Builds the trip service over inventory's reservations and stock and market's catalog.
+#[must_use]
+pub fn logistics_services(
+    config: &AppConfig,
+    db: &Database,
+    market: &MarketServices,
+    inventory: Option<&InventoryServices>,
+    clock: Arc<dyn Clock>,
+) -> Option<LogisticsServices> {
+    if !config.logistics.enabled {
+        return None;
+    }
+    // Configuration guarantees inventory is on whenever logistics is; staying off is safer than
+    // building trips that cannot reserve stock.
+    let inventory = inventory?;
+    let service = logistics::TripService::new(
+        logistics::TripStore::new(db.clone()),
+        inventory.reservations.clone(),
+        market.catalog.clone(),
+        market.catalog.clone(),
+        inventory.console.clone(),
+        clock,
+        logistics::TripSettings {
+            exit_stale_after: config.logistics.exit_stale_after,
+            dispatch_enabled: config.logistics.dispatch_enabled,
+        },
+    )
+    .with_discord(Arc::new(SqliteAccountStore::new(db.clone())));
+    Some(LogisticsServices {
+        console: Arc::new(service),
+    })
+}
+
+/// Connects the accounts service to logistics. The deletion hooks are always set, even with
+/// logistics switched off: trips saved earlier must still go when a workspace is deleted, and
+/// uncollected lines of a removed character must still be dropped. The routes are set only when
+/// logistics is on.
+#[must_use]
+pub fn attach_logistics(
+    service: AccountsService,
+    db: &Database,
+    logistics: Option<&LogisticsServices>,
+) -> AccountsService {
+    let eraser = Arc::new(logistics::TripEraser::new(logistics::TripStore::new(
+        db.clone(),
+    )));
+    let service = service.also_workspace_modules(vec![eraser.clone()], vec![eraser]);
+    match logistics {
+        Some(l) => service.with_trips(l.console.clone()),
+        None => service,
+    }
+}
+
 /// The market data module and the ports other modules use: demand, prices and the catalog.
 pub struct MarketServices {
     pub module: MarketDataModule,

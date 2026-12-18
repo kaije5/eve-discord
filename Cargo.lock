@@ -452,6 +452,7 @@ dependencies = [
  "http-body-util",
  "inventory",
  "kernel",
+ "logistics",
  "market-alerts",
  "market-data",
  "observability",

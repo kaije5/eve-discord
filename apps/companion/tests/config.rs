@@ -977,7 +977,10 @@ fn logistics_switches_and_minutes_are_validated() {
         "30",
     );
     assert_eq!(
-        AppConfig::from_pairs(pairs).unwrap().logistics.exit_stale_after,
+        AppConfig::from_pairs(pairs)
+            .unwrap()
+            .logistics
+            .exit_stale_after,
         std::time::Duration::from_secs(1800)
     );
 }
