@@ -249,7 +249,11 @@ impl TripService {
                     phase: rules::trip_phase(t.cancelled_at.is_some(), &states),
                     custody_open: rules::custody_open(&states),
                     updated_at: t.updated_at,
-                    to_collect: mine.iter().map(|l| l.quantity - l.collected).sum(),
+                    to_collect: if t.cancelled_at.is_some() {
+                        0
+                    } else {
+                        mine.iter().map(|l| l.quantity - l.collected).sum()
+                    },
                     in_custody: mine
                         .iter()
                         .map(|l| l.collected - l.delivered - l.returned - l.lost)

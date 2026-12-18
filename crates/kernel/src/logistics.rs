@@ -328,12 +328,13 @@ pub trait TripConsole: Send + Sync {
         target: u64,
         channel: Channel,
     ) -> BoxFuture<'a, Result<TripView, TripError>>;
-    /// Marks `quantity` of the line's custody returned (`lost` false) or lost (`lost` true).
+    /// "Returned (or lost) is now `target`; I saw `expected`." Idempotent. `lost` picks which.
     fn resolve<'a>(
         &'a self,
         w: &'a WorkspaceId,
         line: &'a str,
-        quantity: u64,
+        expected: u64,
+        target: u64,
         lost: bool,
         channel: Channel,
     ) -> BoxFuture<'a, Result<TripView, TripError>>;

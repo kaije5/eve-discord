@@ -318,6 +318,28 @@ pub struct Harness {
     pub service: Arc<TripService>,
 }
 
+impl Harness {
+    /// A second service over the same database and stock with dispatch paused: what the same
+    /// data looks like after `LOGISTICS__DISPATCH_ENABLED=false`.
+    pub fn paused(&self) -> Arc<TripService> {
+        Arc::new(TripService::new(
+            crate::TripStore::new(self.db.db.clone()),
+            self.inventory.clone(),
+            Arc::new(FakeVolumes(HashMap::from([
+                (TRITANIUM, SMALL),
+                (PLASTIC_WRAP, SMALL),
+            ]))),
+            Arc::new(FakeCatalog),
+            Arc::new(FakeStock(Mutex::new(empty_overview()))),
+            self.clock.clone(),
+            TripSettings {
+                exit_stale_after: Duration::from_secs(4 * 3600),
+                dispatch_enabled: false,
+            },
+        ))
+    }
+}
+
 /// A service over fakes. Tritanium (34) and Plastic Wrap (81143) have a volume of 0.01 m³; gas
 /// (25268) has 0.1 m³; type 99 has no volume at all.
 pub async fn harness() -> Harness {

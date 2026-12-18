@@ -4,6 +4,9 @@
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
+mod allocate;
+mod cancel;
+mod confirm;
 mod lines;
 pub mod rules;
 mod service;
@@ -12,6 +15,10 @@ mod store;
 pub use service::{TripService, TripSettings};
 pub use store::TripStore;
 
+#[cfg(test)]
+mod allocate_tests;
+#[cfg(test)]
+mod confirm_tests;
 #[cfg(test)]
 mod lines_tests;
 #[cfg(test)]

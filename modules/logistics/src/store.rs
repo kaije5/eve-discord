@@ -733,3 +733,117 @@ pub(crate) async fn insert_event(
     .map_err(storage)?;
     Ok(())
 }
+
+/// Saves the reservation of a line that has none yet. `false` when the line already had one or
+/// was collected meanwhile.
+pub(crate) async fn set_reservation(
+    conn: &mut SqliteConnection,
+    w: &WorkspaceId,
+    line: &str,
+    reservation: &str,
+    revision: u64,
+    now: UnixMillis,
+) -> Result<bool, TripError> {
+    let done = sqlx::query(
+        "UPDATE logistics_lines SET reservation_id = ?, revision = ?, updated_at = ?
+         WHERE line_id = ? AND workspace_id = ? AND reservation_id IS NULL AND collected = 0",
+    )
+    .bind(reservation)
+    .bind(int(revision)?)
+    .bind(now.as_i64())
+    .bind(line)
+    .bind(w.as_str())
+    .execute(&mut *conn)
+    .await
+    .map_err(storage)?;
+    Ok(done.rows_affected() == 1)
+}
+
+/// Which running total a confirmation moves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Counter {
+    Collected,
+    Delivered,
+    Returned,
+    Lost,
+}
+
+impl Counter {
+    pub(crate) fn of(self, line: &LineRow) -> u64 {
+        match self {
+            Counter::Collected => line.collected,
+            Counter::Delivered => line.delivered,
+            Counter::Returned => line.returned,
+            Counter::Lost => line.lost,
+        }
+    }
+
+    pub(crate) fn event(self) -> EventKind {
+        match self {
+            Counter::Collected => EventKind::Collected,
+            Counter::Delivered => EventKind::Delivered,
+            Counter::Returned => EventKind::Returned,
+            Counter::Lost => EventKind::Lost,
+        }
+    }
+}
+
+/// Moves one running total from `expected` to `target`. `false` when the line was not at
+/// `expected` (another confirmation got there first).
+pub(crate) async fn set_counter(
+    conn: &mut SqliteConnection,
+    w: &WorkspaceId,
+    line: &str,
+    counter: Counter,
+    expected: u64,
+    target: u64,
+    now: UnixMillis,
+) -> Result<bool, TripError> {
+    // Fixed statements, one per column: nothing is built from input.
+    let sql = match counter {
+        Counter::Collected => {
+            "UPDATE logistics_lines SET collected = ?, updated_at = ?
+             WHERE line_id = ? AND workspace_id = ? AND collected = ?"
+        }
+        Counter::Delivered => {
+            "UPDATE logistics_lines SET delivered = ?, updated_at = ?
+             WHERE line_id = ? AND workspace_id = ? AND delivered = ?"
+        }
+        Counter::Returned => {
+            "UPDATE logistics_lines SET returned = ?, updated_at = ?
+             WHERE line_id = ? AND workspace_id = ? AND returned = ?"
+        }
+        Counter::Lost => {
+            "UPDATE logistics_lines SET lost = ?, updated_at = ?
+             WHERE line_id = ? AND workspace_id = ? AND lost = ?"
+        }
+    };
+    let done = sqlx::query(sql)
+        .bind(int(target)?)
+        .bind(now.as_i64())
+        .bind(line)
+        .bind(w.as_str())
+        .bind(int(expected)?)
+        .execute(&mut *conn)
+        .await
+        .map_err(storage)?;
+    Ok(done.rows_affected() == 1)
+}
+
+pub(crate) async fn mark_cancelled(
+    conn: &mut SqliteConnection,
+    w: &WorkspaceId,
+    trip: &str,
+    now: UnixMillis,
+) -> Result<(), TripError> {
+    sqlx::query(
+        "UPDATE logistics_trips SET cancelled_at = ? WHERE trip_id = ? AND workspace_id = ?",
+    )
+    .bind(now.as_i64())
+    .bind(trip)
+    .bind(w.as_str())
+    .execute(&mut *conn)
+    .await
+    .map_err(storage)?;
+    Ok(())
+}
