@@ -1372,8 +1372,15 @@ dependencies = [
 name = "inventory"
 version = "0.1.0"
 dependencies = [
+ "futures-util",
  "kernel",
+ "platform-storage",
  "proptest",
+ "sqlx",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

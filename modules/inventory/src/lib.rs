@@ -4,7 +4,14 @@
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
+mod error;
+mod sqlite;
+#[cfg(test)]
+mod testkit;
 mod tree;
+
+pub use error::InventoryError;
+pub use sqlite::{SnapshotCommit, SnapshotMeta, SqliteInventoryStore};
 
 pub use tree::{
     group, resolve, AssetRow, Category, LocationKind, ResolvedAsset, RootKind, StockGroup,
