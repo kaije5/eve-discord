@@ -2,7 +2,7 @@
 
 Authoritative source for how the application uses ESI. Research and live measurements are in `docs/research/eve-esi.md`; the price and baseline rules are in `docs/architecture/market-data.md`.
 
-Status: market routes implemented in Phase 4 and need no character scope. One authenticated route, the character's assets, is used from P03 and only for a character whose owner granted `esi-assets.read_assets.v1` ([ADR 0030](../adr/0030-inventory-and-reservations.md)).
+Status: market routes implemented in Phase 4 and need no character scope. Authenticated routes are used only for a character whose owner granted the scope: the character's assets from P03 (`esi-assets.read_assets.v1`, [ADR 0030](../adr/0030-inventory-and-reservations.md)) and the character's contracts from P04 (`esi-contracts.read_character_contracts.v1`, [ADR 0031](../adr/0031-contracts-and-obligations.md)).
 
 ## Routes
 | Use | Route | Notes |
@@ -10,6 +10,8 @@ Status: market routes implemented in Phase 4 and need no character scope. One au
 | Order book of one market | `GET /markets/{region_id}/orders?type_id={type_id}&order_type=all&page=N` | Always filtered by `type_id`. Whole regions are never fetched. |
 | Daily history of one market | `GET /markets/{region_id}/history?type_id={type_id}` | Regional only. About 13 months of daily rows. |
 | A character's assets | `GET /characters/{character_id}/assets?page=N` (bearer token) | Requires `esi-assets.read_assets.v1`. Read hourly through the grants sync runner. |
+| A character's contracts | `GET /characters/{character_id}/contracts?page=N` (bearer token) | Requires `esi-contracts.read_character_contracts.v1`. Every page or nothing (`X-Pages` and `Last-Modified` must agree, at most 500 pages). Read through the grants sync runner about every 15 minutes, or when ESI's cache expires. Corporation, auction and loan contracts are skipped and counted. |
+| Items of one contract | `GET /characters/{character_id}/contracts/{contract_id}/items` (bearer token) | Same scope. Read once per exchange, open ones first, at most 25 per run. A `404` or an empty list marks the exchange `hidden`. Never called for a courier. |
 
 ## Request rules (`platform-eve`, `EsiClient`)
 - Every request carries `User-Agent` and `X-Compatibility-Date` from configuration (`EVE_COMPANION__EVE__USER_AGENT`, `EVE_COMPANION__EVE__COMPATIBILITY_DATE`). Put an application name, version and contact address in the user agent in deployment; ESI may ban generic agents.
@@ -32,5 +34,6 @@ The catalog comes from CCP's static data export (`sde.evetech.net`), not from ES
 
 ## Verification
 - Assets: mocked ESI in `crates/platform-eve/src/esi/assets.rs` tests (paging, consistency, skipped rows, 401 and 403) and `apps/companion/tests/stock_e2e.rs`. **Not run:** a real asset sync against ESI; the exact path (no trailing slash) and the `Last-Modified` handling on authenticated pages are unverified live.
+- Contracts: mocked ESI in `crates/platform-eve/src/esi/contracts.rs` tests (paging, consistency, ISK and volume parsing, skipped rows, 404 on items), `modules/contracts/src/source.rs` tests and `apps/companion/tests/contracts_e2e.rs`. **Not run:** a real contracts sync against ESI. Unverified live: that `price` and `reward` follow the issuer's side as documented, the status of a contract that expired unaccepted, what the items route answers for a private exchange, and the `raw_quantity` values of blueprint copies.
 - Automated: mocked ESI (wiremock) in `platform-eve` unit tests and the end-to-end test `modules/market-data/tests/market_e2e.rs`.
 - Live, opt-in: `LIVE_ESI=1 cargo test -p platform-eve --test live_esi -- --ignored` (public requests, no credentials). Results are recorded in `docs/project-status.md`.

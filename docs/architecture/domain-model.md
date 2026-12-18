@@ -11,6 +11,13 @@ Status: planned, filled in Phase 4.
 - **Delivery state** is per user: `unknown` until the first test, then `ok` or `needs_attention` with the reason (app uninstalled, blocked, other). A successful test clears `needs_attention`.
 - **Consent** is the time of the first confirmed `/eve-test-notification`.
 
+## Obligations (P04, [ADR 0031](../adr/0031-contracts-and-obligations.md))
+- An **obligation** is a contract the workspace owes or is owed: imported from a character's ESI contracts (issuer, assignee or acceptor, never a contract the character only sees) or added by hand. Its terms are stored from the character's side: `isk_in`, `isk_out`, `collateral` and, for a courier, the volume.
+- Its **phase** is computed by the clock from the stored status and the deadline: `open`, `expired` (outstanding past its expiry), `in_progress`, `overdue` (an accepted courier strictly past acceptance plus its days), `settled` or `closed`.
+- **Items** are `known`, `hidden` (ESI would not say), `sealed` (a courier: never listed, never stock, never valued), `pending` or `none`. Items received are valued at buy orders and items given at sell orders by walking a price ladder; a line is `priced`, `partial`, `stale`, `no_orders`, `not_collected`, `unknown_location` or `unpriced`, and the net estimate exists only when every line is fully priced from fresh data.
+- **Evidence** of acceptance and completion is stored once and never rewritten; a contradicting later sighting only raises a flag.
+- **Reconciliation** of a settled imported exchange: `no_asset_data`, `awaiting_assets` (the character's latest asset observation is older than the completion), `needs_review`, then `acknowledged` for the version the player saw. Nothing moves stock or ISK.
+
 ## Inventory (P03, [ADR 0030](../adr/0030-inventory-and-reservations.md))
 - A **stock group** is the quantity of one type at one root location (a station, a solar system, a structure or an id the asset list did not contain) from one **source**: a character's latest complete asset snapshot, or the workspace's manual stock. Groups of different sources are never merged.
 - Each unit in a snapshot falls in exactly one **category**: `eligible` (hangar, unlocked or locked), `assembled` (a singleton in a hangar), `fitted`, `hold` (cargo, bays, specialized holds), `non_transferable` (deliveries, asset safety) or `unresolved` (an unknown flag, a missing parent, a cycle or a chain deeper than 24). The categories of a group add up to the quantity read, which a property test checks. Unresolved stock is never available.
