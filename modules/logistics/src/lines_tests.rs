@@ -74,7 +74,7 @@ fn shopping(hold: &str, type_id: u32, quantity: u64, who: &str) -> NewLine {
         quantity,
         source: None,
         requirement_ref: who.into(),
-        value_limit_hundredths: Some(150_000_00),
+        value_limit_hundredths: Some(15_000_000),
     }
 }
 

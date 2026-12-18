@@ -137,9 +137,10 @@ impl TripService {
         let states: Vec<LineState> = rec.lines.iter().map(line_state).collect();
         let mut names: BTreeMap<u32, Option<String>> = BTreeMap::new();
         for line in &rec.lines {
-            if !names.contains_key(&line.type_id.get()) {
-                let name = self.catalog.item_name(line.type_id).await.ok().flatten();
-                names.insert(line.type_id.get(), name);
+            if let std::collections::btree_map::Entry::Vacant(slot) =
+                names.entry(line.type_id.get())
+            {
+                slot.insert(self.catalog.item_name(line.type_id).await.ok().flatten());
             }
         }
         let volume_of = |l: &LineRow| l.quantity.saturating_mul(l.unit_volume_micro_m3);

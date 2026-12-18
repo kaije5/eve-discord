@@ -111,7 +111,7 @@ async fn trip(h: &Harness) -> TripView {
 async fn the_card_lists_what_is_outstanding_with_buttons_that_carry_the_totals_they_saw() {
     let h = harness().await;
     let t = trip(&h).await;
-    let c = card(&[t.clone()]);
+    let c = card(std::slice::from_ref(&t));
     assert!(
         c.text.contains("Jita run")
             && c.text.contains("Take 50 × Item 34")
