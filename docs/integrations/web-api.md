@@ -15,6 +15,9 @@ The routes exist only when `EVE_COMPANION__WEB__ENABLED=true`. When it is off, `
 | `GET /api/v1/me` | The signed-in workspace: characters, whether Discord is connected, and the anti-forgery token. | `200` JSON | `401 unauthenticated` (a dead session also clears its cookie), `503 unavailable` (session store down; the cookie is kept) |
 | `GET /api/v1/dashboard` | The Discord side of the signed-in workspace: notification consent, delivery health and the active alert count. | `200` JSON | `401 unauthenticated`, `503 unavailable`, as for `/me` |
 | `POST /api/v1/session/logout` | Ends this browser session. Does not unlink EVE characters or touch Discord. Idempotent. | `204`, cookie cleared | `403 forbidden` (wrong or missing `Origin`, missing or wrong `X-CSRF-Token`), `401`, `503` |
+| `GET /api/v1/grants` | The signed-in workspace's permission grants and the features that can be offered (P02, [ADR 0029](../adr/0029-credential-retention-and-grants-module.md)). | `200` JSON | `401`, `503`; `404 not_found` when grants are off |
+| `POST /api/v1/grants` | Starts a permission consent for one of the workspace's characters. Body `{"character_id": "…", "features": ["…"]}`. Returns the EVE authorization URL; the browser then goes to EVE and comes back through the one shared callback. | `200` `{"authorize_url": "…"}` | `400 bad_request` (malformed body), `400 rejected` (with a fixed `message`, for example an unknown feature or an unconfirmed character), `404 not_found` (a character that is not in this workspace), `403 forbidden` (origin or `X-CSRF-Token`), `401`, `503`; `404` when grants are off |
+| `DELETE /api/v1/grants/{grant_id}` | Disconnects a grant: deletes the stored credential and what the sources fetched, and asks EVE to revoke it. | `204` | `404 not_found` (someone else's, unknown or malformed id; nothing changes), `403`, `401`, `503`; `404` when grants are off |
 | any other `/api/…` | Reserved. | | `404 not_found` JSON |
 
 `GET /api/v1/me` returns:
@@ -39,7 +42,27 @@ The routes exist only when `EVE_COMPANION__WEB__ENABLED=true`. When it is off, `
 ```
 `consent_at_unix_ms` is `null` until the user confirms notifications with `/eve-test-notification`. `delivery` is `unknown`, `ok` or `needs_attention`; `delivery_reason` is `app_uninstalled`, `blocked` or `other` only with `needs_attention`. `active_alerts` is `null` when the alert module cannot be read (the page says "unavailable", never zero). The Discord user id is never returned. The data comes from the actor's own workspace only; a workspace id cannot be supplied.
 
-Ids are strings and the timestamp is UTC unix milliseconds as a string. The owner claim, the Discord user id and the session token are never returned. Errors are `{"error": "<code>"}` with the codes above and no other text.
+`GET /api/v1/grants` returns the features that can be offered and the workspace's own grants. No token, ciphertext, key id or owner hash is ever part of it:
+```json
+{
+  "offers": [ { "id": "assets", "scopes": ["esi-assets.read_assets.v1"] } ],
+  "grants": [
+    {
+      "id": "0123456789abcdef0123456789abcdef",
+      "character_id": "2112625428",
+      "scopes": ["esi-assets.read_assets.v1"],
+      "features": ["assets"],
+      "status": "active",
+      "sources": [
+        { "source": "assets", "last_complete_at_unix_ms": "1765000000000", "next_eligible_at_unix_ms": null, "state": "ok" }
+      ]
+    }
+  ]
+}
+```
+`status` is `active` or `needs_reauth` (the player must reconnect). A source `state` is `ok`, `stale`, `rate_limited`, `reauth_required` or `upstream_error`; `last_complete_at_unix_ms` stays the last data that was fully committed, so a failing sync never shows as fresh. The production feature list is empty until a feature module registers a source (P03), so `offers` is `[]` until then. A grant id names a row and grants nothing: every use is checked against the workspace of the session, and an id of another workspace answers exactly like an unknown one. The consent callback is the shared one: its state carries the prefix `g1.`, the browser must still hold the session of the workspace that started the consent, and success redirects to `/app/`.
+
+Ids are strings and the timestamp is UTC unix milliseconds as a string. The owner claim, the Discord user id and the session token are never returned. Errors are `{"error": "<code>"}` with the codes above and no other text, except `rejected` from the grants routes, which adds `message`: one fixed, user-safe sentence.
 
 ## Cookies
 | Cookie (https / plain http) | Holds | Lifetime |

@@ -721,3 +721,377 @@ async fn losing_every_session_forces_a_new_sign_in_but_loses_no_data() {
     assert_eq!(after["workspace"], before["workspace"]);
     assert_eq!(after["characters"], before["characters"]);
 }
+
+// ---- /api/v1/grants (P02) -------------------------------------------------------------------
+
+mod grants_api {
+    use super::*;
+    use kernel::{
+        GrantId, GrantStatus, GrantView, SourceStatusView, SyncState, UnixMillis, WorkspaceId,
+    };
+
+    const GRANT_A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const GRANT_B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+    async fn grants_app() -> (Router, Harness) {
+        let h = harness_with_grants().await;
+        (
+            callback_router(h.svc.clone(), CALLBACK, Some(settings())),
+            h,
+        )
+    }
+
+    fn view(id: &str, character: u64) -> GrantView {
+        GrantView {
+            grant_id: id.parse().unwrap(),
+            character_id: EveCharacterId::new(character),
+            scopes: vec!["esi-assets.read_assets.v1".into()],
+            features: vec!["assets".into()],
+            status: GrantStatus::Active,
+            sources: vec![SourceStatusView {
+                source: "assets".into(),
+                last_complete_at: Some(UnixMillis(1_765_000_000_000)),
+                next_eligible_at: None,
+                state: SyncState::Ok,
+            }],
+        }
+    }
+
+    /// Signs a browser in and gives its workspace a character and one grant.
+    async fn member(
+        app: &Router,
+        h: &Harness,
+        character: u64,
+        owner: &str,
+        grant: &str,
+    ) -> (String, String, WorkspaceId) {
+        let cookie = sign_in(app, h, claim(character, "Pilot", owner)).await;
+        let me = get(app, "/api/v1/me", Some(&cookie)).await.json();
+        let csrf = me["csrf_token"].as_str().unwrap().to_owned();
+        let workspace: WorkspaceId = me["workspace"]["id"].as_str().unwrap().parse().unwrap();
+        h.grants
+            .characters
+            .lock()
+            .unwrap()
+            .insert((workspace.clone(), character));
+        h.grants
+            .views
+            .lock()
+            .unwrap()
+            .insert(workspace.clone(), vec![view(grant, character)]);
+        (cookie, csrf, workspace)
+    }
+
+    fn json_request(
+        method: Method,
+        uri: &str,
+        origin: Option<&str>,
+        csrf: Option<&str>,
+        cookie: Option<&str>,
+        body: Option<&str>,
+    ) -> Request<Body> {
+        let mut request = Request::builder().method(method).uri(uri);
+        if let Some(origin) = origin {
+            request = request.header(header::ORIGIN, origin);
+        }
+        if let Some(csrf) = csrf {
+            request = request.header("x-csrf-token", csrf);
+        }
+        if let Some(cookie) = cookie {
+            request = request.header(header::COOKIE, cookie);
+        }
+        if body.is_some() {
+            request = request.header(header::CONTENT_TYPE, "application/json");
+        }
+        request
+            .body(Body::from(body.unwrap_or_default().to_owned()))
+            .unwrap()
+    }
+
+    fn post_body(character: u64) -> String {
+        format!(r#"{{"character_id":"{character}","features":["assets"]}}"#)
+    }
+
+    #[tokio::test]
+    async fn list_requires_session() {
+        let (app, _h) = grants_app().await;
+        let res = get(&app, "/api/v1/grants", None).await;
+        assert_eq!(res.status, StatusCode::UNAUTHORIZED);
+        assert_eq!(res.json()["error"], "unauthenticated");
+        assert_private(&res);
+    }
+
+    #[tokio::test]
+    async fn list_shows_only_own_grants_and_the_offers() {
+        let (app, h) = grants_app().await;
+        let (cookie_a, ..) = member(&app, &h, 5, "A", GRANT_A).await;
+        member(&app, &h, 6, "B", GRANT_B).await;
+        let res = get(&app, "/api/v1/grants", Some(&cookie_a)).await;
+        assert_eq!(res.status, StatusCode::OK);
+        assert_private(&res);
+        let body = res.json();
+        let grants = body["grants"].as_array().unwrap();
+        assert_eq!(grants.len(), 1);
+        assert_eq!(grants[0]["id"], GRANT_A);
+        assert_eq!(grants[0]["character_id"], "5");
+        assert_eq!(grants[0]["status"], "active");
+        assert_eq!(grants[0]["features"][0], "assets");
+        assert_eq!(grants[0]["sources"][0]["source"], "assets");
+        assert_eq!(grants[0]["sources"][0]["state"], "ok");
+        assert_eq!(
+            grants[0]["sources"][0]["last_complete_at_unix_ms"],
+            "1765000000000"
+        );
+        assert!(grants[0]["sources"][0]["next_eligible_at_unix_ms"].is_null());
+        assert_eq!(body["offers"][0]["id"], "assets");
+        assert_eq!(body["offers"][0]["scopes"][0], "esi-assets.read_assets.v1");
+        assert!(!res.body.contains(GRANT_B));
+    }
+
+    #[tokio::test]
+    async fn list_contains_no_token_or_ciphertext_text() {
+        let (app, h) = grants_app().await;
+        let (cookie, ..) = member(&app, &h, 5, "A", GRANT_A).await;
+        let body = get(&app, "/api/v1/grants", Some(&cookie)).await.body;
+        for forbidden in ["token", "refresh", "cipher", "secret", "owner", "key_id"] {
+            assert!(
+                !body.to_lowercase().contains(forbidden),
+                "{forbidden}: {body}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn post_requires_origin_and_csrf() {
+        let (app, h) = grants_app().await;
+        let (cookie, csrf, _) = member(&app, &h, 5, "A", GRANT_A).await;
+        let body = post_body(5);
+        let other_csrf = h.svc.csrf_token("another-session");
+        for (origin, token) in [
+            (None, Some(csrf.as_str())),
+            (Some("https://evil.test"), Some(csrf.as_str())),
+            (Some(ORIGIN), None),
+            (Some(ORIGIN), Some(other_csrf.as_str())),
+        ] {
+            let res = send(
+                &app,
+                json_request(
+                    Method::POST,
+                    "/api/v1/grants",
+                    origin,
+                    token,
+                    Some(&cookie),
+                    Some(&body),
+                ),
+            )
+            .await;
+            assert_eq!(res.status, StatusCode::FORBIDDEN, "{origin:?} {token:?}");
+        }
+        assert!(h.grants.consents.lock().unwrap().is_empty());
+        let res = send(
+            &app,
+            json_request(
+                Method::POST,
+                "/api/v1/grants",
+                Some(ORIGIN),
+                Some(&csrf),
+                Some(&cookie),
+                Some(&body),
+            ),
+        )
+        .await;
+        assert_eq!(res.status, StatusCode::OK, "{}", res.body);
+        assert_private(&res);
+        assert!(res.json()["authorize_url"]
+            .as_str()
+            .unwrap()
+            .starts_with("https://login.example.test/authorize"));
+        assert_eq!(h.grants.consents.lock().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn post_without_a_session_is_401() {
+        let (app, _h) = grants_app().await;
+        let res = send(
+            &app,
+            json_request(
+                Method::POST,
+                "/api/v1/grants",
+                Some(ORIGIN),
+                Some("x"),
+                None,
+                Some(&post_body(5)),
+            ),
+        )
+        .await;
+        assert_eq!(res.status, StatusCode::UNAUTHORIZED);
+    }
+
+    async fn post(app: &Router, cookie: &str, csrf: &str, body: &str) -> Response {
+        send(
+            app,
+            json_request(
+                Method::POST,
+                "/api/v1/grants",
+                Some(ORIGIN),
+                Some(csrf),
+                Some(cookie),
+                Some(body),
+            ),
+        )
+        .await
+    }
+
+    #[tokio::test]
+    async fn post_unknown_feature_is_400() {
+        let (app, h) = grants_app().await;
+        let (cookie, csrf, _) = member(&app, &h, 5, "A", GRANT_A).await;
+        let res = post(
+            &app,
+            &cookie,
+            &csrf,
+            r#"{"character_id":"5","features":["everything"]}"#,
+        )
+        .await;
+        assert_eq!(res.status, StatusCode::BAD_REQUEST);
+        assert_eq!(res.json()["error"], "rejected");
+        assert_eq!(res.json()["message"], "That permission is not available.");
+        assert!(h.grants.consents.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn post_other_users_character_is_404() {
+        let (app, h) = grants_app().await;
+        let (cookie_a, csrf_a, _) = member(&app, &h, 5, "A", GRANT_A).await;
+        member(&app, &h, 6, "B", GRANT_B).await;
+        let res = post(&app, &cookie_a, &csrf_a, &post_body(6)).await;
+        assert_eq!(res.status, StatusCode::NOT_FOUND);
+        assert_eq!(res.json()["error"], "not_found");
+        assert!(h.grants.consents.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn post_with_a_malformed_body_is_400_and_never_reaches_grants() {
+        let (app, h) = grants_app().await;
+        let (cookie, csrf, _) = member(&app, &h, 5, "A", GRANT_A).await;
+        for body in [
+            "",
+            "not json",
+            r#"{"character_id":"abc","features":["assets"]}"#,
+            r#"{"character_id":"5"}"#,
+            r#"{"character_id":"5","features":"assets"}"#,
+            r#"{"character_id":"-1","features":["assets"]}"#,
+        ] {
+            let res = post(&app, &cookie, &csrf, body).await;
+            assert_eq!(res.status, StatusCode::BAD_REQUEST, "{body}");
+            assert_eq!(res.json()["error"], "bad_request", "{body}");
+        }
+        assert!(h.grants.consents.lock().unwrap().is_empty());
+    }
+
+    fn delete(
+        grant: &str,
+        origin: Option<&str>,
+        csrf: Option<&str>,
+        cookie: Option<&str>,
+    ) -> Request<Body> {
+        json_request(
+            Method::DELETE,
+            &format!("/api/v1/grants/{grant}"),
+            origin,
+            csrf,
+            cookie,
+            None,
+        )
+    }
+
+    #[tokio::test]
+    async fn delete_requires_origin_and_csrf() {
+        let (app, h) = grants_app().await;
+        let (cookie, csrf, _) = member(&app, &h, 5, "A", GRANT_A).await;
+        let other_csrf = h.svc.csrf_token("another-session");
+        for (origin, token) in [
+            (None, Some(csrf.as_str())),
+            (Some("https://evil.test"), Some(csrf.as_str())),
+            (Some(ORIGIN), None),
+            (Some(ORIGIN), Some(other_csrf.as_str())),
+        ] {
+            let res = send(&app, delete(GRANT_A, origin, token, Some(&cookie))).await;
+            assert_eq!(res.status, StatusCode::FORBIDDEN, "{origin:?} {token:?}");
+        }
+        assert!(h.grants.disconnects.lock().unwrap().is_empty());
+        let res = send(&app, delete(GRANT_A, Some(ORIGIN), None, None)).await;
+        assert_eq!(res.status, StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn delete_other_workspace_grant_is_404_and_unchanged() {
+        let (app, h) = grants_app().await;
+        let (cookie_a, csrf_a, _) = member(&app, &h, 5, "A", GRANT_A).await;
+        let (cookie_b, ..) = member(&app, &h, 6, "B", GRANT_B).await;
+        for target in [
+            GRANT_B,
+            "not-a-grant-id",
+            "0000000000000000000000000000000f",
+        ] {
+            let res = send(
+                &app,
+                delete(target, Some(ORIGIN), Some(&csrf_a), Some(&cookie_a)),
+            )
+            .await;
+            assert_eq!(res.status, StatusCode::NOT_FOUND, "{target}");
+            assert_eq!(res.json()["error"], "not_found", "{target}");
+        }
+        let b = get(&app, "/api/v1/grants", Some(&cookie_b)).await.json();
+        assert_eq!(b["grants"].as_array().unwrap().len(), 1);
+        assert!(h.grants.disconnects.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn delete_removes_grant_and_204() {
+        let (app, h) = grants_app().await;
+        let (cookie, csrf, workspace) = member(&app, &h, 5, "A", GRANT_A).await;
+        let res = send(
+            &app,
+            delete(GRANT_A, Some(ORIGIN), Some(&csrf), Some(&cookie)),
+        )
+        .await;
+        assert_eq!(res.status, StatusCode::NO_CONTENT);
+        assert_private(&res);
+        let id: GrantId = GRANT_A.parse().unwrap();
+        assert_eq!(
+            h.grants.disconnects.lock().unwrap().clone(),
+            vec![(workspace, id)]
+        );
+        let after = get(&app, "/api/v1/grants", Some(&cookie)).await.json();
+        assert!(after["grants"].as_array().unwrap().is_empty());
+        // Deleting it again says it is gone.
+        let again = send(
+            &app,
+            delete(GRANT_A, Some(ORIGIN), Some(&csrf), Some(&cookie)),
+        )
+        .await;
+        assert_eq!(again.status, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn routes_are_404_when_grants_off() {
+        let (app, h) = web_app().await;
+        let cookie = sign_in(&app, &h, claim(5, "Five", "A")).await;
+        let csrf = get(&app, "/api/v1/me", Some(&cookie)).await.json()["csrf_token"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let list = get(&app, "/api/v1/grants", Some(&cookie)).await;
+        assert_eq!(list.status, StatusCode::NOT_FOUND);
+        assert_eq!(list.json()["error"], "not_found");
+        let post = post(&app, &cookie, &csrf, &post_body(5)).await;
+        assert_eq!(post.status, StatusCode::NOT_FOUND);
+        let del = send(
+            &app,
+            delete(GRANT_A, Some(ORIGIN), Some(&csrf), Some(&cookie)),
+        )
+        .await;
+        assert_eq!(del.status, StatusCode::NOT_FOUND);
+    }
+}

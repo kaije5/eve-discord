@@ -325,6 +325,12 @@ pub struct FakeGrants {
     pub erase_rows: Mutex<u64>,
     pub fail_removal: std::sync::atomic::AtomicBool,
     pub fail_erase: std::sync::atomic::AtomicBool,
+    /// The grants each workspace has, as the console lists them.
+    pub views: Mutex<HashMap<WorkspaceId, Vec<kernel::GrantView>>>,
+    /// The `(workspace, character)` pairs the console knows.
+    pub characters: Mutex<std::collections::HashSet<(WorkspaceId, u64)>>,
+    pub consents: Mutex<Vec<(WorkspaceId, u64, Vec<String>)>>,
+    pub disconnects: Mutex<Vec<(WorkspaceId, kernel::GrantId)>>,
 }
 
 impl FakeGrants {
@@ -339,6 +345,10 @@ impl FakeGrants {
             erase_rows: Mutex::new(0),
             fail_removal: std::sync::atomic::AtomicBool::new(false),
             fail_erase: std::sync::atomic::AtomicBool::new(false),
+            views: Mutex::default(),
+            characters: Mutex::default(),
+            consents: Mutex::default(),
+            disconnects: Mutex::default(),
         }
     }
 }
@@ -367,30 +377,75 @@ impl kernel::GrantCallback for FakeGrants {
     }
 }
 
+/// The console answers like the real one: only a workspace's own grants and characters exist
+/// for it, and only the offered feature is known.
 impl kernel::GrantConsole for FakeGrants {
     fn offers(&self) -> Vec<kernel::FeatureOffer> {
-        Vec::new()
+        vec![kernel::FeatureOffer {
+            id: "assets".to_owned(),
+            scopes: vec!["esi-assets.read_assets.v1".to_owned()],
+        }]
     }
     fn list<'a>(
         &'a self,
-        _w: &'a WorkspaceId,
+        w: &'a WorkspaceId,
     ) -> BoxFuture<'a, Result<Vec<kernel::GrantView>, kernel::GrantError>> {
-        Box::pin(async { Ok(Vec::new()) })
+        Box::pin(async move {
+            Ok(self
+                .views
+                .lock()
+                .unwrap()
+                .get(w)
+                .cloned()
+                .unwrap_or_default())
+        })
     }
     fn start_consent<'a>(
         &'a self,
-        _w: &'a WorkspaceId,
-        _c: EveCharacterId,
-        _features: Vec<String>,
+        w: &'a WorkspaceId,
+        c: EveCharacterId,
+        features: Vec<String>,
     ) -> BoxFuture<'a, Result<Url, kernel::GrantError>> {
-        Box::pin(async { Err(kernel::GrantError::Unavailable) })
+        Box::pin(async move {
+            if features.is_empty() || features.iter().any(|f| f != "assets") {
+                return Err(kernel::GrantError::Rejected(
+                    "That permission is not available.",
+                ));
+            }
+            if !self
+                .characters
+                .lock()
+                .unwrap()
+                .contains(&(w.clone(), c.get()))
+            {
+                return Err(kernel::GrantError::NotFound);
+            }
+            self.consents
+                .lock()
+                .unwrap()
+                .push((w.clone(), c.get(), features));
+            Ok(Url::parse("https://login.example.test/authorize?state=g1.x").unwrap())
+        })
     }
     fn disconnect<'a>(
         &'a self,
-        _w: &'a WorkspaceId,
-        _g: &'a kernel::GrantId,
+        w: &'a WorkspaceId,
+        g: &'a kernel::GrantId,
     ) -> BoxFuture<'a, Result<(), kernel::GrantError>> {
-        Box::pin(async { Ok(()) })
+        Box::pin(async move {
+            let mut views = self.views.lock().unwrap();
+            let own = views.get_mut(w).ok_or(kernel::GrantError::NotFound)?;
+            let before = own.len();
+            own.retain(|v| &v.grant_id != g);
+            if own.len() == before {
+                return Err(kernel::GrantError::NotFound);
+            }
+            self.disconnects
+                .lock()
+                .unwrap()
+                .push((w.clone(), g.clone()));
+            Ok(())
+        })
     }
 }
 
