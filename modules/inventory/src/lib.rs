@@ -9,6 +9,7 @@ mod console;
 mod eraser;
 mod error;
 mod manual;
+mod observations;
 mod reservations;
 mod source;
 mod sqlite;

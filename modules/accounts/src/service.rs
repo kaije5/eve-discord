@@ -175,6 +175,7 @@ struct WorkspaceModules {
 pub struct AccountsService {
     grants: Option<GrantHooks>,
     stock: Option<Arc<dyn StockConsole>>,
+    obligations: Option<Arc<dyn kernel::ObligationsConsole>>,
     workspace_modules: WorkspaceModules,
     store: Arc<dyn AccountStore>,
     one_time: Arc<dyn OneTimeStore>,
@@ -275,6 +276,7 @@ impl AccountsService {
         Self {
             grants: None,
             stock: None,
+            obligations: None,
             workspace_modules: WorkspaceModules::default(),
             limiter: RateLimiter::new(config.rate_limit_per_minute),
             web_login_limiter: RateLimiter::new(WEB_LOGIN_STARTS_PER_MINUTE),
@@ -317,6 +319,19 @@ impl AccountsService {
     pub fn with_stock(mut self, console: Arc<dyn StockConsole>) -> Self {
         self.stock = Some(console);
         self
+    }
+
+    /// Turns the obligations routes on (`/api/v1/obligations`). Without this call they answer 404.
+    #[must_use]
+    pub fn with_obligations(mut self, console: Arc<dyn kernel::ObligationsConsole>) -> Self {
+        self.obligations = Some(console);
+        self
+    }
+
+    /// The obligations console, when the contracts module is on.
+    #[must_use]
+    pub fn obligations(&self) -> Option<&Arc<dyn kernel::ObligationsConsole>> {
+        self.obligations.as_ref()
     }
 
     /// The stock console, when inventory is on.

@@ -242,6 +242,19 @@ async fn account_characters_report_the_stored_owner_for_the_workspace_only() {
 }
 
 #[tokio::test]
+async fn the_workspace_discord_user_is_answered_only_for_that_workspace() {
+    use crate::AccountCharacters;
+    use kernel::WorkspaceDiscord;
+    let h = harness().await;
+    link(&h, 1, claim(5, "Five", "A")).await;
+    let mine = workspace_of(&h, 1).await;
+    let characters = AccountCharacters::new(h.store.clone());
+    assert_eq!(characters.discord_user(&mine).await.unwrap(), Some(u(1)));
+    let stranger: WorkspaceId = "cccccccccccccccccccccccccccccccc".parse().unwrap();
+    assert_eq!(characters.discord_user(&stranger).await.unwrap(), None);
+}
+
+#[tokio::test]
 async fn a_character_linked_before_owners_were_kept_has_an_unknown_owner() {
     use crate::AccountCharacters;
     use kernel::WorkspaceCharacters;

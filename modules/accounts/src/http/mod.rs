@@ -2,6 +2,7 @@
 //! enabled, for browser sign-in too. Every reply is a small private page or a redirect; it never
 //! echoes the code, the state or any text from EVE. The browser API lives in [`web`].
 
+mod obligations;
 mod web;
 
 use std::sync::Arc;
@@ -514,5 +515,7 @@ mod tests {
 
 #[cfg(test)]
 mod grants_web_tests;
+#[cfg(test)]
+mod obligations_web_tests;
 #[cfg(test)]
 mod web_tests;
