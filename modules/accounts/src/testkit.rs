@@ -311,7 +311,129 @@ impl UserDataEraser for FakeEraser {
     }
 }
 
+/// Stands in for the grants module: records what accounts hands over, answers as told.
+pub struct FakeGrants {
+    db: Database,
+    /// `(state, code, session workspace)` of every `complete`.
+    pub completes: Mutex<Vec<(String, String, Option<WorkspaceId>)>>,
+    pub cancels: Mutex<Vec<String>>,
+    pub complete_result: Mutex<Result<kernel::GrantId, kernel::GrantError>>,
+    /// `(workspace, character)` of every removal notice.
+    pub removed: Mutex<Vec<(WorkspaceId, u64)>>,
+    /// `(workspace, whether the workspace row existed at that moment)` of every erase.
+    pub erased: Mutex<Vec<(WorkspaceId, bool)>>,
+    pub erase_rows: Mutex<u64>,
+    pub fail_removal: std::sync::atomic::AtomicBool,
+    pub fail_erase: std::sync::atomic::AtomicBool,
+}
+
+impl FakeGrants {
+    pub fn new(db: Database) -> Self {
+        Self {
+            db,
+            completes: Mutex::default(),
+            cancels: Mutex::default(),
+            complete_result: Mutex::new(Ok("0123456789abcdef0123456789abcdef".parse().unwrap())),
+            removed: Mutex::default(),
+            erased: Mutex::default(),
+            erase_rows: Mutex::new(0),
+            fail_removal: std::sync::atomic::AtomicBool::new(false),
+            fail_erase: std::sync::atomic::AtomicBool::new(false),
+        }
+    }
+}
+
+impl kernel::GrantCallback for FakeGrants {
+    fn owns_state(&self, state: &str) -> bool {
+        state.starts_with("g1.")
+    }
+    fn complete<'a>(
+        &'a self,
+        state: &'a str,
+        code: &'a str,
+        session: Option<&'a WorkspaceId>,
+    ) -> BoxFuture<'a, Result<kernel::GrantId, kernel::GrantError>> {
+        Box::pin(async move {
+            self.completes.lock().unwrap().push((
+                state.to_owned(),
+                code.to_owned(),
+                session.cloned(),
+            ));
+            self.complete_result.lock().unwrap().clone()
+        })
+    }
+    fn cancel<'a>(&'a self, state: &'a str) -> BoxFuture<'a, ()> {
+        Box::pin(async move { self.cancels.lock().unwrap().push(state.to_owned()) })
+    }
+}
+
+impl kernel::GrantConsole for FakeGrants {
+    fn offers(&self) -> Vec<kernel::FeatureOffer> {
+        Vec::new()
+    }
+    fn list<'a>(
+        &'a self,
+        _w: &'a WorkspaceId,
+    ) -> BoxFuture<'a, Result<Vec<kernel::GrantView>, kernel::GrantError>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+    fn start_consent<'a>(
+        &'a self,
+        _w: &'a WorkspaceId,
+        _c: EveCharacterId,
+        _features: Vec<String>,
+    ) -> BoxFuture<'a, Result<Url, kernel::GrantError>> {
+        Box::pin(async { Err(kernel::GrantError::Unavailable) })
+    }
+    fn disconnect<'a>(
+        &'a self,
+        _w: &'a WorkspaceId,
+        _g: &'a kernel::GrantId,
+    ) -> BoxFuture<'a, Result<(), kernel::GrantError>> {
+        Box::pin(async { Ok(()) })
+    }
+}
+
+impl kernel::CharacterRemovalListener for FakeGrants {
+    fn character_removed<'a>(
+        &'a self,
+        w: &'a WorkspaceId,
+        c: EveCharacterId,
+    ) -> BoxFuture<'a, Result<(), PortError>> {
+        Box::pin(async move {
+            self.removed.lock().unwrap().push((w.clone(), c.get()));
+            if self.fail_removal.load(Ordering::SeqCst) {
+                return Err(PortError::new(ErrorCategory::TransientInfra, "hook down"));
+            }
+            Ok(())
+        })
+    }
+}
+
+impl kernel::WorkspaceDataEraser for FakeGrants {
+    fn module(&self) -> &'static str {
+        "fake-grants"
+    }
+    fn erase_workspace<'a>(&'a self, w: &'a WorkspaceId) -> BoxFuture<'a, Result<u64, PortError>> {
+        Box::pin(async move {
+            let exists: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM accounts_workspaces WHERE workspace_id = ?",
+            )
+            .bind(w.as_str())
+            .fetch_one(self.db.pool())
+            .await
+            .unwrap();
+            self.erased.lock().unwrap().push((w.clone(), exists == 1));
+            if self.fail_erase.load(Ordering::SeqCst) {
+                return Err(PortError::new(ErrorCategory::TransientInfra, "erase down"));
+            }
+            Ok(*self.erase_rows.lock().unwrap())
+        })
+    }
+}
+
 pub struct Harness {
+    pub grants: Arc<FakeGrants>,
     pub eraser: Arc<FakeEraser>,
     pub svc: Arc<AccountsService>,
     pub store: Arc<SqliteAccountStore>,
@@ -333,6 +455,15 @@ pub async fn harness() -> Harness {
 }
 
 pub async fn harness_with_limit(limit: u32) -> Harness {
+    build_harness(limit, false).await
+}
+
+/// A harness whose service has the grants hooks and callback wired to [`FakeGrants`].
+pub async fn harness_with_grants() -> Harness {
+    build_harness(100, true).await
+}
+
+async fn build_harness(limit: u32, with_grants: bool) -> Harness {
     let dir = TempDir::new().unwrap();
     let db = Database::connect(&StorageConfig {
         path: dir.path().join("t.db"),
@@ -350,7 +481,8 @@ pub async fn harness_with_limit(limit: u32) -> Harness {
     let clock = Arc::new(ManualClock::new(UnixMillis(START_MS)));
     let eraser = Arc::new(FakeEraser::new(db.clone()));
     let sessions = Arc::new(FakeSessions::new(clock.clone()));
-    let svc = Arc::new(AccountsService::new(
+    let grants = Arc::new(FakeGrants::new(db.clone()));
+    let svc = AccountsService::new(
         store.clone(),
         one_time.clone(),
         sessions.clone(),
@@ -366,8 +498,19 @@ pub async fn harness_with_limit(limit: u32) -> Harness {
             scopes: Vec::new(),
             session_ttl: SESSION_TTL,
         },
-    ));
+    );
+    let svc = Arc::new(if with_grants {
+        svc.with_grants(
+            grants.clone(),
+            grants.clone(),
+            vec![grants.clone() as Arc<dyn kernel::CharacterRemovalListener>],
+            vec![grants.clone() as Arc<dyn kernel::WorkspaceDataEraser>],
+        )
+    } else {
+        svc
+    });
     Harness {
+        grants,
         eraser,
         svc,
         store,

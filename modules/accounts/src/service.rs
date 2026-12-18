@@ -6,9 +6,10 @@ use std::time::Duration;
 
 use futures_util::future::BoxFuture;
 use kernel::{
-    ActiveAlertCount, Clock, CommandAdmission, DeliveryFailure, DirectMessage, DiscordUserId,
-    EveCharacterId, NotificationPermission, NotificationPolicy, NotificationSink, OneTimeStore,
-    PortError, SessionRecord, SessionStore, UnixMillis, UserDataEraser, WorkspaceId,
+    ActiveAlertCount, CharacterRemovalListener, Clock, CommandAdmission, DeliveryFailure,
+    DirectMessage, DiscordUserId, EveCharacterId, GrantCallback, GrantConsole,
+    NotificationPermission, NotificationPolicy, NotificationSink, OneTimeStore, PortError,
+    SessionRecord, SessionStore, UnixMillis, UserDataEraser, WorkspaceDataEraser, WorkspaceId,
 };
 use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
@@ -150,7 +151,17 @@ struct PendingLogin {
     verifier: String,
 }
 
+/// What accounts hands to the grants module and tells it (ADR 0029). Absent unless
+/// [`AccountsService::with_grants`] was called.
+struct GrantHooks {
+    console: Arc<dyn GrantConsole>,
+    callback: Arc<dyn GrantCallback>,
+    listeners: Vec<Arc<dyn CharacterRemovalListener>>,
+    erasers: Vec<Arc<dyn WorkspaceDataEraser>>,
+}
+
 pub struct AccountsService {
+    grants: Option<GrantHooks>,
     store: Arc<dyn AccountStore>,
     one_time: Arc<dyn OneTimeStore>,
     sessions: Arc<dyn SessionStore>,
@@ -237,6 +248,7 @@ impl AccountsService {
         config: AccountsConfig,
     ) -> Self {
         Self {
+            grants: None,
             limiter: RateLimiter::new(config.rate_limit_per_minute),
             web_login_limiter: RateLimiter::new(WEB_LOGIN_STARTS_PER_MINUTE),
             store,
@@ -250,6 +262,62 @@ impl AccountsService {
             clock,
             config,
         }
+    }
+
+    /// Turns grants on: the console behind `/api/v1/grants`, the half of the OAuth callback that
+    /// owns grant consent states, and the modules to tell when a character leaves a workspace or
+    /// a workspace is erased. Without this call grants do not exist.
+    #[must_use]
+    pub fn with_grants(
+        mut self,
+        console: Arc<dyn GrantConsole>,
+        callback: Arc<dyn GrantCallback>,
+        listeners: Vec<Arc<dyn CharacterRemovalListener>>,
+        erasers: Vec<Arc<dyn WorkspaceDataEraser>>,
+    ) -> Self {
+        self.grants = Some(GrantHooks {
+            console,
+            callback,
+            listeners,
+            erasers,
+        });
+        self
+    }
+
+    /// The grants console, when grants are on.
+    #[must_use]
+    pub fn grants(&self) -> Option<&Arc<dyn GrantConsole>> {
+        self.grants.as_ref().map(|g| &g.console)
+    }
+
+    /// The grant half of the shared callback, when grants are on.
+    #[must_use]
+    pub fn grant_callback(&self) -> Option<&Arc<dyn GrantCallback>> {
+        self.grants.as_ref().map(|g| &g.callback)
+    }
+
+    /// Tells every removal listener that `characters` left `workspace`. Idempotent on the
+    /// listener side; a failure is returned so the caller can fail and be retried.
+    async fn characters_removed(
+        &self,
+        workspace: &WorkspaceId,
+        characters: &[EveCharacterId],
+    ) -> Result<(), AccountsError> {
+        let Some(grants) = &self.grants else {
+            return Ok(());
+        };
+        for listener in &grants.listeners {
+            for character in characters {
+                listener
+                    .character_removed(workspace, *character)
+                    .await
+                    .map_err(|error| {
+                        tracing::warn!(category = ?error.category, "character removal hook failed");
+                        AccountsError::Store("character removal hook failed".into())
+                    })?;
+            }
+        }
+        Ok(())
     }
 
     /// The scopes the login link requests, for the message shown to the user.
@@ -438,6 +506,11 @@ impl AccountsService {
             .web_sign_in(&claim, self.clock.now())
             .await
             .map_err(store_err)?;
+        if let Some(previous) = &signed_in.previous_workspace {
+            // The character changed accounts: the old workspace must stop holding its grant.
+            self.characters_removed(previous, &[claim.character_id])
+                .await?;
+        }
         let (token, expires_at) = self.open_session(&signed_in.workspace).await?;
         Ok(WebSession {
             token,
@@ -571,15 +644,36 @@ impl AccountsService {
                 .await
                 .map_err(port_err)?;
         }
-        let mut removed = self.erase_everywhere(user).await?;
+        let workspace = self
+            .store
+            .discord_workspace(user)
+            .await
+            .map_err(store_err)?;
+        let mut removed = self.erase_everywhere(user, workspace.as_ref()).await?;
         removed += self.store.delete_user(user).await.map_err(store_err)?;
-        removed += self.erase_everywhere(user).await?;
+        removed += self.erase_everywhere(user, workspace.as_ref()).await?;
         tracing::info!(rows = removed, "account deleted");
         Ok(removed)
     }
 
-    async fn erase_everywhere(&self, user: DiscordUserId) -> Result<u64, AccountsError> {
+    async fn erase_everywhere(
+        &self,
+        user: DiscordUserId,
+        workspace: Option<&WorkspaceId>,
+    ) -> Result<u64, AccountsError> {
         let mut removed = 0;
+        if let (Some(grants), Some(workspace)) = (&self.grants, workspace) {
+            for eraser in &grants.erasers {
+                removed += eraser.erase_workspace(workspace).await.map_err(|error| {
+                    tracing::warn!(
+                        module = eraser.module(),
+                        category = ?error.category,
+                        "workspace data erase failed"
+                    );
+                    AccountsError::Store("workspace data erase failed".into())
+                })?;
+            }
+        }
         for eraser in &self.erasers {
             removed += eraser.erase_user(user).await.map_err(|error| {
                 tracing::warn!(
@@ -664,6 +758,26 @@ impl AccountsService {
 
     /// Unlinks every character. Consent and delivery state stay; no credentials exist to revoke.
     pub async fn logout(&self, user: DiscordUserId) -> Result<u32, AccountsError> {
+        // Tell the grants module first: its removal is idempotent, so if the unlink then fails
+        // the user repeats the command, whereas the other order would never tell it again.
+        if self.grants.is_some() {
+            if let Some(workspace) = self
+                .store
+                .discord_workspace(user)
+                .await
+                .map_err(store_err)?
+            {
+                let characters: Vec<EveCharacterId> = self
+                    .store
+                    .characters(user)
+                    .await
+                    .map_err(store_err)?
+                    .iter()
+                    .map(|c| c.character_id)
+                    .collect();
+                self.characters_removed(&workspace, &characters).await?;
+            }
+        }
         self.store.unlink_all(user).await.map_err(store_err)
     }
 

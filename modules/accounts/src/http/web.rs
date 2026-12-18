@@ -95,7 +95,7 @@ pub(super) fn append_cookie(response: &mut Response, cookie: &str) {
     }
 }
 
-fn private_headers(response: &mut Response) {
+pub(super) fn private_headers(response: &mut Response) {
     let headers = response.headers_mut();
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     headers.insert(

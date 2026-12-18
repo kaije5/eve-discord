@@ -321,6 +321,7 @@ impl AccountStore for SqliteAccountStore {
             let character = claim.character_id.to_db().map_err(id_err)?;
             // `begin` takes the write lock, so two first sign-ins cannot both create.
             let mut tx = self.db.begin().await.map_err(store_err)?;
+            let mut previous_workspace = None;
             let (workspace, outcome) = match character_home(&mut tx, character).await? {
                 Some((workspace, Some(stored))) if stored == owner => {
                     sqlx::query(
@@ -338,6 +339,7 @@ impl AccountStore for SqliteAccountStore {
                     detach_character(&mut tx, &old, character).await?;
                     let workspace = create_workspace(&mut tx, now).await?;
                     insert_character(&mut tx, &workspace, character, &claim, now).await?;
+                    previous_workspace = Some(parse_workspace(&old)?);
                     (workspace, WebSignInOutcome::Transferred)
                 }
                 None => {
@@ -350,7 +352,29 @@ impl AccountStore for SqliteAccountStore {
             Ok(WebSignIn {
                 workspace: parse_workspace(&workspace)?,
                 outcome,
+                previous_workspace,
             })
+        })
+    }
+
+    fn character_owner(
+        &self,
+        workspace: &WorkspaceId,
+        character: EveCharacterId,
+    ) -> BoxFuture<'_, Result<Option<Option<String>>, AccountsStoreError>> {
+        let workspace = workspace.clone();
+        Box::pin(async move {
+            let character = character.to_db().map_err(id_err)?;
+            let row = sqlx::query(
+                "SELECT owner_hash FROM accounts_characters \
+                 WHERE workspace_id = ? AND character_id = ?",
+            )
+            .bind(workspace.as_str())
+            .bind(character)
+            .fetch_optional(self.db.pool())
+            .await
+            .map_err(sql_err)?;
+            Ok(row.map(|row| row.get::<Option<String>, _>("owner_hash")))
         })
     }
 

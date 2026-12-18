@@ -8,10 +8,10 @@ use std::sync::Arc;
 
 use axum::extract::{RawQuery, State};
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
-use axum::response::{IntoResponse, Response};
+use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::get;
 use axum::Router;
-use kernel::ErrorCategory;
+use kernel::{ErrorCategory, GrantCallback, GrantError};
 
 use crate::{AccountsError, AccountsService, CallbackOutcome};
 
@@ -109,7 +109,18 @@ async fn callback(
         .web
         .as_ref()
         .and_then(|web| web::cookie_value(&headers, &web.login_cookie));
-    let mut response = finish_callback(&state, binding.as_deref(), query.as_deref()).await;
+    // Only a signed-in browser carries a session; a grant consent must be finished by it.
+    let session = state
+        .web
+        .as_ref()
+        .and_then(|web| web::cookie_value(&headers, &web.session_cookie));
+    let mut response = finish_callback(
+        &state,
+        binding.as_deref(),
+        session.as_deref(),
+        query.as_deref(),
+    )
+    .await;
     if let (Some(web), Some(_)) = (&state.web, &binding) {
         // The login cookie is good for one attempt, whatever the outcome.
         web::append_cookie(&mut response, &web.clear_login_cookie());
@@ -117,9 +128,57 @@ async fn callback(
     response
 }
 
+/// The grant half of the callback: the state belongs to a permission consent, never to a login.
+/// Whatever happens, the state is spent (by `complete` or `cancel`) and login state is untouched.
+async fn finish_grant_callback(
+    state: &CallbackState,
+    grants: &Arc<dyn GrantCallback>,
+    session: Option<&str>,
+    oauth_state: &str,
+    code: Option<&str>,
+) -> Response {
+    const HEADING: &str = "Permission request failed";
+    let (true, Some(code)) = (state.web.is_some(), code) else {
+        grants.cancel(oauth_state).await;
+        return page(
+            StatusCode::BAD_REQUEST,
+            HEADING,
+            &escape("The permission request did not complete. Go back to the app to start again."),
+        );
+    };
+    // A session that is not live counts as signed out; grants then refuses the request.
+    let workspace = match session {
+        Some(token) => state.service.session_actor(token).await.ok(),
+        None => None,
+    };
+    match grants.complete(oauth_state, code, workspace.as_ref()).await {
+        Ok(_) => {
+            let mut response = Redirect::to("/app/").into_response();
+            web::private_headers(&mut response);
+            response
+        }
+        Err(GrantError::Rejected(message)) => {
+            page(StatusCode::BAD_REQUEST, HEADING, &escape(message))
+        }
+        Err(GrantError::NotFound) => page(
+            StatusCode::BAD_REQUEST,
+            HEADING,
+            &escape(
+                "This permission link has expired or was already used. Start again from the app.",
+            ),
+        ),
+        Err(GrantError::Unavailable) => page(
+            StatusCode::SERVICE_UNAVAILABLE,
+            HEADING,
+            &escape("Permissions are unavailable right now. Try again in a few minutes."),
+        ),
+    }
+}
+
 async fn finish_callback(
     state: &CallbackState,
     binding: Option<&str>,
+    session: Option<&str>,
     query: Option<&str>,
 ) -> Response {
     let browser = binding.is_some();
@@ -138,6 +197,13 @@ async fn finish_callback(
     let Some(oauth_state) = oauth_state else {
         return failure_for(&AccountsError::InvalidOrExpiredLogin, browser);
     };
+    if let Some(grants) = service
+        .grant_callback()
+        .filter(|grants| grants.owns_state(&oauth_state))
+    {
+        let code = code.as_deref().filter(|c| !c.is_empty()).filter(|_| !error);
+        return finish_grant_callback(state, grants, session, &oauth_state, code).await;
+    }
     // The user cancelled at EVE, or EVE refused: burn the state so the link cannot be reused.
     let (true, Some(code)) = (!error, code.filter(|c| !c.is_empty())) else {
         service.cancel_login(&oauth_state).await;
@@ -446,5 +512,7 @@ mod tests {
     }
 }
 
+#[cfg(test)]
+mod grants_web_tests;
 #[cfg(test)]
 mod web_tests;
