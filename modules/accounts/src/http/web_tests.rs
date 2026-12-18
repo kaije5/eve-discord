@@ -1202,3 +1202,438 @@ mod grants_api {
         assert_eq!(del.status, StatusCode::NOT_FOUND);
     }
 }
+
+// ---- /api/v1/stock (P03) --------------------------------------------------------------------
+
+mod stock_api {
+    use super::*;
+    use kernel::{
+        LocationClass, ManualLine, SnapshotInfo, StockError, StockLine, StockOverview, StockSource,
+        TypeId, UnixMillis, WorkspaceId,
+    };
+
+    async fn stock_app() -> (Router, Harness) {
+        let h = harness_with_stock().await;
+        (
+            callback_router(h.svc.clone(), CALLBACK, Some(settings())),
+            h,
+        )
+    }
+
+    /// A signed-in browser: cookie, anti-forgery token and workspace.
+    async fn member(
+        app: &Router,
+        h: &Harness,
+        character: u64,
+        owner: &str,
+    ) -> (String, String, WorkspaceId) {
+        let cookie = sign_in(app, h, claim(character, "Pilot", owner)).await;
+        let me = get(app, "/api/v1/me", Some(&cookie)).await.json();
+        (
+            cookie,
+            me["csrf_token"].as_str().unwrap().to_owned(),
+            me["workspace"]["id"].as_str().unwrap().parse().unwrap(),
+        )
+    }
+
+    fn request(
+        method: Method,
+        uri: &str,
+        origin: Option<&str>,
+        csrf: Option<&str>,
+        cookie: Option<&str>,
+        body: Option<&str>,
+    ) -> Request<Body> {
+        let mut request = Request::builder().method(method).uri(uri);
+        if let Some(origin) = origin {
+            request = request.header(header::ORIGIN, origin);
+        }
+        if let Some(csrf) = csrf {
+            request = request.header("x-csrf-token", csrf);
+        }
+        if let Some(cookie) = cookie {
+            request = request.header(header::COOKIE, cookie);
+        }
+        if body.is_some() {
+            request = request.header(header::CONTENT_TYPE, "application/json");
+        }
+        request
+            .body(Body::from(body.unwrap_or_default().to_owned()))
+            .unwrap()
+    }
+
+    fn overview() -> StockOverview {
+        StockOverview {
+            lines: vec![StockLine {
+                source: StockSource::Character(EveCharacterId::new(5)),
+                location_id: 60_003_760,
+                location_class: LocationClass::Station,
+                location_label: Some("Jita IV - Moon 4".into()),
+                has_alias: false,
+                type_id: TypeId::new(34),
+                type_name: Some("Tritanium".into()),
+                eligible: 100,
+                assembled: 0,
+                fitted: 0,
+                hold: 7,
+                non_transferable: 0,
+                unresolved: 2,
+                reserved: 30,
+                available: 60,
+                deficit: 0,
+                floor: 10,
+                eligible_change: Some(-20),
+                eligible_volume_micro_m3: Some(1_000_000),
+            }],
+            snapshots: vec![SnapshotInfo {
+                character_id: EveCharacterId::new(5),
+                committed_at: UnixMillis(1_765_000_000_000),
+                observed_at: None,
+                skipped_invalid: 0,
+            }],
+            manual: vec![ManualLine {
+                stock_id: "cccccccccccccccccccccccccccccccc".into(),
+                location_id: 60_003_760,
+                location_label: None,
+                type_id: TypeId::new(34),
+                type_name: Some("Tritanium".into()),
+                quantity: 25,
+                author: "web".into(),
+                updated_at: UnixMillis(1_765_000_000_000),
+                version: 3,
+            }],
+            floors: Vec::new(),
+            reservations_enabled: true,
+        }
+    }
+
+    const STOCK_ID: &str = "cccccccccccccccccccccccccccccccc";
+
+    async fn mutate(
+        app: &Router,
+        method: Method,
+        uri: &str,
+        csrf: &str,
+        cookie: &str,
+        body: Option<&str>,
+    ) -> Response {
+        send(
+            app,
+            request(method, uri, Some(ORIGIN), Some(csrf), Some(cookie), body),
+        )
+        .await
+    }
+
+    #[tokio::test]
+    async fn stock_requires_a_session() {
+        let (app, _h) = stock_app().await;
+        let res = get(&app, "/api/v1/stock", None).await;
+        assert_eq!(res.status, StatusCode::UNAUTHORIZED);
+        assert_eq!(res.json()["error"], "unauthenticated");
+        assert_private(&res);
+    }
+
+    #[tokio::test]
+    async fn overview_is_json_with_ids_as_strings() {
+        let (app, h) = stock_app().await;
+        let (cookie, _, workspace) = member(&app, &h, 5, "A").await;
+        h.stock
+            .overviews
+            .lock()
+            .unwrap()
+            .insert(workspace, overview());
+        let res = get(&app, "/api/v1/stock", Some(&cookie)).await;
+        assert_eq!(res.status, StatusCode::OK, "{}", res.body);
+        assert_private(&res);
+        let body = res.json();
+        let line = &body["lines"][0];
+        assert_eq!(line["source"], "character");
+        assert_eq!(line["character_id"], "5");
+        assert_eq!(line["location_id"], "60003760");
+        assert_eq!(line["location_class"], "station");
+        assert_eq!(line["type_id"], 34);
+        assert_eq!(line["type_name"], "Tritanium");
+        assert_eq!(
+            (
+                line["eligible"].as_u64(),
+                line["available"].as_u64(),
+                line["unresolved"].as_u64()
+            ),
+            (Some(100), Some(60), Some(2))
+        );
+        assert_eq!(line["eligible_change"], -20);
+        assert_eq!(line["eligible_volume_micro_m3"], "1000000");
+        assert_eq!(
+            body["snapshots"][0]["committed_at_unix_ms"],
+            "1765000000000"
+        );
+        assert!(body["snapshots"][0]["observed_at_unix_ms"].is_null());
+        assert_eq!(body["manual"][0]["id"], STOCK_ID);
+        assert_eq!(body["manual"][0]["version"], 3);
+        assert_eq!(body["reservations_enabled"], true);
+    }
+
+    #[tokio::test]
+    async fn a_workspace_sees_only_its_own_stock() {
+        let (app, h) = stock_app().await;
+        let (cookie_a, _, wa) = member(&app, &h, 5, "A").await;
+        let (cookie_b, ..) = member(&app, &h, 6, "B").await;
+        h.stock.overviews.lock().unwrap().insert(wa, overview());
+        let a = get(&app, "/api/v1/stock", Some(&cookie_a)).await.json();
+        let b = get(&app, "/api/v1/stock", Some(&cookie_b)).await.json();
+        assert_eq!(a["lines"].as_array().unwrap().len(), 1);
+        assert!(b["lines"].as_array().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn changes_need_origin_and_csrf_and_do_nothing_otherwise() {
+        let (app, h) = stock_app().await;
+        let (cookie, csrf, _) = member(&app, &h, 5, "A").await;
+        let body = r#"{"location_id":"60003760","type_id":34,"quantity":25}"#;
+        let other = h.svc.csrf_token("another-session");
+        for (origin, token) in [
+            (None, Some(csrf.as_str())),
+            (Some("https://evil.test"), Some(csrf.as_str())),
+            (Some(ORIGIN), None),
+            (Some(ORIGIN), Some(other.as_str())),
+        ] {
+            let res = send(
+                &app,
+                request(
+                    Method::POST,
+                    "/api/v1/stock/manual",
+                    origin,
+                    token,
+                    Some(&cookie),
+                    Some(body),
+                ),
+            )
+            .await;
+            assert_eq!(res.status, StatusCode::FORBIDDEN, "{origin:?} {token:?}");
+        }
+        assert!(h.stock.calls.lock().unwrap().is_empty());
+        let none = send(
+            &app,
+            request(
+                Method::POST,
+                "/api/v1/stock/manual",
+                Some(ORIGIN),
+                Some("x"),
+                None,
+                Some(body),
+            ),
+        )
+        .await;
+        assert_eq!(none.status, StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn manual_entries_are_added_updated_and_deleted() {
+        let (app, h) = stock_app().await;
+        let (cookie, csrf, workspace) = member(&app, &h, 5, "A").await;
+        let added = mutate(
+            &app,
+            Method::POST,
+            "/api/v1/stock/manual",
+            &csrf,
+            &cookie,
+            Some(r#"{"location_id":"60003760","type_id":34,"quantity":25}"#),
+        )
+        .await;
+        assert_eq!(added.status, StatusCode::OK, "{}", added.body);
+        assert_private(&added);
+        assert_eq!(added.json()["quantity"], 25);
+        assert_eq!(added.json()["id"], STOCK_ID);
+        let updated = mutate(
+            &app,
+            Method::PUT,
+            &format!("/api/v1/stock/manual/{STOCK_ID}"),
+            &csrf,
+            &cookie,
+            Some(r#"{"quantity":30,"version":1}"#),
+        )
+        .await;
+        assert_eq!(updated.status, StatusCode::OK, "{}", updated.body);
+        assert_eq!(updated.json()["version"], 2);
+        let deleted = mutate(
+            &app,
+            Method::DELETE,
+            &format!("/api/v1/stock/manual/{STOCK_ID}?version=2"),
+            &csrf,
+            &cookie,
+            None,
+        )
+        .await;
+        assert_eq!(deleted.status, StatusCode::NO_CONTENT);
+        let calls: Vec<String> = h
+            .stock
+            .calls
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(w, c)| {
+                assert_eq!(*w, workspace);
+                c.clone()
+            })
+            .collect();
+        assert_eq!(
+            calls,
+            vec![
+                "add_manual 60003760 34 25".to_owned(),
+                format!("update_manual {STOCK_ID} 30 1"),
+                format!("delete_manual {STOCK_ID} 2"),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn console_errors_map_to_stable_statuses() {
+        let (app, h) = stock_app().await;
+        let (cookie, csrf, _) = member(&app, &h, 5, "A").await;
+        let uri = format!("/api/v1/stock/manual/{STOCK_ID}");
+        for (error, status, code) in [
+            (StockError::Conflict, StatusCode::CONFLICT, "conflict"),
+            (StockError::NotFound, StatusCode::NOT_FOUND, "not_found"),
+            (
+                StockError::Unavailable,
+                StatusCode::SERVICE_UNAVAILABLE,
+                "unavailable",
+            ),
+        ] {
+            *h.stock.next_error.lock().unwrap() = Some(error);
+            let res = mutate(
+                &app,
+                Method::PUT,
+                &uri,
+                &csrf,
+                &cookie,
+                Some(r#"{"quantity":1,"version":1}"#),
+            )
+            .await;
+            assert_eq!(res.status, status);
+            assert_eq!(res.json()["error"], code);
+        }
+        *h.stock.next_error.lock().unwrap() = Some(StockError::Invalid("choose an item"));
+        let res = mutate(
+            &app,
+            Method::PUT,
+            &uri,
+            &csrf,
+            &cookie,
+            Some(r#"{"quantity":1,"version":1}"#),
+        )
+        .await;
+        assert_eq!(res.status, StatusCode::BAD_REQUEST);
+        assert_eq!(res.json()["error"], "rejected");
+        assert_eq!(res.json()["message"], "choose an item");
+    }
+
+    #[tokio::test]
+    async fn malformed_requests_are_400_and_never_reach_the_console() {
+        let (app, h) = stock_app().await;
+        let (cookie, csrf, _) = member(&app, &h, 5, "A").await;
+        for (method, uri, body) in [
+            (Method::POST, "/api/v1/stock/manual", "not json"),
+            (
+                Method::POST,
+                "/api/v1/stock/manual",
+                r#"{"location_id":"abc","type_id":34,"quantity":1}"#,
+            ),
+            (
+                Method::POST,
+                "/api/v1/stock/manual",
+                r#"{"location_id":"1","type_id":-3,"quantity":1}"#,
+            ),
+            (
+                Method::POST,
+                "/api/v1/stock/manual",
+                r#"{"location_id":"1","type_id":34,"quantity":-1}"#,
+            ),
+            (
+                Method::PUT,
+                "/api/v1/stock/floors/34",
+                r#"{"quantity":"many"}"#,
+            ),
+            (
+                Method::PUT,
+                "/api/v1/stock/aliases/60003760",
+                r#"{"alias":5}"#,
+            ),
+        ] {
+            let res = mutate(&app, method, uri, &csrf, &cookie, Some(body)).await;
+            assert_eq!(res.status, StatusCode::BAD_REQUEST, "{uri} {body}");
+        }
+        // A malformed id is the same answer as someone else's entry.
+        let res = mutate(
+            &app,
+            Method::DELETE,
+            "/api/v1/stock/manual/not-an-id?version=1",
+            &csrf,
+            &cookie,
+            None,
+        )
+        .await;
+        assert_eq!(res.status, StatusCode::NOT_FOUND);
+        let res = mutate(
+            &app,
+            Method::DELETE,
+            &format!("/api/v1/stock/manual/{STOCK_ID}"),
+            &csrf,
+            &cookie,
+            None,
+        )
+        .await;
+        assert_eq!(res.status, StatusCode::BAD_REQUEST, "missing version");
+        assert!(h.stock.calls.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn aliases_and_floors_round_trip() {
+        let (app, h) = stock_app().await;
+        let (cookie, csrf, _) = member(&app, &h, 5, "A").await;
+        for (method, uri, body) in [
+            (
+                Method::PUT,
+                "/api/v1/stock/aliases/1030000000001",
+                Some(r#"{"alias":"Home"}"#),
+            ),
+            (Method::DELETE, "/api/v1/stock/aliases/1030000000001", None),
+            (
+                Method::PUT,
+                "/api/v1/stock/floors/34",
+                Some(r#"{"quantity":500}"#),
+            ),
+            (Method::DELETE, "/api/v1/stock/floors/34", None),
+        ] {
+            let res = mutate(&app, method, uri, &csrf, &cookie, body).await;
+            assert_eq!(res.status, StatusCode::NO_CONTENT, "{uri}");
+        }
+        let calls: Vec<String> = h
+            .stock
+            .calls
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(_, c)| c.clone())
+            .collect();
+        assert_eq!(
+            calls,
+            vec![
+                "set_alias 1030000000001 Home",
+                "clear_alias 1030000000001",
+                "set_floor 34 500",
+                "set_floor 34 0",
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn without_inventory_there_are_no_stock_routes() {
+        let h = harness().await;
+        let app = callback_router(h.svc.clone(), CALLBACK, Some(settings()));
+        let cookie = sign_in(&app, &h, claim(5, "Pilot", "A")).await;
+        let res = get(&app, "/api/v1/stock", Some(&cookie)).await;
+        assert_eq!(res.status, StatusCode::NOT_FOUND);
+        assert_eq!(res.json()["error"], "not_found");
+    }
+}

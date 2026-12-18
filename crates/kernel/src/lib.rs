@@ -10,6 +10,7 @@ mod event;
 mod grants;
 mod ids;
 mod incidents;
+mod inventory;
 mod job;
 mod market;
 mod module;
@@ -32,6 +33,11 @@ pub use ids::{DiscordUserId, EveCharacterId, IdError, RegionId, TypeId, Workspac
 pub use incidents::{
     incident_report, stage_component, IncidentReport, IncidentSignal,
     PLATFORM as PLATFORM_COMPONENT,
+};
+pub use inventory::{
+    Availability, FloorLine, GroupKey, InventoryReservations, LocationClass, ManualLine,
+    Reservation, ReservationError, ReservationId, ReservationState, ReserveRequest, SnapshotInfo,
+    StockConsole, StockError, StockLine, StockOverview, StockSource, TypeVolumes, Volume,
 };
 pub use job::{DecodeError, Job, JobEnvelope};
 pub use market::{

@@ -1,6 +1,6 @@
 # Project status
 
-Last updated: 2026-12-18 (P01 web design pass merged from `feat/web-design-system`; P02 grants and sync runner done, awaiting owner review; Phase 9 jobs 9.4 to 9.6 on `feat/phase-9-monitoring`; P01 awaiting owner review). Update this file whenever a phase task finishes or a blocker appears. Do not mark unexecuted tests as passing.
+Last updated: 2026-12-18 (P03 stock done on `feat/p03-stock`, awaiting owner review; P01 web design pass merged from `feat/web-design-system`; P02 grants and sync runner done, awaiting owner review; Phase 9 jobs 9.4 to 9.6 on `feat/phase-9-monitoring`; P01 awaiting owner review). Update this file whenever a phase task finishes or a blocker appears. Do not mark unexecuted tests as passing.
 
 Private release testing uses the [tag workflow](operations/release.md#private-candidates-and-container-publication). Candidate publication does not complete the live release checks.
 
@@ -14,11 +14,44 @@ Validated main `9d845a7` with Rust and Cargo 1.99.1. Earlier phase notes describ
 - **GitHub CI passed** on [main c46e23c](https://github.com/kaije5/eve-discord/actions/runs/50192334872) with the same workflow. The web job ran frozen pnpm install, typecheck, 24 Vitest tests, build and 14 Chromium tests. The test job used the health-checked `redis:7.4` service on loopback port 6379. All nine validation jobs passed. Tag publication was skipped.
 - **Local checks passed** with `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features -- -D warnings`, `REDIS_URL=redis://127.0.0.1:40163 cargo test --workspace --all-features` (875 passed, 7 ignored, disposable Redis 7.4.12), `cargo build --workspace --release --locked` and `bash scripts/check-docs.sh`.
 
+## P03 stock · done on the branch, awaiting owner review (2026-12-18)
+
+[Plan](superpowers/plans/2026-12-18-p03-stock.md) · [ADR 0030](adr/0030-inventory-and-reservations.md) · [Web API](integrations/web-api.md#stock-p03) · [Domain model](architecture/domain-model.md#inventory-p03-adr-0030)
+
+What exists: `modules/inventory` stores a workspace's stock. Manual stock, private place names and per-item floors work without grants. With grants on and the player's consent to the `assets` feature, the grants runner reads the character's assets hourly (`esi-assets.read_assets.v1`), resolves nested hangars, containers and ships in memory and stores only aggregates per place and item (eligible, assembled, fitted, hold, non-transferable, unresolved), keeping the current and previous snapshot. Availability, shortfall and change since the previous snapshot appear in the web section "Stock". The kernel port `InventoryReservations` exists for P05 (atomic, idempotent, one group per reservation); nothing calls it yet. SDE volumes are stored as integer micro cubic metres. Character removal deletes that character's stock and reservations; account deletion deletes everything of the workspace; both run with grants off too. Off by default (`EVE_COMPANION__INVENTORY__ENABLED`) and needs web sign-in. No new crate was added; the module uses the existing workspace dependencies.
+
+Test evidence, 2026-12-18 (rustc 1.99.1, Node 24.24.0, pnpm 10.34.6, Redis 7.4 in an isolated local podman container with `REDIS_URL` set):
+- `cargo fmt --all -- --check` and `cargo clippy --workspace --all-targets --all-features -- -D warnings` pass. `cargo build --workspace --release --locked` passes. `bash scripts/check-docs.sh` passes.
+- `cargo test --workspace --all-features --no-fail-fast`: 1191 passed, 0 failed, 8 ignored (the 8 are opt-in live and load tests). An earlier run of the same command showed one failure of `monitoring::tests::a_hung_redis_probe_is_unknown_after_the_timeout` (a 50 ms timeout, unrelated code) that did not recur.
+- `apps/web`: `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm test` (66 passed) and `pnpm e2e` (64 passed, 2 skipped, desktop and mobile, including axe at 1280 and 375 px with the stock section) pass.
+- Acceptance, with the test that proves each:
+  - Nested hangars, containers and ships, an inaccessible location, a missing parent, cycles, deep chains and unknown flags resolve into the right categories and never lose or invent a unit (proptest on quantity conservation): `modules/inventory/src/tree.rs`.
+  - A partial sync (a page missing, an inconsistent `Last-Modified`, too many pages) commits nothing and the previous snapshot stays: `crates/platform-eve/src/esi/assets.rs` and `modules/inventory/src/source.rs` tests.
+  - Two reservations racing for the last stack: exactly one wins, the other gets `Insufficient`; a replayed key returns the same reservation, a different request under the same key is `Conflict`; consumed units keep counting until a newer observation; disabled and invalid requests are refused: `modules/inventory/src/reservations.rs` tests.
+  - Availability with floors, shortfall and manual stock kept apart: `modules/inventory/src/availability.rs` and `console.rs` tests.
+  - Guarded manual writes, aliases and floors: `modules/inventory/src/manual.rs` tests; the web routes with CSRF, origin, foreign and malformed ids: `modules/accounts` `stock_api` tests.
+  - Consent, a real sync through the grants runner into the console, a job for a stale generation that never reaches ESI, a second sync that reports the change, disconnect purging snapshots, and account deletion erasing stock and manual entries, over real SQLite and Redis: `apps/companion/tests/stock_e2e.rs`.
+  - Inventory off registers no route; inventory on serves the stock routes behind a session with and without grants: `apps/companion/tests/runtime.rs`. The configuration keys are validated and documented: `apps/companion/tests/config.rs`.
+  - Erasure and character removal: `modules/inventory/src/eraser.rs` and `modules/accounts` `workspace_modules` tests. With inventory switched off the deletion hooks stay registered: `apps/companion/tests/stock_e2e.rs` (account deletion and character removal, the latter fails without the hooks).
+  - A write that races with account deletion is refused and leaves nothing (every inventory table references `accounts_workspaces` with `ON DELETE CASCADE`): `manual.rs` and `eraser.rs` tests.
+  - A consume in the same millisecond as the last observation stays deducted, and a consumed group absent from a newer snapshot leaves no shortfall: `reservations.rs` tests.
+- Deviations and limits, stated plainly:
+  - The migration numbers are `0018` (volume) and `0019` (inventory); the plan said `0018` for inventory.
+  - Only aggregates are stored (the plan listed an `inventory_assets` table); item level detail is not available.
+  - Manual entry takes numeric place and item type ids. There is no item or station search endpoint yet, so the form is functional but not friendly. The server validates both ids.
+  - Price freshness is not shown; no market price port is used by stock.
+  - Consumed and released reservation rows are never pruned.
+  - A mid-run generation change is covered by the grants runner tests (P02); the stock end-to-end test covers a stale job, not an in-flight fetch interrupted by a disconnect.
+  - Structures are not named from ESI; the player names them privately.
+  - The one-transaction read of the overview has no deterministic race test; it is covered by construction (one read transaction) and the existing overview tests.
+- **Live checks not run, owner action needed:** a real asset sync against ESI with a granted character (the path `/characters/{id}/assets?page=N` has no trailing slash in the code and is unverified live, as is the handling of `Last-Modified` on authenticated pages); whether the real SDE `types` file carries a `volume` field for every item and the re-import on the next start; migrations `0018` and `0019` on HACKTOP (back the database up first); a real consent that adds `esi-assets.read_assets.v1` to the EVE application registration.
+- Not started: P04 and P05.
+
 ## P02 grants and synchronization · done on the branch, awaiting owner review (2026-12-18)
 
 [Design](superpowers/specs/2026-12-18-p02-grants-design.md) · [Plan](superpowers/plans/2026-12-18-p02-grants.md) · [ADR 0029](adr/0029-credential-retention-and-grants-module.md) · [Web API](integrations/web-api.md) · [Secrets management](security/secrets-management.md#key-rotation)
 
-What exists: `modules/grants` is the only holder of EVE credentials. A player grants one feature's scopes per character from the web panel; the refresh token is sealed with AES-256-GCM (grant, workspace and character bound as associated data) and the access token lives in memory only. A generic, generation-fenced sync runner runs registered sources. Disconnect, character removal and account deletion delete the credential, ask EVE to revoke it and purge each source's data. Grants are off by default (`EVE_COMPANION__GRANTS__ENABLED`) and need web sign-in. The production feature registry is empty until P03, so no ESI data is fetched and the panel offers nothing yet.
+What exists: `modules/grants` is the only holder of EVE credentials. A player grants one feature's scopes per character from the web panel; the refresh token is sealed with AES-256-GCM (grant, workspace and character bound as associated data) and the access token lives in memory only. A generic, generation-fenced sync runner runs registered sources. Disconnect, character removal and account deletion delete the credential, ask EVE to revoke it and purge each source's data. Grants are off by default (`EVE_COMPANION__GRANTS__ENABLED`) and need web sign-in. The production feature registry is empty until inventory is switched on (P03 registers the `assets` source), so with inventory off no ESI data is fetched and the panel offers nothing.
 
 P02 test evidence, 2026-12-18 (rustc 1.99.1, Node 24.24.0, pnpm 10.34.6, Chromium from the local Playwright 1.66 cache, Redis 7.4 in an isolated local podman container, `REDIS_URL` set):
 - `cargo test --workspace --all-features --no-fail-fast`: 855 passed, 0 failed, 7 ignored (opt-in live and load tests). `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features -- -D warnings` and `bash scripts/check-docs.sh` pass. `cargo build --workspace --release --locked` passes.
@@ -32,7 +65,7 @@ P02 test evidence, 2026-12-18 (rustc 1.99.1, Node 24.24.0, pnpm 10.34.6, Chromiu
   - The panel lists grants, scopes and per-source state, confirms before disconnecting, hides Connect without offers, and ignores a grants answer that arrives after sign-out: `apps/web` Vitest and Playwright tests.
 - Deviation from the plan: the end-to-end test uses a scripted `TokenSource` instead of Wiremock SSO. The SSO wire format with signed tokens is covered in `crates/platform-eve/tests/sso_grant.rs`.
 - Open live checks, owner action needed: a real EVE SSO consent with a registered scope; whether live SSO returns and rotates `refresh_token` and how its revoke endpoint answers; key rotation against the HACKTOP database (back it up first); that the EVE application registration lists the scopes future features will ask for; migrations `0012`, `0013` and `0014` (pending purges, pending removals and the purge counter) on HACKTOP.
-- Not started: any feature module that registers a source (P03).
+- Done afterwards: the first feature module that registers a source is P03 (see above).
 
 ## Personal-first expansion · P01 in progress (2026-12-17)
 

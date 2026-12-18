@@ -449,6 +449,7 @@ dependencies = [
  "futures-util",
  "grants",
  "http-body-util",
+ "inventory",
  "kernel",
  "market-alerts",
  "market-data",
@@ -1366,6 +1367,26 @@ checksum = "79f7d9f3c5adb32b20c91a75e49ba642d67cf8a0c3df7432e685f2bfefa14b78"
 dependencies = [
  "equivalent",
  "hashbrown 0.17.2",
+]
+
+[[package]]
+name = "inventory"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "kernel",
+ "platform-eve",
+ "platform-storage",
+ "proptest",
+ "secrecy 0.10.3",
+ "sqlx",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "tracing",
+ "url",
+ "uuid",
+ "wiremock",
 ]
 
 [[package]]

@@ -495,7 +495,128 @@ impl kernel::WorkspaceDataEraser for FakeGrants {
     }
 }
 
+/// A stock console that records what the web layer asked of it.
+#[derive(Default)]
+pub struct FakeStock {
+    pub overviews: Mutex<HashMap<WorkspaceId, kernel::StockOverview>>,
+    /// `(workspace, call)` in order, e.g. `add_manual 60003760 34 25`.
+    pub calls: Mutex<Vec<(WorkspaceId, String)>>,
+    /// Returned (once) by the next mutating call.
+    pub next_error: Mutex<Option<kernel::StockError>>,
+}
+
+impl FakeStock {
+    fn note(&self, w: &WorkspaceId, call: String) -> Result<(), kernel::StockError> {
+        self.calls.lock().unwrap().push((w.clone(), call));
+        match self.next_error.lock().unwrap().take() {
+            Some(error) => Err(error),
+            None => Ok(()),
+        }
+    }
+
+    fn line(location: u64, type_id: u32, quantity: u64, version: u64) -> kernel::ManualLine {
+        kernel::ManualLine {
+            stock_id: "cccccccccccccccccccccccccccccccc".to_owned(),
+            location_id: location,
+            location_label: Some("Jita IV - Moon 4".to_owned()),
+            type_id: kernel::TypeId::new(type_id),
+            type_name: Some("Tritanium".to_owned()),
+            quantity,
+            author: "web".to_owned(),
+            updated_at: UnixMillis(1_765_000_000_000),
+            version,
+        }
+    }
+}
+
+impl kernel::StockConsole for FakeStock {
+    fn overview<'a>(
+        &'a self,
+        w: &'a WorkspaceId,
+    ) -> BoxFuture<'a, Result<kernel::StockOverview, kernel::StockError>> {
+        Box::pin(async move {
+            Ok(self
+                .overviews
+                .lock()
+                .unwrap()
+                .get(w)
+                .cloned()
+                .unwrap_or(kernel::StockOverview {
+                    lines: Vec::new(),
+                    snapshots: Vec::new(),
+                    manual: Vec::new(),
+                    floors: Vec::new(),
+                    reservations_enabled: true,
+                }))
+        })
+    }
+    fn add_manual<'a>(
+        &'a self,
+        w: &'a WorkspaceId,
+        location_id: u64,
+        type_id: kernel::TypeId,
+        quantity: u64,
+    ) -> BoxFuture<'a, Result<kernel::ManualLine, kernel::StockError>> {
+        Box::pin(async move {
+            self.note(
+                w,
+                format!("add_manual {location_id} {} {quantity}", type_id.get()),
+            )?;
+            Ok(Self::line(location_id, type_id.get(), quantity, 1))
+        })
+    }
+    fn update_manual<'a>(
+        &'a self,
+        w: &'a WorkspaceId,
+        stock_id: &'a str,
+        quantity: u64,
+        expected_version: u64,
+    ) -> BoxFuture<'a, Result<kernel::ManualLine, kernel::StockError>> {
+        Box::pin(async move {
+            self.note(
+                w,
+                format!("update_manual {stock_id} {quantity} {expected_version}"),
+            )?;
+            Ok(Self::line(60_003_760, 34, quantity, expected_version + 1))
+        })
+    }
+    fn delete_manual<'a>(
+        &'a self,
+        w: &'a WorkspaceId,
+        stock_id: &'a str,
+        expected_version: u64,
+    ) -> BoxFuture<'a, Result<(), kernel::StockError>> {
+        Box::pin(
+            async move { self.note(w, format!("delete_manual {stock_id} {expected_version}")) },
+        )
+    }
+    fn set_alias<'a>(
+        &'a self,
+        w: &'a WorkspaceId,
+        location_id: u64,
+        alias: &'a str,
+    ) -> BoxFuture<'a, Result<(), kernel::StockError>> {
+        Box::pin(async move { self.note(w, format!("set_alias {location_id} {alias}")) })
+    }
+    fn clear_alias<'a>(
+        &'a self,
+        w: &'a WorkspaceId,
+        location_id: u64,
+    ) -> BoxFuture<'a, Result<(), kernel::StockError>> {
+        Box::pin(async move { self.note(w, format!("clear_alias {location_id}")) })
+    }
+    fn set_floor<'a>(
+        &'a self,
+        w: &'a WorkspaceId,
+        type_id: kernel::TypeId,
+        quantity: u64,
+    ) -> BoxFuture<'a, Result<(), kernel::StockError>> {
+        Box::pin(async move { self.note(w, format!("set_floor {} {quantity}", type_id.get())) })
+    }
+}
+
 pub struct Harness {
+    pub stock: Arc<FakeStock>,
     pub grants: Arc<FakeGrants>,
     pub eraser: Arc<FakeEraser>,
     pub svc: Arc<AccountsService>,
@@ -549,6 +670,17 @@ pub async fn harness_with_grants() -> Harness {
     build_harness(100, true, |svc| svc).await
 }
 
+/// A harness whose service has [`FakeGrants`] registered as a workspace module (the way
+/// inventory is), with the grants hooks also wired when `with_grants` is true.
+pub async fn harness_with_workspace_modules(with_grants: bool) -> Harness {
+    build_harness_full(100, with_grants, true, false, |svc| svc).await
+}
+
+/// A harness whose service serves the stock routes from [`FakeStock`].
+pub async fn harness_with_stock() -> Harness {
+    build_harness_full(100, false, false, true, |svc| svc).await
+}
+
 /// A harness whose service is adjusted before it is shared, for builder options.
 pub async fn harness_configured(
     limit: u32,
@@ -560,6 +692,16 @@ pub async fn harness_configured(
 async fn build_harness(
     limit: u32,
     with_grants: bool,
+    configure: impl FnOnce(AccountsService) -> AccountsService,
+) -> Harness {
+    build_harness_full(limit, with_grants, false, false, configure).await
+}
+
+async fn build_harness_full(
+    limit: u32,
+    with_grants: bool,
+    workspace_modules: bool,
+    stock_routes: bool,
     configure: impl FnOnce(AccountsService) -> AccountsService,
 ) -> Harness {
     let dir = TempDir::new().unwrap();
@@ -597,6 +739,20 @@ async fn build_harness(
             session_ttl: SESSION_TTL,
         },
     );
+    let svc = if workspace_modules {
+        svc.with_workspace_modules(
+            vec![grants.clone() as Arc<dyn kernel::CharacterRemovalListener>],
+            vec![grants.clone() as Arc<dyn kernel::WorkspaceDataEraser>],
+        )
+    } else {
+        svc
+    };
+    let stock = Arc::new(FakeStock::default());
+    let svc = if stock_routes {
+        svc.with_stock(stock.clone())
+    } else {
+        svc
+    };
     let svc = Arc::new(configure(if with_grants {
         svc.with_grants(
             grants.clone(),
@@ -608,6 +764,7 @@ async fn build_harness(
         svc
     }));
     Harness {
+        stock,
         grants,
         eraser,
         svc,

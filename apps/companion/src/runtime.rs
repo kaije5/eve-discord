@@ -150,7 +150,13 @@ pub async fn start_with_admin(
     }
 
     let market = wiring::market_services(config, &db, clock.clone())?;
-    let grants = wiring::grant_services(config, &db, &redis, &keys, clock.clone()).await?;
+    let inventory = wiring::inventory_services(config, &db, &market, clock.clone());
+    // Inventory's asset source is offered to players only when grants are on as well.
+    let sources: Vec<Arc<dyn kernel::SyncSource>> = inventory
+        .iter()
+        .map(|i| i.source.clone() as Arc<dyn kernel::SyncSource>)
+        .collect();
+    let grants = wiring::grant_services(config, &db, &redis, &keys, clock.clone(), sources).await?;
     let accounts = wiring::accounts_service(
         config,
         &db,
@@ -160,6 +166,7 @@ pub async fn start_with_admin(
         gateway.sink(),
         clock.clone(),
     )?;
+    let accounts = wiring::attach_inventory(accounts, &db, inventory.as_ref());
     let accounts = wiring::attach_grants(accounts, grants.as_ref());
     // Finish any character-removal cleanup an earlier run left pending (a crash, or a listener
     // that was down). A failure only delays it: sign-ins and logouts retry too.

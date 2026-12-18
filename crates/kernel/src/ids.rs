@@ -11,6 +11,8 @@ pub enum IdError {
     InvalidWorkspace,
     #[error("grant id must be 32 lowercase hexadecimal characters")]
     InvalidGrant,
+    #[error("reservation id must be 32 lowercase hexadecimal characters")]
+    InvalidReservation,
 }
 
 macro_rules! wide_id {

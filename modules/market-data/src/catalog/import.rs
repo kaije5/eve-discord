@@ -19,6 +19,8 @@ pub struct CatalogType {
     pub name: String,
     pub market_group_id: Option<u32>,
     pub published: bool,
+    /// Unpackaged volume in micro cubic metres; `None` when the SDE has none.
+    pub volume_micro_m3: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -125,6 +127,52 @@ mod tests {
                 .await
                 .unwrap();
         assert_eq!(marketable, vec![(25, 0), (34, 1)]);
+    }
+
+    #[tokio::test]
+    async fn import_stores_volume_and_missing_is_null() {
+        let t = test_db().await;
+        let importer = CatalogImporter::new(t.db.clone(), FakeSource::new(catalog("R1")), clock());
+        importer.import().await.unwrap();
+        let rows: Vec<(i64, Option<i64>)> = sqlx::query_as(
+            "SELECT type_id, volume_micro_m3 FROM market_data_types ORDER BY type_id",
+        )
+        .fetch_all(t.db.pool())
+        .await
+        .unwrap();
+        assert_eq!(rows, vec![(25, None), (34, Some(10_000))]);
+    }
+
+    #[tokio::test]
+    async fn migration_forces_a_reimport_so_volumes_get_filled() {
+        let t = test_db().await;
+        // A database as it was before the volume column: release recorded, no volumes.
+        let dir = tempfile::tempdir().unwrap();
+        let old = Database::connect(&platform_storage::StorageConfig {
+            path: dir.path().join("old.db"),
+            max_connections: 2,
+            busy_timeout: std::time::Duration::from_secs(5),
+        })
+        .await
+        .unwrap();
+        old.migrate_to(17).await.unwrap();
+        sqlx::query(
+            "INSERT INTO market_data_sde_release (id, release_id, fingerprint, imported_at)
+             VALUES (1, 'R1', 'fp-R1', 1)",
+        )
+        .execute(old.pool())
+        .await
+        .unwrap();
+        old.migrate().await.unwrap();
+        let left: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM market_data_sde_release")
+            .fetch_one(old.pool())
+            .await
+            .unwrap();
+        assert_eq!(
+            left, 0,
+            "the next import must not see an unchanged fingerprint"
+        );
+        drop(t);
     }
 
     #[tokio::test]

@@ -30,14 +30,22 @@ pub(crate) async fn replace(
     let mut types = 0;
     for t in data.types.iter().filter(|t| t.published) {
         sqlx::query(
-            "INSERT INTO market_data_types (type_id, name, name_lower, market_group_id, marketable)
-             VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO market_data_types
+                 (type_id, name, name_lower, market_group_id, marketable, volume_micro_m3)
+             VALUES (?, ?, ?, ?, ?, ?)",
         )
         .bind(i64::from(t.type_id.get()))
         .bind(&t.name)
         .bind(t.name.to_lowercase())
         .bind(t.market_group_id.map(i64::from))
         .bind(i64::from(t.market_group_id.is_some()))
+        .bind(
+            t.volume_micro_m3
+                .map(|v| {
+                    i64::try_from(v).map_err(|_| MarketError::Validation("volume too large".into()))
+                })
+                .transpose()?,
+        )
         .execute(&mut *tx)
         .await?;
         types += 1;

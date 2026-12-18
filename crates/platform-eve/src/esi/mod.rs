@@ -2,6 +2,7 @@
 //! It sends one request per call and never retries; callers decide (jobs retry with the error's
 //! `retry_after`).
 
+mod assets;
 mod budget;
 mod error;
 mod market;
@@ -13,10 +14,12 @@ use std::time::Duration;
 use kernel::{Clock, UnixMillis};
 use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use reqwest::redirect::Policy;
+use secrecy::{ExposeSecret, SecretString};
 use url::Url;
 
 use crate::body::{read_limited, BodyError};
 
+pub use assets::{AssetLocationType, AssetsFetch, EsiAsset};
 pub use budget::{Permit, RateBudget};
 pub use error::EsiError;
 pub use market::{EsiOrder, HistoryDay, HistoryResult, OrderRange, OrdersFetch, OrdersResult};
@@ -170,7 +173,24 @@ impl EsiClient {
         group: &str,
         if_none_match: Option<&str>,
     ) -> Result<EsiResponse, EsiError> {
-        let result = self.get_inner(path_and_query, group, if_none_match).await;
+        let result = self
+            .get_inner(path_and_query, group, if_none_match, None)
+            .await;
+        self.stats.record(group, &result, self.clock.now());
+        result
+    }
+
+    /// Like [`EsiClient::get`] with a bearer token. The header is marked sensitive so it never
+    /// shows in `Debug` output; 401 and 403 are [`EsiError::Unauthorized`].
+    pub async fn get_authed(
+        &self,
+        path_and_query: &str,
+        group: &str,
+        token: &SecretString,
+    ) -> Result<EsiResponse, EsiError> {
+        let result = self
+            .get_inner(path_and_query, group, None, Some(token))
+            .await;
         self.stats.record(group, &result, self.clock.now());
         result
     }
@@ -180,6 +200,7 @@ impl EsiClient {
         path_and_query: &str,
         group: &str,
         if_none_match: Option<&str>,
+        bearer: Option<&SecretString>,
     ) -> Result<EsiResponse, EsiError> {
         let url = self.url_for(path_and_query)?;
         if let Permit::WaitUntil(until) = self.budget.acquire(group) {
@@ -191,6 +212,12 @@ impl EsiClient {
         let mut request = self.http.get(url);
         if let Some(etag) = if_none_match {
             request = request.header("If-None-Match", etag);
+        }
+        if let Some(token) = bearer {
+            let mut value = HeaderValue::from_str(&format!("Bearer {}", token.expose_secret()))
+                .map_err(|_| EsiError::Protocol("invalid access token".into()))?;
+            value.set_sensitive(true);
+            request = request.header("Authorization", value);
         }
         let response = request.send().await.map_err(|e| {
             if e.is_timeout() {
@@ -237,6 +264,7 @@ impl EsiClient {
                     })?;
                 Ok(self.build(status, body, &headers))
             }
+            401 | 403 => Err(EsiError::Unauthorized(status)),
             _ => Err(EsiError::Client(status)),
         }
     }

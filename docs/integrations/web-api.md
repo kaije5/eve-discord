@@ -18,6 +18,12 @@ The routes exist only when `EVE_COMPANION__WEB__ENABLED=true`. When it is off, `
 | `GET /api/v1/grants` | The signed-in workspace's permission grants and the features that can be offered (P02, [ADR 0029](../adr/0029-credential-retention-and-grants-module.md)). | `200` JSON | `401`, `503`; `404 not_found` when grants are off |
 | `POST /api/v1/grants` | Starts a permission consent for one of the workspace's characters. Body `{"character_id": "…", "features": ["…"]}`. Returns the EVE authorization URL; the browser then goes to EVE and comes back through the one shared callback. | `200` `{"authorize_url": "…"}` | `400 bad_request` (malformed body), `400 rejected` (with a fixed `message`, for example an unknown feature or an unconfirmed character), `404 not_found` (a character that is not in this workspace), `403 forbidden` (origin or `X-CSRF-Token`), `401`, `503`; `404` when grants are off |
 | `DELETE /api/v1/grants/{grant_id}` | Disconnects a grant: deletes the stored credential and what the sources fetched, and asks EVE to revoke it. | `204` | `404 not_found` (someone else's, unknown or malformed id; nothing changes), `403`, `401`, `503`; `404` when grants are off |
+| `GET /api/v1/stock` | The workspace's stock: lines (one per source, place and item, with the categories, reserved, available, shortfall and change), the snapshots read, the manual entries and the floors (P03, [ADR 0030](../adr/0030-inventory-and-reservations.md)). | `200` JSON | `401`, `503`; `404 not_found` when inventory is off |
+| `POST /api/v1/stock/manual` | Adds manual stock. Body `{"location_id": "…", "type_id": 34, "quantity": 100}`. | `200` the entry | `400 rejected` (with a fixed `message`), `400 bad_request`, `409 conflict` (the place and item already exist), `403`, `401`, `503` |
+| `PUT /api/v1/stock/manual/{id}` | Sets the quantity of an entry. Body `{"quantity": 5, "version": 1}`. | `200` the entry | `409 conflict` (stale version), `404` (unknown, malformed or foreign id), `400`, `403`, `401`, `503` |
+| `DELETE /api/v1/stock/manual/{id}?version=N` | Removes an entry. | `204` | as above |
+| `PUT /api/v1/stock/aliases/{location_id}` and `DELETE …` | Gives a place a private name (1 to 60 characters), or removes it. Body `{"alias": "…"}`. | `204` | `400 rejected`, `404`, `403`, `401`, `503` |
+| `PUT /api/v1/stock/floors/{type_id}` and `DELETE …` | Keeps back a quantity of an item (`{"quantity": 100}`), or removes the floor. | `204` | `400 rejected`, `404`, `403`, `401`, `503` |
 | `/api/v1/monitoring/…` | Private monitoring API; not part of the browser API and not mounted without an administrator authorizer. See [monitoring API](../operations/monitoring-api.md). | | `404 not_found` JSON while unmounted |
 | any other `/api/…` | Reserved. | | `404 not_found` JSON |
 
@@ -61,9 +67,12 @@ The routes exist only when `EVE_COMPANION__WEB__ENABLED=true`. When it is off, `
   ]
 }
 ```
-`status` is `active` or `needs_reauth` (the player must reconnect). A source `state` is `ok`, `stale`, `rate_limited`, `reauth_required` or `upstream_error`; `last_complete_at_unix_ms` stays the last data that was fully committed, so a failing sync never shows as fresh. The production feature list is empty until a feature module registers a source (P03), so `offers` is `[]` until then. A grant id names a row and grants nothing: every use is checked against the workspace of the session, and an id of another workspace answers exactly like an unknown one. The consent callback is the shared one: its state carries the prefix `g1.`, the browser must still hold the session of the workspace that started the consent, and success redirects to `/app/`.
+`status` is `active` or `needs_reauth` (the player must reconnect). A source `state` is `ok`, `stale`, `rate_limited`, `reauth_required` or `upstream_error`; `last_complete_at_unix_ms` stays the last data that was fully committed, so a failing sync never shows as fresh. The production feature list holds `assets` when inventory is on (P03) and is empty otherwise, so `offers` is `[]` without it. A grant id names a row and grants nothing: every use is checked against the workspace of the session, and an id of another workspace answers exactly like an unknown one. The consent callback is the shared one: its state carries the prefix `g1.`, the browser must still hold the session of the workspace that started the consent, and success redirects to `/app/`.
 
 Ids are strings and the timestamp is UTC unix milliseconds as a string. The owner claim, the Discord user id and the session token are never returned. Errors are `{"error": "<code>"}` with the codes above and no other text, except `rejected` from the grants routes, which adds `message`: one fixed, user-safe sentence.
+
+### Stock (P03)
+The stock routes exist only when `INVENTORY__ENABLED=true`; otherwise they answer `404 not_found` like any unknown path. Every route takes the workspace from the session. Ids of places are strings (they exceed JavaScript's safe integer range), manual entry ids are 32 lowercase hexadecimal characters, and anything else answers `404`. A `message` on `rejected` is one fixed, user-safe sentence. `GET /api/v1/stock` returns `lines`, `snapshots`, `manual`, `floors` and `reservations_enabled`; a line's `source` is `character` or `manual`, its `location_class` is `station`, `solar_system`, `other` or `missing`, and `eligible_change` and `eligible_volume_micro_m3` are `null` when unknown. A line with `unresolved` above zero is never counted in `available`. The browser section for it is described in [frontend](../development/frontend.md).
 
 ## Cookies
 | Cookie (https / plain http) | Holds | Lifetime |
@@ -75,7 +84,7 @@ Both are `Path=/; HttpOnly; SameSite=Lax`, host-only (no `Domain`), and `Secure`
 
 ## Request rules
 - **Credential:** the session cookie only. No token in a URL, header or body, ever.
-- **Origin and anti-forgery:** every state-changing request (`POST`) must send an `Origin` equal to the public origin and `X-CSRF-Token` equal to the `csrf_token` from `/api/v1/me`. The token is derived from the session cookie, so it needs no storage and another site cannot read it.
+- **Origin and anti-forgery:** every state-changing request (`POST`, `PUT` and `DELETE`) must send an `Origin` equal to the public origin and `X-CSRF-Token` equal to the `csrf_token` from `/api/v1/me`. The token is derived from the session cookie, so it needs no storage and another site cannot read it.
 - **Caching:** every `/api` response, errors and fallbacks included, carries `Cache-Control: no-store`, `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`. Redirects and cookies of the callback are `no-store` too.
 - **Isolation:** the actor is the workspace of the session. Nothing in a path, query or body selects another workspace; there is no route that takes a workspace id.
 

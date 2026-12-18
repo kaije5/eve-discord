@@ -36,6 +36,28 @@ fn config_full(redis: &str, db_path: &str, redirect: &str, web: Option<&str>) ->
     config_grants(redis, db_path, redirect, web, false)
 }
 
+/// Like [`config_grants`] with inventory (stock) switched on or off.
+fn config_inventory(
+    redis: &str,
+    db_path: &str,
+    web: &str,
+    grants: bool,
+    inventory: bool,
+) -> AppConfig {
+    let mut pairs: Vec<(String, String)> = config_pairs(
+        redis,
+        db_path,
+        "http://localhost:10000/auth/callback",
+        Some(web),
+        grants,
+    );
+    pairs.push((
+        "EVE_COMPANION__INVENTORY__ENABLED".to_owned(),
+        inventory.to_string(),
+    ));
+    AppConfig::from_pairs(pairs).unwrap()
+}
+
 fn config_grants(
     redis: &str,
     db_path: &str,
@@ -43,8 +65,18 @@ fn config_grants(
     web: Option<&str>,
     grants: bool,
 ) -> AppConfig {
+    AppConfig::from_pairs(config_pairs(redis, db_path, redirect, web, grants)).unwrap()
+}
+
+fn config_pairs(
+    redis: &str,
+    db_path: &str,
+    redirect: &str,
+    web: Option<&str>,
+    grants: bool,
+) -> Vec<(String, String)> {
     let p = "EVE_COMPANION__";
-    let pairs = [
+    [
         ("GRANTS__ENABLED", grants.to_string()),
         ("WEB__ENABLED", web.is_some().to_string()),
         ("WEB__ASSETS_DIR", web.unwrap_or("web").to_owned()),
@@ -66,8 +98,8 @@ fn config_grants(
         ("DATABASE__PATH", db_path.to_owned()),
     ]
     .into_iter()
-    .map(|(k, v)| (format!("{p}{k}"), v));
-    AppConfig::from_pairs(pairs).unwrap()
+    .map(|(k, v)| (format!("{p}{k}"), v))
+    .collect()
 }
 
 async fn healthz(addr: std::net::SocketAddr) -> String {
@@ -598,6 +630,48 @@ async fn grants_on_serves_the_api_behind_a_session_and_exposes_metrics() {
         metrics.contains("grants_key_rows{state=\"old\"} 0"),
         "{metrics}"
     );
+}
+
+/// Starts the app with web on and returns the status line of `/api/v1/stock` and the metrics.
+async fn stock_probe(grants: bool, inventory: bool) -> String {
+    let site = TempDir::new().unwrap();
+    std::fs::write(site.path().join("index.html"), "<title>x</title>").unwrap();
+    let dir = TempDir::new().unwrap();
+    let cfg = config_inventory(
+        &redis_url(),
+        dir.path().join("c.db").to_str().unwrap(),
+        site.path().to_str().unwrap(),
+        grants,
+        inventory,
+    );
+    let shutdown = CancellationToken::new();
+    let running = runtime::start_with(&cfg, shutdown.clone(), idle().0)
+        .await
+        .unwrap();
+    let stock = get_path(running.http_addr(), "/api/v1/stock").await;
+    shutdown.cancel();
+    tokio::time::timeout(Duration::from_secs(10), running.wait())
+        .await
+        .unwrap()
+        .unwrap();
+    stock
+}
+
+#[tokio::test]
+async fn inventory_off_registers_no_stock_routes() {
+    let stock = stock_probe(false, false).await;
+    assert!(stock.starts_with("HTTP/1.1 404"), "{stock}");
+}
+
+#[tokio::test]
+async fn inventory_on_serves_stock_behind_a_session_with_or_without_grants() {
+    for grants in [false, true] {
+        let stock = stock_probe(grants, true).await;
+        assert!(
+            stock.starts_with("HTTP/1.1 401"),
+            "grants={grants}: {stock}"
+        );
+    }
 }
 
 #[tokio::test]

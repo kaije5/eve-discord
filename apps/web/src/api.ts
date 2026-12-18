@@ -269,3 +269,182 @@ export async function startGrant(
     return { kind: "failed" };
   }
 }
+
+export type LocationClass = "station" | "solar_system" | "other" | "missing";
+
+export interface StockLine {
+  source: "character" | "manual";
+  character_id: string | null;
+  location_id: string;
+  location_class: LocationClass;
+  location_label: string | null;
+  has_alias: boolean;
+  type_id: number;
+  type_name: string | null;
+  eligible: number;
+  assembled: number;
+  fitted: number;
+  hold: number;
+  non_transferable: number;
+  unresolved: number;
+  reserved: number;
+  available: number;
+  deficit: number;
+  floor: number;
+  eligible_change: number | null;
+  /** Micro cubic metres as a decimal string; `null` when the static data has no volume. */
+  eligible_volume_micro_m3: string | null;
+}
+
+export interface StockSnapshot {
+  character_id: string;
+  committed_at_unix_ms: string;
+  observed_at_unix_ms: string | null;
+  skipped_invalid: number;
+}
+
+export interface ManualEntry {
+  id: string;
+  location_id: string;
+  location_label: string | null;
+  type_id: number;
+  type_name: string | null;
+  quantity: number;
+  author: string;
+  updated_at_unix_ms: string;
+  version: number;
+}
+
+export interface StockFloor {
+  type_id: number;
+  type_name: string | null;
+  quantity: number;
+}
+
+export interface Stock {
+  lines: StockLine[];
+  snapshots: StockSnapshot[];
+  manual: ManualEntry[];
+  floors: StockFloor[];
+  reservations_enabled: boolean;
+}
+
+/** `off` is a server where inventory is not enabled: the page shows no stock section. */
+export type StockResult =
+  | { kind: "ok"; stock: Stock }
+  | { kind: "off" }
+  | { kind: "signed-out" }
+  | { kind: "unavailable" };
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
+
+function isStock(v: unknown): v is Stock {
+  if (!isRecord(v)) return false;
+  return (
+    Array.isArray(v.lines) &&
+    v.lines.every(
+      (l) =>
+        isRecord(l) &&
+        (l.source === "character" || l.source === "manual") &&
+        typeof l.location_id === "string" &&
+        typeof l.type_id === "number" &&
+        typeof l.eligible === "number" &&
+        typeof l.available === "number" &&
+        typeof l.deficit === "number" &&
+        typeof l.reserved === "number" &&
+        typeof l.unresolved === "number" &&
+        typeof l.floor === "number" &&
+        typeof l.has_alias === "boolean",
+    ) &&
+    Array.isArray(v.snapshots) &&
+    v.snapshots.every((s) => isRecord(s) && typeof s.character_id === "string" && typeof s.committed_at_unix_ms === "string") &&
+    Array.isArray(v.manual) &&
+    v.manual.every(
+      (m) =>
+        isRecord(m) &&
+        typeof m.id === "string" &&
+        typeof m.location_id === "string" &&
+        typeof m.type_id === "number" &&
+        typeof m.quantity === "number" &&
+        typeof m.version === "number",
+    ) &&
+    Array.isArray(v.floors) &&
+    v.floors.every((f) => isRecord(f) && typeof f.type_id === "number" && typeof f.quantity === "number") &&
+    typeof v.reservations_enabled === "boolean"
+  );
+}
+
+export async function fetchStock(): Promise<StockResult> {
+  try {
+    const response = await fetch("/api/v1/stock", {
+      credentials: "same-origin",
+      headers: { Accept: "application/json" },
+    });
+    if (response.status === 404) return { kind: "off" };
+    if (response.status === 401) return { kind: "signed-out" };
+    if (response.status !== 200) return { kind: "unavailable" };
+    const body: unknown = await response.json();
+    return isStock(body) ? { kind: "ok", stock: body } : { kind: "unavailable" };
+  } catch {
+    return { kind: "unavailable" };
+  }
+}
+
+/** `rejected` carries a sentence the server wrote for the user; `conflict` means a stale version. */
+export type StockChange =
+  | { kind: "ok" }
+  | { kind: "rejected"; message: string }
+  | { kind: "conflict" }
+  | { kind: "expired" }
+  | { kind: "failed" };
+
+async function stockChange(
+  method: "POST" | "PUT" | "DELETE",
+  path: string,
+  csrfToken: string,
+  body?: unknown,
+): Promise<StockChange> {
+  try {
+    const headers: Record<string, string> = { "X-CSRF-Token": csrfToken };
+    if (body !== undefined) headers["Content-Type"] = "application/json";
+    const response = await fetch(`/api/v1/stock${path}`, {
+      method,
+      credentials: "same-origin",
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    if (response.status === 200 || response.status === 204) return { kind: "ok" };
+    if (response.status === 401) return { kind: "expired" };
+    if (response.status === 409) return { kind: "conflict" };
+    if (response.status === 400) {
+      const parsed: unknown = await response.json().catch(() => null);
+      if (isRecord(parsed) && parsed.error === "rejected" && typeof parsed.message === "string") {
+        return { kind: "rejected", message: parsed.message };
+      }
+    }
+    return { kind: "failed" };
+  } catch {
+    return { kind: "failed" };
+  }
+}
+
+export const addManual = (locationId: string, typeId: number, quantity: number, csrf: string) =>
+  stockChange("POST", "/manual", csrf, { location_id: locationId, type_id: typeId, quantity });
+
+export const updateManual = (id: string, quantity: number, version: number, csrf: string) =>
+  stockChange("PUT", `/manual/${encodeURIComponent(id)}`, csrf, { quantity, version });
+
+export const deleteManual = (id: string, version: number, csrf: string) =>
+  stockChange("DELETE", `/manual/${encodeURIComponent(id)}?version=${version}`, csrf);
+
+export const setAlias = (locationId: string, alias: string, csrf: string) =>
+  stockChange("PUT", `/aliases/${encodeURIComponent(locationId)}`, csrf, { alias });
+
+export const clearAlias = (locationId: string, csrf: string) =>
+  stockChange("DELETE", `/aliases/${encodeURIComponent(locationId)}`, csrf);
+
+export const setFloor = (typeId: number, quantity: number, csrf: string) =>
+  stockChange("PUT", `/floors/${typeId}`, csrf, { quantity });
+
+export const clearFloor = (typeId: number, csrf: string) =>
+  stockChange("DELETE", `/floors/${typeId}`, csrf);

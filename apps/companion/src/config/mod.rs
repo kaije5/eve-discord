@@ -9,6 +9,7 @@ mod discord;
 mod error;
 mod eve;
 mod grants;
+mod inventory;
 mod market;
 mod redis;
 mod security;
@@ -27,6 +28,7 @@ pub use discord::DiscordSection;
 pub use error::ConfigError;
 pub use eve::EveSection;
 pub use grants::GrantsSection;
+pub use inventory::InventorySection;
 pub use market::MarketSection;
 pub use redis::RedisSection;
 pub use security::{EncryptionKey, SecuritySection};
@@ -93,6 +95,8 @@ pub const KNOWN_KEYS: &[&str] = &[
     "EVE_COMPANION__WEB__SESSION_TTL_SECS",
     "EVE_COMPANION__WEB__ASSETS_DIR",
     "EVE_COMPANION__GRANTS__ENABLED",
+    "EVE_COMPANION__INVENTORY__ENABLED",
+    "EVE_COMPANION__INVENTORY__RESERVATIONS_ENABLED",
     "EVE_COMPANION__WEB__SIGN_IN_PER_ADDRESS_PER_MINUTE",
     "EVE_COMPANION__WEB__TRUSTED_PROXIES",
 ];
@@ -120,6 +124,7 @@ pub struct AppConfig {
     pub web: WebSection,
     /// Retained EVE permissions.
     pub grants: GrantsSection,
+    pub inventory: InventorySection,
 }
 
 impl AppConfig {
@@ -164,6 +169,13 @@ impl AppConfig {
                 "requires WEB__ENABLED=true: a permission is granted by a signed-in browser",
             ));
         }
+        let inventory = InventorySection::load(&env)?;
+        if inventory.enabled && !web.enabled {
+            return Err(ConfigError::invalid(
+                Env::key("INVENTORY", "ENABLED"),
+                "requires WEB__ENABLED=true: stock is managed from a signed-in browser",
+            ));
+        }
         if web.enabled {
             // The login cookie is set when the browser starts a sign-in and must come back with
             // EVE's redirect, so both happen on one origin; the API prefix stays free of it.
@@ -206,6 +218,7 @@ impl AppConfig {
             security,
             web,
             grants,
+            inventory,
         })
     }
 }

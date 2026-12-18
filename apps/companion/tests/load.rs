@@ -133,6 +133,7 @@ impl CatalogSource for FixedCatalog {
                         name: format!("Type {i}"),
                         market_group_id: Some(1857),
                         published: true,
+                        volume_micro_m3: None,
                     })
                     .collect(),
                 regions: vec![CatalogRegion {

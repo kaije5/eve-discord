@@ -12,14 +12,20 @@ export function DataTable<Row>({
   columns,
   rows,
   rowKey,
+  scrollable = false,
 }: {
   caption: string;
   columns: Column<Row>[];
   rows: Row[];
   rowKey: (row: Row) => string;
+  /** A wide table scrolls sideways on a narrow screen, so it must take keyboard focus to be read. */
+  scrollable?: boolean;
 }) {
   return (
-    <div className="table-wrap">
+    <div
+      className="table-wrap"
+      {...(scrollable ? { tabIndex: 0, role: "region", "aria-label": caption } : {})}
+    >
       <table className="table">
         <caption>{caption}</caption>
         <thead>

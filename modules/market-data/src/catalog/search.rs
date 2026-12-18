@@ -1,7 +1,9 @@
 //! Local autocomplete over the imported catalog. Never calls ESI.
 
 use futures_util::future::BoxFuture;
-use kernel::{CatalogLookup, ItemHit, PortError, RegionHit, RegionId, StationHit, TypeId};
+use kernel::{
+    CatalogLookup, ItemHit, PortError, RegionHit, RegionId, StationHit, TypeId, TypeVolumes, Volume,
+};
 use platform_storage::Database;
 
 use crate::sqlite::search;
@@ -51,6 +53,16 @@ impl CatalogLookup for CatalogSearch {
     }
 }
 
+impl TypeVolumes for CatalogSearch {
+    fn volume(&self, type_id: TypeId) -> BoxFuture<'_, Result<Option<Volume>, PortError>> {
+        Box::pin(async move {
+            Ok(search::volume_micro_m3(&self.db, type_id)
+                .await?
+                .map(Volume))
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -63,6 +75,7 @@ mod tests {
             name: name.into(),
             market_group_id: group,
             published: true,
+            volume_micro_m3: None,
         }
     }
 
@@ -84,6 +97,20 @@ mod tests {
 
     fn names(hits: &[ItemHit]) -> Vec<&str> {
         hits.iter().map(|h| h.name.as_str()).collect()
+    }
+
+    #[tokio::test]
+    async fn volume_port_returns_stored_volume_and_none_otherwise() {
+        let (_t, s) = seeded().await;
+        // Stored with a volume.
+        assert_eq!(
+            s.volume(TypeId::new(34)).await.unwrap(),
+            Some(Volume(10_000))
+        );
+        // Stored without a volume, not stored at all, and not published: all unknown.
+        assert_eq!(s.volume(TypeId::new(25)).await.unwrap(), None);
+        assert_eq!(s.volume(TypeId::new(999_999)).await.unwrap(), None);
+        assert_eq!(s.volume(TypeId::new(2)).await.unwrap(), None);
     }
 
     #[tokio::test]

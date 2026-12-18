@@ -130,6 +130,19 @@ pub(crate) async fn item_name(
     )
 }
 
+pub(crate) async fn volume_micro_m3(
+    db: &Database,
+    type_id: TypeId,
+) -> Result<Option<u64>, MarketError> {
+    let raw: Option<Option<i64>> =
+        sqlx::query_scalar("SELECT volume_micro_m3 FROM market_data_types WHERE type_id = ?")
+            .bind(i64::from(type_id.get()))
+            .fetch_optional(db.pool())
+            .await?;
+    // A row with a NULL volume and no row at all both mean "unknown".
+    Ok(raw.flatten().and_then(|v| u64::try_from(v).ok()))
+}
+
 pub(crate) async fn region_name(
     db: &Database,
     region: RegionId,

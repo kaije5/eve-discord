@@ -263,3 +263,52 @@ async fn a_character_linked_before_owners_were_kept_has_an_unknown_owner() {
         Some(None)
     );
 }
+
+// Modules that keep per-workspace data of their own (inventory) are told even when grants are off.
+
+#[tokio::test]
+async fn workspace_modules_are_told_about_removals_without_grants() {
+    let h = harness_with_workspace_modules(false).await;
+    link(&h, 1, claim(5, "Five", "A")).await;
+    let workspace = workspace_of(&h, 1).await;
+    assert_eq!(h.svc.logout(u(1)).await.unwrap(), 1);
+    assert_eq!(
+        h.grants.removed.lock().unwrap().clone(),
+        vec![(workspace, 5)]
+    );
+    // Grants are off, so the record waits for a start with grants on (their credentials).
+    assert_eq!(h.store.pending_removals().await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn workspace_modules_are_erased_on_delete_without_grants() {
+    let h = harness_with_workspace_modules(false).await;
+    link(&h, 1, claim(5, "Five", "A")).await;
+    let workspace = workspace_of(&h, 1).await;
+    h.svc.delete_account(u(1)).await.unwrap();
+    assert_eq!(
+        h.grants.erased.lock().unwrap().clone(),
+        vec![(workspace.clone(), true), (workspace, false)]
+    );
+}
+
+#[tokio::test]
+async fn a_failing_workspace_module_hook_leaves_the_removal_pending_with_grants_on() {
+    let h = harness_with_workspace_modules(true).await;
+    link(&h, 1, claim(5, "Five", "A")).await;
+    h.grants.fail_removal.store(true, Ordering::SeqCst);
+    assert!(h.svc.logout(u(1)).await.is_err());
+    assert_eq!(h.store.pending_removals().await.unwrap().len(), 1);
+    h.grants.fail_removal.store(false, Ordering::SeqCst);
+    h.svc.run_pending_removals().await.unwrap();
+    assert!(h.store.pending_removals().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_failing_workspace_module_eraser_keeps_the_account() {
+    let h = harness_with_workspace_modules(false).await;
+    link(&h, 1, claim(5, "Five", "A")).await;
+    h.grants.fail_erase.store(true, Ordering::SeqCst);
+    assert!(h.svc.delete_account(u(1)).await.is_err());
+    assert!(h.store.user(u(1)).await.unwrap().is_some());
+}

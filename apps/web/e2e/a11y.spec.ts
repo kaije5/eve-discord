@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { api, grants, me, noHorizontalScroll } from "./helpers";
+import { api, grants, me, noHorizontalScroll, stock } from "./helpers";
 
 // WCAG 2.2 AA rule sets, run by axe-core against the built app at 1280 and 375 px.
 const TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
@@ -202,5 +202,20 @@ test("axe: unavailable Discord details notice", async ({ page }) => {
   await page.route("**/api/v1/dashboard", (route) => route.fulfill({ status: 503, contentType: "application/json", body: "{}" }));
   await page.goto("/app/");
   await expect(page.getByRole("alert")).toContainText("Discord details are unavailable");
+  await scan(page);
+});
+
+test("axe: stock with shortfall, unresolved stock, manual entries and floors", async ({ page }) => {
+  await api(page, 200, me, undefined, stock);
+  await page.goto("/app/");
+  await expect(page.getByRole("table", { name: "Stock by place and item" })).toBeVisible();
+  await scan(page);
+  await noHorizontalScroll(page);
+});
+
+test("axe: stock empty state", async ({ page }) => {
+  await api(page, 200, me, undefined, { ...stock, lines: [], snapshots: [], manual: [], floors: [] });
+  await page.goto("/app/");
+  await expect(page.getByText("No stock yet.")).toBeVisible();
   await scan(page);
 });

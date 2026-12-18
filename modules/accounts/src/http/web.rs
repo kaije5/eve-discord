@@ -10,10 +10,11 @@ use axum::body::Bytes;
 use axum::extract::{ConnectInfo, Path, RawQuery, Request, State};
 use axum::http::{header, HeaderMap, HeaderName, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Redirect, Response};
-use axum::routing::{any, delete, get, post};
+use axum::routing::{any, delete, get, post, put};
 use axum::{middleware, Json, Router};
 use kernel::{
-    EveCharacterId, GrantError, GrantId, GrantStatus, SyncState, UnixMillis, WorkspaceId,
+    EveCharacterId, GrantError, GrantId, GrantStatus, LocationClass, ManualLine, StockError,
+    StockOverview, StockSource, SyncState, TypeId, UnixMillis, WorkspaceId,
 };
 use serde::Deserialize;
 use serde_json::json;
@@ -492,6 +493,338 @@ async fn grants_delete(
     }
 }
 
+// ---- stock (P03) ----------------------------------------------------------------------------
+
+fn stock_failure(error: &StockError) -> Response {
+    match error {
+        StockError::NotFound => api_error(StatusCode::NOT_FOUND, "not_found"),
+        StockError::Conflict => api_error(StatusCode::CONFLICT, "conflict"),
+        // The text is one of the fixed, user-safe sentences of the inventory module.
+        StockError::Invalid(message) => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "rejected", "message": message })),
+        )
+            .into_response(),
+        StockError::Unavailable => api_error(StatusCode::SERVICE_UNAVAILABLE, "unavailable"),
+    }
+}
+
+/// Origin, session and anti-forgery checks of a state-changing request, in that order. The
+/// workspace comes from the session, never from the request.
+async fn mutation_actor(state: &WebState, headers: &HeaderMap) -> Result<WorkspaceId, Response> {
+    if !origin_ok(state, headers) {
+        return Err(api_error(StatusCode::FORBIDDEN, "forbidden"));
+    }
+    let (token, actor) = session_of(state, headers).await?;
+    if !csrf_ok(state, headers, &token) {
+        return Err(api_error(StatusCode::FORBIDDEN, "forbidden"));
+    }
+    Ok(actor)
+}
+
+fn manual_json(line: &ManualLine) -> serde_json::Value {
+    json!({
+        "id": line.stock_id,
+        "location_id": line.location_id.to_string(),
+        "location_label": line.location_label,
+        "type_id": line.type_id.get(),
+        "type_name": line.type_name,
+        "quantity": line.quantity,
+        "author": line.author,
+        "updated_at_unix_ms": line.updated_at.as_i64().to_string(),
+        "version": line.version,
+    })
+}
+
+fn overview_json(o: &StockOverview) -> serde_json::Value {
+    let lines: Vec<_> = o
+        .lines
+        .iter()
+        .map(|l| {
+            let (source, character) = match l.source {
+                StockSource::Character(c) => ("character", Some(c.get().to_string())),
+                StockSource::Manual => ("manual", None),
+            };
+            json!({
+                "source": source,
+                "character_id": character,
+                "location_id": l.location_id.to_string(),
+                "location_class": match l.location_class {
+                    LocationClass::Station => "station",
+                    LocationClass::SolarSystem => "solar_system",
+                    LocationClass::Other => "other",
+                    LocationClass::Missing => "missing",
+                },
+                "location_label": l.location_label,
+                "has_alias": l.has_alias,
+                "type_id": l.type_id.get(),
+                "type_name": l.type_name,
+                "eligible": l.eligible,
+                "assembled": l.assembled,
+                "fitted": l.fitted,
+                "hold": l.hold,
+                "non_transferable": l.non_transferable,
+                "unresolved": l.unresolved,
+                "reserved": l.reserved,
+                "available": l.available,
+                "deficit": l.deficit,
+                "floor": l.floor,
+                "eligible_change": l.eligible_change,
+                "eligible_volume_micro_m3": l.eligible_volume_micro_m3.map(|v| v.to_string()),
+            })
+        })
+        .collect();
+    let snapshots: Vec<_> = o
+        .snapshots
+        .iter()
+        .map(|s| {
+            json!({
+                "character_id": s.character_id.get().to_string(),
+                "committed_at_unix_ms": s.committed_at.as_i64().to_string(),
+                "observed_at_unix_ms": unix_ms(s.observed_at),
+                "skipped_invalid": s.skipped_invalid,
+            })
+        })
+        .collect();
+    let floors: Vec<_> = o
+        .floors
+        .iter()
+        .map(|f| json!({ "type_id": f.type_id.get(), "type_name": f.type_name, "quantity": f.quantity }))
+        .collect();
+    json!({
+        "lines": lines,
+        "snapshots": snapshots,
+        "manual": o.manual.iter().map(manual_json).collect::<Vec<_>>(),
+        "floors": floors,
+        "reservations_enabled": o.reservations_enabled,
+    })
+}
+
+/// Stock ids are 32 lowercase hex characters; anything else cannot exist.
+fn stock_id_ok(raw: &str) -> bool {
+    raw.len() == 32
+        && raw
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+async fn stock_overview(State(state): State<WebState>, headers: HeaderMap) -> Response {
+    let Some(console) = state.service.stock() else {
+        return api_not_found().await;
+    };
+    let (_, actor) = match session_of(&state, &headers).await {
+        Ok(session) => session,
+        Err(response) => return response,
+    };
+    match console.overview(&actor).await {
+        Ok(overview) => Json(overview_json(&overview)).into_response(),
+        Err(error) => stock_failure(&error),
+    }
+}
+
+#[derive(Deserialize)]
+struct AddManual {
+    location_id: String,
+    type_id: u32,
+    quantity: u64,
+}
+
+async fn stock_manual_add(
+    State(state): State<WebState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    let Some(console) = state.service.stock() else {
+        return api_not_found().await;
+    };
+    let actor = match mutation_actor(&state, &headers).await {
+        Ok(actor) => actor,
+        Err(response) => return response,
+    };
+    let parsed = serde_json::from_slice::<AddManual>(&body)
+        .ok()
+        .and_then(|r| Some((r.location_id.parse::<u64>().ok()?, r.type_id, r.quantity)));
+    let Some((location, type_id, quantity)) = parsed else {
+        return api_error(StatusCode::BAD_REQUEST, "bad_request");
+    };
+    match console
+        .add_manual(&actor, location, TypeId::new(type_id), quantity)
+        .await
+    {
+        Ok(line) => Json(manual_json(&line)).into_response(),
+        Err(error) => stock_failure(&error),
+    }
+}
+
+#[derive(Deserialize)]
+struct UpdateManual {
+    quantity: u64,
+    version: u64,
+}
+
+async fn stock_manual_update(
+    State(state): State<WebState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    body: Bytes,
+) -> Response {
+    let Some(console) = state.service.stock() else {
+        return api_not_found().await;
+    };
+    let actor = match mutation_actor(&state, &headers).await {
+        Ok(actor) => actor,
+        Err(response) => return response,
+    };
+    if !stock_id_ok(&id) {
+        return api_error(StatusCode::NOT_FOUND, "not_found");
+    }
+    let Ok(request) = serde_json::from_slice::<UpdateManual>(&body) else {
+        return api_error(StatusCode::BAD_REQUEST, "bad_request");
+    };
+    match console
+        .update_manual(&actor, &id, request.quantity, request.version)
+        .await
+    {
+        Ok(line) => Json(manual_json(&line)).into_response(),
+        Err(error) => stock_failure(&error),
+    }
+}
+
+async fn stock_manual_delete(
+    State(state): State<WebState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    RawQuery(query): RawQuery,
+) -> Response {
+    let Some(console) = state.service.stock() else {
+        return api_not_found().await;
+    };
+    let actor = match mutation_actor(&state, &headers).await {
+        Ok(actor) => actor,
+        Err(response) => return response,
+    };
+    if !stock_id_ok(&id) {
+        return api_error(StatusCode::NOT_FOUND, "not_found");
+    }
+    let version = query.as_deref().and_then(|q| {
+        url::form_urlencoded::parse(q.as_bytes())
+            .find(|(k, _)| k == "version")
+            .and_then(|(_, v)| v.parse::<u64>().ok())
+    });
+    let Some(version) = version else {
+        return api_error(StatusCode::BAD_REQUEST, "bad_request");
+    };
+    match console.delete_manual(&actor, &id, version).await {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(error) => stock_failure(&error),
+    }
+}
+
+#[derive(Deserialize)]
+struct AliasBody {
+    alias: String,
+}
+
+async fn stock_alias_set(
+    State(state): State<WebState>,
+    headers: HeaderMap,
+    Path(location): Path<String>,
+    body: Bytes,
+) -> Response {
+    let Some(console) = state.service.stock() else {
+        return api_not_found().await;
+    };
+    let actor = match mutation_actor(&state, &headers).await {
+        Ok(actor) => actor,
+        Err(response) => return response,
+    };
+    let Ok(location) = location.parse::<u64>() else {
+        return api_error(StatusCode::NOT_FOUND, "not_found");
+    };
+    let Ok(request) = serde_json::from_slice::<AliasBody>(&body) else {
+        return api_error(StatusCode::BAD_REQUEST, "bad_request");
+    };
+    match console.set_alias(&actor, location, &request.alias).await {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(error) => stock_failure(&error),
+    }
+}
+
+async fn stock_alias_clear(
+    State(state): State<WebState>,
+    headers: HeaderMap,
+    Path(location): Path<String>,
+) -> Response {
+    let Some(console) = state.service.stock() else {
+        return api_not_found().await;
+    };
+    let actor = match mutation_actor(&state, &headers).await {
+        Ok(actor) => actor,
+        Err(response) => return response,
+    };
+    let Ok(location) = location.parse::<u64>() else {
+        return api_error(StatusCode::NOT_FOUND, "not_found");
+    };
+    match console.clear_alias(&actor, location).await {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(error) => stock_failure(&error),
+    }
+}
+
+#[derive(Deserialize)]
+struct FloorBody {
+    quantity: u64,
+}
+
+async fn stock_floor_set(
+    State(state): State<WebState>,
+    headers: HeaderMap,
+    Path(type_id): Path<String>,
+    body: Bytes,
+) -> Response {
+    let Some(console) = state.service.stock() else {
+        return api_not_found().await;
+    };
+    let actor = match mutation_actor(&state, &headers).await {
+        Ok(actor) => actor,
+        Err(response) => return response,
+    };
+    let Ok(type_id) = type_id.parse::<u32>() else {
+        return api_error(StatusCode::NOT_FOUND, "not_found");
+    };
+    let Ok(request) = serde_json::from_slice::<FloorBody>(&body) else {
+        return api_error(StatusCode::BAD_REQUEST, "bad_request");
+    };
+    match console
+        .set_floor(&actor, TypeId::new(type_id), request.quantity)
+        .await
+    {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(error) => stock_failure(&error),
+    }
+}
+
+async fn stock_floor_clear(
+    State(state): State<WebState>,
+    headers: HeaderMap,
+    Path(type_id): Path<String>,
+) -> Response {
+    let Some(console) = state.service.stock() else {
+        return api_not_found().await;
+    };
+    let actor = match mutation_actor(&state, &headers).await {
+        Ok(actor) => actor,
+        Err(response) => return response,
+    };
+    let Ok(type_id) = type_id.parse::<u32>() else {
+        return api_error(StatusCode::NOT_FOUND, "not_found");
+    };
+    match console.set_floor(&actor, TypeId::new(type_id), 0).await {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(error) => stock_failure(&error),
+    }
+}
+
 /// The browser routes. Every response, errors and fallbacks included, is private.
 pub(super) fn routes(service: Arc<AccountsService>, settings: Arc<WebSettings>) -> Router {
     Router::new()
@@ -501,6 +834,20 @@ pub(super) fn routes(service: Arc<AccountsService>, settings: Arc<WebSettings>) 
         .route("/api/v1/dashboard", get(dashboard))
         .route("/api/v1/grants", get(grants_list).post(grants_start))
         .route("/api/v1/grants/{grant_id}", delete(grants_delete))
+        .route("/api/v1/stock", get(stock_overview))
+        .route("/api/v1/stock/manual", post(stock_manual_add))
+        .route(
+            "/api/v1/stock/manual/{id}",
+            put(stock_manual_update).delete(stock_manual_delete),
+        )
+        .route(
+            "/api/v1/stock/aliases/{location_id}",
+            put(stock_alias_set).delete(stock_alias_clear),
+        )
+        .route(
+            "/api/v1/stock/floors/{type_id}",
+            put(stock_floor_set).delete(stock_floor_clear),
+        )
         .route("/api/{*rest}", any(api_not_found))
         .layer(middleware::map_response(
             |mut response: Response| async move {
