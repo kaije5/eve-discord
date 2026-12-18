@@ -64,6 +64,10 @@ impl SqliteInventoryStore {
         Self { db }
     }
 
+    pub(crate) fn pool(&self) -> &sqlx::SqlitePool {
+        self.db.pool()
+    }
+
     /// Publishes a complete snapshot in one transaction: the old current one becomes the previous
     /// one, the one before it is deleted. Any failure rolls everything back.
     pub async fn commit_snapshot(&self, commit: &SnapshotCommit) -> Result<(), InventoryError> {

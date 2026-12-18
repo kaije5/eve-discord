@@ -8,6 +8,14 @@ pub enum InventoryError {
     Storage(String),
     #[error("value out of range: {0}")]
     Range(&'static str),
+    /// A request the caller can fix; the text is safe to show.
+    #[error("{0}")]
+    Invalid(&'static str),
+    #[error("not found")]
+    NotFound,
+    /// The row changed since the caller read it, or the entry already exists.
+    #[error("the entry changed or already exists")]
+    Conflict,
 }
 
 impl From<sqlx::Error> for InventoryError {
