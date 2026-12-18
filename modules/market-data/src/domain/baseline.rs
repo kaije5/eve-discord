@@ -62,6 +62,8 @@ pub fn baseline(
         days_used: used,
         total_volume: total,
         window_days,
+        // Filled from the stored revision by the reader.
+        computed_at: kernel::UnixMillis(0),
     })
 }
 

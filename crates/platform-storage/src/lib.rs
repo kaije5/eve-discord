@@ -1,8 +1,10 @@
 //! SQLite persistence: pool, shared migrations and platform repositories.
 
 pub mod backup;
+pub mod due;
 mod error;
 pub mod executions;
+pub mod monitoring;
 pub mod outbox;
 mod pool;
 pub mod retention;

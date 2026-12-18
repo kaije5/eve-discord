@@ -171,7 +171,7 @@ impl EsiClient {
         if_none_match: Option<&str>,
     ) -> Result<EsiResponse, EsiError> {
         let result = self.get_inner(path_and_query, group, if_none_match).await;
-        self.stats.record(group, &result);
+        self.stats.record(group, &result, self.clock.now());
         result
     }
 
@@ -362,6 +362,41 @@ mod tests {
                 ("market-order".to_owned(), EsiOutcome::NotModified, 1),
             ]
         );
+    }
+
+    #[tokio::test]
+    async fn last_success_follows_the_clock_and_ignores_failures() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/ok"))
+            .respond_with(ResponseTemplate::new(200).set_body_string("[]"))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/gone"))
+            .respond_with(ResponseTemplate::new(500))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/same"))
+            .respond_with(ResponseTemplate::new(304))
+            .mount(&server)
+            .await;
+        let (clock, client) = client(&server, 0, 1 << 20);
+        assert_eq!(client.stats().last_success(), None);
+        client.get("/gone", "g", None).await.unwrap_err();
+        assert_eq!(
+            client.stats().last_success(),
+            None,
+            "an error is not a success"
+        );
+        client.get("/ok", "g", None).await.unwrap();
+        assert_eq!(client.stats().last_success(), Some(UnixMillis(1_000_000)));
+        clock.advance(Duration::from_secs(60));
+        client.get("/gone", "g", None).await.unwrap_err();
+        assert_eq!(client.stats().last_success(), Some(UnixMillis(1_000_000)));
+        client.get("/same", "g", Some("\"e\"")).await.unwrap();
+        assert_eq!(client.stats().last_success(), Some(UnixMillis(1_060_000)));
     }
 
     #[tokio::test]

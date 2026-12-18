@@ -361,6 +361,9 @@ async fn readyz_and_metrics_expose_the_full_inventory() {
         "notifications_failed_total",
         "outbox_pending",
         "sqlite_write_duration_seconds_bucket",
+        "monitoring_sample_age_seconds",
+        "monitoring_status",
+        "monitoring_open_incidents",
     ] {
         assert!(metrics.contains(name), "missing {name}\n{metrics}");
     }
@@ -685,4 +688,227 @@ async fn start_schedules_retention_every_ten_minutes() {
     assert_eq!(retention.interval, Some(Duration::from_secs(600)));
     shutdown.cancel();
     let _ = tokio::time::timeout(Duration::from_secs(10), running.wait()).await;
+}
+
+#[tokio::test]
+async fn start_schedules_the_monitoring_sample_every_minute() {
+    let dir = TempDir::new().unwrap();
+    let db_path = dir.path().join("c.db");
+    let cfg = config(&redis_url(), db_path.to_str().unwrap());
+    let shutdown = CancellationToken::new();
+    let running = runtime::start_with(&cfg, shutdown.clone(), idle().0)
+        .await
+        .unwrap();
+    let db = platform_storage::Database::connect(&runtime::storage_config(&cfg))
+        .await
+        .unwrap();
+    let mut conn = db.pool().acquire().await.unwrap();
+    let sample = platform_storage::schedule::get_enabled(&mut conn, "monitoring-sample")
+        .await
+        .unwrap()
+        .expect("monitoring schedule");
+    assert_eq!(sample.job_type, "SampleMonitoring");
+    assert_eq!(sample.interval, Some(Duration::from_secs(60)));
+    shutdown.cancel();
+    let _ = tokio::time::timeout(Duration::from_secs(10), running.wait()).await;
+}
+
+#[tokio::test]
+async fn the_scheduled_sampler_records_a_sample() {
+    let dir = TempDir::new().unwrap();
+    let db_path = dir.path().join("c.db");
+    let cfg = config(&redis_url(), db_path.to_str().unwrap());
+    let shutdown = CancellationToken::new();
+    let running = runtime::start_with(&cfg, shutdown.clone(), idle().0)
+        .await
+        .unwrap();
+    let db = platform_storage::Database::connect(&runtime::storage_config(&cfg))
+        .await
+        .unwrap();
+    let mut sampled = None;
+    for _ in 0..100 {
+        sampled = platform_storage::monitoring::current(&db).await.unwrap();
+        if sampled.is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let sampled = sampled.expect("the scheduler ran the sampler");
+    // A new system with no demand is idle or unknown (the gateway has not reported), never an error.
+    assert_ne!(sampled.assessment.status, kernel::Status::Failing);
+    shutdown.cancel();
+    let _ = tokio::time::timeout(Duration::from_secs(10), running.wait()).await;
+}
+
+/// Injected for tests only: `x-test-role: admin` is an administrator, any other value is denied.
+struct TestAdmin;
+
+impl companion::monitoring_api::AdminAuthorizer for TestAdmin {
+    fn authorize<'a>(
+        &'a self,
+        headers: &'a axum::http::HeaderMap,
+    ) -> BoxFuture<'a, companion::monitoring_api::Decision> {
+        use companion::monitoring_api::Decision;
+        let decision = match headers.get("x-test-role").and_then(|v| v.to_str().ok()) {
+            Some("admin") => Decision::Allowed,
+            Some(_) => Decision::Denied,
+            None => Decision::Unauthenticated,
+        };
+        Box::pin(async move { decision })
+    }
+}
+
+async fn get_as(addr: std::net::SocketAddr, path: &str, role: Option<&str>) -> String {
+    let mut stream = TcpStream::connect(addr).await.unwrap();
+    let header = role.map_or(String::new(), |r| format!("x-test-role: {r}\r\n"));
+    let request = format!("GET {path} HTTP/1.1\r\nHost: t\r\n{header}Connection: close\r\n\r\n");
+    stream.write_all(request.as_bytes()).await.unwrap();
+    let mut out = String::new();
+    stream.read_to_string(&mut out).await.unwrap();
+    out
+}
+
+#[tokio::test]
+async fn the_monitoring_api_is_absent_without_an_administrator_authorizer() {
+    let dir = TempDir::new().unwrap();
+    let cfg = config(&redis_url(), dir.path().join("c.db").to_str().unwrap());
+    let shutdown = CancellationToken::new();
+    let running = runtime::start_with(&cfg, shutdown.clone(), idle().0)
+        .await
+        .unwrap();
+    for path in [
+        "/api/v1/monitoring/overview",
+        "/api/v1/monitoring/history",
+        "/api/v1/monitoring/incidents",
+    ] {
+        // Not even a header that looks like an administrator opens anything.
+        let response = get_as(running.http_addr(), path, Some("admin")).await;
+        assert!(response.starts_with("HTTP/1.1 404"), "{path}: {response}");
+    }
+    shutdown.cancel();
+    let _ = tokio::time::timeout(Duration::from_secs(10), running.wait()).await;
+}
+
+#[tokio::test]
+async fn the_monitoring_api_is_mounted_only_behind_an_injected_authorizer_and_beside_the_web_api() {
+    let site = TempDir::new().unwrap();
+    std::fs::write(
+        site.path().join("index.html"),
+        "<title>EVE Companion</title>",
+    )
+    .unwrap();
+    for web in [false, true] {
+        let dir = TempDir::new().unwrap();
+        let cfg = config_full(
+            &redis_url(),
+            dir.path().join("c.db").to_str().unwrap(),
+            "http://localhost:10000/auth/callback",
+            web.then(|| site.path().to_str().unwrap()),
+        );
+        let shutdown = CancellationToken::new();
+        let running =
+            runtime::start_with_admin(&cfg, shutdown.clone(), idle().0, Some(Arc::new(TestAdmin)))
+                .await
+                .unwrap();
+        let addr = running.http_addr();
+        let path = "/api/v1/monitoring/overview";
+        assert!(
+            get_as(addr, path, None).await.starts_with("HTTP/1.1 401"),
+            "web={web}"
+        );
+        assert!(get_as(addr, path, Some("member"))
+            .await
+            .starts_with("HTTP/1.1 403"));
+        let ok = get_as(addr, path, Some("admin")).await;
+        assert!(ok.starts_with("HTTP/1.1 200"), "web={web}: {ok}");
+        assert!(
+            ok.to_lowercase().contains("cache-control: no-store"),
+            "{ok}"
+        );
+        // The other routes keep their behavior.
+        let me = get_path(addr, "/api/v1/me").await;
+        assert!(
+            me.starts_with(if web { "HTTP/1.1 401" } else { "HTTP/1.1 404" }),
+            "web={web}: {me}"
+        );
+        for ops in ["/healthz", "/readyz", "/metrics"] {
+            assert!(
+                get_path(addr, ops).await.starts_with("HTTP/1.1 200"),
+                "{ops}"
+            );
+        }
+        shutdown.cancel();
+        let _ = tokio::time::timeout(Duration::from_secs(10), running.wait()).await;
+    }
+}
+
+#[tokio::test]
+async fn the_eve_callback_cannot_sit_on_the_monitoring_prefix() {
+    for redirect in [
+        "http://localhost:10000/api/v1/monitoring",
+        "http://localhost:10000/api/v1/monitoring/overview",
+    ] {
+        for admin in [false, true] {
+            let dir = TempDir::new().unwrap();
+            let cfg = config_with_redirect(
+                &redis_url(),
+                dir.path().join("c.db").to_str().unwrap(),
+                redirect,
+            );
+            let admin: Option<Arc<dyn companion::monitoring_api::AdminAuthorizer>> =
+                admin.then(|| Arc::new(TestAdmin) as _);
+            let result =
+                runtime::start_with_admin(&cfg, CancellationToken::new(), idle().0, admin).await;
+            let err = result.err().expect("start must fail").to_string();
+            assert!(err.contains("collides"), "{redirect}: {err}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn production_refuses_an_injected_administrator_authorizer() {
+    let p = "EVE_COMPANION__";
+    let dir = TempDir::new().unwrap();
+    let pairs = [
+        ("APP__ENVIRONMENT", "production".to_owned()),
+        ("APP__BIND_ADDR", "127.0.0.1:0".to_owned()),
+        (
+            "APP__PUBLIC_BASE_URL",
+            "https://companion.example".to_owned(),
+        ),
+        ("DISCORD__APPLICATION_ID", "123456789012345678".to_owned()),
+        ("DISCORD__BOT_TOKEN", "fake-bot-token".to_owned()),
+        ("EVE__CLIENT_ID", "fake".to_owned()),
+        ("EVE__CLIENT_SECRET", "fake-secret".to_owned()),
+        (
+            "EVE__USER_AGENT",
+            "eve-companion/0.1 (ops@companion.example)".to_owned(),
+        ),
+        (
+            "EVE__REDIRECT_URI",
+            "https://companion.example/auth/callback".to_owned(),
+        ),
+        ("SECURITY__ENCRYPTION_KEY", STANDARD.encode([7u8; 32])),
+        ("REDIS__URL", redis_url()),
+        (
+            "REDIS__KEY_NAMESPACE",
+            format!("test-{}", uuid::Uuid::new_v4()),
+        ),
+        (
+            "DATABASE__PATH",
+            dir.path().join("c.db").to_str().unwrap().to_owned(),
+        ),
+    ]
+    .into_iter()
+    .map(|(k, v)| (format!("{p}{k}"), v));
+    let cfg = AppConfig::from_pairs(pairs).unwrap();
+    let result = runtime::start_with_admin(
+        &cfg,
+        CancellationToken::new(),
+        idle().0,
+        Some(Arc::new(TestAdmin)),
+    )
+    .await;
+    let err = result.err().expect("start must fail").to_string();
+    assert!(err.contains("production"), "{err}");
 }

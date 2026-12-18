@@ -1,13 +1,18 @@
 //! EVE Companion application: composition root, configuration and HTTP server.
 
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
+
 pub mod config;
 pub mod dbtool;
 pub mod discord;
 pub mod error;
 pub mod http;
 pub mod metrics;
+pub mod monitoring;
+pub mod monitoring_api;
 pub mod retention;
 pub mod runtime;
+pub mod sampler;
 pub mod shutdown;
 pub mod web_assets;
 pub mod wiring;

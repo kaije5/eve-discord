@@ -8,7 +8,7 @@ use futures_util::future::BoxFuture;
 use crate::{Isk, PortError, RegionId, TypeId, UnixMillis};
 
 /// A shared market: one item in one region (ADR 0008).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct MarketId {
     pub region: RegionId,
     pub type_id: TypeId,
@@ -52,6 +52,9 @@ pub struct BaselineView {
     pub days_used: u32,
     pub total_volume: u64,
     pub window_days: u32,
+    /// When the stored baseline was last recomputed: its revision. `UnixMillis(0)` when no stored
+    /// revision exists (the value was derived from history only).
+    pub computed_at: UnixMillis,
 }
 
 /// Declares interest in markets under named holder keys (ADR 0021). Every call is idempotent, so a
@@ -70,6 +73,41 @@ pub trait MarketDemand: Send + Sync {
         prefix: String,
         holds: Vec<(String, MarketId)>,
     ) -> BoxFuture<'_, Result<Vec<String>, PortError>>;
+}
+
+/// The newest stored order snapshot of a market.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SnapshotState {
+    /// ESI observation time; what freshness and alert evaluation compare.
+    pub observed_at: UnixMillis,
+    /// When a complete fetch or a `304` last confirmed the snapshot.
+    pub fetched_at: UnixMillis,
+}
+
+/// Collection state of one market that has demand.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DemandedMarket {
+    pub market: MarketId,
+    /// When the market's oldest current holder started holding it.
+    pub demand_since: UnixMillis,
+    pub snapshot: Option<SnapshotState>,
+    /// Revision (`BaselineView::computed_at`) of each stored baseline window.
+    pub baselines: std::collections::BTreeMap<u32, UnixMillis>,
+}
+
+/// Aggregate, identifier-free-per-user read of what market data collects, for monitoring.
+pub trait MarketInputs: Send + Sync {
+    /// Every market with demand, in one batched read.
+    fn demanded(&self) -> BoxFuture<'_, Result<Vec<DemandedMarket>, PortError>>;
+}
+
+/// Lets a holder module compare its own demand with the holds that actually exist.
+pub trait DemandAudit: Send + Sync {
+    /// Number of holders whose key starts with `prefix`, per held market.
+    fn holder_counts(
+        &self,
+        prefix: String,
+    ) -> BoxFuture<'_, Result<Vec<(MarketId, u64)>, PortError>>;
 }
 
 /// Read access to collected market data.

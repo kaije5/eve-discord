@@ -6,7 +6,7 @@ use accounts::{AccountsService, DashboardLink};
 use futures_util::future::BoxFuture;
 use kernel::NotificationSink;
 use market_alerts::AlertService;
-use platform_discord::{bot_http, BotData, DiscordDirectSink, DiscordService};
+use platform_discord::{bot_http, BotData, DiscordDirectSink, DiscordService, GatewayHealth};
 use secrecy::{ExposeSecret, SecretString};
 use tokio_util::sync::CancellationToken;
 
@@ -29,6 +29,8 @@ pub struct CommandServices {
     pub alerts: Arc<AlertService>,
     /// Present only when the web interface is enabled; it adds `/eve-dashboard`.
     pub dashboard: Option<DashboardLink>,
+    /// Updated by the gateway's stage events; read by monitoring.
+    pub gateway: Arc<GatewayHealth>,
 }
 
 /// The slash commands of every enabled module. `/eve-dashboard` is included only with the web
@@ -102,6 +104,7 @@ impl DiscordGateway for SerenityGateway {
             let commands = command_set(services.dashboard.is_some());
             let mut data = BotData::new()
                 .with(services.accounts)
+                .with(services.gateway)
                 .with_actions("market", services.alerts.clone())
                 .with(services.alerts);
             if let Some(link) = services.dashboard {

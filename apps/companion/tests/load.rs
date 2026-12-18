@@ -4,6 +4,10 @@
 //! `LOAD_USERS=1000 LOAD_ALERTS_PER_USER=10 LOAD_MARKETS=1000 cargo test -p companion --release
 //! --test load -- --ignored --nocapture` (needs `REDIS_URL`); the defaults are a small smoke size.
 //! Results and their limits are recorded in `docs/development/testing.md`.
+//!
+//! `LOAD_SAMPLING=1` also runs the Phase 9 monitoring sampler (a sample per simulated minute,
+//! every provider real) so two runs of the same population can be compared: the monitoring
+//! overhead is the difference between the `LOAD_SAMPLING=0` and `LOAD_SAMPLING=1` lines.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod redis_cleanup;
@@ -11,11 +15,14 @@ mod redis_cleanup;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use companion::monitoring::{Monitoring, PlatformMonitor, PROVIDER_TIMEOUT};
+use companion::sampler::Sampler;
+
 use futures_util::future::BoxFuture;
 use kernel::{
     Clock as _, CommandAdmission, DeliveryBlock, DeliveryFailure, DirectMessage, DiscordUserId,
     Isk, ManualClock, MarketId, Module, NotificationPermission, NotificationPolicy,
-    NotificationSink, PortError, PriceSide, RegionId, Scope, TypeId, UnixMillis,
+    NotificationSink, PortError, PriceSide, RegionId, Scope, Thresholds, TypeId, UnixMillis,
 };
 use market_alerts::{
     AlertPorts, AlertService, AlertSettings, AlertSpec, DemandSync, Direction, Evaluator,
@@ -29,6 +36,7 @@ use market_data::{
     DemandPort, EsiHistorySource, EsiOrdersSource, HistoryCollector, MarketDataModule,
     MarketReader, MarketSettings, OrdersCollector, SubscriptionService,
 };
+use platform_discord::{ConnectionStage, GatewayHealth};
 use platform_eve::{EsiClient, EsiConfig};
 use platform_jobs::{
     Dispatcher, FixedJitter, JobsConfig, Keys, RedisPool, Registry, Scheduler, Streams, Supervisor,
@@ -465,6 +473,48 @@ impl Rig {
         }
     }
 
+    /// The sampler as `wiring::monitoring` builds it, over this rig.
+    fn sampler(&self) -> Sampler {
+        let market = Arc::new(market_data::MarketMonitor::new(
+            self.db.clone(),
+            Duration::from_secs(300),
+        ));
+        let redis = self.workers().redis.clone();
+        let gateway = Arc::new(GatewayHealth::new());
+        gateway.observe(0, ConnectionStage::Connected);
+        let platform = PlatformMonitor::new(
+            self.db.clone(),
+            move || {
+                let redis = redis.clone();
+                async move { redis.ping().await.is_ok() }
+            },
+            gateway,
+            self.esi.stats(),
+            PROVIDER_TIMEOUT,
+        );
+        let monitoring = Arc::new(Monitoring::new(
+            vec![
+                market.clone(),
+                Arc::new(market_alerts::EvaluationMonitor::new(
+                    self.db.clone(),
+                    market.clone(),
+                    market,
+                    Duration::from_secs(15 * 60),
+                    UnixMillis(NOW),
+                )),
+                Arc::new(market_alerts::DeliveryMonitor::new(self.db.clone())),
+            ],
+            Arc::new(platform),
+            PROVIDER_TIMEOUT,
+        ));
+        Sampler::new(
+            monitoring,
+            self.db.clone(),
+            Thresholds::new(Duration::from_secs(300), Duration::from_secs(15 * 60)),
+            self.clock.clone(),
+        )
+    }
+
     fn workers(&self) -> &Workers {
         self.workers.as_ref().unwrap()
     }
@@ -485,6 +535,33 @@ impl Rig {
     async fn stop(mut self) {
         self.stop_workers().await;
     }
+}
+
+/// Resident and peak resident memory of this process in KiB, from `/proc/self/status`.
+fn rss_kib() -> (u64, u64) {
+    let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+    let field = |name: &str| {
+        status
+            .lines()
+            .find_map(|l| l.strip_prefix(name))
+            .and_then(|v| v.trim().trim_end_matches("kB").trim().parse().ok())
+            .unwrap_or(0)
+    };
+    (field("VmRSS:"), field("VmHWM:"))
+}
+
+/// Count and total seconds of the database write-wait histogram (`BEGIN IMMEDIATE` waits).
+fn write_wait(db: &Database) -> (u64, f64) {
+    let mut out = observability::PromText::new();
+    out.histogram("w", "w", db.write_wait());
+    let text = out.finish();
+    let number = |suffix: &str| {
+        text.lines()
+            .find_map(|l| l.strip_prefix(suffix))
+            .and_then(|v| v.trim().parse::<f64>().ok())
+            .unwrap_or(0.0)
+    };
+    (number("w_count ") as u64, number("w_sum "))
 }
 
 fn price_alert(index: usize) -> AlertSpec {
@@ -528,6 +605,11 @@ async fn population_collects_evaluates_delivers_and_backs_up() {
     }
     let seeded = started.elapsed();
 
+    let sampling = std::env::var("LOAD_SAMPLING").is_ok_and(|v| v == "1");
+    let sampler = sampling.then(|| rig.sampler());
+    let mut sample_times: Vec<Duration> = Vec::new();
+    let mut last_sample = rig.clock.now().0;
+    let (_, peak_before) = rss_kib();
     let drive = std::time::Instant::now();
     rig.clock.advance(Duration::from_secs(331));
     MOCK_NOW_MS.store(rig.clock.now().0, std::sync::atomic::Ordering::Relaxed);
@@ -538,6 +620,15 @@ async fn population_collects_evaluates_delivers_and_backs_up() {
             rig.clock.advance(Duration::from_secs(30));
             MOCK_NOW_MS.store(rig.clock.now().0, std::sync::atomic::Ordering::Relaxed);
             rounds += 1;
+            // One sample per simulated minute, as the real schedule would take.
+            if let Some(sampler) = &sampler {
+                if rig.clock.now().0 - last_sample >= 60_000 {
+                    last_sample = rig.clock.now().0;
+                    let t = std::time::Instant::now();
+                    sampler.sample(rig.clock.now()).await.unwrap();
+                    sample_times.push(t.elapsed());
+                }
+            }
             if rounds == 300 {
                 for q in [
                     "SELECT outcome || ' ' || COUNT(*) FROM market_alerts_events GROUP BY outcome",
@@ -621,6 +712,30 @@ async fn population_collects_evaluates_delivers_and_backs_up() {
         .unwrap();
     let restore_time = t.elapsed();
 
+    let (rss, peak) = rss_kib();
+    let (waits, wait_secs) = write_wait(&rig.db);
+    sample_times.sort();
+    let pick = |q: f64| {
+        sample_times
+            .get(
+                ((sample_times.len() as f64 * q) as usize)
+                    .min(sample_times.len().saturating_sub(1)),
+            )
+            .map_or(0.0, Duration::as_secs_f64)
+            * 1000.0
+    };
+    println!(
+        "LOAD sampling={} samples={} sample_ms_p50={:.1} sample_ms_p95={:.1} sample_ms_max={:.1}",
+        u8::from(sampling),
+        sample_times.len(),
+        pick(0.5),
+        pick(0.95),
+        pick(1.0)
+    );
+    println!(
+        "LOAD rss_kib={rss} peak_rss_kib={peak} peak_before_drive_kib={peak_before} \
+         write_waits={waits} write_wait_secs={wait_secs:.3}"
+    );
     println!("LOAD users={users} alerts_per_user={per_user} markets={markets} alerts={total}");
     println!("LOAD seed_secs={:.2}", seeded.as_secs_f64());
     println!(
@@ -633,6 +748,82 @@ async fn population_collects_evaluates_delivers_and_backs_up() {
         "LOAD db_size_mb={size_mb:.1} backup_secs={:.2} restore_secs={:.2}",
         backup_time.as_secs_f64(),
         restore_time.as_secs_f64()
+    );
+    rig.stop().await;
+}
+
+/// Steady-state cost of the monitoring sampler alone: after a population has been collected,
+/// take many samples (one per simulated minute, no other work) and report the resident memory
+/// before and after, the time per sample and the storage the history takes. A leak would show as
+/// growth between the two readings.
+#[tokio::test]
+#[ignore = "load measurement; run explicitly, see the module documentation"]
+async fn sampler_alone_does_not_grow_memory_and_its_history_stays_small() {
+    let users = env_usize("LOAD_USERS", 50);
+    let per_user = env_usize("LOAD_ALERTS_PER_USER", 5);
+    let markets = env_usize("LOAD_MARKETS", 20);
+    let samples = env_usize("LOAD_SAMPLES", 20_000);
+    let server = MockServer::start().await;
+    mount_market(&server).await;
+    let rig = Rig::start(server).await;
+    for u in 0..users {
+        for k in 0..per_user {
+            rig.alerts
+                .create(
+                    DiscordUserId::new(u as u64 + 1),
+                    price_alert((u * per_user + k) % markets),
+                )
+                .await
+                .unwrap();
+        }
+    }
+    rig.clock.advance(Duration::from_secs(331));
+    MOCK_NOW_MS.store(rig.clock.now().0, std::sync::atomic::Ordering::Relaxed);
+    wait_until("every market collected", || async {
+        rig.tick().await;
+        scalar(&rig.db, "SELECT COUNT(*) FROM market_data_snapshots").await >= markets as i64
+    })
+    .await;
+    let sampler = rig.sampler();
+
+    let take = |n: usize| {
+        let rig = &rig;
+        let sampler = &sampler;
+        async move {
+            let started = std::time::Instant::now();
+            for _ in 0..n {
+                rig.clock.advance(Duration::from_secs(60));
+                sampler.sample(rig.clock.now()).await.unwrap();
+            }
+            started.elapsed()
+        }
+    };
+    take(500).await;
+    let (before, _) = rss_kib();
+    let elapsed = take(samples).await;
+    let (after, peak) = rss_kib();
+
+    let bytes: Option<i64> =
+        sqlx::query_scalar("SELECT SUM(pgsize) FROM dbstat WHERE name LIKE 'monitoring_%'")
+            .fetch_one(rig.db.pool())
+            .await
+            .ok()
+            .flatten();
+    println!(
+        "LOAD steady alerts={} markets={markets} samples={samples}",
+        users * per_user
+    );
+    println!(
+        "LOAD steady sample_ms_mean={:.2} rss_kib_before={before} rss_kib_after={after} \
+         rss_delta_kib={} peak_rss_kib={peak}",
+        elapsed.as_secs_f64() * 1000.0 / samples as f64,
+        after as i64 - before as i64
+    );
+    println!(
+        "LOAD steady monitoring_buckets={} series_rows={} incidents={} storage_bytes={bytes:?}",
+        scalar(&rig.db, "SELECT COUNT(*) FROM monitoring_buckets").await,
+        scalar(&rig.db, "SELECT COUNT(*) FROM monitoring_bucket_series").await,
+        scalar(&rig.db, "SELECT COUNT(*) FROM monitoring_incidents").await
     );
     rig.stop().await;
 }

@@ -411,6 +411,7 @@ mod tests {
                 days_used: 7,
                 total_volume: 10,
                 window_days: 7,
+                computed_at: UnixMillis(0),
             }),
             deviation: Some(Decimal::new(125, 1)),
             last_trigger: Some((UnixMillis(0), Delivery::SuppressedNoConsent)),

@@ -54,3 +54,6 @@ Not removed, by design:
 - Backups. They keep the data until they expire on the schedule in [backup and restore](../operations/backup-restore.md); restoring an older backup restores the user. No tool rewrites backups.
 
 Operator fallback when the command cannot be used (for example the user removed the app): verify the request comes from that Discord account, take a backup, then run the same deletion by hand in SQLite for the user's id `U`: delete `market_alerts_notifications` rows of `U`'s events, `market_alerts_events` and `market_alerts_alerts` where `owner_id = U`, `accounts_characters` and `accounts_users` where `discord_user_id = U`. Restart the application; the start-up reconcile removes the orphaned demand holders.
+
+## Monitoring history
+Work-verification history (`monitoring_*` tables, migration 0017) is aggregate: statuses, fixed reason codes and counts. It holds no user, workspace, character, alert or message data and no raw error text, so `/eve-delete-account` has nothing to erase there and does not touch it; later samples simply count fewer alerts. Buckets (15 minutes) and resolved incidents are removed after seven days by the `RunRetention` job, in batches, with an exclusive UTC cutoff. Open incidents are kept until they resolve. Backups contain the same aggregates and expire with the backup.

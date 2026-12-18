@@ -7,7 +7,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use kernel::Queue;
+use kernel::{Clock, Queue};
 use market_alerts::{Evaluator, NotificationWorker};
 use market_data::MarketReader;
 use observability::PromText;
@@ -30,6 +30,8 @@ pub struct MetricSources {
     pub delivery: Arc<NotificationWorker>,
     /// Present only when grants are enabled.
     pub grants: Option<GrantMetrics>,
+    /// Live clock for the age of the newest monitoring sample.
+    pub clock: Arc<dyn Clock>,
 }
 
 /// What the scrape reads from the grants module. Every label is a fixed word: never a
@@ -194,8 +196,27 @@ impl MetricSources {
             "Time write transactions waited for the SQLite write lock.",
             self.db.write_wait(),
         );
+        render_monitoring(&mut out, &self.db, &*self.clock).await;
         out.finish()
     }
+}
+
+/// Read live at every scrape: a stopped sampler shows as a growing age. A failed or timed-out
+/// read leaves its metrics out; it never stands in for a value (no sample, no open incidents).
+async fn render_monitoring(out: &mut PromText, db: &Database, clock: &dyn Clock) {
+    let (current, open) = tokio::time::timeout(SOURCE_TIMEOUT, async {
+        let current = platform_storage::monitoring::current(db)
+            .await
+            .ok()
+            .flatten();
+        let open = platform_storage::monitoring::open_incident_counts(db)
+            .await
+            .ok();
+        (current, open)
+    })
+    .await
+    .unwrap_or_default();
+    crate::sampler::render_metrics(out, current.as_ref(), open.as_ref(), clock.now());
 }
 
 async fn render_grants(out: &mut PromText, g: &GrantMetrics) {
@@ -280,7 +301,7 @@ mod tests {
     use observability::PromText;
     use platform_storage::{Database, StorageConfig};
 
-    use super::{render_grants, GrantMetrics};
+    use super::{render_grants, render_monitoring, GrantMetrics};
 
     async fn metrics(dir: &tempfile::TempDir) -> GrantMetrics {
         let db = Database::connect(&StorageConfig {
@@ -330,5 +351,37 @@ mod tests {
                 "{forbidden} leaked into:\n{text}"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn an_unreadable_incident_table_omits_the_open_incident_metric() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Database::connect(&StorageConfig {
+            path: dir.path().join("m.db"),
+            max_connections: 2,
+            busy_timeout: Duration::from_secs(5),
+        })
+        .await
+        .unwrap();
+        db.migrate().await.unwrap();
+        let clock = ManualClock::new(kernel::UnixMillis(1_000));
+
+        let mut out = PromText::new();
+        render_monitoring(&mut out, &db, &clock).await;
+        let healthy = out.finish();
+        assert!(
+            healthy.contains("monitoring_open_incidents{severity=\"failing\"} 0"),
+            "{healthy}"
+        );
+
+        // Simulate a failing read: the table is gone, so the count cannot be read.
+        sqlx::query("DROP TABLE monitoring_incidents")
+            .execute(db.pool())
+            .await
+            .unwrap();
+        let mut out = PromText::new();
+        render_monitoring(&mut out, &db, &clock).await;
+        let broken = out.finish();
+        assert!(!broken.contains("monitoring_open_incidents"), "{broken}");
     }
 }

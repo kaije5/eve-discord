@@ -216,6 +216,8 @@ pub struct MarketServices {
     pub reader: Arc<MarketReader>,
     pub catalog: Arc<CatalogSearch>,
     pub esi_stats: Arc<platform_eve::EsiStats>,
+    /// Evidence for monitoring: collection state, demand holds and baseline revisions.
+    pub monitor: Arc<market_data::MarketMonitor>,
 }
 
 /// Builds the market data module. Collectors publish `MarketSnapshotUpdated` and
@@ -293,6 +295,10 @@ pub fn market_services(
         reader,
         catalog: Arc::new(CatalogSearch::new(db.clone())),
         esi_stats,
+        monitor: Arc::new(market_data::MarketMonitor::new(
+            db.clone(),
+            config.market.orders_refresh,
+        )),
     })
 }
 
@@ -303,6 +309,8 @@ pub struct AlertServices {
     pub demand: Arc<DemandSync>,
     pub evaluator: Arc<Evaluator>,
     pub delivery: Arc<market_alerts::NotificationWorker>,
+    pub evaluation_monitor: Arc<market_alerts::EvaluationMonitor>,
+    pub delivery_monitor: Arc<market_alerts::DeliveryMonitor>,
 }
 
 pub fn alert_services(
@@ -313,6 +321,7 @@ pub fn alert_services(
     sink: Arc<dyn NotificationSink>,
     clock: Arc<dyn Clock>,
 ) -> AlertServices {
+    let clock_now = clock.now();
     let demand = Arc::new(DemandSync::new(
         db.clone(),
         Arc::new(DemandPort(market.subscriptions.clone())),
@@ -347,8 +356,19 @@ pub fn alert_services(
         accounts.clone(),
         sink,
     ));
+    // Alerts evaluated before migration 0015 have no baseline proof; do not blame the evaluator
+    // for time before this process started watching.
+    let evaluation_monitor = Arc::new(market_alerts::EvaluationMonitor::new(
+        db.clone(),
+        market.monitor.clone(),
+        market.monitor.clone(),
+        config.market.freshness_limit,
+        clock_now,
+    ));
     AlertServices {
         module: MarketAlertsModule::new(evaluator.clone(), delivery.clone()),
+        evaluation_monitor,
+        delivery_monitor: Arc::new(market_alerts::DeliveryMonitor::new(db.clone())),
         service,
         demand,
         evaluator,
@@ -418,4 +438,41 @@ pub async fn prepare_retention_schedule(db: &Database, clock: &dyn Clock) -> Res
     };
     schedule::upsert(db, &spec, clock.now()).await?;
     Ok(())
+}
+
+/// Every evidence provider, read once per sample by the sampler job.
+pub fn monitoring(
+    db: &Database,
+    redis: &RedisPool,
+    market: &MarketServices,
+    alerts: &AlertServices,
+    gateway: Arc<platform_discord::GatewayHealth>,
+) -> Arc<crate::monitoring::Monitoring> {
+    use crate::monitoring::{Monitoring, PlatformMonitor, PROVIDER_TIMEOUT};
+    let redis = redis.clone();
+    let platform = PlatformMonitor::new(
+        db.clone(),
+        move || {
+            let redis = redis.clone();
+            async move { redis.ping().await.is_ok() }
+        },
+        gateway,
+        market.esi_stats.clone(),
+        PROVIDER_TIMEOUT,
+    );
+    Arc::new(Monitoring::new(
+        vec![
+            market.monitor.clone(),
+            alerts.evaluation_monitor.clone(),
+            alerts.delivery_monitor.clone(),
+        ],
+        Arc::new(platform),
+        PROVIDER_TIMEOUT,
+    ))
+}
+
+/// The thresholds the assessment uses, from the market configuration (ADR 0026).
+#[must_use]
+pub fn monitoring_thresholds(config: &AppConfig) -> kernel::Thresholds {
+    kernel::Thresholds::new(config.market.orders_refresh, config.market.freshness_limit)
 }

@@ -18,6 +18,7 @@ The routes exist only when `EVE_COMPANION__WEB__ENABLED=true`. When it is off, `
 | `GET /api/v1/grants` | The signed-in workspace's permission grants and the features that can be offered (P02, [ADR 0029](../adr/0029-credential-retention-and-grants-module.md)). | `200` JSON | `401`, `503`; `404 not_found` when grants are off |
 | `POST /api/v1/grants` | Starts a permission consent for one of the workspace's characters. Body `{"character_id": "…", "features": ["…"]}`. Returns the EVE authorization URL; the browser then goes to EVE and comes back through the one shared callback. | `200` `{"authorize_url": "…"}` | `400 bad_request` (malformed body), `400 rejected` (with a fixed `message`, for example an unknown feature or an unconfirmed character), `404 not_found` (a character that is not in this workspace), `403 forbidden` (origin or `X-CSRF-Token`), `401`, `503`; `404` when grants are off |
 | `DELETE /api/v1/grants/{grant_id}` | Disconnects a grant: deletes the stored credential and what the sources fetched, and asks EVE to revoke it. | `204` | `404 not_found` (someone else's, unknown or malformed id; nothing changes), `403`, `401`, `503`; `404` when grants are off |
+| `/api/v1/monitoring/…` | Private monitoring API; not part of the browser API and not mounted without an administrator authorizer. See [monitoring API](../operations/monitoring-api.md). | | `404 not_found` JSON while unmounted |
 | any other `/api/…` | Reserved. | | `404 not_found` JSON |
 
 `GET /api/v1/me` returns:

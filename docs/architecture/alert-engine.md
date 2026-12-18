@@ -54,6 +54,13 @@ Default `MARKET__ALERT_COOLDOWN_SECS` = 1,800 s, copied into the alert at creati
 
 Workers may run in parallel (concurrency 4 per job type, timeout 60 s). The version check and the unique event key make each crossing produce at most one event under retries and concurrency. A failed event insert rolls back the state, so the retry records the crossing.
 
+## Coverage proof (Phase 9)
+Each alert records which inputs the evaluator last handled, so monitoring can tell a quiet market from a stalled evaluator:
+- `covered_observed_at`, `covered_baseline_revision` (average alerts only) and `covered_inputs_valid`. A successful evaluation writes them in the same transaction as the state and event, so a rolled-back evaluation leaves no proof.
+- A fresh snapshot with no order in the alert's scope and side writes `covered_inputs_valid = 0` with a plain update that does not touch `version`; the alert counts as waiting for valid inputs, not as stalled. Stale or missing snapshots write nothing.
+- Creation and resume clear the proof, so a resumed alert needs a new evaluation before it counts as current.
+- A new baseline revision (`market_data_baselines.computed_at`, exposed as `BaselineView::computed_at`) invalidates average coverage even when the order snapshot is unchanged.
+
 ## Alert events
 `market_alerts_events` holds one row per crossing: outcome (`triggered` or `cooldown`), the price, baseline and deviation used, the observation time and a delivery decision made when the event is recorded:
 | Delivery | When |

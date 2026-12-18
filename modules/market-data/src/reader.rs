@@ -113,12 +113,28 @@ impl MarketReader {
         // never lingers in a stored average, whether or not history was fetched again.
         let today = UnixDay::containing(self.clock.now());
         let first = i64::from(today.0) - i64::from(window_days);
-        let mut conn = self.db.pool().acquire().await?;
+        // One read transaction, so the days and the revision belong to the same collection commit
+        // even when a history job commits in between. Otherwise the old average could be paired
+        // with the new revision, and monitoring would report the newest baseline as evaluated.
+        let mut conn = self.db.pool().begin().await?;
         let Some(id) = subscriptions::find_id(&mut conn, market).await? else {
             return Ok(None);
         };
         let days = history::days_from(&mut conn, id, first).await?;
-        Ok(baseline(&days, today, window_days))
+        let Some(mut view) = baseline(&days, today, window_days) else {
+            return Ok(None);
+        };
+        // The revision the monitor compares against; the value itself stays derived from history.
+        let revision: Option<i64> = sqlx::query_scalar(
+            "SELECT computed_at FROM market_data_baselines
+             WHERE subscription_id = ? AND window_days = ?",
+        )
+        .bind(id)
+        .bind(i64::from(window_days))
+        .fetch_optional(&mut *conn)
+        .await?;
+        view.computed_at = kernel::UnixMillis(revision.unwrap_or(0));
+        Ok(Some(view))
     }
 }
 
@@ -349,6 +365,54 @@ mod tests {
                     "observed_at {observed} paired with other prices"
                 );
             }
+            tokio::task::yield_now().await;
+        }
+        writer.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn baseline_value_and_revision_come_from_one_read() {
+        let (t, clock, reader, id) = setup().await;
+        clock.advance(Duration::from_secs(20 * 86_400));
+        store_history(&t, id, &[(19, 1, 10)]).await;
+        sqlx::query(
+            "INSERT INTO market_data_baselines
+             (subscription_id, window_days, average, days_used, total_volume, computed_at)
+             VALUES (?, 7, 1, 1, 10, 1)",
+        )
+        .bind(id)
+        .execute(t.db.pool())
+        .await
+        .unwrap();
+        // A collection commit moves the stored average and the revision together: the average
+        // always equals the revision. A reader must never see one without the other.
+        let writer = {
+            let db = t.db.clone();
+            tokio::spawn(async move {
+                for n in 2..400_i64 {
+                    let mut tx = db.begin().await.unwrap();
+                    sqlx::query("UPDATE market_data_history SET average = ?")
+                        .bind(n)
+                        .execute(&mut *tx)
+                        .await
+                        .unwrap();
+                    sqlx::query("UPDATE market_data_baselines SET computed_at = ?")
+                        .bind(n)
+                        .execute(&mut *tx)
+                        .await
+                        .unwrap();
+                    tx.commit().await.unwrap();
+                    tokio::task::yield_now().await;
+                }
+            })
+        };
+        for _ in 0..800 {
+            let view = reader.baseline(market(), 7).await.unwrap().unwrap();
+            assert_eq!(
+                view.average.hundredths(),
+                view.computed_at.as_i64(),
+                "average paired with another revision"
+            );
             tokio::task::yield_now().await;
         }
         writer.await.unwrap();

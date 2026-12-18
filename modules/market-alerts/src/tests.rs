@@ -1415,6 +1415,7 @@ async fn evaluation_started_before_erase_leaves_no_orphan_event() {
         read.version,
         state,
         UnixMillis(START),
+        None,
         r.clock.now()
     )
     .await
