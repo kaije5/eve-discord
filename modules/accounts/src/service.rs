@@ -10,8 +10,8 @@ use kernel::{
     ActiveAlertCount, CharacterRemovalListener, Clock, CommandAdmission, DeliveryFailure,
     DirectMessage, DiscordUserId, EveCharacterId, GrantCallback, GrantConsole,
     NotificationPermission, NotificationPolicy, NotificationSink, OneTimeStore, PortError,
-    SessionRecord, SessionStore, UnixMillis, UserDataEraser, WindowCounter, WorkspaceDataEraser,
-    WorkspaceId,
+    SessionRecord, SessionStore, StockConsole, UnixMillis, UserDataEraser, WindowCounter,
+    WorkspaceDataEraser, WorkspaceId,
 };
 use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
@@ -174,6 +174,7 @@ struct WorkspaceModules {
 
 pub struct AccountsService {
     grants: Option<GrantHooks>,
+    stock: Option<Arc<dyn StockConsole>>,
     workspace_modules: WorkspaceModules,
     store: Arc<dyn AccountStore>,
     one_time: Arc<dyn OneTimeStore>,
@@ -273,6 +274,7 @@ impl AccountsService {
     ) -> Self {
         Self {
             grants: None,
+            stock: None,
             workspace_modules: WorkspaceModules::default(),
             limiter: RateLimiter::new(config.rate_limit_per_minute),
             web_login_limiter: RateLimiter::new(WEB_LOGIN_STARTS_PER_MINUTE),
@@ -308,6 +310,19 @@ impl AccountsService {
             erasers,
         });
         self
+    }
+
+    /// Turns the stock routes on (`/api/v1/stock`). Without this call they answer 404.
+    #[must_use]
+    pub fn with_stock(mut self, console: Arc<dyn StockConsole>) -> Self {
+        self.stock = Some(console);
+        self
+    }
+
+    /// The stock console, when inventory is on.
+    #[must_use]
+    pub fn stock(&self) -> Option<&Arc<dyn StockConsole>> {
+        self.stock.as_ref()
     }
 
     /// Registers modules with per-workspace data that must follow a character's removal and the
