@@ -8,6 +8,7 @@ mod database;
 mod discord;
 mod error;
 mod eve;
+mod grants;
 mod market;
 mod redis;
 mod security;
@@ -25,6 +26,7 @@ pub use database::DatabaseSection;
 pub use discord::DiscordSection;
 pub use error::ConfigError;
 pub use eve::EveSection;
+pub use grants::GrantsSection;
 pub use market::MarketSection;
 pub use redis::RedisSection;
 pub use security::{EncryptionKey, SecuritySection};
@@ -84,11 +86,13 @@ pub const KNOWN_KEYS: &[&str] = &[
     "EVE_COMPANION__MARKET__TOKEN_RESERVE",
     "EVE_COMPANION__MARKET__SDE_SYNC_INTERVAL_SECS",
     "EVE_COMPANION__SECURITY__ENCRYPTION_KEY",
+    "EVE_COMPANION__SECURITY__ENCRYPTION_KEY_PREVIOUS",
     "EVE_COMPANION__SECURITY__OAUTH_STATE_TTL_SECS",
     "EVE_COMPANION__SECURITY__COMMAND_RATE_LIMIT_PER_MINUTE",
     "EVE_COMPANION__WEB__ENABLED",
     "EVE_COMPANION__WEB__SESSION_TTL_SECS",
     "EVE_COMPANION__WEB__ASSETS_DIR",
+    "EVE_COMPANION__GRANTS__ENABLED",
 ];
 
 /// Complete application configuration.
@@ -112,6 +116,8 @@ pub struct AppConfig {
     pub security: SecuritySection,
     /// Browser sign-in and the web API.
     pub web: WebSection,
+    /// Retained EVE permissions.
+    pub grants: GrantsSection,
 }
 
 impl AppConfig {
@@ -149,6 +155,13 @@ impl AppConfig {
         let market = MarketSection::load(&env)?;
         let security = SecuritySection::load(&env)?;
         let web = WebSection::load(&env)?;
+        let grants = GrantsSection::load(&env)?;
+        if grants.enabled && !web.enabled {
+            return Err(ConfigError::invalid(
+                Env::key("GRANTS", "ENABLED"),
+                "requires WEB__ENABLED=true: a permission is granted by a signed-in browser",
+            ));
+        }
         if web.enabled {
             // The login cookie is set when the browser starts a sign-in and must come back with
             // EVE's redirect, so both happen on one origin; the API prefix stays free of it.
@@ -190,6 +203,7 @@ impl AppConfig {
             market,
             security,
             web,
+            grants,
         })
     }
 }

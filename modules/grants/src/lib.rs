@@ -9,8 +9,10 @@ mod error;
 mod eve_adapter;
 mod lifecycle;
 mod registry;
+mod rotation;
 mod runner;
 mod sqlite;
+mod stats;
 #[cfg(test)]
 mod testkit;
 mod tokens;
@@ -20,7 +22,11 @@ pub use consent::{ConsentSecrets, GrantsDeps, GrantsService};
 pub use error::VaultError;
 pub use eve_adapter::{EveTokenSource, OsConsentSecrets, RedisCharacterLeases};
 pub use registry::FeatureRegistry;
+pub use rotation::{
+    rotation_schedule, KeyCheckError, KeyRotation, RotateKeysJob, RotationReport, ROTATION_BATCH,
+};
 pub use runner::{GrantSyncJob, GrantsModule, RunnerDeps, SyncRunner};
 pub use sqlite::{GrantRecord, SqliteGrantStore};
+pub use stats::GrantStats;
 pub use tokens::{CharacterLeases, LeaseGuard, TokenDeps, TokenService, TokenSource};
 pub use vault::{Aad, KeyRing, Sealed};

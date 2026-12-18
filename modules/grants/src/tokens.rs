@@ -94,6 +94,7 @@ pub struct TokenService {
     cache: Mutex<HashMap<CacheKey, AccessToken>>,
     /// One async lock per grant: concurrent callers in this process share a single refresh.
     locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    stats: Arc<crate::GrantStats>,
 }
 
 fn storage(error: &StorageError) -> GrantError {
@@ -112,7 +113,15 @@ impl TokenService {
             clock: deps.clock,
             cache: Mutex::new(HashMap::new()),
             locks: Mutex::new(HashMap::new()),
+            stats: Arc::default(),
         }
+    }
+
+    /// Counts refresh outcomes into `stats` instead of a private set.
+    #[must_use]
+    pub fn with_stats(mut self, stats: Arc<crate::GrantStats>) -> Self {
+        self.stats = stats;
+        self
     }
 
     fn cached(&self, key: &CacheKey) -> Option<AccessToken> {
@@ -186,6 +195,13 @@ impl TokenService {
             })?
             .ok_or(GrantError::Unavailable)?;
         let result = self.refresh(&record).await;
+        self.stats.refresh(match &result {
+            Ok(_) => "ok",
+            Err(GrantError::Rejected(m)) if *m == CHANGED_HANDS => "owner_changed",
+            Err(GrantError::Rejected(_)) => "rejected",
+            Err(GrantError::NotFound) => "dropped",
+            Err(GrantError::Unavailable) => "error",
+        });
         lease.release().await;
         result
     }

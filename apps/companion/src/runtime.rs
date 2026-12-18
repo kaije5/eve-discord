@@ -132,12 +132,14 @@ pub async fn start_with(
     }
 
     let market = wiring::market_services(config, &db, clock.clone())?;
+    let grants = wiring::grant_services(config, &db, &redis, &keys, clock.clone()).await?;
     let accounts = wiring::accounts_service(
         config,
         &db,
         &redis,
         &keys,
         &market,
+        grants.as_ref(),
         gateway.sink(),
         clock.clone(),
     )?;
@@ -183,6 +185,9 @@ pub async fn start_with(
     let mut registry = Registry::new();
     market.module.register_jobs(&mut registry);
     alerts.module.register_jobs(&mut registry);
+    if let Some(grants) = &grants {
+        grants.module.register_jobs(&mut registry);
+    }
     for module in modules() {
         module.register_jobs(&mut registry);
     }
@@ -221,6 +226,11 @@ pub async fn start_with(
         reader: market.reader.clone(),
         evaluator: alerts.evaluator.clone(),
         delivery: alerts.delivery.clone(),
+        grants: grants.as_ref().map(|g| crate::metrics::GrantMetrics {
+            store: g.store.clone(),
+            stats: g.stats.clone(),
+            rotation: g.rotation.clone(),
+        }),
     };
     let ops = http::Ops::new(std::time::Duration::from_secs(2))
         .probe("sqlite", {

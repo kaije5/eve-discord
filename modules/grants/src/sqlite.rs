@@ -390,6 +390,62 @@ impl SqliteGrantStore {
         Ok(result.rows_affected() > 0)
     }
 
+    /// Up to `limit` grants whose ciphertext is not sealed with `current_key_id`, oldest first.
+    pub async fn rows_with_other_key(
+        &self,
+        current_key_id: &str,
+        limit: u32,
+    ) -> Result<Vec<GrantRecord>, StorageError> {
+        let rows = sqlx::query(
+            "SELECT * FROM grants_grants WHERE key_id <> ? ORDER BY created_at, grant_id LIMIT ?",
+        )
+        .bind(current_key_id)
+        .bind(i64::from(limit))
+        .fetch_all(self.db.pool())
+        .await?;
+        let mut out = Vec::with_capacity(rows.len());
+        for row in rows {
+            if let Some(record) = self.hydrate(Some(row)).await? {
+                out.push(record);
+            }
+        }
+        Ok(out)
+    }
+
+    /// How many grants are sealed with `current_key_id` and how many with any other key.
+    pub async fn key_row_counts(&self, current_key_id: &str) -> Result<(u64, u64), StorageError> {
+        let (current, other): (i64, i64) = sqlx::query_as(
+            "SELECT COALESCE(SUM(key_id = ?1), 0), COALESCE(SUM(key_id <> ?1), 0) FROM grants_grants",
+        )
+        .bind(current_key_id)
+        .fetch_one(self.db.pool())
+        .await?;
+        Ok((
+            u64::try_from(current).map_err(q)?,
+            u64::try_from(other).map_err(q)?,
+        ))
+    }
+
+    /// Every key id that some stored credential was sealed with.
+    pub async fn stored_key_ids(&self) -> Result<Vec<String>, StorageError> {
+        Ok(
+            sqlx::query_scalar("SELECT DISTINCT key_id FROM grants_grants ORDER BY key_id")
+                .fetch_all(self.db.pool())
+                .await?,
+        )
+    }
+
+    /// Grants per status, for the metrics scrape.
+    pub async fn status_counts(&self) -> Result<Vec<(GrantStatus, u64)>, StorageError> {
+        let rows: Vec<(String, i64)> =
+            sqlx::query_as("SELECT status, COUNT(*) FROM grants_grants GROUP BY status")
+                .fetch_all(self.db.pool())
+                .await?;
+        rows.into_iter()
+            .map(|(status, n)| Ok((parse_status(&status)?, u64::try_from(n).map_err(q)?)))
+            .collect()
+    }
+
     /// Turns every scheduled sync of the grant off (the player must reconnect first).
     pub async fn stop_schedules(&self, grant_id: &GrantId) -> Result<(), StorageError> {
         let prefix = format!("grants-sync:{}:", grant_id.as_str());

@@ -415,6 +415,7 @@ pub struct Harness {
     pub clock: Arc<ManualClock>,
     pub tokens: Arc<TokenService>,
     pub runner: Arc<crate::SyncRunner>,
+    pub stats: Arc<crate::GrantStats>,
     pub leases: Arc<FakeLeases>,
     pub registry: Arc<FeatureRegistry>,
     pub db: Database,
@@ -476,31 +477,41 @@ pub async fn harness() -> Harness {
         source.clone() as Arc<dyn SyncSource>
     ]));
     let leases = Arc::new(FakeLeases::default());
-    let svc = Arc::new(GrantsService::new(GrantsDeps {
-        store: store.clone(),
-        registry: registry.clone(),
-        tokens: sso.clone(),
-        characters: characters.clone(),
-        one_time: one_time.clone(),
-        keys: keys.clone(),
-        clock: clock.clone(),
-        secrets: Arc::new(CountingSecrets::default()),
-        state_ttl: Duration::from_secs(600),
-    }));
+    let stats = Arc::new(crate::GrantStats::default());
+    let svc = Arc::new(
+        GrantsService::new(GrantsDeps {
+            store: store.clone(),
+            registry: registry.clone(),
+            tokens: sso.clone(),
+            characters: characters.clone(),
+            one_time: one_time.clone(),
+            keys: keys.clone(),
+            clock: clock.clone(),
+            secrets: Arc::new(CountingSecrets::default()),
+            state_ttl: Duration::from_secs(600),
+        })
+        .with_stats(stats.clone()),
+    );
     let db_path = dir.path().join("t.db");
-    let tokens = Arc::new(TokenService::new(TokenDeps {
-        store: store.clone(),
-        keys: keys.clone(),
-        tokens: sso.clone(),
-        leases: Arc::new(SharedLeases(leases.clone())),
-        clock: clock.clone(),
-    }));
-    let runner = Arc::new(crate::SyncRunner::new(crate::RunnerDeps {
-        store: store.clone(),
-        registry: registry.clone(),
-        tokens: tokens.clone(),
-        clock: clock.clone(),
-    }));
+    let tokens = Arc::new(
+        TokenService::new(TokenDeps {
+            store: store.clone(),
+            keys: keys.clone(),
+            tokens: sso.clone(),
+            leases: Arc::new(SharedLeases(leases.clone())),
+            clock: clock.clone(),
+        })
+        .with_stats(stats.clone()),
+    );
+    let runner = Arc::new(
+        crate::SyncRunner::new(crate::RunnerDeps {
+            store: store.clone(),
+            registry: registry.clone(),
+            tokens: tokens.clone(),
+            clock: clock.clone(),
+        })
+        .with_stats(stats.clone()),
+    );
     Harness {
         svc,
         store,
@@ -512,6 +523,7 @@ pub async fn harness() -> Harness {
         clock,
         tokens,
         runner,
+        stats,
         leases,
         registry,
         db,

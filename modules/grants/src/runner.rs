@@ -76,6 +76,7 @@ pub struct SyncRunner {
     registry: Arc<FeatureRegistry>,
     tokens: Arc<dyn AccessTokens>,
     clock: Arc<dyn Clock>,
+    stats: Arc<crate::GrantStats>,
 }
 
 impl SyncRunner {
@@ -86,7 +87,15 @@ impl SyncRunner {
             registry: deps.registry,
             tokens: deps.tokens,
             clock: deps.clock,
+            stats: Arc::default(),
         }
+    }
+
+    /// Counts sync and purge outcomes into `stats` instead of a private set.
+    #[must_use]
+    pub fn with_stats(mut self, stats: Arc<crate::GrantStats>) -> Self {
+        self.stats = stats;
+        self
     }
 
     /// Runs one delivery of a `grants.sync` job. Safe to repeat: a job that is a replay, is
@@ -164,6 +173,7 @@ impl SyncRunner {
             Err(error) => return self.failed(&record, &spec, error, now).await,
         };
 
+        self.stats.sync(spec.source, "ok");
         let done = self.clock.now();
         // A source that reports no cache expiry is still not run again before half its interval,
         // so a redelivered job is told apart from the next scheduled run.
@@ -212,7 +222,10 @@ impl SyncRunner {
     }
 
     async fn purge(&self, source: &Arc<dyn SyncSource>, record: &GrantRecord) {
-        if let Err(error) = source.purge(&record.workspace, record.character).await {
+        let purged = source.purge(&record.workspace, record.character).await;
+        self.stats
+            .purge(if purged.is_ok() { "ok" } else { "error" });
+        if let Err(error) = purged {
             tracing::warn!(%error, source = source.spec().source, "purging after a stale sync failed");
         }
     }
@@ -268,6 +281,15 @@ impl SyncRunner {
         error: SyncError,
         now: UnixMillis,
     ) -> Result<(), JobError> {
+        self.stats.sync(
+            spec.source,
+            match &error {
+                SyncError::RateLimited { .. } => "rate_limited",
+                SyncError::Unauthorized => "unauthorized",
+                SyncError::Transient(_) => "transient",
+                SyncError::Permanent(_) => "permanent",
+            },
+        );
         match error {
             SyncError::RateLimited { retry_after } => {
                 self.record_failure(
@@ -299,12 +321,23 @@ impl SyncRunner {
 /// Plugs the runner into the job system.
 pub struct GrantsModule {
     runner: Arc<SyncRunner>,
+    rotation: Option<Arc<crate::KeyRotation>>,
 }
 
 impl GrantsModule {
     #[must_use]
     pub fn new(runner: Arc<SyncRunner>) -> Self {
-        Self { runner }
+        Self {
+            runner,
+            rotation: None,
+        }
+    }
+
+    /// Also registers the recurring key re-encryption job.
+    #[must_use]
+    pub fn with_rotation(mut self, rotation: Arc<crate::KeyRotation>) -> Self {
+        self.rotation = Some(rotation);
+        self
     }
 }
 
@@ -326,6 +359,20 @@ impl Module for GrantsModule {
                 async move { runner.run_job(job).await }
             },
         );
+        if let Some(rotation) = &self.rotation {
+            let rotation = Arc::clone(rotation);
+            register::<crate::RotateKeysJob, _, _>(
+                registrar,
+                WorkerOptions {
+                    concurrency: 1,
+                    ..WorkerOptions::default()
+                },
+                move |_ctx, _job| {
+                    let rotation = Arc::clone(&rotation);
+                    async move { rotation.run_job().await }
+                },
+            );
+        }
     }
 }
 

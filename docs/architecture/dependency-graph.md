@@ -24,6 +24,11 @@ graph TD
     market-data --> kernel
     market-data --> platform-storage
     market-data --> platform-eve
+    companion --> grants[modules/grants]
+    grants --> kernel
+    grants --> platform-storage
+    grants --> platform-eve
+    grants --> platform-jobs
     companion --> market-alerts[modules/market-alerts]
     market-alerts --> kernel
     market-alerts --> platform-storage

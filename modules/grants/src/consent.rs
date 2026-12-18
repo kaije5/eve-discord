@@ -75,6 +75,7 @@ pub struct GrantsService {
     pub(crate) clock: Arc<dyn Clock>,
     pub(crate) secrets: Arc<dyn ConsentSecrets>,
     pub(crate) state_ttl: Duration,
+    pub(crate) stats: Arc<crate::GrantStats>,
 }
 
 fn consent_key(state: &str) -> String {
@@ -99,7 +100,15 @@ impl GrantsService {
             clock: deps.clock,
             secrets: deps.secrets,
             state_ttl: deps.state_ttl,
+            stats: Arc::default(),
         }
+    }
+
+    /// Counts into `stats` instead of a private set, so one scrape sees the whole module.
+    #[must_use]
+    pub fn with_stats(mut self, stats: Arc<crate::GrantStats>) -> Self {
+        self.stats = stats;
+        self
     }
 
     /// The EVE URL that asks for exactly the scopes of `features` for one of the workspace's own

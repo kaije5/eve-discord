@@ -7,6 +7,16 @@ Status: unlink behavior implemented (Phase 3). Automated retention implemented i
 ## Unlinking
 `/eve-logout` asks for confirmation, then removes every character link of the Discord user. It keeps the account row, consent and delivery state, so a later login does not repeat the opt-in and alerts are not lost. Nothing else is deleted by it. The operation is idempotent. No credential exists to revoke because none is retained.
 
+## EVE credentials
+The grants module keeps one encrypted refresh token per granted character. Access tokens are held in memory only and are never written. The credential is deleted, in one transaction with the grant, its feature rows, its sync rows and its schedules, when:
+- the user disconnects the grant,
+- the character is removed from the workspace (including logout and a character moving to another workspace),
+- the account or workspace is deleted,
+- a refresh shows the token now belongs to another character or account, or
+- EVE rejects the token and the grant is removed by the user.
+
+After the delete the module asks EVE to revoke the token (best effort) and purges the data each feature source holds for that character. A failed purge is logged and counted in `grants_purge_total{outcome="error"}`; a later character removal runs it again. A grant that EVE no longer honors is marked as needing reconnection and stops syncing, and its ciphertext is kept until the user reconnects or disconnects.
+
 ## Short-lived data
 Login state and PKCE verifier live in Redis for at most `SECURITY__OAUTH_STATE_TTL_SECS` and are removed on first use.
 
@@ -31,6 +41,7 @@ Redis stream messages can survive indefinitely before acknowledgement. When SQLi
 | Module | Removed |
 |---|---|
 | `market-alerts` | Every alert (any status), its crossings and their notification records. The alerts' market-demand holders are released, so a market nobody else wants stops being collected |
+| `grants` | Every EVE grant of the workspace: ciphertext, features, sync state and schedules, then the data of each feature source |
 | `accounts` | Linked characters and the user row with consent and delivery state |
 
 Order ([ADR 0025](../adr/0025-account-deletion-across-modules.md)): the alerts are first marked deleted (an evaluation already running loses its write), the holders released, the alert rows deleted; then the account rows in one transaction; then the alert step again, for anything created meanwhile. Every step is idempotent. If one fails the user sees "run the command again". A failure in the first pass leaves the account row in place. A failure in the final pass happens after the account rows are gone, and running the command again finishes the alert data.

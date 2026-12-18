@@ -3,7 +3,8 @@
 use std::sync::Arc;
 
 use accounts::{
-    AccountsConfig, AccountsService, EveIdentityProvider, OsLoginSecrets, SqliteAccountStore,
+    AccountCharacters, AccountsConfig, AccountsService, EveIdentityProvider, OsLoginSecrets,
+    SqliteAccountStore,
 };
 use kernel::{ActiveAlertCount, Clock, Job, NotificationSink, RegionId, UserDataEraser};
 use market_alerts::{
@@ -58,12 +59,102 @@ pub fn callback_path(config: &AppConfig) -> String {
     config.eve.redirect_uri.path().to_owned()
 }
 
+/// The grants module and what the metrics scrape reads from it. Built only when grants are
+/// enabled; with grants off nothing of it exists (no routes, no jobs, no key use).
+pub struct GrantServices {
+    pub service: Arc<grants::GrantsService>,
+    pub module: grants::GrantsModule,
+    pub rotation: Arc<grants::KeyRotation>,
+    pub store: Arc<grants::SqliteGrantStore>,
+    pub stats: Arc<grants::GrantStats>,
+}
+
+/// Builds the grants module when `GRANTS__ENABLED` is true. Fails when a stored credential was
+/// sealed with a key this process does not have.
+pub async fn grant_services(
+    config: &AppConfig,
+    db: &Database,
+    redis: &RedisPool,
+    keys: &Keys,
+    clock: Arc<dyn Clock>,
+) -> Result<Option<GrantServices>, RunError> {
+    if !config.grants.enabled {
+        return Ok(None);
+    }
+    let store = Arc::new(grants::SqliteGrantStore::new(db.clone()));
+    let ring = Arc::new(grants::KeyRing::new(
+        *config.security.encryption_key.expose(),
+        config
+            .security
+            .previous_encryption_key
+            .as_ref()
+            .map(|k| *k.expose()),
+    ));
+    // The production registry is empty until a use case (P03) registers its sources.
+    let registry = Arc::new(grants::FeatureRegistry::new(Vec::new()));
+    let sso = Arc::new(SsoClient::new(sso_config(config)?, clock.clone())?);
+    let source = Arc::new(grants::EveTokenSource::new(sso));
+    let stats = Arc::new(grants::GrantStats::default());
+    let tokens = Arc::new(
+        grants::TokenService::new(grants::TokenDeps {
+            store: store.clone(),
+            keys: ring.clone(),
+            tokens: source.clone(),
+            leases: Arc::new(grants::RedisCharacterLeases::new(
+                redis.clone(),
+                keys.clone(),
+            )),
+            clock: clock.clone(),
+        })
+        .with_stats(stats.clone()),
+    );
+    let service = Arc::new(
+        grants::GrantsService::new(grants::GrantsDeps {
+            store: store.clone(),
+            registry: registry.clone(),
+            tokens: source,
+            characters: Arc::new(AccountCharacters::new(Arc::new(SqliteAccountStore::new(
+                db.clone(),
+            )))),
+            one_time: Arc::new(RedisOneTimeStore::new(redis.clone(), keys.clone())),
+            keys: ring.clone(),
+            clock: clock.clone(),
+            secrets: Arc::new(grants::OsConsentSecrets),
+            state_ttl: config.security.oauth_state_ttl,
+        })
+        .with_stats(stats.clone()),
+    );
+    let runner = Arc::new(
+        grants::SyncRunner::new(grants::RunnerDeps {
+            store: store.clone(),
+            registry,
+            tokens,
+            clock: clock.clone(),
+        })
+        .with_stats(stats.clone()),
+    );
+    let rotation = Arc::new(grants::KeyRotation::new(store.clone(), ring, clock.clone()));
+    service
+        .verify_keys()
+        .await
+        .map_err(|e| RunError::Task(e.to_string()))?;
+    schedule::upsert(db, &grants::rotation_schedule(clock.now()), clock.now()).await?;
+    Ok(Some(GrantServices {
+        service,
+        module: grants::GrantsModule::new(runner).with_rotation(rotation.clone()),
+        rotation,
+        store,
+        stats,
+    }))
+}
+
 pub fn accounts_service(
     config: &AppConfig,
     db: &Database,
     redis: &RedisPool,
     keys: &Keys,
     market: &MarketServices,
+    grants: Option<&GrantServices>,
     sink: Arc<dyn NotificationSink>,
     clock: Arc<dyn Clock>,
 ) -> Result<Arc<AccountsService>, RunError> {
@@ -77,7 +168,7 @@ pub fn accounts_service(
         clock.clone(),
     ))];
     let sso = SsoClient::new(sso_config(config)?, clock.clone())?;
-    Ok(Arc::new(AccountsService::new(
+    let service = AccountsService::new(
         Arc::new(SqliteAccountStore::new(db.clone())),
         Arc::new(RedisOneTimeStore::new(redis.clone(), keys.clone())),
         Arc::new(RedisSessionStore::new(redis.clone(), keys.clone())),
@@ -93,7 +184,16 @@ pub fn accounts_service(
             scopes: config.eve.scopes.clone(),
             session_ttl: config.web.session_ttl,
         },
-    )))
+    );
+    Ok(Arc::new(match grants {
+        Some(g) => service.with_grants(
+            g.service.clone(),
+            g.service.clone(),
+            vec![g.service.clone()],
+            vec![g.service.clone()],
+        ),
+        None => service,
+    }))
 }
 
 /// The market data module and the ports other modules use: demand, prices and the catalog.

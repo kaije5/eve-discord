@@ -47,7 +47,10 @@ impl GrantsService {
     ) -> Result<(), PortError> {
         let mut failed = None;
         for source in self.registry.sources_for(features) {
-            if let Err(error) = source.purge(workspace, character).await {
+            let purged = source.purge(workspace, character).await;
+            self.stats
+                .purge(if purged.is_ok() { "ok" } else { "error" });
+            if let Err(error) = purged {
                 tracing::warn!(%error, source = source.spec().source, "purging a source failed");
                 failed = Some(error);
             }

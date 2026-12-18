@@ -693,3 +693,91 @@ fn web_keeps_the_app_prefix_free_of_the_eve_callback() {
     );
     assert!(AppConfig::from_pairs(ok).is_ok());
 }
+
+fn web_on(pairs: Vec<(String, String)>) -> Vec<(String, String)> {
+    with(pairs, &k("WEB", "ENABLED"), "true")
+}
+
+#[test]
+fn grants_disabled_by_default() {
+    let cfg = AppConfig::from_pairs(required()).unwrap();
+    assert!(!cfg.grants.enabled);
+    assert!(cfg.security.previous_encryption_key.is_none());
+}
+
+#[test]
+fn grants_enabled_without_web_is_a_config_error() {
+    let err = AppConfig::from_pairs(with(required(), &k("GRANTS", "ENABLED"), "true")).unwrap_err();
+    assert!(
+        matches!(err, ConfigError::Invalid { ref key, .. } if *key == k("GRANTS", "ENABLED")),
+        "{err}"
+    );
+    assert!(err.to_string().contains("WEB__ENABLED"), "{err}");
+}
+
+#[test]
+fn grants_enabled_with_web_loads() {
+    let pairs = with(web_on(required()), &k("GRANTS", "ENABLED"), "true");
+    assert!(AppConfig::from_pairs(pairs).unwrap().grants.enabled);
+}
+
+#[test]
+fn grants_enabled_accepts_only_true_or_false() {
+    for bad in ["yes", "1", "TRUE", "on"] {
+        let err = AppConfig::from_pairs(with(web_on(required()), &k("GRANTS", "ENABLED"), bad))
+            .unwrap_err();
+        assert!(
+            matches!(err, ConfigError::Invalid { ref key, .. } if *key == k("GRANTS", "ENABLED")),
+            "{bad}: {err}"
+        );
+    }
+}
+
+#[test]
+fn previous_key_is_optional_and_loaded_when_valid() {
+    let other = STANDARD.encode([8u8; 32]);
+    let cfg = AppConfig::from_pairs(with(
+        required(),
+        &k("SECURITY", "ENCRYPTION_KEY_PREVIOUS"),
+        &other,
+    ))
+    .unwrap();
+    assert_eq!(
+        cfg.security.previous_encryption_key.unwrap().expose(),
+        &[8u8; 32]
+    );
+}
+
+#[test]
+fn previous_key_equal_to_current_is_a_config_error() {
+    let err = AppConfig::from_pairs(with(
+        required(),
+        &k("SECURITY", "ENCRYPTION_KEY_PREVIOUS"),
+        &valid_key(),
+    ))
+    .unwrap_err();
+    assert!(
+        matches!(err, ConfigError::Invalid { ref key, .. }
+            if *key == k("SECURITY", "ENCRYPTION_KEY_PREVIOUS")),
+        "{err}"
+    );
+    assert!(!err.to_string().contains(&valid_key()));
+}
+
+#[test]
+fn a_malformed_previous_key_is_rejected_without_echoing_it() {
+    for bad in ["SENTINEL_NOT_BASE64!", &STANDARD.encode([1u8; 16])] {
+        let err = AppConfig::from_pairs(with(
+            required(),
+            &k("SECURITY", "ENCRYPTION_KEY_PREVIOUS"),
+            bad,
+        ))
+        .unwrap_err();
+        assert!(
+            matches!(err, ConfigError::Invalid { ref key, .. }
+                if *key == k("SECURITY", "ENCRYPTION_KEY_PREVIOUS")),
+            "{err}"
+        );
+        assert!(!format!("{err} {err:?}").contains(bad));
+    }
+}
