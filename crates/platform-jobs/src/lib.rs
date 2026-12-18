@@ -15,6 +15,7 @@ mod scheduler;
 mod sessions;
 mod streams;
 mod supervisor;
+mod window_counter;
 
 pub use config::JobsConfig;
 pub use delayed::DelayedSet;
@@ -31,3 +32,4 @@ pub use scheduler::Scheduler;
 pub use sessions::RedisSessionStore;
 pub use streams::{Delivery, Reclaimed, Streams, CONSUMER_GROUP};
 pub use supervisor::Supervisor;
+pub use window_counter::RedisWindowCounter;

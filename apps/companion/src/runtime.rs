@@ -209,10 +209,10 @@ pub async fn start_with_admin(
             "EVE redirect path {callback} collides with an operational route"
         )));
     }
-    let web = config
-        .web
-        .enabled
-        .then(|| ::accounts::WebSettings::from_public_url(&config.app.public_base_url));
+    let web = config.web.enabled.then(|| {
+        ::accounts::WebSettings::from_public_url(&config.app.public_base_url)
+            .with_trusted_proxies(config.web.trusted_proxies.clone())
+    });
     let mut callback_routes = ::accounts::callback_router(accounts, &callback, web);
     if config.web.enabled {
         // Fails start-up when the frontend was not built, instead of serving a broken /app/.

@@ -31,6 +31,14 @@ pub trait OneTimeStore: Send + Sync {
     fn take(&self, key: &str) -> BoxFuture<'_, Result<Option<String>, PortError>>;
 }
 
+/// Counters that expire on their own, for fixed-window rate limits. Redis in production; losing
+/// it resets every count, which only makes limits more lenient for a minute.
+pub trait WindowCounter: Send + Sync {
+    /// Adds one to the counter `key` and returns the new value. A counter that does not exist is
+    /// created with `ttl`; later increments never extend it.
+    fn increment(&self, key: &str, ttl: Duration) -> BoxFuture<'_, Result<u64, PortError>>;
+}
+
 /// What a browser session stands for. The session token itself is never stored, only its digest.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionRecord {
@@ -154,10 +162,14 @@ pub trait CommandAdmission: Send + Sync {
     fn admit(&self, user: DiscordUserId) -> bool;
 }
 
-/// How many alerts a user has active. Lets account screens show the count before and after the
-/// alert module exists.
+/// How many alerts a workspace has active, for account screens (ADR 0028). A workspace the alert
+/// module knows nothing about has none. How a module maps a workspace to its own records is its
+/// adapter's business: market alerts are still keyed by Discord user.
 pub trait ActiveAlertCount: Send + Sync {
-    fn active_alerts(&self, user: DiscordUserId) -> BoxFuture<'_, Result<u32, PortError>>;
+    fn active_alerts<'a>(
+        &'a self,
+        workspace: &'a WorkspaceId,
+    ) -> BoxFuture<'a, Result<u32, PortError>>;
 }
 
 /// Removes everything one module stores about a Discord user, for account deletion (ADR 0025).

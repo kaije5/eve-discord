@@ -35,3 +35,8 @@ The dashboard only reads data, and the web cannot create alerts yet, so market a
 
 ## Update 2026-12-18 (P02)
 Identity-only sign-in still keeps no refresh token. Extra EVE permissions are a separate, explicit consent per workspace character, held by the grants module ([ADR 0029](0029-credential-retention-and-grants-module.md)). The consent returns through the same OAuth callback as sign-in, told apart by the `g1.` state prefix, and only the browser session of the workspace that started it can finish it. The `owner` claim stored per character at sign-in is what lets a refresh detect a transferred character.
+
+## Update 2026-12-18 (P01 hardening)
+The alert-count port is now keyed by workspace (`kernel::ActiveAlertCount::active_alerts(&WorkspaceId)`), so the accounts module no longer names a Discord user to ask for it. The composition root implements it by mapping the workspace to its attached Discord user and counting that user's alerts; a workspace without Discord has none. Market alerts and `UserDataEraser` stay keyed by Discord user ID and no migration was added. The owner chose this narrower step over adding a `workspace_id` column to alerts now. The rekeying migration still moves to the first phase in which the web creates or edits alerts.
+
+Anonymous sign-in starts gain a per-client-address limit beside the global one. The address is the connection's peer address; `X-Forwarded-For` is believed only from proxies the owner lists, and the list is empty by default. The address selects a counter and nothing else.

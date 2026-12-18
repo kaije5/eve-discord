@@ -90,7 +90,10 @@ impl NotificationSink for NoSink {
 
 struct NoAlerts;
 impl ActiveAlertCount for NoAlerts {
-    fn active_alerts(&self, _: DiscordUserId) -> BoxFuture<'_, Result<u32, PortError>> {
+    fn active_alerts<'a>(
+        &'a self,
+        _: &'a kernel::WorkspaceId,
+    ) -> BoxFuture<'a, Result<u32, PortError>> {
         Box::pin(async { Ok(0) })
     }
 }

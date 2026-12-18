@@ -474,6 +474,82 @@ async fn the_web_api_exists_only_when_web_is_enabled_and_never_disturbs_the_oper
     }
 }
 
+async fn get_with_header(addr: std::net::SocketAddr, path: &str, header: Option<&str>) -> String {
+    let mut stream = TcpStream::connect(addr).await.unwrap();
+    let extra = header.map(|h| format!("{h}\r\n")).unwrap_or_default();
+    let req = format!("GET {path} HTTP/1.1\r\nHost: t\r\n{extra}Connection: close\r\n\r\n");
+    stream.write_all(req.as_bytes()).await.unwrap();
+    let mut out = String::new();
+    stream.read_to_string(&mut out).await.unwrap();
+    out
+}
+
+/// Starts the real server with web on, two sign-in starts allowed per address and a minute, and
+/// the given trusted proxies.
+async fn start_limited(
+    proxies: &[&str],
+) -> (runtime::Running, CancellationToken, TempDir, TempDir) {
+    let site = TempDir::new().unwrap();
+    std::fs::write(site.path().join("index.html"), "<title>x</title>").unwrap();
+    let dir = TempDir::new().unwrap();
+    let mut cfg = config_full(
+        &redis_url(),
+        dir.path().join("c.db").to_str().unwrap(),
+        "http://localhost:10000/auth/callback",
+        Some(site.path().to_str().unwrap()),
+    );
+    cfg.web.sign_in_per_address_per_minute = 2;
+    cfg.web.trusted_proxies = proxies.iter().map(|p| p.parse().unwrap()).collect();
+    let shutdown = CancellationToken::new();
+    let running = runtime::start_with(&cfg, shutdown.clone(), idle().0)
+        .await
+        .unwrap();
+    (running, shutdown, site, dir)
+}
+
+#[tokio::test]
+async fn sign_in_starts_are_limited_per_connection_address_and_a_forged_header_changes_nothing() {
+    let (running, shutdown, _site, _dir) = start_limited(&[]).await;
+    let addr = running.http_addr();
+    for forged in [None, Some("X-Forwarded-For: 198.51.100.1")] {
+        let login = get_with_header(addr, "/api/v1/session/login", forged).await;
+        assert!(login.starts_with("HTTP/1.1 303"), "{login}");
+    }
+    for forged in [None, Some("X-Forwarded-For: 198.51.100.2")] {
+        let login = get_with_header(addr, "/api/v1/session/login", forged).await;
+        assert!(login.starts_with("HTTP/1.1 429"), "{login}");
+    }
+    shutdown.cancel();
+    tokio::time::timeout(Duration::from_secs(10), running.wait())
+        .await
+        .unwrap()
+        .unwrap();
+}
+
+#[tokio::test]
+async fn behind_a_configured_proxy_clients_have_separate_sign_in_budgets() {
+    let (running, shutdown, _site, _dir) = start_limited(&["127.0.0.1"]).await;
+    let addr = running.http_addr();
+    for client in ["198.51.100.1", "198.51.100.1", "198.51.100.2"] {
+        let header = format!("X-Forwarded-For: {client}");
+        let login = get_with_header(addr, "/api/v1/session/login", Some(&header)).await;
+        assert!(login.starts_with("HTTP/1.1 303"), "{client}: {login}");
+    }
+    // Client 1 used its two starts; client 2 still has one, and a client that adds an address of
+    // its own in front gains nothing.
+    let header = "X-Forwarded-For: 9.9.9.9, 198.51.100.1";
+    let login = get_with_header(addr, "/api/v1/session/login", Some(header)).await;
+    assert!(login.starts_with("HTTP/1.1 429"), "{login}");
+    let header = "X-Forwarded-For: 198.51.100.2";
+    let login = get_with_header(addr, "/api/v1/session/login", Some(header)).await;
+    assert!(login.starts_with("HTTP/1.1 303"), "{login}");
+    shutdown.cancel();
+    tokio::time::timeout(Duration::from_secs(10), running.wait())
+        .await
+        .unwrap()
+        .unwrap();
+}
+
 /// Starts the app with web on and returns the response of `/api/v1/grants`, of a grant callback
 /// state and the metrics text.
 async fn grants_probe(grants: bool) -> (String, String, String) {

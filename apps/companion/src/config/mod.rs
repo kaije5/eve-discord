@@ -93,6 +93,8 @@ pub const KNOWN_KEYS: &[&str] = &[
     "EVE_COMPANION__WEB__SESSION_TTL_SECS",
     "EVE_COMPANION__WEB__ASSETS_DIR",
     "EVE_COMPANION__GRANTS__ENABLED",
+    "EVE_COMPANION__WEB__SIGN_IN_PER_ADDRESS_PER_MINUTE",
+    "EVE_COMPANION__WEB__TRUSTED_PROXIES",
 ];
 
 /// Complete application configuration.

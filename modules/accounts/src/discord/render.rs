@@ -55,15 +55,27 @@ pub fn login_reply(url: &Url, ttl: Duration, scopes: &[String]) -> ReplyText {
     )
 }
 
-pub fn dashboard_reply(link: &crate::discord::DashboardLink) -> ReplyText {
-    reply(
-        "Your dashboard",
-        vec![
-            format!("Open your workspace in the browser:\n{}", link.as_str()),
-            "Sign in there with your EVE character. This link does not sign anyone in, so sharing it shares nothing.".into(),
-            "Not connected to Discord yet? Sign in on the page first, then run /eve-login here with the same character.".into(),
-        ],
-    )
+/// The dashboard link, with next steps that depend on whether this Discord user has a linked
+/// character (`character` is its name).
+pub fn dashboard_reply(link: &crate::discord::DashboardLink, character: Option<&str>) -> ReplyText {
+    let mut lines = vec![format!(
+        "Open your workspace in the browser:\n{}",
+        link.as_str()
+    )];
+    match character {
+        Some(name) => lines.push(format!(
+            "Sign in there with {name} or another character linked to the same workspace. This link does not sign anyone in, so sharing it shares nothing."
+        )),
+        None => {
+            lines.push(
+                "No EVE character is linked to this Discord account yet. Run /eve-login to link one, then sign in on that page with the same character.".into(),
+            );
+            lines.push(
+                "Already signed in on the page? Run /eve-login with the same character to connect Discord to that workspace. This link does not sign anyone in, so sharing it shares nothing.".into(),
+            );
+        }
+    }
+    reply("Your dashboard", lines)
 }
 
 pub fn logout_confirmation() -> ReplyText {
@@ -256,7 +268,7 @@ mod tests {
         let link = crate::discord::DashboardLink::from_public_url(
             &"https://eve.example/".parse().unwrap(),
         );
-        let text = dashboard_reply(&link);
+        let text = dashboard_reply(&link, Some("Test Pilot"));
         let all = format!("{}\n{}", text.title, text.lines.join("\n"));
         assert!(all.contains("https://eve.example/app/"), "{all}");
         // Nothing after the path: no query, fragment or token that could carry a credential.
@@ -264,6 +276,35 @@ mod tests {
         assert_eq!(all.matches("https://").count(), 1, "{all}");
         assert!(all.to_lowercase().contains("does not sign"), "{all}");
         assert!(text.buttons.is_empty());
+    }
+
+    fn link() -> crate::discord::DashboardLink {
+        crate::discord::DashboardLink::from_public_url(&"https://eve.example/".parse().unwrap())
+    }
+
+    #[test]
+    fn dashboard_reply_for_a_linked_caller_names_the_character_and_has_no_next_step_to_link() {
+        let text = text(&dashboard_reply(&link(), Some("Test Pilot")));
+        assert!(text.contains("https://eve.example/app/"), "{text}");
+        assert!(text.contains("Test Pilot"), "{text}");
+        assert!(!text.contains("/eve-login"), "{text}");
+    }
+
+    #[test]
+    fn dashboard_reply_for_a_linked_caller_does_not_say_any_character_of_theirs_will_do() {
+        // A character that is not linked to the workspace opens a new, empty one.
+        let text = text(&dashboard_reply(&link(), Some("Test Pilot"))).to_lowercase();
+        assert!(!text.contains("another character of yours"), "{text}");
+        assert!(text.contains("linked to the same workspace"), "{text}");
+    }
+
+    #[test]
+    fn dashboard_reply_for_an_unlinked_caller_says_to_link_with_eve_login_and_still_gives_the_link()
+    {
+        let text = text(&dashboard_reply(&link(), None));
+        assert!(text.contains("https://eve.example/app/"), "{text}");
+        assert!(text.contains("/eve-login"), "{text}");
+        assert!(text.to_lowercase().contains("no eve character"), "{text}");
     }
 
     #[test]

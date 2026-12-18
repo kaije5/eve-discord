@@ -1,6 +1,7 @@
 //! Account use cases: login, logout, profile and the delivery test. Knows no Discord, Redis, HTTP
 //! or SQLite types; everything arrives through ports.
 
+use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -9,13 +10,15 @@ use kernel::{
     ActiveAlertCount, CharacterRemovalListener, Clock, CommandAdmission, DeliveryFailure,
     DirectMessage, DiscordUserId, EveCharacterId, GrantCallback, GrantConsole,
     NotificationPermission, NotificationPolicy, NotificationSink, OneTimeStore, PortError,
-    SessionRecord, SessionStore, UnixMillis, UserDataEraser, WorkspaceDataEraser, WorkspaceId,
+    SessionRecord, SessionStore, UnixMillis, UserDataEraser, WindowCounter, WorkspaceDataEraser,
+    WorkspaceId,
 };
 use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use url::Url;
 
+use crate::client_address::rate_limit_key;
 use crate::{
     AccountStore, AccountsError, AccountsStoreError, DeliveryFailureCode, DeliveryState,
     IdentityProvider, LinkResult, LinkedCharacter, LoginSecrets, RateLimiter, TestClaim,
@@ -96,9 +99,10 @@ pub enum TestOutcome {
 /// Longest session token or login binding accepted; ours are 43 characters.
 const MAX_TOKEN_LEN: usize = 128;
 
-/// Browser sign-in starts allowed per minute across all visitors. Visitors are anonymous and
-/// there is no trusted client address, so the bucket is global: a flood can delay sign-ins for a
-/// minute, but cannot fill the state store.
+/// Browser sign-in starts allowed per minute across all visitors, on top of the per-address limit
+/// of [`AccountsService::with_sign_in_limit`]. Requests of unknown origin, and every request when
+/// no proxy is trusted behind which visitors differ, are only held back by this bucket: a flood
+/// can delay sign-ins for a minute, but cannot fill the state store.
 const WEB_LOGIN_STARTS_PER_MINUTE: u32 = 60;
 
 /// Where a browser lands when no safe return target was given.
@@ -175,7 +179,18 @@ pub struct AccountsService {
     limiter: RateLimiter,
     /// One bucket for every anonymous sign-in start: each writes a state entry to Redis.
     web_login_limiter: RateLimiter,
+    /// The per-address limit on sign-in starts; absent until [`Self::with_sign_in_limit`].
+    sign_in_limit: Option<SignInLimit>,
 }
+
+/// A fixed one-minute budget per client address, counted in a shared store.
+struct SignInLimit {
+    counter: Arc<dyn WindowCounter>,
+    per_minute: u32,
+}
+
+/// Width of a rate-limit window.
+const WINDOW: Duration = Duration::from_secs(60);
 
 fn login_key(state: &str) -> String {
     format!("login:{state}")
@@ -251,6 +266,7 @@ impl AccountsService {
             grants: None,
             limiter: RateLimiter::new(config.rate_limit_per_minute),
             web_login_limiter: RateLimiter::new(WEB_LOGIN_STARTS_PER_MINUTE),
+            sign_in_limit: None,
             store,
             one_time,
             sessions,
@@ -280,6 +296,18 @@ impl AccountsService {
             callback,
             listeners,
             erasers,
+        });
+        self
+    }
+
+    /// Limits browser sign-in starts per client address, on top of the global limit. `counter`
+    /// holds the counts (Redis in production, so every instance shares them and a restart only
+    /// resets them). Without this call only the global limit applies.
+    #[must_use]
+    pub fn with_sign_in_limit(mut self, counter: Arc<dyn WindowCounter>, per_minute: u32) -> Self {
+        self.sign_in_limit = Some(SignInLimit {
+            counter,
+            per_minute,
         });
         self
     }
@@ -446,6 +474,32 @@ impl AccountsService {
         &self,
         return_to: Option<&str>,
     ) -> Result<WebLoginStart, AccountsError> {
+        self.begin_web_login_from(None, return_to).await
+    }
+
+    /// [`Self::begin_web_login`] for a request from `client`, when its address is known. The
+    /// address is used only to count; a refused address does not use up the global budget.
+    pub async fn begin_web_login_from(
+        &self,
+        client: Option<IpAddr>,
+        return_to: Option<&str>,
+    ) -> Result<WebLoginStart, AccountsError> {
+        if let (Some(limit), Some(client)) = (&self.sign_in_limit, client) {
+            let window = self.clock.now().as_i64().div_euclid(60_000);
+            let key = format!("web-sign-in:{}:{window}", rate_limit_key(client));
+            // The counter outlives its window by one more, so a late increment cannot revive it.
+            let count = limit
+                .counter
+                .increment(&key, WINDOW * 2)
+                .await
+                .map_err(|error| {
+                    tracing::warn!(category = ?error.category, "sign-in rate counter unavailable");
+                    AccountsError::Store("rate limit unavailable".into())
+                })?;
+            if count > u64::from(limit.per_minute) {
+                return Err(AccountsError::RateLimited);
+            }
+        }
         if !self
             .web_login_limiter
             .allow(DiscordUserId::new(0), self.clock.now())
@@ -775,7 +829,7 @@ impl AccountsService {
             return Ok(DashboardView { discord: None });
         };
         let record = self.store.user(user).await.map_err(store_err)?;
-        let active_alerts = match self.alerts.active_alerts(user).await {
+        let active_alerts = match self.alerts.active_alerts(requested).await {
             Ok(count) => Some(count),
             Err(error) => {
                 tracing::warn!(category = ?error.category, "alert count unavailable for dashboard");
@@ -806,10 +860,26 @@ impl AccountsService {
         Ok(removed)
     }
 
+    /// The Discord user's primary linked character, if any. Cheaper than [`Self::profile`].
+    pub async fn linked_character(
+        &self,
+        user: DiscordUserId,
+    ) -> Result<Option<LinkedCharacter>, AccountsError> {
+        let characters = self.store.characters(user).await.map_err(store_err)?;
+        Ok(characters
+            .iter()
+            .find(|c| c.is_primary)
+            .or(characters.first())
+            .cloned())
+    }
+
     pub async fn profile(&self, user: DiscordUserId) -> Result<Profile, AccountsError> {
         let characters = self.store.characters(user).await.map_err(store_err)?;
         let record = self.store.user(user).await.map_err(store_err)?;
-        let active_alerts = match self.alerts.active_alerts(user).await {
+        // Alerts can exist before the user has signed in anywhere, so the workspace they are
+        // counted under is made now if it does not exist yet.
+        let workspace = self.discord_actor(user).await?;
+        let active_alerts = match self.alerts.active_alerts(&workspace).await {
             Ok(count) => count,
             Err(error) => {
                 tracing::warn!(category = ?error.category, "alert count unavailable for profile");
@@ -1267,6 +1337,188 @@ mod tests {
             DeliveryState::NeedsAttention(DeliveryFailureCode::Blocked)
         );
         assert_eq!(after.active_alerts, Some(3));
+    }
+
+    fn addr(text: &str) -> Option<std::net::IpAddr> {
+        Some(text.parse().unwrap())
+    }
+
+    async fn limited(per_minute: u32) -> (Harness, Arc<FakeCounter>) {
+        let counter = Arc::new(FakeCounter::default());
+        let c = counter.clone();
+        let h = harness_configured(100, move |svc| svc.with_sign_in_limit(c, per_minute)).await;
+        (h, counter)
+    }
+
+    #[tokio::test]
+    async fn one_address_cannot_start_more_sign_ins_than_its_limit_but_others_can() {
+        let (h, _) = limited(2).await;
+        for _ in 0..2 {
+            h.svc
+                .begin_web_login_from(addr("203.0.113.9"), None)
+                .await
+                .unwrap();
+        }
+        assert_eq!(
+            h.svc
+                .begin_web_login_from(addr("203.0.113.9"), None)
+                .await
+                .unwrap_err(),
+            AccountsError::RateLimited
+        );
+        h.svc
+            .begin_web_login_from(addr("203.0.113.10"), None)
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn the_address_limit_resets_with_the_minute_of_the_injected_clock() {
+        let (h, _) = limited(1).await;
+        h.svc
+            .begin_web_login_from(addr("203.0.113.9"), None)
+            .await
+            .unwrap();
+        assert!(h
+            .svc
+            .begin_web_login_from(addr("203.0.113.9"), None)
+            .await
+            .is_err());
+        h.clock.advance(Duration::from_secs(60));
+        h.svc
+            .begin_web_login_from(addr("203.0.113.9"), None)
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn an_ipv6_network_shares_one_budget() {
+        let (h, _) = limited(1).await;
+        h.svc
+            .begin_web_login_from(addr("2001:db8:1:2::1"), None)
+            .await
+            .unwrap();
+        assert_eq!(
+            h.svc
+                .begin_web_login_from(addr("2001:db8:1:2:ffff::9"), None)
+                .await
+                .unwrap_err(),
+            AccountsError::RateLimited
+        );
+        h.svc
+            .begin_web_login_from(addr("2001:db8:1:3::1"), None)
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_refused_address_does_not_use_up_the_global_budget() {
+        let (h, _) = limited(1).await;
+        h.svc
+            .begin_web_login_from(addr("203.0.113.1"), None)
+            .await
+            .unwrap();
+        for _ in 0..200 {
+            assert!(h
+                .svc
+                .begin_web_login_from(addr("203.0.113.1"), None)
+                .await
+                .is_err());
+        }
+        // 59 more sign-ins fit in the global budget of 60 a minute.
+        for n in 2..=60u8 {
+            h.svc
+                .begin_web_login_from(addr(&format!("198.51.100.{n}")), None)
+                .await
+                .unwrap();
+        }
+        assert_eq!(
+            h.svc
+                .begin_web_login_from(addr("198.51.100.200"), None)
+                .await
+                .unwrap_err(),
+            AccountsError::RateLimited
+        );
+    }
+
+    #[tokio::test]
+    async fn the_global_limit_still_applies_without_an_address_or_a_counter() {
+        let h = harness().await;
+        for _ in 0..60 {
+            h.svc.begin_web_login_from(None, None).await.unwrap();
+        }
+        assert_eq!(
+            h.svc.begin_web_login_from(None, None).await.unwrap_err(),
+            AccountsError::RateLimited
+        );
+        let (h, counter) = limited(1).await;
+        for _ in 0..3 {
+            h.svc.begin_web_login_from(None, None).await.unwrap();
+        }
+        assert!(counter.counts.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_failing_counter_refuses_the_sign_in_instead_of_skipping_the_limit() {
+        let (h, counter) = limited(5).await;
+        *counter.fail.lock().unwrap() = true;
+        assert!(matches!(
+            h.svc
+                .begin_web_login_from(addr("203.0.113.9"), None)
+                .await
+                .unwrap_err(),
+            AccountsError::Store(_)
+        ));
+        assert!(h.one_time.entries.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn address_counters_expire_after_their_minute_and_never_hold_the_raw_address_key_forever()
+    {
+        let (h, counter) = limited(5).await;
+        h.svc
+            .begin_web_login_from(addr("203.0.113.9"), None)
+            .await
+            .unwrap();
+        assert_eq!(
+            *counter.ttls.lock().unwrap(),
+            vec![Duration::from_secs(120)]
+        );
+    }
+
+    #[tokio::test]
+    async fn linked_character_is_the_primary_one_and_absent_without_a_link() {
+        let h = harness().await;
+        assert_eq!(h.svc.linked_character(u(1)).await.unwrap(), None);
+        let s = state_of(&h.svc.begin_login(u(1)).await.unwrap());
+        h.svc.complete_login(&s, "c").await.unwrap();
+        assert_eq!(
+            h.svc.linked_character(u(1)).await.unwrap().unwrap().name,
+            "Test Pilot"
+        );
+        assert_eq!(h.svc.linked_character(u(2)).await.unwrap(), None);
+        h.svc.logout(u(1)).await.unwrap();
+        assert_eq!(h.svc.linked_character(u(1)).await.unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn alert_counts_are_asked_for_by_workspace() {
+        let h = harness().await;
+        let ws = h.svc.discord_actor(u(1)).await.unwrap();
+        h.svc.dashboard(&ws, &ws).await.unwrap();
+        h.svc.profile(u(1)).await.unwrap();
+        assert_eq!(*h.alerts.1.lock().unwrap(), vec![ws.clone(), ws]);
+    }
+
+    #[tokio::test]
+    async fn profile_of_a_user_without_a_workspace_still_shows_their_alerts() {
+        // Alerts can be created before the user ever signs in, so no workspace exists yet.
+        let h = harness().await;
+        *h.alerts.0.lock().unwrap() = Ok(3);
+        let profile = h.svc.profile(u(9)).await.unwrap();
+        assert_eq!(profile.active_alerts, 3);
+        let ws = h.svc.discord_actor(u(9)).await.unwrap();
+        assert_eq!(*h.alerts.1.lock().unwrap(), vec![ws]);
     }
 
     #[tokio::test]

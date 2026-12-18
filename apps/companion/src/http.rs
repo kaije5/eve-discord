@@ -76,11 +76,15 @@ pub async fn serve_router(
         }
     }));
     let signal = shutdown.clone();
-    let server = axum::serve(listener, app)
-        .with_graceful_shutdown(async move {
-            signal.cancelled().await;
-        })
-        .into_future();
+    // The connection's address is recorded for the rate limits on sign-in starts.
+    let server = axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(async move {
+        signal.cancelled().await;
+    })
+    .into_future();
     tokio::pin!(server);
     tokio::select! {
         result = &mut server => return result.map_err(RunError::Serve),

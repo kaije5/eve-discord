@@ -54,6 +54,12 @@ impl Keys {
         self.key(&format!("tmp:{key}"))
     }
 
+    /// A rate-limit counter: `{namespace}:count:{key}`.
+    #[must_use]
+    pub fn counter(&self, key: &str) -> String {
+        self.key(&format!("count:{key}"))
+    }
+
     /// A browser session, by the digest of its token: `{namespace}:session:{digest}`.
     #[must_use]
     pub fn session(&self, digest: &str) -> String {
