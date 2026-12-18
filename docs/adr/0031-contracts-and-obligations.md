@@ -32,9 +32,11 @@ A player has contracts open in EVE and wants to know what they owe, what they ar
 
 ## Trade-offs
 - Bids are a lower bound and ladders end at ten levels, so large exchanges show `partial` more often than a full order book would.
+- Appraisal combines stacks of the same type on each side before walking the price ladder. Stock checks use the combined quantity for the same item.
 - Items of a backlog of exchanges are read over several runs, so a new exchange can show "items not read yet" for up to a few runs.
 - A contract ESI stops listing is flagged rather than guessed: it may have been deleted or the list cut short.
 - Resolved reminder rows stay until their obligation is pruned or deleted.
+- A pending reminder is skipped if its contract disappears from ESI before a retry. Discord suppresses duplicate sends with the same nonce within its short deduplication window. If Discord accepts a send and the worker cannot record that result, a later retry outside that window can send again. [Discord Create Message](https://docs.discord.com/developers/resources/message#create-message)
 - Corporation contracts and wallet matching are not covered.
 
 ## Consequences

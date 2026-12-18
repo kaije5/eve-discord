@@ -872,7 +872,8 @@ impl SqliteContractsStore {
         type Row = (String, String, i64, i64, String, Option<i64>, String);
         let rows: Vec<Row> = sqlx::query_as(
             "SELECT r.reminder_id, r.workspace_id, r.deadline_at, r.threshold_secs, o.title,
-                    o.deadline_at, o.status
+                    CASE WHEN o.vanished = 0 AND (o.role IS NULL OR o.role <> 'assignee')
+                         THEN o.deadline_at END, o.status
              FROM contracts_reminders r
              JOIN contracts_obligations o ON o.obligation_id = r.obligation_id
              WHERE r.state = 'pending'

@@ -166,7 +166,7 @@ pub struct PendingReminder {
     /// The deadline the reminder was made for.
     pub deadline_at: UnixMillis,
     pub threshold_secs: u32,
-    /// The obligation's deadline now, `None` once it no longer has one.
+    /// The current deadline when the obligation is still eligible for reminders.
     pub current_deadline_at: Option<UnixMillis>,
     pub status: Status,
 }

@@ -52,7 +52,8 @@ fn message(reminder: &PendingReminder) -> DirectMessage {
              nothing is transferred for you.",
             reminder.title
         ),
-        nonce: Some(format!("contracts-reminder-{}", reminder.id)),
+        // Discord accepts at most 25 characters. The first 24 hex digits retain 96 random bits.
+        nonce: Some(format!("c{:.24}", reminder.id)),
         actions: Vec::new(),
     }
 }

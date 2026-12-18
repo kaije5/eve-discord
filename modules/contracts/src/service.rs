@@ -60,6 +60,28 @@ fn unavailable<E>(_: E) -> ObligationError {
     ObligationError::Unavailable
 }
 
+// Price and check availability once per fungible stack on each side of the exchange.
+fn combined_stacks(items: &[NewItem]) -> Result<Vec<NewItem>, ObligationError> {
+    let mut positions = HashMap::new();
+    let mut combined: Vec<NewItem> = Vec::with_capacity(items.len());
+    for item in items {
+        if item.kind == ItemKind::Stack {
+            let position = *positions
+                .entry((item.type_id, item.side))
+                .or_insert(combined.len());
+            if let Some(stack) = combined.get_mut(position) {
+                stack.quantity = stack
+                    .quantity
+                    .checked_add(item.quantity)
+                    .ok_or(ObligationError::Unavailable)?;
+                continue;
+            }
+        }
+        combined.push(*item);
+    }
+    Ok(combined)
+}
+
 fn map(e: ContractsError) -> ObligationError {
     match e {
         ContractsError::Invalid(text) => ObligationError::Invalid(text),
@@ -232,7 +254,7 @@ impl ObligationsService {
         location: u64,
     ) -> Result<AppraisalView, ObligationError> {
         let mut lines = Vec::with_capacity(o.items.len());
-        for item in &o.items {
+        for item in combined_stacks(&o.items)? {
             let quote = self.quote(cache, location, item.type_id).await?;
             lines.push((
                 LineInput {
@@ -299,9 +321,8 @@ impl ObligationsService {
             return Ok(Vec::new());
         }
         let mut checks = Vec::new();
-        for item in o
-            .items
-            .iter()
+        for item in combined_stacks(&o.items)?
+            .into_iter()
             .filter(|i| i.side == Side::Give && i.kind == ItemKind::Stack)
         {
             let available = match &self.stock {

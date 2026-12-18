@@ -148,11 +148,17 @@ async fn one_reminder_per_threshold_however_often_it_runs() {
     assert_eq!(user, DiscordUserId::new(42));
     assert!(message.body.contains("hand-off"));
     assert!(message.body.contains("<t:"));
+    let nonce = message.nonce.unwrap();
+    assert!(nonce.len() <= 25, "Discord rejected nonce lengths above 25");
     // The tighter threshold gives one more, once.
     r.w.clock.set(UnixMillis(NOW + 19 * HOUR));
     assert_eq!(r.runner.run_once().await.unwrap().sent, 1);
     assert_eq!(r.runner.run_once().await.unwrap().sent, 0);
     assert_eq!(sent(&r), 2);
+    assert_ne!(
+        r.sink.sent.lock().unwrap()[1].1.nonce.as_ref(),
+        Some(&nonce)
+    );
 }
 
 #[tokio::test]
@@ -280,6 +286,27 @@ async fn a_reminder_that_became_late_is_dropped_not_sent() {
     r.runner.run_once().await.unwrap();
     *r.sink.fail.lock().unwrap() = None;
     r.w.clock.set(UnixMillis(NOW + 21 * HOUR));
+    let report = r.runner.run_once().await.unwrap();
+    assert_eq!((report.sent, report.skipped), (0, 1));
+}
+
+#[tokio::test]
+async fn a_pending_reminder_is_dropped_when_the_contract_vanishes() {
+    let r = rig(true).await;
+    let mut exchange = exchange(5);
+    exchange.expires_at = UnixMillis(NOW + 20 * HOUR);
+    r.w.store
+        .commit_sync(&commit(NOW, vec![exchange]))
+        .await
+        .unwrap();
+    *r.sink.fail.lock().unwrap() = Some(DeliveryFailure::Transient("down".into()));
+    assert_eq!(r.runner.run_once().await.unwrap().deferred, 1);
+
+    r.w.store
+        .commit_sync(&commit(NOW + 1, vec![]))
+        .await
+        .unwrap();
+    *r.sink.fail.lock().unwrap() = None;
     let report = r.runner.run_once().await.unwrap();
     assert_eq!((report.sent, report.skipped), (0, 1));
 }

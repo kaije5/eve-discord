@@ -5,7 +5,7 @@
 use kernel::{DepthQuote, DepthState, Freshness, TypeId, UnixMillis};
 
 /// Which way an item moves for the character.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Side {
     Give,
     Receive,

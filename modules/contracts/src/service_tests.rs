@@ -311,6 +311,39 @@ async fn partial_depth_is_labelled_and_never_completed() {
 }
 
 #[tokio::test]
+async fn split_stacks_share_the_same_market_depth() {
+    let w = world().await;
+    w.depth
+        .quotes
+        .lock()
+        .unwrap()
+        .insert((JITA, 34), trit_quote(500, 400, 30));
+    let mut exchange = imported_acceptor_exchange();
+    exchange.items = vec![item(34, 20, Side::Receive), item(34, 20, Side::Receive)];
+    w.store
+        .commit_sync(&commit(NOW, vec![exchange]))
+        .await
+        .unwrap();
+
+    let view = w
+        .service
+        .overview(&ws(WS))
+        .await
+        .unwrap()
+        .obligations
+        .remove(0);
+    let appraisal = view.appraisal.unwrap();
+    assert_eq!(appraisal.net_estimate, None);
+    assert_eq!(appraisal.receive_liquidation, 30 * 400);
+    assert_eq!(appraisal.lines.len(), 1);
+    let line = &appraisal.lines[0];
+    assert_eq!(
+        (line.status, line.priced_quantity, line.quantity),
+        ("partial", 30, 40)
+    );
+}
+
+#[tokio::test]
 async fn hidden_items_and_sealed_couriers_are_never_appraised() {
     let w = world().await;
     let mut hidden = exchange(1);
