@@ -43,10 +43,15 @@ jobs:
     env:
       # Integration tests (storage, jobs, runtime) read it and fail when it is unset.
       REDIS_URL: redis://127.0.0.1:6379
+      # Keep workspace test binaries and incremental artifacts within runner disk capacity.
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      CARGO_INCREMENTAL: "0"
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: test-no-debuginfo
       - run: cargo test --workspace --all-features
 
   build:
