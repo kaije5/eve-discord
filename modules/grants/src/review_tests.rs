@@ -385,3 +385,20 @@ async fn a_sweep_that_read_a_row_before_a_reconnect_leaves_the_new_data_alone() 
     assert_eq!(h.source.purges.load(Ordering::SeqCst), 0);
     assert!(h.store.pending_purges(None).await.unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn a_sync_commit_waits_for_a_purge_that_is_running_on_the_same_character() {
+    let h = harness().await;
+    let id = connect(&h).await;
+    // A sweep is purging this character right now.
+    let purging = crate::purge::lock_character(&ws(WS), character()).await;
+    let runner = h.runner.clone();
+    let run = tokio::spawn(async move { runner.run_job(job(&id, 1)).await });
+    for _ in 0..50 {
+        tokio::task::yield_now().await;
+    }
+    assert_eq!(h.source.commits.load(Ordering::SeqCst), 0);
+    drop(purging);
+    run.await.unwrap().unwrap();
+    assert_eq!(h.source.commits.load(Ordering::SeqCst), 1);
+}

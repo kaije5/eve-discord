@@ -1,8 +1,36 @@
 //! Purging what feature sources stored for a character, and remembering what is still owed.
 
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, OnceLock};
+
 use kernel::{ErrorCategory, EveCharacterId, PortError, WorkspaceId};
+use tokio::sync::OwnedMutexGuard;
 
 use crate::{FeatureRegistry, GrantStats, SqliteGrantStore};
+
+type Key = (String, u64);
+
+/// Serializes the steps that write or delete a character's synced data: a sync commit, a
+/// purge of an owed row and a consent that replaces the grant. Without it a sweep that read an
+/// owed row could purge data a reconnect had just synced. The app is one process, so a
+/// process-wide lock per character is enough; entries nobody holds are dropped on the next call.
+pub(crate) async fn lock_character(
+    workspace: &WorkspaceId,
+    character: EveCharacterId,
+) -> OwnedMutexGuard<()> {
+    static LOCKS: OnceLock<Mutex<HashMap<Key, Arc<tokio::sync::Mutex<()>>>>> = OnceLock::new();
+    let lock = {
+        let mut map = LOCKS
+            .get_or_init(Mutex::default)
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        map.retain(|_, l| Arc::strong_count(l) > 1);
+        map.entry((workspace.as_str().to_owned(), character.get()))
+            .or_default()
+            .clone()
+    };
+    lock.lock_owned().await
+}
 
 /// Purges the sources of `features` for one character. Every source is tried; the last failure
 /// is returned.
@@ -44,6 +72,9 @@ pub(crate) async fn settle(
         .into_iter()
         .filter(|p| character.is_none_or(|c| p.character == c))
     {
+        // Held until the row is cleared, so no sync commit or reconnect lands between the
+        // check below and the purge.
+        let _guard = lock_character(&item.workspace, item.character).await;
         // A reconnect may have created the feature's data again since the row was read. Leave
         // that data alone: purge only what no live grant covers.
         let live = store

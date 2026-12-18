@@ -164,6 +164,9 @@ impl SyncRunner {
             Ok(staged) => staged,
             Err(error) => return self.failed(&record, &spec, error, now).await,
         };
+        // From here the run writes the character's data. A purge of an older removal waits for
+        // it, and it waits for a purge that is already running.
+        let _writing = crate::purge::lock_character(&record.workspace, record.character).await;
         // Nothing was written yet, so a stale run has nothing to undo.
         if !self.is_current(&grant_id, record.generation).await? {
             return Ok(());

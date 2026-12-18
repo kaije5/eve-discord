@@ -290,6 +290,7 @@ impl GrantsService {
             })
             .collect();
         let owner_hash = pending.owner_hash.clone();
+        let storing = crate::purge::lock_character(&workspace, character).await;
         let record = self
             .store
             .upsert_connected(&NewGrant {
@@ -305,6 +306,7 @@ impl GrantsService {
             })
             .await
             .map_err(|e| storage_error(&e))?;
+        drop(storing);
         // The membership check above and this write are separate steps, and a removal can land
         // between them. Accounts takes a character out of the workspace first and tells the
         // removal listener afterwards, so checking again once the grant is stored closes the
