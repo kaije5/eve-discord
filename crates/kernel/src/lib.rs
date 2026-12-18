@@ -16,6 +16,7 @@ mod market;
 mod module;
 mod money;
 mod monitoring;
+mod obligation_ports;
 mod ports;
 mod queue;
 
@@ -53,6 +54,9 @@ pub use monitoring::{
     assess, due_unit_id, Assessment, Dependency, DependencyCheck, Evidence, Limits, Outcome,
     PlatformAssessment, PlatformEvidence, PlatformEvidenceProvider, ReasonCode, Stage,
     StageAssessment, StageEvidence, StageEvidenceProvider, Status, Thresholds, MAX_SAMPLE_AGE,
+};
+pub use obligation_ports::{
+    AssetObservations, DepthLevel, DepthQuote, DepthState, MarketDepth, WorkspaceDiscord,
 };
 pub use ports::{
     ActiveAlertCount, CommandAdmission, DeliveryBlock, DeliveryFailure, DirectMessage,

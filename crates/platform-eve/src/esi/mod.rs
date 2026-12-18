@@ -4,6 +4,7 @@
 
 mod assets;
 mod budget;
+mod contracts;
 mod error;
 mod market;
 mod stats;
@@ -21,6 +22,7 @@ use crate::body::{read_limited, BodyError};
 
 pub use assets::{AssetLocationType, AssetsFetch, EsiAsset};
 pub use budget::{Permit, RateBudget};
+pub use contracts::{ContractsFetch, EsiContract, EsiContractItem};
 pub use error::EsiError;
 pub use market::{EsiOrder, HistoryDay, HistoryResult, OrderRange, OrdersFetch, OrdersResult};
 pub use stats::{EsiOutcome, EsiStats};
