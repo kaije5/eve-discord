@@ -4,6 +4,7 @@
 //! keys with the prefix are all errors. Error messages name keys, never values.
 
 mod app;
+mod contracts;
 mod database;
 mod discord;
 mod error;
@@ -23,6 +24,7 @@ use std::time::Duration;
 use secrecy::SecretString;
 
 pub use app::{AppSection, Environment};
+pub use contracts::ContractsSection;
 pub use database::DatabaseSection;
 pub use discord::DiscordSection;
 pub use error::ConfigError;
@@ -97,6 +99,9 @@ pub const KNOWN_KEYS: &[&str] = &[
     "EVE_COMPANION__GRANTS__ENABLED",
     "EVE_COMPANION__INVENTORY__ENABLED",
     "EVE_COMPANION__INVENTORY__RESERVATIONS_ENABLED",
+    "EVE_COMPANION__CONTRACTS__ENABLED",
+    "EVE_COMPANION__CONTRACTS__IMPORTS_ENABLED",
+    "EVE_COMPANION__CONTRACTS__REMINDERS_ENABLED",
     "EVE_COMPANION__WEB__SIGN_IN_PER_ADDRESS_PER_MINUTE",
     "EVE_COMPANION__WEB__TRUSTED_PROXIES",
 ];
@@ -125,6 +130,8 @@ pub struct AppConfig {
     /// Retained EVE permissions.
     pub grants: GrantsSection,
     pub inventory: InventorySection,
+    /// Obligations from contracts and manual entries.
+    pub contracts: ContractsSection,
 }
 
 impl AppConfig {
@@ -176,6 +183,13 @@ impl AppConfig {
                 "requires WEB__ENABLED=true: stock is managed from a signed-in browser",
             ));
         }
+        let contracts = ContractsSection::load(&env)?;
+        if contracts.enabled && !web.enabled {
+            return Err(ConfigError::invalid(
+                Env::key("CONTRACTS", "ENABLED"),
+                "requires WEB__ENABLED=true: obligations are managed from a signed-in browser",
+            ));
+        }
         if web.enabled {
             // The login cookie is set when the browser starts a sign-in and must come back with
             // EVE's redirect, so both happen on one origin; the API prefix stays free of it.
@@ -219,6 +233,7 @@ impl AppConfig {
             web,
             grants,
             inventory,
+            contracts,
         })
     }
 }

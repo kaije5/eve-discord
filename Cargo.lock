@@ -445,6 +445,7 @@ dependencies = [
  "accounts",
  "axum",
  "base64 0.22.1",
+ "contracts",
  "dotenvy",
  "futures-util",
  "grants",

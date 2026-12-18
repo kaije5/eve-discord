@@ -352,6 +352,19 @@ impl AccountsService {
         self
     }
 
+    /// Adds to the modules registered by [`Self::with_workspace_modules`], so each module can
+    /// register its own hooks without knowing the others.
+    #[must_use]
+    pub fn also_workspace_modules(
+        mut self,
+        listeners: Vec<Arc<dyn CharacterRemovalListener>>,
+        erasers: Vec<Arc<dyn WorkspaceDataEraser>>,
+    ) -> Self {
+        self.workspace_modules.listeners.extend(listeners);
+        self.workspace_modules.erasers.extend(erasers);
+        self
+    }
+
     /// Limits browser sign-in starts per client address, on top of the global limit. `counter`
     /// holds the counts (Redis in production, so every instance shares them and a restart only
     /// resets them). Without this call only the global limit applies.

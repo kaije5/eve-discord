@@ -879,3 +879,50 @@ fn inventory_switches_accept_only_true_or_false() {
             .reservations_enabled
     );
 }
+
+#[test]
+fn contracts_are_off_by_default_with_imports_and_reminders_on() {
+    let cfg = AppConfig::from_pairs(required()).unwrap();
+    assert!(!cfg.contracts.enabled);
+    assert!(cfg.contracts.imports_enabled && cfg.contracts.reminders_enabled);
+}
+
+#[test]
+fn contracts_enabled_without_web_is_a_config_error() {
+    let err =
+        AppConfig::from_pairs(with(required(), &k("CONTRACTS", "ENABLED"), "true")).unwrap_err();
+    assert!(
+        matches!(err, ConfigError::Invalid { ref key, .. } if *key == k("CONTRACTS", "ENABLED")),
+        "{err}"
+    );
+    assert!(err.to_string().contains("WEB__ENABLED"), "{err}");
+}
+
+#[test]
+fn contracts_imports_and_reminders_switch_off_independently() {
+    let base = with(web_on(required()), &k("CONTRACTS", "ENABLED"), "true");
+    let no_imports = AppConfig::from_pairs(with(
+        base.clone(),
+        &k("CONTRACTS", "IMPORTS_ENABLED"),
+        "false",
+    ))
+    .unwrap();
+    assert!(!no_imports.contracts.imports_enabled && no_imports.contracts.reminders_enabled);
+    let no_reminders =
+        AppConfig::from_pairs(with(base, &k("CONTRACTS", "REMINDERS_ENABLED"), "false")).unwrap();
+    assert!(no_reminders.contracts.imports_enabled && !no_reminders.contracts.reminders_enabled);
+}
+
+#[test]
+fn contracts_switches_accept_only_true_or_false() {
+    for name in ["ENABLED", "IMPORTS_ENABLED", "REMINDERS_ENABLED"] {
+        for bad in ["yes", "1", "TRUE"] {
+            let err = AppConfig::from_pairs(with(web_on(required()), &k("CONTRACTS", name), bad))
+                .unwrap_err();
+            assert!(
+                matches!(err, ConfigError::Invalid { ref key, .. } if *key == k("CONTRACTS", name)),
+                "{name} {bad}: {err}"
+            );
+        }
+    }
+}

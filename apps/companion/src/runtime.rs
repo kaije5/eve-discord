@@ -151,10 +151,18 @@ pub async fn start_with_admin(
 
     let market = wiring::market_services(config, &db, clock.clone())?;
     let inventory = wiring::inventory_services(config, &db, &market, clock.clone());
-    // Inventory's asset source is offered to players only when grants are on as well.
+    let contracts =
+        wiring::contracts_services(config, &db, &market, inventory.as_ref(), clock.clone());
+    // The sources are offered to players only when grants are on as well.
     let sources: Vec<Arc<dyn kernel::SyncSource>> = inventory
         .iter()
         .map(|i| i.source.clone() as Arc<dyn kernel::SyncSource>)
+        .chain(
+            contracts
+                .source
+                .iter()
+                .map(|c| c.clone() as Arc<dyn kernel::SyncSource>),
+        )
         .collect();
     let grants = wiring::grant_services(config, &db, &redis, &keys, clock.clone(), sources).await?;
     let accounts = wiring::accounts_service(
@@ -167,7 +175,10 @@ pub async fn start_with_admin(
         clock.clone(),
     )?;
     let accounts = wiring::attach_inventory(accounts, &db, inventory.as_ref());
+    let accounts = wiring::attach_contracts(accounts, &contracts, config.contracts.enabled);
     let accounts = wiring::attach_grants(accounts, grants.as_ref());
+    let reminders =
+        wiring::contracts_reminders(config, &db, &accounts, gateway.sink(), clock.clone());
     // Finish any character-removal cleanup an earlier run left pending (a crash, or a listener
     // that was down). A failure only delays it: sign-ins and logouts retry too.
     if let Err(error) = accounts.run_pending_removals().await {
@@ -183,6 +194,9 @@ pub async fn start_with_admin(
     );
     wiring::prepare_market_schedules(config, &db, clock.as_ref(), &market, &alerts).await?;
     wiring::prepare_retention_schedule(&db, clock.as_ref()).await?;
+    if config.contracts.enabled {
+        crate::contracts_job::prepare_schedule(&db, clock.as_ref()).await?;
+    }
 
     let gateway_health = Arc::new(platform_discord::GatewayHealth::new());
     // Built here so the providers share the live gateway state; the sampler job owns it.
@@ -243,6 +257,7 @@ pub async fn start_with_admin(
         crate::retention::Settings::from_config(config),
     );
     crate::sampler::register_job(&mut registry, sampler);
+    crate::contracts_job::register_job(&mut registry, reminders);
     let ready = registry.finish()?;
 
     let supervisor = Supervisor::new(
