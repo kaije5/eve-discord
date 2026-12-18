@@ -196,6 +196,7 @@ pub struct ContractsSource {
     api: Arc<dyn ContractsApi>,
     store: SqliteContractsStore,
     clock: Arc<dyn Clock>,
+    demand: Option<Arc<crate::DemandPublisher>>,
 }
 
 impl ContractsSource {
@@ -205,7 +206,19 @@ impl ContractsSource {
         store: SqliteContractsStore,
         clock: Arc<dyn Clock>,
     ) -> Self {
-        Self { api, store, clock }
+        Self {
+            api,
+            store,
+            clock,
+            demand: None,
+        }
+    }
+
+    /// Publishes the markets of the open exchanges after every committed sync.
+    #[must_use]
+    pub fn with_demand(mut self, demand: Arc<crate::DemandPublisher>) -> Self {
+        self.demand = Some(demand);
+        self
     }
 
     #[must_use]
@@ -324,6 +337,12 @@ impl SyncSource for ContractsSource {
                 })
                 .await
                 .map_err(|e| SyncError::Transient(e.to_string()))?;
+            if let Some(demand) = &self.demand {
+                // Derived data: the next sync or edit repeats it, so a failure only logs.
+                if let Err(error) = demand.refresh(&run.workspace).await {
+                    tracing::warn!(%error, "contracts market demand refresh failed");
+                }
+            }
             let next_eligible_in = staged
                 .expires
                 .and_then(|at| u64::try_from(at.as_i64() - now.as_i64()).ok())
@@ -682,6 +701,32 @@ mod tests {
         rig.api.item_calls.lock().unwrap().clear();
         sync(&rig).await;
         assert!(rig.api.item_calls.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_committed_sync_publishes_the_markets_of_its_open_exchanges() {
+        let rig = rig(vec![esi(2, "item_exchange", "outstanding")]).await;
+        rig.api
+            .items_for(2, Ok(Some(vec![esi_item(1, 34, 100, true)])));
+        let demand = Arc::new(FakeDemand::default());
+        let source = ContractsSource::new(
+            rig.api.clone(),
+            rig.store.clone(),
+            Arc::new(ManualClock::new(UnixMillis(NOW))),
+        )
+        .with_demand(Arc::new(crate::DemandPublisher::new(
+            rig.store.clone(),
+            demand.clone(),
+            Arc::new(FakeCatalog),
+            Arc::new(ManualClock::new(UnixMillis(NOW))),
+        )));
+        let run = run_for(1);
+        let staged = source.run(&run).await.unwrap();
+        source.commit(&run, staged).await.unwrap();
+        let holds = demand.holds.lock().unwrap();
+        let held = holds.get(&format!("contracts:{WS}:")).unwrap();
+        assert_eq!(held.len(), 1);
+        assert_eq!(held[0].1.type_id, TypeId::new(34));
     }
 
     #[tokio::test]
