@@ -2,7 +2,7 @@
 #![allow(dead_code)]
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -13,13 +13,13 @@ use kernel::{
 };
 use platform_eve::{GrantTokens, VerifiedIdentity};
 use platform_storage::{Database, StorageConfig};
-use secrecy::SecretString;
+use secrecy::{ExposeSecret, SecretString};
 use tempfile::TempDir;
 use url::Url;
 
 use crate::{
-    ConsentSecrets, FeatureRegistry, GrantsDeps, GrantsService, KeyRing, SqliteGrantStore,
-    TokenSource,
+    CharacterLeases, ConsentSecrets, FeatureRegistry, GrantsDeps, GrantsService, KeyRing,
+    LeaseGuard, SqliteGrantStore, TokenDeps, TokenService, TokenSource,
 };
 
 pub const START_MS: i64 = 10_000_000;
@@ -104,8 +104,25 @@ pub struct FakeIdentity {
     pub fail: Option<GrantError>,
 }
 
+/// What the fake SSO returns for the next refresh.
+#[derive(Clone)]
+pub struct RefreshPlan {
+    pub character: u64,
+    pub owner: Option<String>,
+    /// A rotated refresh token; `None` keeps the one that was sent.
+    pub rotated: Option<String>,
+    pub lifetime_ms: i64,
+    pub fail: Option<GrantError>,
+}
+
+pub type RefreshHook = Arc<dyn Fn() -> BoxFuture<'static, ()> + Send + Sync>;
+
 pub struct FakeSso {
     pub identity: Mutex<FakeIdentity>,
+    pub refresh_plan: Mutex<RefreshPlan>,
+    pub refresh_calls: AtomicU32,
+    pub refresh_seen: Mutex<Vec<String>>,
+    pub refresh_hook: Mutex<Option<RefreshHook>>,
     pub exchanges: AtomicU32,
     pub authorize_calls: Mutex<Vec<(String, Vec<String>)>>,
     clock: Arc<ManualClock>,
@@ -121,6 +138,16 @@ impl FakeSso {
                 refresh_token: "refresh-token-1".to_owned(),
                 fail: None,
             }),
+            refresh_plan: Mutex::new(RefreshPlan {
+                character: CHARACTER,
+                owner: Some(OWNER.to_owned()),
+                rotated: None,
+                lifetime_ms: 1_200_000,
+                fail: None,
+            }),
+            refresh_calls: AtomicU32::new(0),
+            refresh_seen: Mutex::new(Vec::new()),
+            refresh_hook: Mutex::new(None),
             exchanges: AtomicU32::new(0),
             authorize_calls: Mutex::new(Vec::new()),
             clock,
@@ -174,6 +201,90 @@ impl TokenSource for FakeSso {
                 expires_at: UnixMillis(self.clock.now().as_i64() + 1_200_000),
                 refresh_token: SecretString::from(id.refresh_token),
             })
+        })
+    }
+
+    fn refresh<'a>(
+        &'a self,
+        refresh_token: &'a SecretString,
+    ) -> BoxFuture<'a, Result<GrantTokens, GrantError>> {
+        Box::pin(async move {
+            let n = self.refresh_calls.fetch_add(1, Ordering::SeqCst) + 1;
+            self.refresh_seen
+                .lock()
+                .unwrap()
+                .push(refresh_token.expose_secret().to_owned());
+            // Let a concurrent caller run while this refresh is "in flight".
+            tokio::task::yield_now().await;
+            let hook = self.refresh_hook.lock().unwrap().clone();
+            if let Some(hook) = hook {
+                hook().await;
+            }
+            let plan = self.refresh_plan.lock().unwrap().clone();
+            if let Some(error) = plan.fail {
+                return Err(error);
+            }
+            Ok(GrantTokens {
+                identity: VerifiedIdentity {
+                    character_id: EveCharacterId::new(plan.character),
+                    character_name: "Test Pilot".to_owned(),
+                    owner_hash: plan.owner,
+                    scopes: vec![ASSETS_SCOPE.to_owned()],
+                },
+                access_token: SecretString::from(format!("access-token-r{n}")),
+                expires_at: UnixMillis(self.clock.now().as_i64() + plan.lifetime_ms),
+                refresh_token: SecretString::from(
+                    plan.rotated
+                        .unwrap_or_else(|| refresh_token.expose_secret().to_owned()),
+                ),
+            })
+        })
+    }
+}
+
+/// An in-memory lease table; `refuse` makes every acquire fail as if someone else held it.
+#[derive(Default)]
+pub struct FakeLeases {
+    pub refuse: AtomicBool,
+    pub acquired: AtomicU32,
+    pub released: AtomicU32,
+    pub held: Mutex<std::collections::HashSet<String>>,
+}
+
+struct FakeGuard {
+    leases: Arc<FakeLeases>,
+    key: String,
+}
+
+impl LeaseGuard for FakeGuard {
+    fn release(self: Box<Self>) -> BoxFuture<'static, ()> {
+        Box::pin(async move {
+            self.leases.held.lock().unwrap().remove(&self.key);
+            self.leases.released.fetch_add(1, Ordering::SeqCst);
+        })
+    }
+}
+
+pub struct SharedLeases(pub Arc<FakeLeases>);
+
+impl CharacterLeases for SharedLeases {
+    fn acquire<'a>(
+        &'a self,
+        key: &'a str,
+        _ttl: Duration,
+    ) -> BoxFuture<'a, Result<Option<Box<dyn LeaseGuard>>, PortError>> {
+        Box::pin(async move {
+            if self.0.refuse.load(Ordering::SeqCst) {
+                return Ok(None);
+            }
+            if !self.0.held.lock().unwrap().insert(key.to_owned()) {
+                return Ok(None);
+            }
+            self.0.acquired.fetch_add(1, Ordering::SeqCst);
+            Ok(Some(Box::new(FakeGuard {
+                leases: self.0.clone(),
+                key: key.to_owned(),
+            }) as Box<dyn LeaseGuard>))
         })
     }
 }
@@ -255,8 +366,44 @@ pub struct Harness {
     pub keys: Arc<KeyRing>,
     pub source: Arc<MockAssetsSource>,
     pub clock: Arc<ManualClock>,
+    pub tokens: Arc<TokenService>,
+    pub leases: Arc<FakeLeases>,
+    pub registry: Arc<FeatureRegistry>,
     pub db: Database,
+    pub db_path: std::path::PathBuf,
     _dir: TempDir,
+}
+
+/// Builds a token service over this harness's store with the given key ring.
+pub fn token_service(h: &Harness, keys: Arc<KeyRing>) -> Arc<TokenService> {
+    Arc::new(TokenService::new(TokenDeps {
+        store: h.store.clone(),
+        keys,
+        tokens: h.sso.clone(),
+        leases: Arc::new(SharedLeases(h.leases.clone())),
+        clock: h.clock.clone(),
+    }))
+}
+
+/// Starts and completes a consent for the default workspace and character.
+pub async fn connect(h: &Harness) -> kernel::GrantId {
+    use kernel::GrantCallback;
+    let url = h
+        .svc
+        .start_consent(
+            &ws(WS),
+            EveCharacterId::new(CHARACTER),
+            vec!["assets".into()],
+        )
+        .await
+        .unwrap();
+    let state = url
+        .query_pairs()
+        .find(|(k, _)| k == "state")
+        .unwrap()
+        .1
+        .into_owned();
+    h.svc.complete(&state, "code", Some(&ws(WS))).await.unwrap()
 }
 
 pub async fn harness() -> Harness {
@@ -277,11 +424,13 @@ pub async fn harness() -> Harness {
     let one_time = Arc::new(FakeOneTime::default());
     let keys = Arc::new(KeyRing::new([9; 32], None));
     let source = Arc::new(MockAssetsSource::default());
+    let registry = Arc::new(FeatureRegistry::new(vec![
+        source.clone() as Arc<dyn SyncSource>
+    ]));
+    let leases = Arc::new(FakeLeases::default());
     let svc = Arc::new(GrantsService::new(GrantsDeps {
         store: store.clone(),
-        registry: Arc::new(FeatureRegistry::new(vec![
-            source.clone() as Arc<dyn SyncSource>
-        ])),
+        registry: registry.clone(),
         tokens: sso.clone(),
         characters: characters.clone(),
         one_time: one_time.clone(),
@@ -289,6 +438,14 @@ pub async fn harness() -> Harness {
         clock: clock.clone(),
         secrets: Arc::new(CountingSecrets::default()),
         state_ttl: Duration::from_secs(600),
+    }));
+    let db_path = dir.path().join("t.db");
+    let tokens = Arc::new(TokenService::new(TokenDeps {
+        store: store.clone(),
+        keys: keys.clone(),
+        tokens: sso.clone(),
+        leases: Arc::new(SharedLeases(leases.clone())),
+        clock: clock.clone(),
     }));
     Harness {
         svc,
@@ -299,7 +456,11 @@ pub async fn harness() -> Harness {
         keys,
         source,
         clock,
+        tokens,
+        leases,
+        registry,
         db,
+        db_path,
         _dir: dir,
     }
 }

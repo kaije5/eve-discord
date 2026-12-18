@@ -4,7 +4,7 @@
 use kernel::{
     EveCharacterId, GrantGeneration, GrantId, GrantStatus, SyncState, UnixMillis, WorkspaceId,
 };
-use platform_storage::{Database, StorageError};
+use platform_storage::{schedule, Database, StorageError};
 use sqlx::sqlite::SqliteRow;
 use sqlx::Row;
 
@@ -53,6 +53,13 @@ pub struct SyncRow {
     pub next_eligible_at: Option<UnixMillis>,
     pub state: SyncState,
     pub failures: u32,
+}
+
+fn status_str(status: GrantStatus) -> &'static str {
+    match status {
+        GrantStatus::Active => "active",
+        GrantStatus::NeedsReauth => "needs_reauth",
+    }
 }
 
 fn parse_status(raw: &str) -> Result<GrantStatus, StorageError> {
@@ -154,6 +161,82 @@ impl SqliteGrantStore {
                 })
             })
             .collect()
+    }
+
+    /// Sets the status of a grant; `false` when it no longer exists.
+    pub async fn set_status(
+        &self,
+        grant_id: &GrantId,
+        status: GrantStatus,
+        now: UnixMillis,
+    ) -> Result<bool, StorageError> {
+        let result =
+            sqlx::query("UPDATE grants_grants SET status = ?, updated_at = ? WHERE grant_id = ?")
+                .bind(status_str(status))
+                .bind(now.as_i64())
+                .bind(grant_id.as_str())
+                .execute(self.db.pool())
+                .await?;
+        Ok(result.rows_affected() > 0)
+    }
+
+    /// Replaces the ciphertext only while the grant still has `expected` generation. `false`
+    /// means it was disconnected or reauthorized meanwhile: the caller drops its result.
+    pub async fn replace_ciphertext(
+        &self,
+        grant_id: &GrantId,
+        expected: GrantGeneration,
+        sealed: &Sealed,
+        now: UnixMillis,
+    ) -> Result<bool, StorageError> {
+        let expected = i64::try_from(expected.0).map_err(q)?;
+        let result = sqlx::query(
+            "UPDATE grants_grants SET refresh_ciphertext = ?, key_id = ?, updated_at = ? \
+             WHERE grant_id = ? AND generation = ?",
+        )
+        .bind(&sealed.bytes)
+        .bind(&sealed.key_id)
+        .bind(now.as_i64())
+        .bind(grant_id.as_str())
+        .bind(expected)
+        .execute(self.db.pool())
+        .await?;
+        Ok(result.rows_affected() > 0)
+    }
+
+    /// Whether the grant exists with exactly this generation.
+    pub async fn is_current(
+        &self,
+        grant_id: &GrantId,
+        generation: GrantGeneration,
+    ) -> Result<bool, StorageError> {
+        let generation = i64::try_from(generation.0).map_err(q)?;
+        let found: Option<i64> =
+            sqlx::query_scalar("SELECT 1 FROM grants_grants WHERE grant_id = ? AND generation = ?")
+                .bind(grant_id.as_str())
+                .bind(generation)
+                .fetch_optional(self.db.pool())
+                .await?;
+        Ok(found.is_some())
+    }
+
+    /// Removes the grant with its features, sync state and scheduled syncs in one transaction
+    /// and returns what was removed.
+    pub async fn delete(&self, grant_id: &GrantId) -> Result<Option<GrantRecord>, StorageError> {
+        let Some(record) = self.get(grant_id).await? else {
+            return Ok(None);
+        };
+        let mut tx = self.db.begin().await?;
+        let prefix = format!("grants-sync:{}:", grant_id.as_str());
+        for key in schedule::keys_with_prefix_in(&mut tx, &prefix).await? {
+            schedule::remove_in_tx(&mut tx, &key).await?;
+        }
+        sqlx::query("DELETE FROM grants_grants WHERE grant_id = ?")
+            .bind(grant_id.as_str())
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(Some(record))
     }
 
     /// Stores a consented grant. A new character gets generation 1; the same character in the

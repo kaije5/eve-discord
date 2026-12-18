@@ -6,6 +6,7 @@
 
 mod consent;
 mod error;
+mod eve_adapter;
 mod registry;
 mod sqlite;
 #[cfg(test)]
@@ -15,7 +16,8 @@ mod vault;
 
 pub use consent::{ConsentSecrets, GrantsDeps, GrantsService};
 pub use error::VaultError;
+pub use eve_adapter::{EveTokenSource, OsConsentSecrets, RedisCharacterLeases};
 pub use registry::FeatureRegistry;
 pub use sqlite::{GrantRecord, SqliteGrantStore};
-pub use tokens::TokenSource;
+pub use tokens::{CharacterLeases, LeaseGuard, TokenDeps, TokenService, TokenSource};
 pub use vault::{Aad, KeyRing, Sealed};
