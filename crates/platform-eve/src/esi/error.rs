@@ -13,6 +13,9 @@ pub enum EsiError {
     Throttled { retry_after: Duration },
     #[error("ESI server error {0}")]
     Server(u16),
+    /// 401 or 403: the access token is refused or lacks the scope; the player must reconnect.
+    #[error("ESI refused the access token (status {0})")]
+    Unauthorized(u16),
     #[error("ESI rejected the request with status {0}")]
     Client(u16),
     #[error("ESI request timed out")]
@@ -37,6 +40,7 @@ impl EsiError {
             Self::Server(_) | Self::Timeout | Self::Transport | Self::Inconsistent(_) => {
                 ErrorCategory::TransientInfra
             }
+            Self::Unauthorized(_) => ErrorCategory::Authentication,
             Self::Client(_) => ErrorCategory::PermanentInfra,
             Self::TooLarge | Self::Protocol(_) => ErrorCategory::UpstreamProtocol,
         }
