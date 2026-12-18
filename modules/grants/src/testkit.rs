@@ -333,9 +333,17 @@ impl ConsentSecrets for CountingSecrets {
     }
 }
 
+pub type RunHook = Arc<dyn Fn() -> BoxFuture<'static, ()> + Send + Sync>;
+
 /// A source for feature `assets`; counts its calls.
 #[derive(Default)]
 pub struct MockAssetsSource {
+    /// Returned (once) by the next `run`.
+    pub run_error: Mutex<Option<SyncError>>,
+    /// Awaited inside `run`, to change the world while a sync is in flight.
+    pub during_run: Mutex<Option<RunHook>>,
+    /// Reported by `commit` as the ESI cache expiry.
+    pub report_next: Mutex<Option<Duration>>,
     pub fail_purge: AtomicBool,
     pub runs: AtomicU32,
     pub commits: AtomicU32,
@@ -356,6 +364,13 @@ impl SyncSource for MockAssetsSource {
     fn run<'a>(&'a self, _run: &'a SyncRun) -> BoxFuture<'a, Result<StagedSync, SyncError>> {
         Box::pin(async move {
             self.runs.fetch_add(1, Ordering::SeqCst);
+            let hook = self.during_run.lock().unwrap().clone();
+            if let Some(hook) = hook {
+                hook().await;
+            }
+            if let Some(error) = self.run_error.lock().unwrap().take() {
+                return Err(error);
+            }
             Ok(StagedSync(Box::new(())))
         })
     }
@@ -366,7 +381,9 @@ impl SyncSource for MockAssetsSource {
     ) -> BoxFuture<'a, Result<SyncReport, SyncError>> {
         Box::pin(async move {
             self.commits.fetch_add(1, Ordering::SeqCst);
-            Ok(SyncReport::default())
+            Ok(SyncReport {
+                next_eligible_in: *self.report_next.lock().unwrap(),
+            })
         })
     }
     fn purge<'a>(
@@ -397,6 +414,7 @@ pub struct Harness {
     pub source: Arc<MockAssetsSource>,
     pub clock: Arc<ManualClock>,
     pub tokens: Arc<TokenService>,
+    pub runner: Arc<crate::SyncRunner>,
     pub leases: Arc<FakeLeases>,
     pub registry: Arc<FeatureRegistry>,
     pub db: Database,
@@ -477,6 +495,12 @@ pub async fn harness() -> Harness {
         leases: Arc::new(SharedLeases(leases.clone())),
         clock: clock.clone(),
     }));
+    let runner = Arc::new(crate::SyncRunner::new(crate::RunnerDeps {
+        store: store.clone(),
+        registry: registry.clone(),
+        tokens: tokens.clone(),
+        clock: clock.clone(),
+    }));
     Harness {
         svc,
         store,
@@ -487,6 +511,7 @@ pub async fn harness() -> Harness {
         source,
         clock,
         tokens,
+        runner,
         leases,
         registry,
         db,

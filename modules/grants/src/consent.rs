@@ -273,6 +273,15 @@ impl GrantsService {
                 tracing::warn!(error = %e, "sealing a refresh token failed");
                 GrantError::Unavailable
             })?;
+        let sources = self
+            .registry
+            .sources_for(&pending.features)
+            .iter()
+            .map(|source| {
+                let spec = source.spec();
+                (spec.source.to_owned(), spec.interval)
+            })
+            .collect();
         self.store
             .upsert_connected(&NewGrant {
                 grant_id: grant_id.clone(),
@@ -283,6 +292,7 @@ impl GrantsService {
                 features: pending.features,
                 sealed,
                 now: self.clock.now(),
+                sources,
             })
             .await
             .map_err(|e| storage_error(&e))?;

@@ -26,6 +26,32 @@ pub struct NewGrant {
     pub features: Vec<String>,
     pub sealed: Sealed,
     pub now: UnixMillis,
+    /// One recurring sync per source of the enabled features: name and interval.
+    pub sources: Vec<(String, std::time::Duration)>,
+}
+
+/// What one sync attempt tells `record_sync`.
+#[derive(Debug, Clone, Copy)]
+pub struct SyncOutcome {
+    pub now: UnixMillis,
+    /// A completed commit: moves `last_complete_at`. Failures keep the last complete data.
+    pub complete: bool,
+    pub state: SyncState,
+    pub next_eligible_at: Option<UnixMillis>,
+}
+
+fn sync_state_str(state: SyncState) -> &'static str {
+    match state {
+        SyncState::Ok => "ok",
+        SyncState::Stale => "stale",
+        SyncState::RateLimited => "rate_limited",
+        SyncState::ReauthRequired => "reauth_required",
+        SyncState::UpstreamError => "upstream_error",
+    }
+}
+
+fn sync_key(grant_id: &GrantId, source: &str) -> String {
+    format!("grants-sync:{}:{source}", grant_id.as_str())
 }
 
 /// A stored grant, ciphertext included. `Debug` shows lengths only (see [`Sealed`]).
@@ -305,8 +331,87 @@ impl SqliteGrantStore {
             .execute(&mut *tx)
             .await?;
         }
+        // Schedules are replaced, not merged: a narrower reconnect drops the old sources and a
+        // reconnect after `needs_reauth` turns syncing back on, fenced to the new generation.
+        let generation = u64::try_from(
+            sqlx::query_scalar::<_, i64>("SELECT generation FROM grants_grants WHERE grant_id = ?")
+                .bind(new.grant_id.as_str())
+                .fetch_one(&mut *tx)
+                .await?,
+        )
+        .map_err(q)?;
+        let prefix = format!("grants-sync:{}:", new.grant_id.as_str());
+        for key in schedule::keys_with_prefix_in(&mut tx, &prefix).await? {
+            schedule::remove_in_tx(&mut tx, &key).await?;
+        }
+        for (source, interval) in &new.sources {
+            let spec =
+                crate::runner::sync_schedule(&new.grant_id, source, generation, *interval, new.now);
+            schedule::upsert_in(&mut tx, &spec, new.now).await?;
+        }
         tx.commit().await?;
         self.get(&new.grant_id).await?.ok_or(StorageError::NotFound)
+    }
+
+    /// Records one sync attempt, only while the grant still has `generation`. `false` means the
+    /// grant is gone or was reconnected, and nothing was written.
+    pub async fn record_sync(
+        &self,
+        grant_id: &GrantId,
+        generation: GrantGeneration,
+        source: &str,
+        outcome: &SyncOutcome,
+    ) -> Result<bool, StorageError> {
+        let generation = i64::try_from(generation.0).map_err(q)?;
+        let complete_at = outcome.complete.then(|| outcome.now.as_i64());
+        let failures = i64::from(outcome.state != SyncState::Ok);
+        let result = sqlx::query(
+            "INSERT INTO grants_sync_state \
+             (grant_id, source, last_complete_at, last_attempt_at, next_eligible_at, error_state, failures) \
+             SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7 \
+             WHERE EXISTS (SELECT 1 FROM grants_grants WHERE grant_id = ?1 AND generation = ?8) \
+             ON CONFLICT (grant_id, source) DO UPDATE SET \
+             last_complete_at = COALESCE(excluded.last_complete_at, last_complete_at), \
+             last_attempt_at = excluded.last_attempt_at, \
+             next_eligible_at = excluded.next_eligible_at, \
+             error_state = excluded.error_state, \
+             failures = CASE WHEN excluded.error_state = 'ok' THEN 0 ELSE failures + 1 END",
+        )
+        .bind(grant_id.as_str())
+        .bind(source)
+        .bind(complete_at)
+        .bind(outcome.now.as_i64())
+        .bind(outcome.next_eligible_at.map(UnixMillis::as_i64))
+        .bind(sync_state_str(outcome.state))
+        .bind(failures)
+        .bind(generation)
+        .execute(self.db.pool())
+        .await?;
+        Ok(result.rows_affected() > 0)
+    }
+
+    /// Turns every scheduled sync of the grant off (the player must reconnect first).
+    pub async fn stop_schedules(&self, grant_id: &GrantId) -> Result<(), StorageError> {
+        let prefix = format!("grants-sync:{}:", grant_id.as_str());
+        sqlx::query(
+            "UPDATE scheduled_jobs SET enabled = 0 \
+             WHERE substr(schedule_key, 1, length(?1)) = ?1",
+        )
+        .bind(prefix)
+        .execute(self.db.pool())
+        .await?;
+        Ok(())
+    }
+
+    /// Moves the next scheduled run of one source.
+    pub async fn defer_schedule(
+        &self,
+        grant_id: &GrantId,
+        source: &str,
+        next_run_at: UnixMillis,
+    ) -> Result<(), StorageError> {
+        let mut conn = self.db.pool().acquire().await?;
+        schedule::advance(&mut conn, &sync_key(grant_id, source), next_run_at).await
     }
 
     async fn hydrate(&self, row: Option<SqliteRow>) -> Result<Option<GrantRecord>, StorageError> {
