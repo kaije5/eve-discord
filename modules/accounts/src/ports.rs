@@ -89,6 +89,26 @@ pub trait AccountStore: Send + Sync {
     ) -> Reply<'_, WorkspaceId>;
     fn workspace(&self, workspace: &WorkspaceId) -> Reply<'_, Option<WorkspaceRecord>>;
     fn workspace_characters(&self, workspace: &WorkspaceId) -> Reply<'_, Vec<LinkedCharacter>>;
+    /// The `owner` hash recorded for `character` in `workspace`. The outer `None` means the
+    /// character is not linked in that workspace; the inner one, a link made before owners were
+    /// recorded.
+    /// Characters that left a workspace whose removal listeners have not all run yet. Written
+    /// in the transaction that removes the character (logout, a sale), so a crash between the
+    /// removal and the notification loses nothing.
+    fn pending_removals(
+        &self,
+    ) -> BoxFuture<'_, Result<Vec<(WorkspaceId, EveCharacterId)>, AccountsStoreError>>;
+    /// Marks one pending removal as fully handled.
+    fn clear_removal(
+        &self,
+        workspace: &WorkspaceId,
+        character: EveCharacterId,
+    ) -> BoxFuture<'_, Result<(), AccountsStoreError>>;
+    fn character_owner(
+        &self,
+        workspace: &WorkspaceId,
+        character: EveCharacterId,
+    ) -> Reply<'_, Option<Option<String>>>;
     /// Checks the cooldown and stamps `last_test_at` in one transaction, so two concurrent
     /// callers cannot both pass. A refused claim changes nothing.
     fn claim_test_slot(

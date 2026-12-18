@@ -14,6 +14,19 @@
   white-space: nowrap;
 }
 
+.chip--caution {
+  border-color: var(--color-line-yellow);
+  color: var(--color-line-yellow);
+}
+.chip--problem {
+  border-color: var(--color-line-red);
+  color: var(--color-line-red);
+}
+.chip--good {
+  border-color: var(--color-line-green);
+  color: var(--color-line-green);
+}
+
 /* Notice: tone on the left rule, the message in words. */
 .notice {
   margin: var(--space-4) 0 0;
@@ -122,4 +135,63 @@
 }
 .lead {
   color: var(--color-text-muted);
+}
+
+/* EVE permissions panel. */
+.grant-list {
+  list-style: none;
+  margin: 0 0 var(--space-4);
+  padding: 0;
+  border: 1px solid var(--color-hairline);
+}
+.grant-list > li {
+  padding: var(--space-4);
+  border-bottom: 1px solid var(--color-hairline);
+  overflow-wrap: anywhere;
+}
+.grant-list > li:last-child {
+  border-bottom: 0;
+}
+.grant-head {
+  display: flex;
+  gap: var(--space-3);
+  align-items: center;
+  justify-content: space-between;
+}
+.scopes,
+.sources {
+  padding-left: var(--space-6);
+  margin: var(--space-2) 0;
+}
+.scopes code {
+  font-family: var(--font-body);
+  font-size: 0.8125rem;
+  color: var(--color-text-muted);
+  overflow-wrap: anywhere;
+}
+.button-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+.connect__item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin: var(--space-3) 0;
+}
+h3 {
+  font-size: 1rem;
+  font-weight: 600;
+  margin: var(--space-6) 0 var(--space-2);
+}
+@media (max-width: 30rem) {
+  .grant-head {
+    flex-wrap: wrap;
+  }
+  .grant-list .button,
+  .connect .button {
+    width: 100%;
+  }
 }

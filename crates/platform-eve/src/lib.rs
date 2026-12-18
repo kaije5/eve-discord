@@ -28,7 +28,7 @@ pub use pkce::{challenge_for, random_state, Pkce};
 pub use sde::{
     SdeCatalog, SdeClient, SdeConfig, SdeError, SdeRegion, SdeRelease, SdeStation, SdeType,
 };
-pub use token::VerifiedIdentity;
+pub use token::{GrantTokens, VerifiedIdentity};
 
 /// The SSO client. Cheap to share behind an `Arc`.
 pub struct SsoClient {
@@ -66,6 +66,17 @@ impl SsoClient {
 
     /// The URL the user opens to log in. Scopes are omitted when none are configured.
     pub async fn authorize_url(&self, state: &str, challenge: &str) -> Result<Url, SsoError> {
+        self.authorize_url_with_scopes(state, challenge, &self.config.scopes)
+            .await
+    }
+
+    /// The URL that asks for exactly `scopes` (a grant consent); none omits the parameter.
+    pub async fn authorize_url_with_scopes(
+        &self,
+        state: &str,
+        challenge: &str,
+        scopes: &[String],
+    ) -> Result<Url, SsoError> {
         let mut url = self.metadata.get().await?.authorization_endpoint;
         {
             let mut query = url.query_pairs_mut();
@@ -73,8 +84,8 @@ impl SsoClient {
                 .append_pair("response_type", "code")
                 .append_pair("client_id", &self.config.client_id)
                 .append_pair("redirect_uri", self.config.redirect_uri.as_str());
-            if !self.config.scopes.is_empty() {
-                query.append_pair("scope", &self.config.scopes.join(" "));
+            if !scopes.is_empty() {
+                query.append_pair("scope", &scopes.join(" "));
             }
             query
                 .append_pair("state", state)

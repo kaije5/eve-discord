@@ -132,6 +132,7 @@ pub async fn start_with(
     }
 
     let market = wiring::market_services(config, &db, clock.clone())?;
+    let grants = wiring::grant_services(config, &db, &redis, &keys, clock.clone()).await?;
     let accounts = wiring::accounts_service(
         config,
         &db,
@@ -141,6 +142,12 @@ pub async fn start_with(
         gateway.sink(),
         clock.clone(),
     )?;
+    let accounts = wiring::attach_grants(accounts, grants.as_ref());
+    // Finish any character-removal cleanup an earlier run left pending (a crash, or a listener
+    // that was down). A failure only delays it: sign-ins and logouts retry too.
+    if let Err(error) = accounts.run_pending_removals().await {
+        tracing::warn!(%error, "pending character-removal cleanup did not finish");
+    }
     let alerts = wiring::alert_services(
         config,
         &db,
@@ -183,6 +190,9 @@ pub async fn start_with(
     let mut registry = Registry::new();
     market.module.register_jobs(&mut registry);
     alerts.module.register_jobs(&mut registry);
+    if let Some(grants) = &grants {
+        grants.module.register_jobs(&mut registry);
+    }
     for module in modules() {
         module.register_jobs(&mut registry);
     }
@@ -221,6 +231,11 @@ pub async fn start_with(
         reader: market.reader.clone(),
         evaluator: alerts.evaluator.clone(),
         delivery: alerts.delivery.clone(),
+        grants: grants.as_ref().map(|g| crate::metrics::GrantMetrics {
+            store: g.store.clone(),
+            stats: g.stats.clone(),
+            rotation: g.rotation.clone(),
+        }),
     };
     let ops = http::Ops::new(std::time::Duration::from_secs(2))
         .probe("sqlite", {

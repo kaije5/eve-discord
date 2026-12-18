@@ -153,6 +153,16 @@ async fn detach_character(
         .execute(&mut *conn)
         .await
         .map_err(sql_err)?;
+    // The removal listeners must hear about this even if the process stops before they are
+    // called: the row is retried until they have run.
+    sqlx::query(
+        "INSERT OR IGNORE INTO accounts_pending_removals (workspace_id, character_id) VALUES (?, ?)",
+    )
+    .bind(workspace)
+    .bind(character)
+    .execute(&mut *conn)
+    .await
+    .map_err(sql_err)?;
     sqlx::query(
         "UPDATE accounts_characters SET is_primary = 1 WHERE character_id = ( \
              SELECT character_id FROM accounts_characters WHERE workspace_id = ?1 \
@@ -321,6 +331,7 @@ impl AccountStore for SqliteAccountStore {
             let character = claim.character_id.to_db().map_err(id_err)?;
             // `begin` takes the write lock, so two first sign-ins cannot both create.
             let mut tx = self.db.begin().await.map_err(store_err)?;
+            let mut previous_workspace = None;
             let (workspace, outcome) = match character_home(&mut tx, character).await? {
                 Some((workspace, Some(stored))) if stored == owner => {
                     sqlx::query(
@@ -338,6 +349,7 @@ impl AccountStore for SqliteAccountStore {
                     detach_character(&mut tx, &old, character).await?;
                     let workspace = create_workspace(&mut tx, now).await?;
                     insert_character(&mut tx, &workspace, character, &claim, now).await?;
+                    previous_workspace = Some(parse_workspace(&old)?);
                     (workspace, WebSignInOutcome::Transferred)
                 }
                 None => {
@@ -350,21 +362,96 @@ impl AccountStore for SqliteAccountStore {
             Ok(WebSignIn {
                 workspace: parse_workspace(&workspace)?,
                 outcome,
+                previous_workspace,
             })
+        })
+    }
+
+    fn pending_removals(
+        &self,
+    ) -> BoxFuture<'_, Result<Vec<(WorkspaceId, EveCharacterId)>, AccountsStoreError>> {
+        Box::pin(async move {
+            let rows = sqlx::query(
+                "SELECT workspace_id, character_id FROM accounts_pending_removals \
+                 ORDER BY workspace_id, character_id",
+            )
+            .fetch_all(self.db.pool())
+            .await
+            .map_err(sql_err)?;
+            rows.iter()
+                .map(|row| {
+                    Ok((
+                        parse_workspace(&row.get::<String, _>("workspace_id"))?,
+                        EveCharacterId::from_db(row.get("character_id")).map_err(id_err)?,
+                    ))
+                })
+                .collect()
+        })
+    }
+
+    fn clear_removal(
+        &self,
+        workspace: &WorkspaceId,
+        character: EveCharacterId,
+    ) -> BoxFuture<'_, Result<(), AccountsStoreError>> {
+        let workspace = workspace.clone();
+        Box::pin(async move {
+            let character = character.to_db().map_err(id_err)?;
+            sqlx::query(
+                "DELETE FROM accounts_pending_removals WHERE workspace_id = ? AND character_id = ?",
+            )
+            .bind(workspace.as_str())
+            .bind(character)
+            .execute(self.db.pool())
+            .await
+            .map_err(sql_err)?;
+            Ok(())
+        })
+    }
+
+    fn character_owner(
+        &self,
+        workspace: &WorkspaceId,
+        character: EveCharacterId,
+    ) -> BoxFuture<'_, Result<Option<Option<String>>, AccountsStoreError>> {
+        let workspace = workspace.clone();
+        Box::pin(async move {
+            let character = character.to_db().map_err(id_err)?;
+            let row = sqlx::query(
+                "SELECT owner_hash FROM accounts_characters \
+                 WHERE workspace_id = ? AND character_id = ?",
+            )
+            .bind(workspace.as_str())
+            .bind(character)
+            .fetch_optional(self.db.pool())
+            .await
+            .map_err(sql_err)?;
+            Ok(row.map(|row| row.get::<Option<String>, _>("owner_hash")))
         })
     }
 
     fn unlink_all(&self, user: DiscordUserId) -> BoxFuture<'_, Result<u32, AccountsStoreError>> {
         Box::pin(async move {
             let user = user.to_db().map_err(id_err)?;
+            let mut tx = self.db.begin().await.map_err(store_err)?;
+            sqlx::query(
+                "INSERT OR IGNORE INTO accounts_pending_removals (workspace_id, character_id) \
+                 SELECT workspace_id, character_id FROM accounts_characters WHERE workspace_id = \
+                 (SELECT workspace_id FROM accounts_users WHERE discord_user_id = ?)",
+            )
+            .bind(user)
+            .execute(&mut *tx)
+            .await
+            .map_err(sql_err)?;
             let done = sqlx::query(
                 "DELETE FROM accounts_characters WHERE workspace_id = \
                  (SELECT workspace_id FROM accounts_users WHERE discord_user_id = ?)",
             )
             .bind(user)
-            .execute(self.db.pool())
+            .execute(&mut *tx)
             .await
             .map_err(sql_err)?;
+            tx.commit().await.map_err(sql_err)?;
             Ok(u32::try_from(done.rows_affected()).unwrap_or(u32::MAX))
         })
     }

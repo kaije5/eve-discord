@@ -4,10 +4,13 @@
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
+mod characters;
 mod discord;
 mod domain;
 mod error;
 mod eve_adapter;
+#[cfg(test)]
+mod grants_tests;
 mod http;
 mod ports;
 mod rate_limit;
@@ -16,6 +19,7 @@ mod sqlite;
 #[cfg(test)]
 mod testkit;
 
+pub use characters::AccountCharacters;
 pub use discord::{commands, dashboard_command, DashboardLink, Error as CommandError};
 pub use domain::{
     DeliveryFailureCode, DeliveryState, LinkedCharacter, UserRecord, WebSignIn, WebSignInOutcome,

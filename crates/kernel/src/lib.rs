@@ -6,6 +6,7 @@
 mod clock;
 mod error;
 mod event;
+mod grants;
 mod ids;
 mod job;
 mod market;
@@ -17,6 +18,12 @@ mod queue;
 pub use clock::{Clock, ManualClock, SystemClock, UnixMillis};
 pub use error::{ErrorCategory, RetryClass};
 pub use event::DomainEvent;
+pub use grants::{
+    AccessToken, AccessTokens, CharacterRemovalListener, FeatureOffer, FeatureSpec, GrantCallback,
+    GrantConsole, GrantError, GrantGeneration, GrantId, GrantStatus, GrantView, SourceStatusView,
+    StagedSync, SyncError, SyncReport, SyncRun, SyncSource, SyncSourceSpec, SyncState,
+    WorkspaceCharacters, WorkspaceDataEraser,
+};
 pub use ids::{DiscordUserId, EveCharacterId, IdError, RegionId, TypeId, WorkspaceId};
 pub use job::{DecodeError, Job, JobEnvelope};
 pub use market::{

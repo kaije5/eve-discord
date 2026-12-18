@@ -32,3 +32,6 @@ CCP offers an account-level identity, notifications gain a non-Discord channel, 
 
 ## Update 2026-12-17 (P01 slice 6)
 The dashboard only reads data, and the web cannot create alerts yet, so market alerts and `UserDataEraser` stay keyed by Discord user ID for now. The dashboard reaches them through the existing alert-count port of the accounts module using the Discord user attached to the signed-in workspace. The rekeying migration in the consequences above moves to the first phase in which the web creates or edits alerts.
+
+## Update 2026-12-18 (P02)
+Identity-only sign-in still keeps no refresh token. Extra EVE permissions are a separate, explicit consent per workspace character, held by the grants module ([ADR 0029](0029-credential-retention-and-grants-module.md)). The consent returns through the same OAuth callback as sign-in, told apart by the `g1.` state prefix, and only the browser session of the workspace that started it can finish it. The `owner` claim stored per character at sign-in is what lets a refresh detect a transferred character.

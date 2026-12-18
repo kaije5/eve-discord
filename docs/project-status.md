@@ -1,8 +1,28 @@
 # Project status
 
-Last updated: 2026-12-18 (P01 web design pass; P01 awaiting owner review). Update this file whenever a phase task finishes or a blocker appears. Do not mark unexecuted tests as passing.
+Last updated: 2026-12-18 (P01 web design pass on `feat/web-design-system`; P02 grants and sync runner done on `feat/p02-grants`, awaiting owner review; P01 awaiting owner review). Update this file whenever a phase task finishes or a blocker appears. Do not mark unexecuted tests as passing.
 
 Private release testing uses the [tag workflow](operations/release.md#private-candidates-and-container-publication). Candidate publication does not complete the live release checks.
+
+## P02 grants and synchronization · done on the branch, awaiting owner review (2026-12-18)
+
+[Design](superpowers/specs/2026-12-18-p02-grants-design.md) · [Plan](superpowers/plans/2026-12-18-p02-grants.md) · [ADR 0029](adr/0029-credential-retention-and-grants-module.md) · [Web API](integrations/web-api.md) · [Secrets management](security/secrets-management.md#key-rotation)
+
+What exists: `modules/grants` is the only holder of EVE credentials. A player grants one feature's scopes per character from the web panel; the refresh token is sealed with AES-256-GCM (grant, workspace and character bound as associated data) and the access token lives in memory only. A generic, generation-fenced sync runner runs registered sources. Disconnect, character removal and account deletion delete the credential, ask EVE to revoke it and purge each source's data. Grants are off by default (`EVE_COMPANION__GRANTS__ENABLED`) and need web sign-in. The production feature registry is empty until P03, so no ESI data is fetched and the panel offers nothing yet.
+
+P02 test evidence, 2026-12-18 (rustc 1.99.1, Node 24.24.0, pnpm 10.34.6, Chromium from the local Playwright 1.66 cache, Redis 7.4 in an isolated local podman container, `REDIS_URL` set):
+- `cargo test --workspace --all-features --no-fail-fast`: 855 passed, 0 failed, 7 ignored (opt-in live and load tests). `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features -- -D warnings` and `bash scripts/check-docs.sh` pass. `cargo build --workspace --release --locked` passes.
+- `apps/web`: `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm test` (41 passed) and `pnpm e2e` (20 passed, desktop and mobile) pass.
+- Acceptance, with the test that proves each:
+  - Consent stores only the registered feature's scopes, the state is single-use and the refresh token is not in the database files in clear: `apps/companion/tests/grants_e2e.rs`.
+  - Sync, refresh rotation (each refresh sends the previous result), a Redis flush that leaves the grant and ciphertext intact, disconnect with revoke and purge, a replayed old job that reaches neither EVE nor the source, and account deletion: the same test, over real SQLite and Redis.
+  - An owner change between consent start and callback is refused, the browser of another workspace is refused with the state burned, a refresh that finishes after a disconnect is dropped, a cancelled consent burns its state, and a token near expiry is refreshed once: `modules/grants` (`consent`, `tokens`, `lifecycle`) and `modules/accounts` (`grants_tests`, `grants_web_tests`) tests.
+  - Key rotation re-seals rows in batches without touching status or generation, skips rows changed meanwhile, and start-up fails on an unknown key id: `modules/grants/src/rotation.rs` tests.
+  - Grants off registers no routes, metrics or callback routing, and grants on exposes the API behind a session and the metrics: `apps/companion/tests/runtime.rs`. Metrics carry no character, workspace, grant or key label: `apps/companion/src/metrics.rs` test.
+  - The panel lists grants, scopes and per-source state, confirms before disconnecting, hides Connect without offers, and ignores a grants answer that arrives after sign-out: `apps/web` Vitest and Playwright tests.
+- Deviation from the plan: the end-to-end test uses a scripted `TokenSource` instead of Wiremock SSO. The SSO wire format with signed tokens is covered in `crates/platform-eve/tests/sso_grant.rs`.
+- Open live checks, owner action needed: a real EVE SSO consent with a registered scope; whether live SSO returns and rotates `refresh_token` and how its revoke endpoint answers; key rotation against the HACKTOP database (back it up first); that the EVE application registration lists the scopes future features will ask for; migrations `0012`, `0013` and `0014` (pending purges, pending removals and the purge counter) on HACKTOP.
+- Not started: any feature module that registers a source (P03).
 
 ## Personal-first expansion · P01 in progress (2026-12-17)
 
@@ -26,6 +46,7 @@ P01 web design pass, 2026-12-18 (branch `feat/web-design-system`; frontend only,
 - Clean `rm -rf node_modules dist` then `pnpm install --frozen-lockfile`, `pnpm typecheck`, `pnpm test` (31 passed), `pnpm build`, `pnpm e2e` (38 passed, 2 skipped by design: the navigation-sheet scan runs at 375 only and the rail-width check at 1280 only): all pass. New dev dependency `@axe-core/playwright` 4.14.1 (MPL-2.0, pulls `axe-core` 4.14.1; test-only, nothing ships in the bundle). Bundle: JS 227.8 kB (71.1 kB gzip), CSS 6.2 kB, font 31.2 kB.
 - Automated accessibility (`e2e/a11y.spec.ts`): axe-core with tags wcag2a, wcag2aa, wcag21a, wcag21aa, wcag22aa on signed-out, ended-session notice, signed-in (Discord needing attention), signed-in without Discord, unavailable, not found, and the open menu sheet at 375: 0 violations at 1280 and 375. A one-off run showed 23 rules passed, the contrast rule evaluated 17 text nodes and nothing was left "incomplete". Playwright also checks: tab order (skip link, then navigation, then page; closed sheet is not tabbable; Escape closes the sheet and returns focus to Menu), the skip link, a computed 3px solid Signal Blue outline with 2px offset, no horizontal scroll at both widths, the rail is 240px wide at 1280, Overpass loaded from the app, favicon links return 200, no external requests.
 - Checked by eye on screenshots only (Chromium, signed-in and signed-out at 1280, signed-in with the sheet open at 375): layout, hierarchy, long character name wrapping. Not checked: a screen reader (NVDA, VoiceOver, Orca), Firefox or Safari, a real phone, 200% text zoom and 320px width by hand (the 320px rule is only covered through 375), forced-colours mode, reduced motion (the CSS exists, no test), a real EVE SSO session. Axe covers only the automatable part of WCAG; focus order and announcements of `role="status"` and `role="alert"` messages are asserted in the DOM, not heard.
+- After merging `main` (which added the P02 EVE permissions panel, `src/Grants.tsx`): the panel was moved onto the shared `Button`, `Notice` and `StatusChip` (new `caution`, `problem`, `good` tones) and the design tokens; its logic and texts are unchanged. Re-run on the merged tree after a clean install: typecheck pass, `pnpm test` 49 passed, `pnpm build` pass, `pnpm e2e` 48 passed, 2 skipped by design. Two axe scans were added for the panel (grant with reconnect chip and open disconnect confirmation; empty state), 0 violations at 1280 and 375. The panel was not checked by eye on a screenshot.
 - Not run: the Rust checks from `AGENTS.md` (no Rust file changed), the image build and the CI `web` job on GitHub.
 - Open, owner decision: the icon is a placeholder like `assets/icon.svg` (PRODUCT.md); the line diagram, `features/` folders and per-state loading skeletons wait for the first view that needs them.
 

@@ -24,3 +24,8 @@
 .button--primary:hover {
   border-color: var(--color-text);
 }
+.button:disabled {
+  cursor: not-allowed;
+  color: var(--color-text-muted);
+  border-color: var(--color-hairline);
+}

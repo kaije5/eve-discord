@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { api, me, noHorizontalScroll } from "./helpers";
+import { api, grants, me, noHorizontalScroll } from "./helpers";
 
 test("signed out: sign-in link, keyboard reachable, fits the screen", async ({ page }) => {
   await api(page, 401, { error: "unauthenticated" });
@@ -97,4 +97,44 @@ test("the page loads no external resources and raises no console errors", async 
   await expect(page.getByRole("link", { name: "Sign in with EVE Online" })).toBeVisible();
   expect(external).toEqual([]);
   expect(errors).toEqual([]);
+});
+
+for (const size of [
+  { name: "1280", width: 1280, height: 800 },
+  { name: "375", width: 375, height: 700 },
+]) {
+  test(`grants panel is keyboard reachable at ${size.name}`, async ({ page }) => {
+    await page.setViewportSize({ width: size.width, height: size.height });
+    await api(page, 200, me, grants);
+    let deleted: string | undefined;
+    await page.route("**/api/v1/grants/*", (route) => {
+      deleted = route.request().headers()["x-csrf-token"];
+      return route.fulfill({ status: 204 });
+    });
+    await page.goto("/app/");
+    const panel = page.getByRole("region", { name: "EVE permissions" });
+    await expect(panel).toBeVisible();
+    await expect(panel).toContainText("esi-wallet.read_character_wallet.v1");
+    await expect(panel).toContainText("out of date, last complete 2025-12-06");
+    await noHorizontalScroll(page);
+    // Keyboard only: reach Disconnect, confirm with Enter.
+    const disconnect = panel.getByRole("button", { name: /^Disconnect Main Pilot/ });
+    await disconnect.focus();
+    await expect(disconnect).toBeFocused();
+    await page.keyboard.press("Enter");
+    const confirm = panel.getByRole("button", { name: "Yes, disconnect" });
+    await expect(confirm).toBeVisible();
+    await noHorizontalScroll(page);
+    await confirm.focus();
+    await page.keyboard.press("Enter");
+    await expect(panel.getByText("No permissions have been granted.")).toBeVisible();
+    expect(deleted).toBe(me.csrf_token);
+  });
+}
+
+test("the permissions panel is absent when the server has grants off", async ({ page }) => {
+  await api(page, 200, me);
+  await page.goto("/app/");
+  await expect(page.getByRole("heading", { name: "Your workspace" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "EVE permissions" })).toHaveCount(0);
 });

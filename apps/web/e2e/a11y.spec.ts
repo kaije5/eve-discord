@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { api, me, noHorizontalScroll } from "./helpers";
+import { api, grants, me, noHorizontalScroll } from "./helpers";
 
 // WCAG 2.2 AA rule sets, run by axe-core against the built app at 1280 and 375 px.
 const TAGS = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"];
@@ -158,4 +158,23 @@ test("the document links its favicon and the files load", async ({ page, request
     expect(href, rel).toBeTruthy();
     expect((await request.get(href!)).status(), rel).toBe(200);
   }
+});
+
+test("axe: permissions panel with grants, a reconnect chip, the confirmation and a connect offer", async ({ page }) => {
+  const reauth = { ...grants, grants: [{ ...grants.grants[0]!, status: "needs_reauth" }] };
+  await api(page, 200, me, reauth);
+  await page.goto("/app/");
+  const panel = page.getByRole("region", { name: "EVE permissions" });
+  await expect(panel).toContainText("Reconnect needed");
+  await scan(page);
+  await panel.getByRole("button", { name: /^Disconnect Main Pilot/ }).click();
+  await expect(panel.getByRole("button", { name: "Yes, disconnect" })).toBeVisible();
+  await scan(page);
+});
+
+test("axe: permissions panel empty state and load failure", async ({ page }) => {
+  await api(page, 200, me, { offers: [], grants: [] });
+  await page.goto("/app/");
+  await expect(page.getByText("No permissions have been granted.")).toBeVisible();
+  await scan(page);
 });
