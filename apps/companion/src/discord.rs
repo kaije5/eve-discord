@@ -31,6 +31,10 @@ pub struct CommandServices {
     pub dashboard: Option<DashboardLink>,
     /// Updated by the gateway's stage events; read by monitoring.
     pub gateway: Arc<GatewayHealth>,
+    /// Present only when logistics is enabled; it adds `/eve-trips` and its buttons.
+    pub trips: Option<Arc<logistics::TripService>>,
+    /// Finds a Discord user's workspace without creating one. Used by the trip buttons.
+    pub workspaces: Arc<dyn kernel::DiscordWorkspaces>,
 }
 
 /// The slash commands of every enabled module. `/eve-dashboard` is included only with the web
@@ -38,12 +42,16 @@ pub struct CommandServices {
 #[must_use]
 pub fn command_set(
     dashboard: bool,
+    trips: bool,
 ) -> Vec<poise::Command<BotData, Box<dyn std::error::Error + Send + Sync>>> {
     let mut commands = accounts::commands();
     if dashboard {
         commands.push(accounts::dashboard_command());
     }
     commands.extend(market_alerts::commands());
+    if trips {
+        commands.extend(logistics::commands());
+    }
     commands
 }
 
@@ -101,12 +109,21 @@ impl DiscordGateway for SerenityGateway {
         services: CommandServices,
     ) -> BoxFuture<'_, Result<Box<dyn DiscordRunner>, RunError>> {
         Box::pin(async move {
-            let commands = command_set(services.dashboard.is_some());
+            let commands = command_set(services.dashboard.is_some(), services.trips.is_some());
             let mut data = BotData::new()
-                .with(services.accounts)
+                .with(services.accounts.clone())
                 .with(services.gateway)
                 .with_actions("market", services.alerts.clone())
                 .with(services.alerts);
+            if let Some(trips) = services.trips {
+                let actions = Arc::new(logistics::TripActions::new(trips, services.workspaces));
+                data = data
+                    .with(Arc::new(logistics::discord::TripCommandAdmission(
+                        services.accounts,
+                    )))
+                    .with_actions(logistics::ACTION_PREFIX, actions.clone())
+                    .with(actions);
+            }
             if let Some(link) = services.dashboard {
                 data = data.with(Arc::new(link));
             }

@@ -3,6 +3,7 @@ import { Button, ButtonLink, DataTable, Notice, Shell, StatusChip, StatusItem, S
 import { GrantsPanel } from "./Grants";
 import { ObligationsPanel } from "./Obligations";
 import { StockPanel } from "./Stock";
+import { TripsPanel } from "./Trips";
 import { fetchDashboard, fetchMe, logout, signInUrl, type Dashboard, type DiscordDetails, type Me } from "./api";
 
 type View =
@@ -206,6 +207,7 @@ function Workspace(props: {
       <GrantsPanel me={me} onExpired={props.onExpired} />
       <StockPanel me={me} onExpired={props.onExpired} />
       <ObligationsPanel me={me} onExpired={props.onExpired} />
+      <TripsPanel me={me} onExpired={props.onExpired} />
       <div className="actions">
         <Button onClick={() => props.onSignOut(me, props.details)}>Sign out</Button>
       </div>

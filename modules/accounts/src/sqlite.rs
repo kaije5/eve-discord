@@ -230,6 +230,22 @@ fn character_rows(
         .collect()
 }
 
+/// Lets the Discord side of other modules find a user's workspace without creating one. A store
+/// failure answers "none": the caller then shows its "nothing here" answer instead of acting.
+impl kernel::DiscordWorkspaces for SqliteAccountStore {
+    fn workspace_of(&self, user: DiscordUserId) -> BoxFuture<'_, Option<WorkspaceId>> {
+        Box::pin(async move {
+            match AccountStore::discord_workspace(self, user).await {
+                Ok(found) => found,
+                Err(error) => {
+                    tracing::warn!(%error, "workspace lookup for a Discord user failed");
+                    None
+                }
+            }
+        })
+    }
+}
+
 impl AccountStore for SqliteAccountStore {
     fn link_character(
         &self,

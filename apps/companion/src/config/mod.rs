@@ -11,6 +11,7 @@ mod error;
 mod eve;
 mod grants;
 mod inventory;
+mod logistics;
 mod market;
 mod redis;
 mod security;
@@ -31,6 +32,7 @@ pub use error::ConfigError;
 pub use eve::EveSection;
 pub use grants::GrantsSection;
 pub use inventory::InventorySection;
+pub use logistics::LogisticsSection;
 pub use market::MarketSection;
 pub use redis::RedisSection;
 pub use security::{EncryptionKey, SecuritySection};
@@ -102,6 +104,9 @@ pub const KNOWN_KEYS: &[&str] = &[
     "EVE_COMPANION__CONTRACTS__ENABLED",
     "EVE_COMPANION__CONTRACTS__IMPORTS_ENABLED",
     "EVE_COMPANION__CONTRACTS__REMINDERS_ENABLED",
+    "EVE_COMPANION__LOGISTICS__ENABLED",
+    "EVE_COMPANION__LOGISTICS__DISPATCH_ENABLED",
+    "EVE_COMPANION__LOGISTICS__EXIT_STALE_AFTER_MINUTES",
     "EVE_COMPANION__WEB__SIGN_IN_PER_ADDRESS_PER_MINUTE",
     "EVE_COMPANION__WEB__TRUSTED_PROXIES",
 ];
@@ -132,6 +137,8 @@ pub struct AppConfig {
     pub inventory: InventorySection,
     /// Obligations from contracts and manual entries.
     pub contracts: ContractsSection,
+    /// Trips and custody.
+    pub logistics: LogisticsSection,
 }
 
 impl AppConfig {
@@ -190,6 +197,19 @@ impl AppConfig {
                 "requires WEB__ENABLED=true: obligations are managed from a signed-in browser",
             ));
         }
+        let logistics = LogisticsSection::load(&env)?;
+        if logistics.enabled && !web.enabled {
+            return Err(ConfigError::invalid(
+                Env::key("LOGISTICS", "ENABLED"),
+                "requires WEB__ENABLED=true: trips are managed from a signed-in browser",
+            ));
+        }
+        if logistics.enabled && !inventory.enabled {
+            return Err(ConfigError::invalid(
+                Env::key("LOGISTICS", "ENABLED"),
+                "requires INVENTORY__ENABLED=true: an outbound line reserves stock",
+            ));
+        }
         if web.enabled {
             // The login cookie is set when the browser starts a sign-in and must come back with
             // EVE's redirect, so both happen on one origin; the API prefix stays free of it.
@@ -234,6 +254,7 @@ impl AppConfig {
             grants,
             inventory,
             contracts,
+            logistics,
         })
     }
 }

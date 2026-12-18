@@ -3,7 +3,7 @@
 use companion::discord::command_set;
 
 fn names(dashboard: bool) -> Vec<String> {
-    command_set(dashboard)
+    command_set(dashboard, false)
         .iter()
         .map(|c| c.name.to_string())
         .collect()
@@ -32,5 +32,20 @@ fn every_existing_command_stays_registered_either_way() {
     for name in &off {
         assert!(on.contains(name), "{name} disappeared with web on");
     }
+    assert_eq!(on.len(), off.len() + 1);
+}
+
+#[test]
+fn the_trips_command_exists_only_when_logistics_is_enabled() {
+    let off: Vec<String> = command_set(true, false)
+        .iter()
+        .map(|c| c.name.to_string())
+        .collect();
+    let on: Vec<String> = command_set(true, true)
+        .iter()
+        .map(|c| c.name.to_string())
+        .collect();
+    assert!(!off.contains(&"eve-trips".to_owned()));
+    assert!(on.contains(&"eve-trips".to_owned()));
     assert_eq!(on.len(), off.len() + 1);
 }

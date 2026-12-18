@@ -19,6 +19,8 @@ Test-driven: write a failing test, watch it fail for the expected reason, write 
 | Web shell browser and accessibility (Playwright, Chromium, axe-core, desktop 1280 and mobile 375 widths, API answered by the test) | `apps/web/e2e` | `cd apps/web && pnpm build && pnpm exec playwright install chromium && pnpm e2e` |
 | Docs | `scripts/check-docs.sh` | `bash scripts/check-docs.sh` |
 
+The CI `test` job disables debug information and incremental compilation to limit disk usage during the full workspace test run.
+
 ## Redis for integration tests
 Tests in `platform-jobs` and `companion` need Redis. They read `REDIS_URL` and **fail** when it is unset or unreachable; they never skip. Each test uses a random key namespace and removes its keys, so tests share one server. CI provides a `redis:7.4` service and sets `REDIS_URL`. Locally start one and export `REDIS_URL`:
 ```

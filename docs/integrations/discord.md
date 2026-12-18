@@ -43,6 +43,13 @@ Creating replies with the alert, discloses the regional baseline for station and
 
 Buttons are checked against the user who pressed them. A press by someone else is refused privately. Every command runs one shared check first (`check = "admit"`), before it defers, shows a prompt or starts a button listener, and counts once per invocation against `SECURITY__COMMAND_RATE_LIMIT_PER_MINUTE` calls per user per minute. Alert commands share the same budget through `kernel::CommandAdmission`. The login reply lists the ESI scopes it requests (it says "No other access is requested" only when `EVE__SCOPES` is empty).
 
+## Trip command (module `logistics`)
+| Command | Behavior |
+|---|---|
+| `/eve-trips` | Registered only when `EVE_COMPANION__LOGISTICS__ENABLED=true`. Uses the shared command budget and defers privately before loading the caller's open trips: for each, its phase, what to take or buy (`Take 50 × Tritanium (manual)`), and what is in the pilot's custody to deliver. Buttons appear under the message, with at most 25. Each button carries the same short line reference as its matching instruction. When the message reaches its text or button limit, it keeps each instruction and its button together and points to the web for the rest. A cancelled trip with goods still in custody says so and points to the web for returning or losing them. A caller with no workspace or no open trip is told they have no trips in progress and to plan one on the web; the command creates no workspace. |
+
+A button carries the line and the totals it was drawn from (`trip:c|d:{line}:{from}:{to}`). The id is not proof of anything: the line is looked up in the workspace of the user who pressed, so another user's id answers "that trip line was not found". A press whose totals no longer match answers that the trip changed and asks for `/eve-trips`; a press for a step already recorded (here or on the web) answers with the recorded state and counts nothing again. Answers are fixed sentences and expose no internals.
+
 ## Gateway and registration
 Every module's commands run on one client. Their data is `platform_discord::BotData`, a registry of services by type; the composition root registers each module's service ([ADR 0022](../adr/0022-shared-discord-data-and-cross-module-ports.md)). At start-up `DiscordService` registers the commands over REST first (globally, or in `DISCORD__DEV_GUILD_ID` when set; guild registration appears at once, global registration can take up to an hour), then connects the gateway. A refused token stops the app. Shutdown closes the shards. Command errors reach the user as an ephemeral, actionable message that exposes no internals.
 
