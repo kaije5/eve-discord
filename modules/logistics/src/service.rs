@@ -6,9 +6,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use kernel::{
-    CatalogLookup, Clock, CustodyEvent, ExitReport, ExitView, HoldSpec, HoldView,
-    InventoryReservations, Leg, LineView, NewTrip, StockConsole, TripEdit, TripError, TripSummary,
-    TripView, TypeId, TypeVolumes, WorkspaceId,
+    CatalogLookup, Clock, CustodyEvent, DiscordWorkspaces, ExitReport, ExitView, HoldSpec,
+    HoldView, InventoryReservations, Leg, LineView, NewTrip, StockConsole, TripEdit, TripError,
+    TripSummary, TripView, TypeId, TypeVolumes, WorkspaceId,
 };
 use sqlx::SqliteConnection;
 
@@ -39,6 +39,7 @@ pub struct TripService {
     pub(crate) stock: Arc<dyn StockConsole>,
     pub(crate) clock: Arc<dyn Clock>,
     pub(crate) settings: TripSettings,
+    pub(crate) discord: Option<Arc<dyn DiscordWorkspaces>>,
 }
 
 /// Trimmed, 1 to 80 characters, no control characters.
@@ -112,7 +113,15 @@ impl TripService {
             stock,
             clock,
             settings,
+            discord: None,
         }
+    }
+
+    /// Lets Discord find a user's workspace. Without it Discord users have no trips.
+    #[must_use]
+    pub fn with_discord(mut self, discord: Arc<dyn DiscordWorkspaces>) -> Self {
+        self.discord = Some(discord);
+        self
     }
 
     pub(crate) fn require_dispatch(&self) -> Result<(), TripError> {

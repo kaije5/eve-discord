@@ -315,6 +315,7 @@ pub struct Harness {
     pub db: TestDb,
     pub clock: Arc<ManualClock>,
     pub inventory: Arc<FakeInventory>,
+    pub stock: Arc<FakeStock>,
     pub service: Arc<TripService>,
 }
 
@@ -358,12 +359,13 @@ pub async fn harness_with(dispatch_enabled: bool) -> Harness {
         (PLASTIC_WRAP, SMALL),
         (GAS, Volume(100_000)),
     ]));
+    let stock = Arc::new(FakeStock(Mutex::new(empty_overview())));
     let service = Arc::new(TripService::new(
         crate::TripStore::new(db.db.clone()),
         inventory.clone(),
         Arc::new(volumes),
         Arc::new(FakeCatalog),
-        Arc::new(FakeStock(Mutex::new(empty_overview()))),
+        stock.clone(),
         clock.clone(),
         TripSettings {
             exit_stale_after: Duration::from_secs(4 * 3600),
@@ -374,6 +376,7 @@ pub async fn harness_with(dispatch_enabled: bool) -> Harness {
         db,
         clock,
         inventory,
+        stock,
         service,
     }
 }
@@ -381,4 +384,37 @@ pub async fn harness_with(dispatch_enabled: bool) -> Harness {
 // Keeps `ErrorCategory` used for fakes that need an error value.
 pub fn port_error() -> PortError {
     PortError::new(ErrorCategory::TransientInfra, "down")
+}
+
+/// One stock line with `available` units free and everything else zero.
+pub fn stock_line(group: GroupKey, available: u64) -> kernel::StockLine {
+    kernel::StockLine {
+        source: group.source,
+        location_id: group.location_id,
+        location_class: kernel::LocationClass::Station,
+        location_label: Some("Home hangar".into()),
+        has_alias: true,
+        type_id: group.type_id,
+        type_name: Some(format!("Item {}", group.type_id.get())),
+        eligible: available,
+        assembled: 0,
+        fitted: 0,
+        hold: 0,
+        non_transferable: 0,
+        unresolved: 0,
+        reserved: 0,
+        available,
+        deficit: 0,
+        floor: 0,
+        eligible_change: None,
+        eligible_volume_micro_m3: None,
+    }
+}
+
+pub struct FakeDiscord(pub Option<WorkspaceId>);
+
+impl kernel::DiscordWorkspaces for FakeDiscord {
+    fn workspace_of(&self, _user: kernel::DiscordUserId) -> BoxFuture<'_, Option<WorkspaceId>> {
+        Box::pin(async move { self.0.clone() })
+    }
 }
