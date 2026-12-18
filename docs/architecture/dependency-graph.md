@@ -29,6 +29,10 @@ graph TD
     grants --> platform-storage
     grants --> platform-eve
     grants --> platform-jobs
+    companion --> inventory[modules/inventory]
+    inventory --> kernel
+    inventory --> platform-storage
+    inventory --> platform-eve
     companion --> market-alerts[modules/market-alerts]
     market-alerts --> kernel
     market-alerts --> platform-storage
