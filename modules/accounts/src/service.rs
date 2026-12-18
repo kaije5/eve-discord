@@ -1101,6 +1101,22 @@ impl CommandAdmission for AccountsService {
     }
 }
 
+/// Lets the Discord side of other modules find a user's workspace without creating one. A store
+/// failure answers "none": the caller then shows its "nothing here" answer instead of acting.
+impl kernel::DiscordWorkspaces for AccountsService {
+    fn workspace_of(&self, user: DiscordUserId) -> BoxFuture<'_, Option<WorkspaceId>> {
+        Box::pin(async move {
+            match self.store.discord_workspace(user).await {
+                Ok(found) => found,
+                Err(error) => {
+                    tracing::warn!(%error, "workspace lookup for a Discord user failed");
+                    None
+                }
+            }
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2330,5 +2346,17 @@ mod tests {
             }
             assert!(!m.is_empty());
         }
+    }
+
+    #[tokio::test]
+    async fn discord_workspace_lookup_never_creates_a_workspace() {
+        use kernel::DiscordWorkspaces;
+        let h = harness().await;
+        assert_eq!(h.svc.workspace_of(u(9)).await, None);
+        // Still none: the lookup did not create one.
+        assert_eq!(h.store.discord_workspace(u(9)).await.unwrap(), None);
+        let made = h.svc.discord_actor(u(9)).await.unwrap();
+        assert_eq!(h.svc.workspace_of(u(9)).await, Some(made));
+        assert_eq!(h.svc.workspace_of(u(8)).await, None);
     }
 }
