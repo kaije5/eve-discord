@@ -829,3 +829,53 @@ fn a_malformed_previous_key_is_rejected_without_echoing_it() {
         assert!(!format!("{err} {err:?}").contains(bad));
     }
 }
+
+#[test]
+fn inventory_is_off_by_default_and_reservations_default_on() {
+    let cfg = AppConfig::from_pairs(required()).unwrap();
+    assert!(!cfg.inventory.enabled);
+    assert!(cfg.inventory.reservations_enabled);
+}
+
+#[test]
+fn inventory_enabled_without_web_is_a_config_error() {
+    let err =
+        AppConfig::from_pairs(with(required(), &k("INVENTORY", "ENABLED"), "true")).unwrap_err();
+    assert!(
+        matches!(err, ConfigError::Invalid { ref key, .. } if *key == k("INVENTORY", "ENABLED")),
+        "{err}"
+    );
+    assert!(err.to_string().contains("WEB__ENABLED"), "{err}");
+}
+
+#[test]
+fn inventory_enabled_with_web_loads_without_grants() {
+    let pairs = with(web_on(required()), &k("INVENTORY", "ENABLED"), "true");
+    let cfg = AppConfig::from_pairs(pairs).unwrap();
+    assert!(cfg.inventory.enabled && !cfg.grants.enabled);
+}
+
+#[test]
+fn inventory_switches_accept_only_true_or_false() {
+    for name in ["ENABLED", "RESERVATIONS_ENABLED"] {
+        for bad in ["yes", "1", "TRUE"] {
+            let err = AppConfig::from_pairs(with(web_on(required()), &k("INVENTORY", name), bad))
+                .unwrap_err();
+            assert!(
+                matches!(err, ConfigError::Invalid { ref key, .. } if *key == k("INVENTORY", name)),
+                "{name} {bad}: {err}"
+            );
+        }
+    }
+    let off = with(
+        web_on(required()),
+        &k("INVENTORY", "RESERVATIONS_ENABLED"),
+        "false",
+    );
+    assert!(
+        !AppConfig::from_pairs(off)
+            .unwrap()
+            .inventory
+            .reservations_enabled
+    );
+}
