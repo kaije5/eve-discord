@@ -78,6 +78,9 @@ pub struct Totals {
     pub history_rows: u64,
     pub events: u64,
     pub alerts: u64,
+    /// Monitoring history buckets and resolved incidents older than seven days.
+    pub monitoring_buckets: u64,
+    pub monitoring_incidents: u64,
     /// Rounds that removed something.
     pub rounds: u32,
     /// The run stopped at `max_rounds` with work possibly left.
@@ -127,7 +130,15 @@ pub async fn run_once(
             market_alerts::retention::prune(db, cutoff(now, settings.event_days), settings.batch)
                 .await
                 .map_err(|e| to_job_error(&e))?;
-        if jobs == 0 && market.is_empty() && alerts.is_empty() {
+        let monitoring = platform_storage::monitoring::prune(db, now, settings.batch)
+            .await
+            .map_err(|e| to_job_error(&e))?;
+        if jobs == 0
+            && market.is_empty()
+            && alerts.is_empty()
+            && monitoring.buckets == 0
+            && monitoring.incidents == 0
+        {
             return Ok(totals);
         }
         totals.jobs += jobs;
@@ -135,6 +146,8 @@ pub async fn run_once(
         totals.history_rows += market.history_rows;
         totals.events += alerts.events;
         totals.alerts += alerts.alerts;
+        totals.monitoring_buckets += monitoring.buckets;
+        totals.monitoring_incidents += monitoring.incidents;
         totals.rounds += 1;
     }
     totals.more = true;
@@ -168,6 +181,8 @@ pub fn register_job(
                     history_rows = totals.history_rows,
                     events = totals.events,
                     alerts = totals.alerts,
+                    monitoring_buckets = totals.monitoring_buckets,
+                    monitoring_incidents = totals.monitoring_incidents,
                     rounds = totals.rounds,
                     more = totals.more,
                     "retention run finished"

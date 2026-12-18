@@ -7,7 +7,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use kernel::Queue;
+use kernel::{Clock, Queue};
 use market_alerts::{Evaluator, NotificationWorker};
 use market_data::MarketReader;
 use observability::PromText;
@@ -30,6 +30,8 @@ pub struct MetricSources {
     pub delivery: Arc<NotificationWorker>,
     /// Present only when grants are enabled.
     pub grants: Option<GrantMetrics>,
+    /// Live clock for the age of the newest monitoring sample.
+    pub clock: Arc<dyn Clock>,
 }
 
 /// What the scrape reads from the grants module. Every label is a fixed word: never a
@@ -194,6 +196,20 @@ impl MetricSources {
             "Time write transactions waited for the SQLite write lock.",
             self.db.write_wait(),
         );
+        // Read live at every scrape: a stopped sampler shows as a growing age.
+        let (current, open) = tokio::time::timeout(SOURCE_TIMEOUT, async {
+            let current = platform_storage::monitoring::current(&self.db)
+                .await
+                .ok()
+                .flatten();
+            let open = platform_storage::monitoring::open_incident_counts(&self.db)
+                .await
+                .unwrap_or_default();
+            (current, open)
+        })
+        .await
+        .unwrap_or_default();
+        crate::sampler::render_metrics(&mut out, current.as_ref(), &open, self.clock.now());
         out.finish()
     }
 }

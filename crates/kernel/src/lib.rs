@@ -3,11 +3,13 @@
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
+mod carry;
 mod clock;
 mod error;
 mod event;
 mod grants;
 mod ids;
+mod incidents;
 mod job;
 mod market;
 mod module;
@@ -16,6 +18,7 @@ mod monitoring;
 mod ports;
 mod queue;
 
+pub use carry::carry_due_since;
 pub use clock::{Clock, ManualClock, SystemClock, UnixMillis};
 pub use error::{ErrorCategory, RetryClass};
 pub use event::DomainEvent;
@@ -26,6 +29,10 @@ pub use grants::{
     WorkspaceCharacters, WorkspaceDataEraser,
 };
 pub use ids::{DiscordUserId, EveCharacterId, IdError, RegionId, TypeId, WorkspaceId};
+pub use incidents::{
+    incident_report, stage_component, IncidentReport, IncidentSignal,
+    PLATFORM as PLATFORM_COMPONENT,
+};
 pub use job::{DecodeError, Job, JobEnvelope};
 pub use market::{
     BaselineView, CatalogLookup, DemandAudit, DemandedMarket, Freshness, ItemHit,

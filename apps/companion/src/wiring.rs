@@ -440,15 +440,14 @@ pub async fn prepare_retention_schedule(db: &Database, clock: &dyn Clock) -> Res
     Ok(())
 }
 
-/// Every evidence provider, ready for the sampler (job 9.4). Nothing calls it yet, so the
-/// providers only read when asked.
+/// Every evidence provider, read once per sample by the sampler job.
 pub fn monitoring(
     db: &Database,
     redis: &RedisPool,
     market: &MarketServices,
     alerts: &AlertServices,
     gateway: Arc<platform_discord::GatewayHealth>,
-) -> crate::monitoring::Monitoring {
+) -> Arc<crate::monitoring::Monitoring> {
     use crate::monitoring::{Monitoring, PlatformMonitor, PROVIDER_TIMEOUT};
     let redis = redis.clone();
     let platform = PlatformMonitor::new(
@@ -461,7 +460,7 @@ pub fn monitoring(
         market.esi_stats.clone(),
         PROVIDER_TIMEOUT,
     );
-    Monitoring::new(
+    Arc::new(Monitoring::new(
         vec![
             market.monitor.clone(),
             alerts.evaluation_monitor.clone(),
@@ -469,5 +468,11 @@ pub fn monitoring(
         ],
         Arc::new(platform),
         PROVIDER_TIMEOUT,
-    )
+    ))
+}
+
+/// The thresholds the assessment uses, from the market configuration (ADR 0026).
+#[must_use]
+pub fn monitoring_thresholds(config: &AppConfig) -> kernel::Thresholds {
+    kernel::Thresholds::new(config.market.orders_refresh, config.market.freshness_limit)
 }

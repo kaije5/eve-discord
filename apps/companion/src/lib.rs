@@ -11,6 +11,7 @@ pub mod metrics;
 pub mod monitoring;
 pub mod retention;
 pub mod runtime;
+pub mod sampler;
 pub mod shutdown;
 pub mod web_assets;
 pub mod wiring;

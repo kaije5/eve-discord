@@ -160,8 +160,15 @@ pub async fn start_with(
     wiring::prepare_retention_schedule(&db, clock.as_ref()).await?;
 
     let gateway_health = Arc::new(platform_discord::GatewayHealth::new());
-    // Built here so the providers share the live gateway state; the sampler (job 9.4) will own it.
-    let _monitoring = wiring::monitoring(&db, &redis, &market, &alerts, gateway_health.clone());
+    // Built here so the providers share the live gateway state; the sampler job owns it.
+    let monitoring = wiring::monitoring(&db, &redis, &market, &alerts, gateway_health.clone());
+    let sampler = Arc::new(crate::sampler::Sampler::new(
+        monitoring,
+        db.clone(),
+        wiring::monitoring_thresholds(config),
+        clock.clone(),
+    ));
+    crate::sampler::prepare_schedule(&db, clock.as_ref()).await?;
     // Logs in and registers the commands now, so a bad Discord token stops start-up here.
     let discord = gateway
         .connect(CommandServices {
@@ -206,6 +213,7 @@ pub async fn start_with(
         clock.clone(),
         crate::retention::Settings::from_config(config),
     );
+    crate::sampler::register_job(&mut registry, sampler);
     let ready = registry.finish()?;
 
     let supervisor = Supervisor::new(
@@ -222,7 +230,7 @@ pub async fn start_with(
         redis.clone(),
         keys.clone(),
         jobs_cfg,
-        clock,
+        clock.clone(),
         jitter,
     );
 
@@ -240,6 +248,7 @@ pub async fn start_with(
             stats: g.stats.clone(),
             rotation: g.rotation.clone(),
         }),
+        clock,
     };
     let ops = http::Ops::new(std::time::Duration::from_secs(2))
         .probe("sqlite", {

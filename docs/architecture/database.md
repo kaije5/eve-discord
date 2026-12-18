@@ -70,3 +70,6 @@ Migration `0015` adds three nullable columns to `market_alerts_alerts` (`covered
 Migration `0016` adds `ix_market_alerts_events_created` on `market_alerts_events (created_at)`, so monitoring reads the trailing 24 hours of events without scanning the table.
 
 Migration `0010` indexes execution history by idempotency key, status and descending attempt for recovery and retention. Its delete trigger transfers successful keys to `job_completion_guards` atomically. See [ADR 0024](../adr/0024-durable-completion-guards.md).
+
+## Monitoring tables (migration 0017)
+`monitoring_state`, `monitoring_buckets`, `monitoring_bucket_series` and `monitoring_incidents` hold work-verification history ([observability](../operations/observability.md#sampling-history-and-incidents-phase-9-job-94)). Aggregates only: statuses, fixed reason codes and counts, UTC millisecond timestamps, 15-minute buckets. They carry no user, workspace, character or alert reference. One open incident per component and reason is enforced by a partial unique index. Buckets and resolved incidents are pruned after seven days by `RunRetention`.

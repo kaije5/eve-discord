@@ -470,6 +470,7 @@ dependencies = [
  "tokio-util",
  "tower",
  "tracing",
+ "tracing-subscriber",
  "url",
  "uuid",
  "wiremock",
@@ -1869,6 +1870,7 @@ version = "0.1.0"
 dependencies = [
  "kernel",
  "observability",
+ "serde",
  "serde_json",
  "sqlx",
  "tempfile",

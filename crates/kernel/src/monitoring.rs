@@ -11,14 +11,14 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use futures_util::future::BoxFuture;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::{PortError, UnixMillis};
 
 /// A sample or evidence older than this is `unknown`, never healthy.
 pub const MAX_SAMPLE_AGE: Duration = Duration::from_secs(120);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Status {
     Healthy,
@@ -28,7 +28,7 @@ pub enum Status {
     Unknown,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Stage {
     Collection,
@@ -49,7 +49,7 @@ impl Stage {
 }
 
 /// Fixed, low-cardinality reasons. The string form is part of the read API and metric labels.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ReasonCode {
     MarketStale,
@@ -112,7 +112,7 @@ impl ReasonCode {
 
 /// How a delivery ended, counted once per event over a trailing window. A recipient rejection
 /// (`Rejected`) is the user's setting, not a Discord outage, and never changes the stage status.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Outcome {
     Sent,
@@ -126,7 +126,7 @@ pub enum Outcome {
 /// Aggregate evidence for one stage. Identifiers never leave the owning adapter.
 ///
 /// Partition invariant: `expected == current + sum(outstanding)`. Each unit is counted once.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StageEvidence {
     /// Shared cutoff used to read this evidence; also the "assessment time" of the measure.
     pub observed_at: UnixMillis,
@@ -166,7 +166,7 @@ impl StageEvidence {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Dependency {
     Sqlite,
@@ -174,7 +174,7 @@ pub enum Dependency {
     Gateway,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DependencyCheck {
     pub dependency: Dependency,
     /// `None` when the check timed out or could not run.
@@ -182,7 +182,7 @@ pub struct DependencyCheck {
     pub required: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlatformEvidence {
     pub observed_at: UnixMillis,
     pub dependencies: Vec<DependencyCheck>,
@@ -242,7 +242,7 @@ impl Thresholds {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StageAssessment {
     pub stage: Stage,
     pub status: Status,
@@ -256,7 +256,7 @@ pub struct StageAssessment {
     pub observed_at: Option<UnixMillis>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlatformAssessment {
     pub status: Status,
     pub reasons: Vec<ReasonCode>,
@@ -266,7 +266,7 @@ pub struct PlatformAssessment {
     pub observed_at: Option<UnixMillis>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Assessment {
     pub checked_at: UnixMillis,
     pub status: Status,

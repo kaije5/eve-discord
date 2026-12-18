@@ -25,7 +25,7 @@ For every job, demonstrate a failing test first, implement the smallest change, 
 - Prove detection of a missing delivery row, overdue attempt, stuck claim and blocked account repair. Test a future retry, suppression, cancellation, permanent rejection, unconfirmed outcome, successful retry counted once, Redis loss and gateway disconnect. Verify sampling cannot send a DM.
 
 ### 9.4 — Sampling, history and incidents
-- [ ] Requires 9.2 and 9.3. Add platform storage migrations and repositories, schedule the bounded sample job, persist assessments and incident transitions, add retention and export fixed-label metrics including sample age. Document schema, operational responses and retention. Keep live sample age observable if the scheduler stops.
+- [x] Done 2026-12-18 (evidence in [project status](../../project-status.md)). Requires 9.2 and 9.3. Add platform storage migrations and repositories, schedule the bounded sample job, persist assessments and incident transitions, add retention and export fixed-label metrics including sample age. Document schema, operational responses and retention. Keep live sample age observable if the scheduler stops.
 - Replay a slot twice and across restart. Verify one effect, no double counts, gaps across downtime, partial reads, stale samples, incident escalation and recovery, UTC rollover, seven-day pruning and account deletion. Confirm historical gaps do not appear healthy. Verify private data stays out of metrics, history and logs.
 
 ### 9.5 — Private read API

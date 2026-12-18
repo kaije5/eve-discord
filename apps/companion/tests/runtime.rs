@@ -361,6 +361,9 @@ async fn readyz_and_metrics_expose_the_full_inventory() {
         "notifications_failed_total",
         "outbox_pending",
         "sqlite_write_duration_seconds_bucket",
+        "monitoring_sample_age_seconds",
+        "monitoring_status",
+        "monitoring_open_incidents",
     ] {
         assert!(metrics.contains(name), "missing {name}\n{metrics}");
     }
@@ -683,6 +686,56 @@ async fn start_schedules_retention_every_ten_minutes() {
         .expect("retention schedule");
     assert_eq!(retention.job_type, "RunRetention");
     assert_eq!(retention.interval, Some(Duration::from_secs(600)));
+    shutdown.cancel();
+    let _ = tokio::time::timeout(Duration::from_secs(10), running.wait()).await;
+}
+
+#[tokio::test]
+async fn start_schedules_the_monitoring_sample_every_minute() {
+    let dir = TempDir::new().unwrap();
+    let db_path = dir.path().join("c.db");
+    let cfg = config(&redis_url(), db_path.to_str().unwrap());
+    let shutdown = CancellationToken::new();
+    let running = runtime::start_with(&cfg, shutdown.clone(), idle().0)
+        .await
+        .unwrap();
+    let db = platform_storage::Database::connect(&runtime::storage_config(&cfg))
+        .await
+        .unwrap();
+    let mut conn = db.pool().acquire().await.unwrap();
+    let sample = platform_storage::schedule::get_enabled(&mut conn, "monitoring-sample")
+        .await
+        .unwrap()
+        .expect("monitoring schedule");
+    assert_eq!(sample.job_type, "SampleMonitoring");
+    assert_eq!(sample.interval, Some(Duration::from_secs(60)));
+    shutdown.cancel();
+    let _ = tokio::time::timeout(Duration::from_secs(10), running.wait()).await;
+}
+
+#[tokio::test]
+async fn the_scheduled_sampler_records_a_sample() {
+    let dir = TempDir::new().unwrap();
+    let db_path = dir.path().join("c.db");
+    let cfg = config(&redis_url(), db_path.to_str().unwrap());
+    let shutdown = CancellationToken::new();
+    let running = runtime::start_with(&cfg, shutdown.clone(), idle().0)
+        .await
+        .unwrap();
+    let db = platform_storage::Database::connect(&runtime::storage_config(&cfg))
+        .await
+        .unwrap();
+    let mut sampled = None;
+    for _ in 0..100 {
+        sampled = platform_storage::monitoring::current(&db).await.unwrap();
+        if sampled.is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let sampled = sampled.expect("the scheduler ran the sampler");
+    // A new system with no demand is idle or unknown (the gateway has not reported), never an error.
+    assert_ne!(sampled.assessment.status, kernel::Status::Failing);
     shutdown.cancel();
     let _ = tokio::time::timeout(Duration::from_secs(10), running.wait()).await;
 }

@@ -230,3 +230,75 @@ async fn rows_exactly_at_the_cutoff_are_kept() {
         "one millisecond later the row is past the cutoff"
     );
 }
+
+#[tokio::test]
+async fn prunes_week_old_monitoring_history_in_batches_and_keeps_open_incidents() {
+    let (_dir, db) = database().await;
+    let bucket = 900_000_i64;
+    // Four buckets older than seven days (batch is 2) and two inside the window.
+    for i in 0..4_i64 {
+        let start = NOW - 8 * DAY + i * bucket;
+        exec(
+            &db,
+            "INSERT INTO monitoring_buckets (bucket_start, samples, unknown_samples, \
+             first_sampled_at, last_sampled_at, max_gap_ms) VALUES (?, 1, 0, ?, ?, 0)",
+            &[start, start, start],
+        )
+        .await;
+        exec(
+            &db,
+            "INSERT INTO monitoring_bucket_series (bucket_start, series, last_status, worst_status, \
+             outcomes) VALUES (?, 'overall', 'healthy', 'healthy', '{}')",
+            &[start],
+        )
+        .await;
+    }
+    for i in 0..2_i64 {
+        let start = NOW - 2 * bucket + i * bucket;
+        exec(
+            &db,
+            "INSERT INTO monitoring_buckets (bucket_start, samples, unknown_samples, \
+             first_sampled_at, last_sampled_at, max_gap_ms) VALUES (?, 1, 0, ?, ?, 0)",
+            &[start, start, start],
+        )
+        .await;
+    }
+    // A resolved incident from last month, an old open one and a recently resolved one.
+    exec(
+        &db,
+        "INSERT INTO monitoring_incidents (component, reason, severity, affected, opened_at, \
+         updated_at, resolved_at) VALUES ('evaluation', 'alert_pending', 'failing', 1, ?, ?, ?)",
+        &[NOW - 30 * DAY, NOW - 30 * DAY, NOW - 30 * DAY],
+    )
+    .await;
+    exec(
+        &db,
+        "INSERT INTO monitoring_incidents (component, reason, severity, affected, opened_at, \
+         updated_at) VALUES ('platform', 'dependency_unavailable', 'failing', 1, ?, ?)",
+        &[NOW - 30 * DAY, NOW - 30 * DAY],
+    )
+    .await;
+    exec(
+        &db,
+        "INSERT INTO monitoring_incidents (component, reason, severity, affected, opened_at, \
+         updated_at, resolved_at) VALUES ('delivery', 'delivery_overdue', 'failing', 1, ?, ?, ?)",
+        &[NOW - DAY, NOW - DAY, NOW - DAY],
+    )
+    .await;
+
+    let clock: Arc<dyn Clock> = Arc::new(ManualClock::new(UnixMillis(NOW)));
+    let totals = run_once(&db, clock.as_ref(), &settings(), || false)
+        .await
+        .unwrap();
+    assert_eq!(totals.monitoring_buckets, 4);
+    assert_eq!(totals.monitoring_incidents, 1);
+    assert_eq!(count(&db, "monitoring_buckets").await, 2);
+    assert_eq!(count(&db, "monitoring_bucket_series").await, 0);
+    assert_eq!(count(&db, "monitoring_incidents").await, 2);
+    let open: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM monitoring_incidents WHERE resolved_at IS NULL")
+            .fetch_one(db.pool())
+            .await
+            .unwrap();
+    assert_eq!(open, 1);
+}
