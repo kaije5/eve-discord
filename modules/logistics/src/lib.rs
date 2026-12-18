@@ -5,3 +5,13 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
 pub mod rules;
+mod service;
+mod store;
+
+pub use service::{TripService, TripSettings};
+pub use store::TripStore;
+
+#[cfg(test)]
+mod service_tests;
+#[cfg(test)]
+mod testkit;
