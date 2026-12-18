@@ -66,6 +66,8 @@ pub struct SdeType {
     pub name: String,
     pub market_group_id: Option<u32>,
     pub published: bool,
+    /// Unpackaged volume in micro cubic metres; `None` when the SDE has none or it is unusable.
+    pub volume_micro_m3: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -106,6 +108,20 @@ struct RawType {
     market_group_id: Option<u32>,
     #[serde(default)]
     published: bool,
+    volume: Option<f64>,
+}
+
+/// Largest volume kept, in m³: far above any real item, below where `f64` loses integers.
+const MAX_VOLUME_M3: f64 = 1e9;
+
+/// Converts an SDE volume in m³ to whole micro cubic metres; `None` when negative or not finite.
+fn micro_m3(volume: f64) -> Option<u64> {
+    if !volume.is_finite() || !(0.0..=MAX_VOLUME_M3).contains(&volume) {
+        return None;
+    }
+    // Bounded and non-negative above, so the cast cannot wrap or truncate a sign.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    Some((volume * 1e6).round() as u64)
 }
 
 #[derive(Deserialize)]
@@ -283,6 +299,7 @@ impl SdeClient {
                     name,
                     market_group_id: row.market_group_id,
                     published: row.published,
+                    volume_micro_m3: row.volume.and_then(micro_m3),
                 }),
                 None => skipped += 1,
             }
@@ -463,6 +480,35 @@ mod tests {
         assert_eq!(jita.name, "Jita - Caldari Navy Assembly Plant");
         assert_eq!(jita.region_id, RegionId::new(10_000_002));
         assert_eq!(catalog.skipped, 0);
+    }
+
+    #[tokio::test]
+    async fn parses_type_volume_as_micro_cubic_metres() {
+        let server = MockServer::start().await;
+        serve_with(&server, None).await;
+        let client = SdeClient::new(config(&server, 1 << 20)).unwrap();
+        let release = client.release().await.unwrap();
+        let catalog = client.fetch_catalog(release).await.unwrap();
+        let volume = |id: u32| {
+            catalog
+                .types
+                .iter()
+                .find(|t| t.type_id.get() == id)
+                .unwrap()
+                .volume_micro_m3
+        };
+        assert_eq!(volume(34), Some(10_000));
+        assert_eq!(volume(35), None);
+    }
+
+    #[test]
+    fn volume_conversion_rejects_unusable_values() {
+        assert_eq!(micro_m3(0.0025), Some(2_500));
+        assert_eq!(micro_m3(0.0), Some(0));
+        assert_eq!(micro_m3(-1.0), None);
+        assert_eq!(micro_m3(f64::NAN), None);
+        assert_eq!(micro_m3(f64::INFINITY), None);
+        assert_eq!(micro_m3(1e30), None);
     }
 
     #[tokio::test]

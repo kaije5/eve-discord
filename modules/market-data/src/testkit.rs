@@ -47,18 +47,21 @@ pub fn catalog(release: &str) -> CatalogData {
                 name: "Tritanium".into(),
                 market_group_id: Some(1857),
                 published: true,
+                volume_micro_m3: Some(10_000),
             },
             CatalogType {
                 type_id: TypeId::new(25),
                 name: "Corpse Male".into(),
                 market_group_id: None,
                 published: true,
+                volume_micro_m3: None,
             },
             CatalogType {
                 type_id: TypeId::new(2),
                 name: "Corporation".into(),
                 market_group_id: None,
                 published: false,
+                volume_micro_m3: Some(1),
             },
         ],
         regions: vec![CatalogRegion {

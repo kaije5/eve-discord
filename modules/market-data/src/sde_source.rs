@@ -91,6 +91,7 @@ impl CatalogSource for SdeCatalogSource {
                         name: t.name,
                         market_group_id: t.market_group_id,
                         published: t.published,
+                        volume_micro_m3: t.volume_micro_m3,
                     })
                     .collect(),
                 regions: catalog

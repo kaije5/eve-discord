@@ -86,6 +86,7 @@ impl CatalogSource for FixedCatalog {
                     name: "Tritanium".into(),
                     market_group_id: Some(1857),
                     published: true,
+                    volume_micro_m3: None,
                 }],
                 regions: vec![CatalogRegion {
                     region_id: RegionId::new(FORGE),
