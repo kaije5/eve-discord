@@ -869,7 +869,8 @@ impl SqliteContractsStore {
         &self,
         limit: u32,
     ) -> Result<Vec<PendingReminder>, ContractsError> {
-        let rows: Vec<(String, String, i64, i64, String, Option<i64>, String)> = sqlx::query_as(
+        type Row = (String, String, i64, i64, String, Option<i64>, String);
+        let rows: Vec<Row> = sqlx::query_as(
             "SELECT r.reminder_id, r.workspace_id, r.deadline_at, r.threshold_secs, o.title,
                     o.deadline_at, o.status
              FROM contracts_reminders r
