@@ -8,6 +8,14 @@
 
 mod appraisal;
 mod domain;
+mod error;
+mod model;
+mod source;
+mod sqlite;
+#[cfg(test)]
+mod store_tests;
+#[cfg(test)]
+mod testkit;
 
 pub use appraisal::{
     appraise, appraise_line, Appraisal, AppraisedLine, Basis, ItemKind, LineInput, LineStatus, Side,
@@ -16,3 +24,13 @@ pub use domain::{
     deadline, normalize_status, perspective, phase, side_of, ContractKind, Perspective, Phase,
     Role, Status,
 };
+pub use error::ContractsError;
+pub use model::{
+    CommitReport, Evidence, EvidenceKind, Imported, ItemsState, NewItem, NewManual, Obligation,
+    Origin, SourceInfo, SyncCommit,
+};
+pub use source::{
+    ContractsApi, ContractsSource, EsiContractsApi, CONTRACTS_FEATURE, CONTRACTS_SCOPE,
+    MAX_ITEM_FETCHES,
+};
+pub use sqlite::SqliteContractsStore;
