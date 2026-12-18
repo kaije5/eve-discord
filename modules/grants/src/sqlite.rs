@@ -1,0 +1,346 @@
+//! SQLite persistence for grants. Ids are converted with checked conversions. Nothing here logs
+//! or formats ciphertext.
+
+use kernel::{
+    EveCharacterId, GrantGeneration, GrantId, GrantStatus, SyncState, UnixMillis, WorkspaceId,
+};
+use platform_storage::{Database, StorageError};
+use sqlx::sqlite::SqliteRow;
+use sqlx::Row;
+
+use crate::Sealed;
+
+fn q(error: impl std::fmt::Display) -> StorageError {
+    StorageError::Query(error.to_string())
+}
+
+/// What `upsert_connected` stores.
+#[derive(Debug, Clone)]
+pub struct NewGrant {
+    pub grant_id: GrantId,
+    pub workspace: WorkspaceId,
+    pub character: EveCharacterId,
+    pub owner_hash: String,
+    /// Sorted scopes of the enabled features.
+    pub scopes: Vec<String>,
+    pub features: Vec<String>,
+    pub sealed: Sealed,
+    pub now: UnixMillis,
+}
+
+/// A stored grant, ciphertext included. `Debug` shows lengths only (see [`Sealed`]).
+#[derive(Debug, Clone)]
+pub struct GrantRecord {
+    pub grant_id: GrantId,
+    pub workspace: WorkspaceId,
+    pub character: EveCharacterId,
+    pub owner_hash: String,
+    pub scopes: Vec<String>,
+    pub features: Vec<String>,
+    pub generation: GrantGeneration,
+    pub status: GrantStatus,
+    pub sealed: Sealed,
+    pub created_at: UnixMillis,
+    pub updated_at: UnixMillis,
+}
+
+/// One `grants_sync_state` row.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SyncRow {
+    pub source: String,
+    pub last_complete_at: Option<UnixMillis>,
+    pub last_attempt_at: Option<UnixMillis>,
+    pub next_eligible_at: Option<UnixMillis>,
+    pub state: SyncState,
+    pub failures: u32,
+}
+
+fn parse_status(raw: &str) -> Result<GrantStatus, StorageError> {
+    match raw {
+        "active" => Ok(GrantStatus::Active),
+        "needs_reauth" => Ok(GrantStatus::NeedsReauth),
+        _ => Err(q("unknown grant status")),
+    }
+}
+
+fn parse_sync_state(raw: &str) -> Result<SyncState, StorageError> {
+    match raw {
+        "ok" => Ok(SyncState::Ok),
+        "stale" => Ok(SyncState::Stale),
+        "rate_limited" => Ok(SyncState::RateLimited),
+        "reauth_required" => Ok(SyncState::ReauthRequired),
+        "upstream_error" => Ok(SyncState::UpstreamError),
+        _ => Err(q("unknown sync state")),
+    }
+}
+
+pub struct SqliteGrantStore {
+    db: Database,
+}
+
+impl SqliteGrantStore {
+    #[must_use]
+    pub fn new(db: Database) -> Self {
+        Self { db }
+    }
+
+    /// The grant of `character` in `workspace`, if any.
+    pub async fn find(
+        &self,
+        workspace: &WorkspaceId,
+        character: EveCharacterId,
+    ) -> Result<Option<GrantRecord>, StorageError> {
+        let character = character.to_db().map_err(q)?;
+        let row =
+            sqlx::query("SELECT * FROM grants_grants WHERE workspace_id = ? AND character_id = ?")
+                .bind(workspace.as_str())
+                .bind(character)
+                .fetch_optional(self.db.pool())
+                .await?;
+        self.hydrate(row).await
+    }
+
+    pub async fn get(&self, grant_id: &GrantId) -> Result<Option<GrantRecord>, StorageError> {
+        let row = sqlx::query("SELECT * FROM grants_grants WHERE grant_id = ?")
+            .bind(grant_id.as_str())
+            .fetch_optional(self.db.pool())
+            .await?;
+        self.hydrate(row).await
+    }
+
+    /// Every grant of the workspace, oldest first.
+    pub async fn for_workspace(
+        &self,
+        workspace: &WorkspaceId,
+    ) -> Result<Vec<GrantRecord>, StorageError> {
+        let rows = sqlx::query(
+            "SELECT * FROM grants_grants WHERE workspace_id = ? ORDER BY created_at, grant_id",
+        )
+        .bind(workspace.as_str())
+        .fetch_all(self.db.pool())
+        .await?;
+        let mut out = Vec::with_capacity(rows.len());
+        for row in rows {
+            if let Some(record) = self.hydrate(Some(row)).await? {
+                out.push(record);
+            }
+        }
+        Ok(out)
+    }
+
+    pub async fn sync_rows(&self, grant_id: &GrantId) -> Result<Vec<SyncRow>, StorageError> {
+        let rows = sqlx::query(
+            "SELECT source, last_complete_at, last_attempt_at, next_eligible_at, error_state, \
+             failures FROM grants_sync_state WHERE grant_id = ? ORDER BY source",
+        )
+        .bind(grant_id.as_str())
+        .fetch_all(self.db.pool())
+        .await?;
+        rows.iter()
+            .map(|row| {
+                Ok(SyncRow {
+                    source: row.try_get("source")?,
+                    last_complete_at: row
+                        .try_get::<Option<i64>, _>("last_complete_at")?
+                        .map(UnixMillis),
+                    last_attempt_at: row
+                        .try_get::<Option<i64>, _>("last_attempt_at")?
+                        .map(UnixMillis),
+                    next_eligible_at: row
+                        .try_get::<Option<i64>, _>("next_eligible_at")?
+                        .map(UnixMillis),
+                    state: parse_sync_state(&row.try_get::<String, _>("error_state")?)?,
+                    failures: u32::try_from(row.try_get::<i64, _>("failures")?).unwrap_or(u32::MAX),
+                })
+            })
+            .collect()
+    }
+
+    /// Stores a consented grant. A new character gets generation 1; the same character in the
+    /// same workspace keeps its grant id, replaces ciphertext, scopes and features, and bumps
+    /// the generation, so work scheduled earlier does nothing. A row under another grant id is a
+    /// conflict (a concurrent consent): the caller starts again.
+    pub async fn upsert_connected(&self, new: &NewGrant) -> Result<GrantRecord, StorageError> {
+        let character = new.character.to_db().map_err(q)?;
+        let now = new.now.as_i64();
+        let scopes = new.scopes.join(" ");
+        let mut tx = self.db.begin().await?;
+        let existing: Option<(String,)> = sqlx::query_as(
+            "SELECT grant_id FROM grants_grants WHERE workspace_id = ? AND character_id = ?",
+        )
+        .bind(new.workspace.as_str())
+        .bind(character)
+        .fetch_optional(&mut *tx)
+        .await?;
+        match existing {
+            Some((id,)) if id == new.grant_id.as_str() => {
+                sqlx::query(
+                    "UPDATE grants_grants SET owner_hash = ?, scopes = ?, generation = generation + 1, \
+                     status = 'active', refresh_ciphertext = ?, key_id = ?, updated_at = ? \
+                     WHERE grant_id = ?",
+                )
+                .bind(&new.owner_hash)
+                .bind(&scopes)
+                .bind(&new.sealed.bytes)
+                .bind(&new.sealed.key_id)
+                .bind(now)
+                .bind(new.grant_id.as_str())
+                .execute(&mut *tx)
+                .await?;
+                sqlx::query("DELETE FROM grants_features WHERE grant_id = ?")
+                    .bind(new.grant_id.as_str())
+                    .execute(&mut *tx)
+                    .await?;
+            }
+            Some(_) => return Err(StorageError::Conflict),
+            None => {
+                sqlx::query(
+                    "INSERT INTO grants_grants (grant_id, workspace_id, character_id, owner_hash, \
+                     scopes, generation, status, refresh_ciphertext, key_id, created_at, updated_at) \
+                     VALUES (?, ?, ?, ?, ?, 1, 'active', ?, ?, ?, ?)",
+                )
+                .bind(new.grant_id.as_str())
+                .bind(new.workspace.as_str())
+                .bind(character)
+                .bind(&new.owner_hash)
+                .bind(&scopes)
+                .bind(&new.sealed.bytes)
+                .bind(&new.sealed.key_id)
+                .bind(now)
+                .bind(now)
+                .execute(&mut *tx)
+                .await?;
+            }
+        }
+        for feature in &new.features {
+            sqlx::query(
+                "INSERT INTO grants_features (grant_id, feature, enabled_at) VALUES (?, ?, ?)",
+            )
+            .bind(new.grant_id.as_str())
+            .bind(feature)
+            .bind(now)
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        self.get(&new.grant_id).await?.ok_or(StorageError::NotFound)
+    }
+
+    async fn hydrate(&self, row: Option<SqliteRow>) -> Result<Option<GrantRecord>, StorageError> {
+        let Some(row) = row else { return Ok(None) };
+        let grant_id: String = row.try_get("grant_id")?;
+        let features: Vec<String> = sqlx::query_scalar(
+            "SELECT feature FROM grants_features WHERE grant_id = ? ORDER BY feature",
+        )
+        .bind(&grant_id)
+        .fetch_all(self.db.pool())
+        .await?;
+        let scopes: String = row.try_get("scopes")?;
+        let generation = u64::try_from(row.try_get::<i64, _>("generation")?).map_err(q)?;
+        Ok(Some(GrantRecord {
+            grant_id: grant_id.parse().map_err(q)?,
+            workspace: row
+                .try_get::<String, _>("workspace_id")?
+                .parse()
+                .map_err(q)?,
+            character: EveCharacterId::from_db(row.try_get("character_id")?).map_err(q)?,
+            owner_hash: row.try_get("owner_hash")?,
+            scopes: scopes.split_whitespace().map(str::to_owned).collect(),
+            features,
+            generation: GrantGeneration(generation),
+            status: parse_status(&row.try_get::<String, _>("status")?)?,
+            sealed: Sealed {
+                key_id: row.try_get("key_id")?,
+                bytes: row.try_get("refresh_ciphertext")?,
+            },
+            created_at: UnixMillis(row.try_get("created_at")?),
+            updated_at: UnixMillis(row.try_get("updated_at")?),
+        }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use platform_storage::StorageConfig;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn migration_0012_applies_on_top_of_0011() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let db = Database::connect(&StorageConfig {
+            path: dir.path().join("m.db"),
+            max_connections: 2,
+            busy_timeout: Duration::from_secs(5),
+        })
+        .await
+        .unwrap();
+        db.migrate_to(11).await.unwrap();
+        let before: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM sqlite_master WHERE name LIKE 'grants_%'")
+                .fetch_one(db.pool())
+                .await
+                .unwrap();
+        assert_eq!(before, 0);
+        db.migrate().await.unwrap();
+        let after: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name LIKE 'grants_%'",
+        )
+        .fetch_one(db.pool())
+        .await
+        .unwrap();
+        assert_eq!(after, 3);
+    }
+
+    #[tokio::test]
+    async fn grant_rows_are_removed_with_their_grant() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let db = Database::connect(&StorageConfig {
+            path: dir.path().join("m.db"),
+            max_connections: 2,
+            busy_timeout: Duration::from_secs(5),
+        })
+        .await
+        .unwrap();
+        db.migrate().await.unwrap();
+        let id = "0123456789abcdef0123456789abcdef";
+        sqlx::query(
+            "INSERT INTO grants_grants (grant_id, workspace_id, character_id, owner_hash, scopes, \
+             generation, status, refresh_ciphertext, key_id, created_at, updated_at) \
+             VALUES (?, ?, 1, 'o', 's', 1, 'active', x'00', 'k', 0, 0)",
+        )
+        .bind(id)
+        .bind("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa")
+        .execute(db.pool())
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO grants_features (grant_id, feature, enabled_at) VALUES (?, 'f', 0)",
+        )
+        .bind(id)
+        .execute(db.pool())
+        .await
+        .unwrap();
+        sqlx::query("INSERT INTO grants_sync_state (grant_id, source) VALUES (?, 's')")
+            .bind(id)
+            .execute(db.pool())
+            .await
+            .unwrap();
+        sqlx::query("DELETE FROM grants_grants WHERE grant_id = ?")
+            .bind(id)
+            .execute(db.pool())
+            .await
+            .unwrap();
+        let features: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM grants_features")
+            .fetch_one(db.pool())
+            .await
+            .unwrap();
+        let sync: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM grants_sync_state")
+            .fetch_one(db.pool())
+            .await
+            .unwrap();
+        assert_eq!((features, sync), (0, 0));
+    }
+}

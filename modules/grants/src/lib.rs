@@ -4,8 +4,18 @@
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
+mod consent;
 mod error;
+mod registry;
+mod sqlite;
+#[cfg(test)]
+mod testkit;
+mod tokens;
 mod vault;
 
+pub use consent::{ConsentSecrets, GrantsDeps, GrantsService};
 pub use error::VaultError;
+pub use registry::FeatureRegistry;
+pub use sqlite::{GrantRecord, SqliteGrantStore};
+pub use tokens::TokenSource;
 pub use vault::{Aad, KeyRing, Sealed};

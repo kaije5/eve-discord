@@ -1000,11 +1000,21 @@ name = "grants"
 version = "0.1.0"
 dependencies = [
  "aws-lc-rs",
+ "futures-util",
  "kernel",
+ "platform-eve",
+ "platform-storage",
  "proptest",
  "secrecy 0.10.3",
+ "serde",
+ "serde_json",
  "sha2",
+ "sqlx",
+ "tempfile",
  "thiserror",
+ "tokio",
+ "tracing",
+ "url",
 ]
 
 [[package]]
