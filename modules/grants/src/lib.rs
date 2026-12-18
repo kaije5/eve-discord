@@ -7,6 +7,7 @@
 mod consent;
 mod error;
 mod eve_adapter;
+mod lifecycle;
 mod registry;
 mod sqlite;
 #[cfg(test)]

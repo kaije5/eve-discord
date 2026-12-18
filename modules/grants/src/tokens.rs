@@ -67,6 +67,12 @@ pub trait TokenSource: Send + Sync {
         &'a self,
         refresh_token: &'a SecretString,
     ) -> BoxFuture<'a, Result<GrantTokens, GrantError>>;
+
+    /// Asks EVE to revoke a refresh token. Best effort: the caller has already deleted its copy.
+    fn revoke<'a>(
+        &'a self,
+        refresh_token: &'a SecretString,
+    ) -> BoxFuture<'a, Result<(), GrantError>>;
 }
 
 pub struct TokenDeps {

@@ -66,22 +66,22 @@ struct PendingConsent {
 }
 
 pub struct GrantsService {
-    store: Arc<SqliteGrantStore>,
-    registry: Arc<FeatureRegistry>,
-    tokens: Arc<dyn TokenSource>,
-    characters: Arc<dyn WorkspaceCharacters>,
-    one_time: Arc<dyn OneTimeStore>,
-    keys: Arc<KeyRing>,
-    clock: Arc<dyn Clock>,
-    secrets: Arc<dyn ConsentSecrets>,
-    state_ttl: Duration,
+    pub(crate) store: Arc<SqliteGrantStore>,
+    pub(crate) registry: Arc<FeatureRegistry>,
+    pub(crate) tokens: Arc<dyn TokenSource>,
+    pub(crate) characters: Arc<dyn WorkspaceCharacters>,
+    pub(crate) one_time: Arc<dyn OneTimeStore>,
+    pub(crate) keys: Arc<KeyRing>,
+    pub(crate) clock: Arc<dyn Clock>,
+    pub(crate) secrets: Arc<dyn ConsentSecrets>,
+    pub(crate) state_ttl: Duration,
 }
 
 fn consent_key(state: &str) -> String {
     format!("grants:consent:{state}")
 }
 
-fn storage(error: &StorageError) -> GrantError {
+pub(crate) fn storage_error(error: &StorageError) -> GrantError {
     tracing::warn!(error = %error, "grants storage failure");
     GrantError::Unavailable
 }
@@ -167,14 +167,14 @@ impl GrantsService {
             .store
             .for_workspace(workspace)
             .await
-            .map_err(|e| storage(&e))?;
+            .map_err(|e| storage_error(&e))?;
         let mut views = Vec::with_capacity(records.len());
         for record in records {
             let rows = self
                 .store
                 .sync_rows(&record.grant_id)
                 .await
-                .map_err(|e| storage(&e))?;
+                .map_err(|e| storage_error(&e))?;
             let sources = self
                 .registry
                 .sources_for(&record.features)
@@ -254,7 +254,7 @@ impl GrantsService {
             .store
             .find(&workspace, character)
             .await
-            .map_err(|e| storage(&e))?;
+            .map_err(|e| storage_error(&e))?;
         let grant_id = match existing {
             Some(record) => record.grant_id,
             None => self.secrets.grant_id()?,
@@ -285,7 +285,7 @@ impl GrantsService {
                 now: self.clock.now(),
             })
             .await
-            .map_err(|e| storage(&e))?;
+            .map_err(|e| storage_error(&e))?;
         Ok(grant_id)
     }
 }

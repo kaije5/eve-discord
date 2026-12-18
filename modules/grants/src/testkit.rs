@@ -118,6 +118,9 @@ pub struct RefreshPlan {
 pub type RefreshHook = Arc<dyn Fn() -> BoxFuture<'static, ()> + Send + Sync>;
 
 pub struct FakeSso {
+    pub revoke_calls: AtomicU32,
+    pub revoked: Mutex<Vec<String>>,
+    pub revoke_fails: AtomicBool,
     pub identity: Mutex<FakeIdentity>,
     pub refresh_plan: Mutex<RefreshPlan>,
     pub refresh_calls: AtomicU32,
@@ -131,6 +134,9 @@ pub struct FakeSso {
 impl FakeSso {
     pub fn new(clock: Arc<ManualClock>) -> Self {
         Self {
+            revoke_calls: AtomicU32::new(0),
+            revoked: Mutex::new(Vec::new()),
+            revoke_fails: AtomicBool::new(false),
             identity: Mutex::new(FakeIdentity {
                 character: CHARACTER,
                 owner: Some(OWNER.to_owned()),
@@ -201,6 +207,23 @@ impl TokenSource for FakeSso {
                 expires_at: UnixMillis(self.clock.now().as_i64() + 1_200_000),
                 refresh_token: SecretString::from(id.refresh_token),
             })
+        })
+    }
+
+    fn revoke<'a>(
+        &'a self,
+        refresh_token: &'a SecretString,
+    ) -> BoxFuture<'a, Result<(), GrantError>> {
+        Box::pin(async move {
+            self.revoke_calls.fetch_add(1, Ordering::SeqCst);
+            self.revoked
+                .lock()
+                .unwrap()
+                .push(refresh_token.expose_secret().to_owned());
+            if self.revoke_fails.load(Ordering::SeqCst) {
+                return Err(GrantError::Unavailable);
+            }
+            Ok(())
         })
     }
 
@@ -313,6 +336,7 @@ impl ConsentSecrets for CountingSecrets {
 /// A source for feature `assets`; counts its calls.
 #[derive(Default)]
 pub struct MockAssetsSource {
+    pub fail_purge: AtomicBool,
     pub runs: AtomicU32,
     pub commits: AtomicU32,
     pub purges: AtomicU32,
@@ -352,6 +376,12 @@ impl SyncSource for MockAssetsSource {
     ) -> BoxFuture<'a, Result<(), PortError>> {
         Box::pin(async move {
             self.purges.fetch_add(1, Ordering::SeqCst);
+            if self.fail_purge.load(Ordering::SeqCst) {
+                return Err(PortError::new(
+                    kernel::ErrorCategory::TransientInfra,
+                    "purge failed",
+                ));
+            }
             Ok(())
         })
     }

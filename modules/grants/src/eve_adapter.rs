@@ -85,6 +85,18 @@ impl TokenSource for EveTokenSource {
                 .map_err(|e| refresh_error(&e))
         })
     }
+
+    fn revoke<'a>(
+        &'a self,
+        refresh_token: &'a SecretString,
+    ) -> BoxFuture<'a, Result<(), GrantError>> {
+        Box::pin(async move {
+            self.sso
+                .revoke(refresh_token)
+                .await
+                .map_err(|e| exchange_error(&e))
+        })
+    }
 }
 
 /// [`ConsentSecrets`] from the operating system's random number generator.
