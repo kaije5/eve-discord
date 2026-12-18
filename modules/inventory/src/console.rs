@@ -588,12 +588,12 @@ mod tests {
             .unwrap();
     }
 
-    fn line<'a>(
-        lines: &'a [kernel::StockLine],
+    fn line(
+        lines: &[kernel::StockLine],
         source: StockSource,
         location: u64,
         type_id: u32,
-    ) -> &'a kernel::StockLine {
+    ) -> &kernel::StockLine {
         lines
             .iter()
             .find(|l| l.source == source && l.location_id == location && l.type_id.get() == type_id)
