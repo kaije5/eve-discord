@@ -996,6 +996,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e4eba85ea1d0a966a983acd07deee566e67395d2d96b6fb39e62b5a833f1eb0b"
 
 [[package]]
+name = "grants"
+version = "0.1.0"
+dependencies = [
+ "aws-lc-rs",
+ "kernel",
+ "proptest",
+ "secrecy 0.10.3",
+ "sha2",
+ "thiserror",
+]
+
+[[package]]
 name = "h2"
 version = "0.4.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
