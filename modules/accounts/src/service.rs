@@ -876,24 +876,15 @@ impl AccountsService {
     pub async fn profile(&self, user: DiscordUserId) -> Result<Profile, AccountsError> {
         let characters = self.store.characters(user).await.map_err(store_err)?;
         let record = self.store.user(user).await.map_err(store_err)?;
-        // A user with no workspace yet has no alerts.
-        let workspace = self
-            .store
-            .discord_workspace(user)
-            .await
-            .map_err(store_err)?;
-        let active_alerts = match &workspace {
-            None => 0,
-            Some(workspace) => match self.alerts.active_alerts(workspace).await {
-                Ok(count) => count,
-                Err(error) => {
-                    tracing::warn!(
-                        category = ?error.category,
-                        "alert count unavailable for profile"
-                    );
-                    0
-                }
-            },
+        // Alerts can exist before the user has signed in anywhere, so the workspace they are
+        // counted under is made now if it does not exist yet.
+        let workspace = self.discord_actor(user).await?;
+        let active_alerts = match self.alerts.active_alerts(&workspace).await {
+            Ok(count) => count,
+            Err(error) => {
+                tracing::warn!(category = ?error.category, "alert count unavailable for profile");
+                0
+            }
         };
         let character = characters
             .iter()
@@ -1520,10 +1511,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn profile_of_a_user_without_a_workspace_does_not_ask_for_alerts() {
+    async fn profile_of_a_user_without_a_workspace_still_shows_their_alerts() {
+        // Alerts can be created before the user ever signs in, so no workspace exists yet.
         let h = harness().await;
-        h.svc.profile(u(9)).await.unwrap();
-        assert!(h.alerts.1.lock().unwrap().is_empty());
+        *h.alerts.0.lock().unwrap() = Ok(3);
+        let profile = h.svc.profile(u(9)).await.unwrap();
+        assert_eq!(profile.active_alerts, 3);
+        let ws = h.svc.discord_actor(u(9)).await.unwrap();
+        assert_eq!(*h.alerts.1.lock().unwrap(), vec![ws]);
     }
 
     #[tokio::test]

@@ -321,7 +321,10 @@ impl Rig {
             Arc::new(ScriptedIdentity),
             Arc::new(accounts::OsLoginSecrets),
             Arc::new(Silent),
-            Arc::new(market_alerts::AlertCounter(db.clone())),
+            Arc::new(companion::wiring::WorkspaceAlertCount::new(
+                account_store.clone(),
+                market_alerts::AlertCounter(db.clone()),
+            )),
             Vec::new(),
             clock.clone(),
             accounts::AccountsConfig {

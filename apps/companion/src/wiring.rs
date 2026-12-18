@@ -6,6 +6,11 @@ use accounts::{
     AccountCharacters, AccountStore, AccountsConfig, AccountsService, EveIdentityProvider,
     OsLoginSecrets, SqliteAccountStore,
 };
+use futures_util::future::BoxFuture;
+use kernel::{
+    ActiveAlertCount, Clock, ErrorCategory, Job, NotificationSink, PortError, RegionId,
+    UserDataEraser, WorkspaceId,
+};
 use market_alerts::{
     AlertCounter, AlertEraser, AlertPorts, AlertService, AlertSettings, DemandSync, Evaluator,
     MarketAlertsModule,

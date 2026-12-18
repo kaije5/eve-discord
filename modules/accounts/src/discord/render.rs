@@ -64,7 +64,7 @@ pub fn dashboard_reply(link: &crate::discord::DashboardLink, character: Option<&
     )];
     match character {
         Some(name) => lines.push(format!(
-            "Sign in there with {name} or another character of yours. This link does not sign anyone in, so sharing it shares nothing."
+            "Sign in there with {name} or another character linked to the same workspace. This link does not sign anyone in, so sharing it shares nothing."
         )),
         None => {
             lines.push(
@@ -288,6 +288,14 @@ mod tests {
         assert!(text.contains("https://eve.example/app/"), "{text}");
         assert!(text.contains("Test Pilot"), "{text}");
         assert!(!text.contains("/eve-login"), "{text}");
+    }
+
+    #[test]
+    fn dashboard_reply_for_a_linked_caller_does_not_say_any_character_of_theirs_will_do() {
+        // A character that is not linked to the workspace opens a new, empty one.
+        let text = text(&dashboard_reply(&link(), Some("Test Pilot"))).to_lowercase();
+        assert!(!text.contains("another character of yours"), "{text}");
+        assert!(text.contains("linked to the same workspace"), "{text}");
     }
 
     #[test]
