@@ -17,7 +17,28 @@ const details = {
   active_alerts: 12,
 };
 
-async function api(page: Page, status: number, body?: unknown) {
+const grants = {
+  offers: [{ id: "assets", scopes: ["esi-assets.read_assets.v1"] }],
+  grants: [
+    {
+      id: "0123456789abcdef0123456789abcdef",
+      character_id: "1",
+      scopes: ["esi-assets.read_assets.v1", "esi-wallet.read_character_wallet.v1"],
+      features: ["assets"],
+      status: "active",
+      sources: [
+        { source: "assets", last_complete_at_unix_ms: "1765000000000", next_eligible_at_unix_ms: null, state: "stale" },
+      ],
+    },
+  ],
+};
+
+async function api(page: Page, status: number, body?: unknown, grantsBody?: unknown) {
+  await page.route("**/api/v1/grants", (route) =>
+    grantsBody === undefined
+      ? route.fulfill({ status: 404, contentType: "application/json", body: '{"error":"not_found"}' })
+      : route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(grantsBody) }),
+  );
   await page.route("**/api/v1/dashboard", (route) =>
     route.fulfill({
       status: status === 200 ? 200 : status,
@@ -133,4 +154,44 @@ test("the page loads no external resources and raises no console errors", async 
   await expect(page.getByRole("link", { name: "Sign in with EVE Online" })).toBeVisible();
   expect(external).toEqual([]);
   expect(errors).toEqual([]);
+});
+
+for (const size of [
+  { name: "1280", width: 1280, height: 800 },
+  { name: "375", width: 375, height: 700 },
+]) {
+  test(`grants panel is keyboard reachable at ${size.name}`, async ({ page }) => {
+    await page.setViewportSize({ width: size.width, height: size.height });
+    await api(page, 200, me, grants);
+    let deleted: string | undefined;
+    await page.route("**/api/v1/grants/*", (route) => {
+      deleted = route.request().headers()["x-csrf-token"];
+      return route.fulfill({ status: 204 });
+    });
+    await page.goto("/app/");
+    const panel = page.getByRole("region", { name: "EVE permissions" });
+    await expect(panel).toBeVisible();
+    await expect(panel).toContainText("esi-wallet.read_character_wallet.v1");
+    await expect(panel).toContainText("out of date, last complete 2025-12-06");
+    await noHorizontalScroll(page);
+    // Keyboard only: reach Disconnect, confirm with Enter.
+    const disconnect = panel.getByRole("button", { name: /^Disconnect Main Pilot/ });
+    await disconnect.focus();
+    await expect(disconnect).toBeFocused();
+    await page.keyboard.press("Enter");
+    const confirm = panel.getByRole("button", { name: "Yes, disconnect" });
+    await expect(confirm).toBeVisible();
+    await noHorizontalScroll(page);
+    await confirm.focus();
+    await page.keyboard.press("Enter");
+    await expect(panel.getByText("No permissions have been granted.")).toBeVisible();
+    expect(deleted).toBe(me.csrf_token);
+  });
+}
+
+test("the permissions panel is absent when the server has grants off", async ({ page }) => {
+  await api(page, 200, me);
+  await page.goto("/app/");
+  await expect(page.getByRole("heading", { name: "Your workspace" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "EVE permissions" })).toHaveCount(0);
 });

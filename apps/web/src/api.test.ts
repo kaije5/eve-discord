@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fetchDashboard, fetchMe, logout, signInUrl, type Me } from "./api";
+import { disconnectGrant, fetchDashboard, fetchGrants, fetchMe, logout, signInUrl, startGrant, type Me } from "./api";
 
 const me: Me = {
   workspace: { id: "0".repeat(32), created_at_unix_ms: "1765000000000" },
@@ -86,5 +86,80 @@ describe("signInUrl", () => {
   });
   it("sends no return target for paths outside the app", () => {
     expect(signInUrl("/elsewhere")).toBe("/api/v1/session/login");
+  });
+});
+
+describe("grants api", () => {
+  const body = {
+    offers: [{ id: "assets", scopes: ["esi-assets.read_assets.v1"] }],
+    grants: [
+      {
+        id: "a".repeat(32),
+        character_id: "1",
+        scopes: ["esi-assets.read_assets.v1"],
+        features: ["assets"],
+        status: "active",
+        sources: [{ source: "assets", last_complete_at_unix_ms: null, next_eligible_at_unix_ms: null, state: "ok" }],
+      },
+    ],
+  };
+
+  it("fetchGrants reads the response and maps statuses", async () => {
+    const f = vi.fn().mockResolvedValue(reply(200, body));
+    vi.stubGlobal("fetch", f);
+    expect(await fetchGrants()).toEqual({ kind: "ok", grants: body });
+    expect(f).toHaveBeenCalledWith("/api/v1/grants", expect.objectContaining({ credentials: "same-origin" }));
+    for (const [status, kind] of [[404, "off"], [401, "signed-out"], [503, "unavailable"], [500, "unavailable"]] as const) {
+      vi.stubGlobal("fetch", vi.fn().mockResolvedValue(reply(status)));
+      expect(await fetchGrants()).toEqual({ kind });
+    }
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(reply(200, { offers: 1 })));
+    expect(await fetchGrants()).toEqual({ kind: "unavailable" });
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("offline")));
+    expect(await fetchGrants()).toEqual({ kind: "unavailable" });
+  });
+
+  it("disconnectGrant sends DELETE with the anti-forgery token", async () => {
+    const f = vi.fn().mockResolvedValue(reply(204));
+    vi.stubGlobal("fetch", f);
+    expect(await disconnectGrant("a".repeat(32), "tok")).toBe("done");
+    expect(f).toHaveBeenCalledWith(
+      `/api/v1/grants/${"a".repeat(32)}`,
+      expect.objectContaining({ method: "DELETE", headers: { "X-CSRF-Token": "tok" } }),
+    );
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(reply(404, { error: "not_found" })));
+    expect(await disconnectGrant("a".repeat(32), "tok")).toBe("done");
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(reply(401)));
+    expect(await disconnectGrant("a".repeat(32), "tok")).toBe("expired");
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(reply(500)));
+    expect(await disconnectGrant("a".repeat(32), "tok")).toBe("failed");
+  });
+
+  it("disconnectGrant encodes the id so it cannot change the path", async () => {
+    const f = vi.fn().mockResolvedValue(reply(204));
+    vi.stubGlobal("fetch", f);
+    await disconnectGrant("../me", "tok");
+    expect(f.mock.calls[0]?.[0]).toBe("/api/v1/grants/..%2Fme");
+  });
+
+  it("startGrant posts JSON with the token and returns the EVE address", async () => {
+    const f = vi.fn().mockResolvedValue(reply(200, { authorize_url: "https://login.eveonline.com/v2/oauth/authorize" }));
+    vi.stubGlobal("fetch", f);
+    expect(await startGrant("2", ["assets"], "tok")).toEqual({ kind: "ok", url: "https://login.eveonline.com/v2/oauth/authorize" });
+    const init = f.mock.calls[0]?.[1] as RequestInit;
+    expect(init.method).toBe("POST");
+    expect(init.headers).toEqual({ "Content-Type": "application/json", "X-CSRF-Token": "tok" });
+    expect(JSON.parse(String(init.body))).toEqual({ character_id: "2", features: ["assets"] });
+  });
+
+  it("startGrant refuses a non-https address and shows only the fixed server message", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(reply(200, { authorize_url: "javascript:alert(1)" })));
+    expect(await startGrant("2", ["assets"], "tok")).toEqual({ kind: "failed" });
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(reply(400, { error: "rejected", message: "Confirm this character first." })));
+    expect(await startGrant("2", ["assets"], "tok")).toEqual({ kind: "rejected", message: "Confirm this character first." });
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(reply(401)));
+    expect(await startGrant("2", ["assets"], "tok")).toEqual({ kind: "expired" });
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(reply(500)));
+    expect(await startGrant("2", ["assets"], "tok")).toEqual({ kind: "failed" });
   });
 });
