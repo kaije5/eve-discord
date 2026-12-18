@@ -191,6 +191,16 @@ async fn with_grants_absent_nothing_is_notified_and_nothing_changes() {
 }
 
 #[tokio::test]
+async fn removals_stay_pending_while_grants_are_off() {
+    let h = harness().await;
+    link(&h, 1, claim(5, "Five", "A")).await;
+    h.svc.logout(u(1)).await.unwrap();
+    h.svc.run_pending_removals().await.unwrap();
+    // No listener could act, so the record waits for a start with grants on.
+    assert_eq!(h.store.pending_removals().await.unwrap().len(), 1);
+}
+
+#[tokio::test]
 async fn account_characters_report_the_stored_owner_for_the_workspace_only() {
     use crate::AccountCharacters;
     use kernel::WorkspaceCharacters;

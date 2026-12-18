@@ -44,15 +44,19 @@ pub(crate) async fn settle(
         .into_iter()
         .filter(|p| character.is_none_or(|c| p.character == c))
     {
-        match purge_sources(
-            registry,
-            stats,
-            &item.workspace,
-            item.character,
-            &item.features,
-        )
-        .await
-        {
+        // A reconnect may have created the feature's data again since the row was read. Leave
+        // that data alone: purge only what no live grant covers.
+        let live = store
+            .live_features(&item.workspace, item.character)
+            .await
+            .map_err(storage)?;
+        let features: Vec<String> = item
+            .features
+            .iter()
+            .filter(|f| !live.contains(f))
+            .cloned()
+            .collect();
+        match purge_sources(registry, stats, &item.workspace, item.character, &features).await {
             Ok(()) => store.clear_pending_purge(&item).await.map_err(storage)?,
             Err(error) => failed = Some(error),
         }

@@ -116,6 +116,32 @@ fn parse_sync_state(raw: &str) -> Result<SyncState, StorageError> {
     }
 }
 
+/// Records that the sources of `features` still owe a purge of the character, with a number
+/// from a counter that never goes back, so an old attempt cannot clear a newer row.
+async fn owe_purge(
+    tx: &mut sqlx::SqliteConnection,
+    workspace: &WorkspaceId,
+    character: i64,
+    features: &[String],
+) -> Result<(), StorageError> {
+    let seq: i64 = sqlx::query_scalar(
+        "UPDATE grants_purge_seq SET next = next + 1 WHERE id = 1 RETURNING next",
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    sqlx::query(
+        "INSERT OR REPLACE INTO grants_pending_purges (workspace_id, character_id, features, seq) \
+         VALUES (?, ?, ?, ?)",
+    )
+    .bind(workspace.as_str())
+    .bind(character)
+    .bind(features.join(","))
+    .bind(seq)
+    .execute(&mut *tx)
+    .await?;
+    Ok(())
+}
+
 pub struct SqliteGrantStore {
     db: Database,
 }
@@ -329,17 +355,28 @@ impl SqliteGrantStore {
             .bind(grant_id.as_str())
             .execute(&mut *tx)
             .await?;
-        sqlx::query(
-            "INSERT OR REPLACE INTO grants_pending_purges (workspace_id, character_id, features, seq) \
-             VALUES (?, ?, ?, (SELECT COALESCE(MAX(seq), 0) + 1 FROM grants_pending_purges))",
+        owe_purge(
+            &mut tx,
+            &record.workspace,
+            record.character.to_db().map_err(q)?,
+            &record.features,
         )
-        .bind(record.workspace.as_str())
-        .bind(record.character.to_db().map_err(q)?)
-        .bind(record.features.join(","))
-        .execute(&mut *tx)
         .await?;
         tx.commit().await?;
         Ok(Some(record))
+    }
+
+    /// The features of the character's live grant, empty without one.
+    pub async fn live_features(
+        &self,
+        workspace: &WorkspaceId,
+        character: EveCharacterId,
+    ) -> Result<Vec<String>, StorageError> {
+        Ok(self
+            .find(workspace, character)
+            .await?
+            .map(|r| r.features)
+            .unwrap_or_default())
     }
 
     /// The purges still owed, of one workspace or of all.
@@ -440,14 +477,32 @@ impl SqliteGrantStore {
         let now = new.now.as_i64();
         let scopes = new.scopes.join(" ");
         let mut tx = self.db.begin().await?;
-        // A new connection supersedes an owed purge: its first sync replaces the data.
-        sqlx::query(
-            "DELETE FROM grants_pending_purges WHERE workspace_id = ? AND character_id = ?",
+        // A new connection supersedes an owed purge for the features it enables: its first sync
+        // replaces that data. What it does not enable stays owed, because no sync will replace it.
+        let owed: Option<(String,)> = sqlx::query_as(
+            "SELECT features FROM grants_pending_purges WHERE workspace_id = ? AND character_id = ?",
         )
         .bind(new.workspace.as_str())
         .bind(character)
-        .execute(&mut *tx)
+        .fetch_optional(&mut *tx)
         .await?;
+        if let Some((owed,)) = owed {
+            sqlx::query(
+                "DELETE FROM grants_pending_purges WHERE workspace_id = ? AND character_id = ?",
+            )
+            .bind(new.workspace.as_str())
+            .bind(character)
+            .execute(&mut *tx)
+            .await?;
+            let remaining: Vec<String> = owed
+                .split(',')
+                .filter(|f| !f.is_empty() && !new.features.iter().any(|n| n == f))
+                .map(str::to_owned)
+                .collect();
+            if !remaining.is_empty() {
+                owe_purge(&mut tx, &new.workspace, character, &remaining).await?;
+            }
+        }
         let existing: Option<(String,)> = sqlx::query_as(
             "SELECT grant_id FROM grants_grants WHERE workspace_id = ? AND character_id = ?",
         )
@@ -713,7 +768,7 @@ mod tests {
         .fetch_one(db.pool())
         .await
         .unwrap();
-        assert_eq!(after, 4);
+        assert_eq!(after, 5);
     }
 
     #[tokio::test]

@@ -326,6 +326,11 @@ impl AccountsService {
     /// failure or a restart here only delays the cleanup. Each row is cleared after every
     /// listener ran; a failure leaves it for the next call and is returned after the rest ran.
     pub async fn run_pending_removals(&self) -> Result<(), AccountsError> {
+        // Without listeners (grants off) nobody can act on the rows. Keep them, so a later start
+        // with grants on still cleans up what was removed meanwhile.
+        if self.grants.as_ref().is_none_or(|g| g.listeners.is_empty()) {
+            return Ok(());
+        }
         let pending = self.store.pending_removals().await.map_err(store_err)?;
         let mut failed = false;
         for (workspace, character) in pending {

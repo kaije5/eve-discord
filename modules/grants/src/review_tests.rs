@@ -322,3 +322,66 @@ async fn consent_for_a_character_removed_meanwhile_is_undone() {
     assert_eq!(enabled_schedules(&h).await, 0);
     assert!(h.store.pending_purges(None).await.unwrap().is_empty());
 }
+
+// Second review round.
+#[tokio::test]
+async fn a_new_consent_keeps_the_owed_purge_of_features_it_does_not_enable() {
+    let h = harness().await;
+    connect(&h).await;
+    h.source.fail_purge.store(true, Ordering::SeqCst);
+    h.svc
+        .disconnect(&ws(WS), &first_grant(&h).await)
+        .await
+        .unwrap();
+    // The removed grant also had a feature the new consent does not ask for.
+    sqlx::query("UPDATE grants_pending_purges SET features = 'assets,wallet'")
+        .execute(h.db.pool())
+        .await
+        .unwrap();
+    connect(&h).await;
+    let owed = h.store.pending_purges(None).await.unwrap();
+    assert_eq!(owed.len(), 1);
+    assert_eq!(owed[0].features, vec!["wallet".to_owned()]);
+}
+
+#[tokio::test]
+async fn purge_numbers_are_not_reused_after_the_table_empties() {
+    let h = harness().await;
+    connect(&h).await;
+    h.source.fail_purge.store(true, Ordering::SeqCst);
+    h.svc
+        .disconnect(&ws(WS), &first_grant(&h).await)
+        .await
+        .unwrap();
+    let old = h.store.pending_purges(None).await.unwrap().remove(0);
+    h.store.clear_pending_purge(&old).await.unwrap();
+    connect(&h).await;
+    h.svc
+        .disconnect(&ws(WS), &first_grant(&h).await)
+        .await
+        .unwrap();
+    // An attempt that read the old row must not clear the newer one.
+    h.store.clear_pending_purge(&old).await.unwrap();
+    assert_eq!(h.store.pending_purges(None).await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_sweep_that_read_a_row_before_a_reconnect_leaves_the_new_data_alone() {
+    let h = harness().await;
+    connect(&h).await;
+    // The row a sweep read earlier is still there, but a live grant covers its feature again.
+    sqlx::query(
+        "INSERT INTO grants_pending_purges (workspace_id, character_id, features, seq) \
+         VALUES (?, ?, 'assets', 999)",
+    )
+    .bind(WS)
+    .bind(i64::try_from(character().get()).unwrap())
+    .execute(h.db.pool())
+    .await
+    .unwrap();
+    crate::purge::settle(&h.store, &h.registry, &h.stats, None, None)
+        .await
+        .unwrap();
+    assert_eq!(h.source.purges.load(Ordering::SeqCst), 0);
+    assert!(h.store.pending_purges(None).await.unwrap().is_empty());
+}
