@@ -8,6 +8,7 @@ mod allocate;
 mod cancel;
 mod confirm;
 mod console;
+pub mod discord;
 mod eraser;
 mod lines;
 pub mod rules;
@@ -15,6 +16,7 @@ mod service;
 mod store;
 mod suggest;
 
+pub use discord::{commands, Card, TripActions, ACTION_PREFIX};
 pub use eraser::TripEraser;
 pub use service::{TripService, TripSettings};
 pub use store::TripStore;
@@ -25,6 +27,8 @@ mod allocate_tests;
 mod confirm_tests;
 #[cfg(test)]
 mod console_tests;
+#[cfg(test)]
+mod discord_tests;
 #[cfg(test)]
 mod eraser_tests;
 #[cfg(test)]
