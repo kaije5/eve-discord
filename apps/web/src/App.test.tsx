@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
@@ -53,11 +53,12 @@ describe("App", () => {
     script({ "/api/v1/me": [{ status: 200, body: me }], "/api/v1/dashboard": [quiet] });
     render(<App path="/app/" />);
     expect(await screen.findByRole("heading", { name: /your workspace/i })).toBeInTheDocument();
-    const items = screen.getAllByRole("listitem");
-    expect(items).toHaveLength(2);
-    expect(items[0]).toHaveTextContent("Main Pilot");
-    expect(items[0]).toHaveTextContent(/primary/i);
-    expect(items[1]).not.toHaveTextContent(/primary/i);
+    expect(screen.getByRole("table", { name: /characters/i })).toBeInTheDocument();
+    const rows = screen.getAllByRole("row").slice(1);
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveTextContent("Main Pilot");
+    expect(rows[0]).toHaveTextContent(/primary/i);
+    expect(rows[1]).not.toHaveTextContent(/primary/i);
     expect(screen.getByText(/discord is not connected/i)).toBeInTheDocument();
     expect(document.body.textContent).not.toContain(me.csrf_token);
   });
@@ -71,7 +72,7 @@ describe("App", () => {
     expect(await screen.findByText(/discord is connected/i)).toBeInTheDocument();
     expect(await screen.findByText(/notifications are on since 2025-12-06/i)).toBeInTheDocument();
     expect(screen.getByText(/direct messages work/i)).toBeInTheDocument();
-    expect(screen.getByText(/active alerts: 2/i)).toBeInTheDocument();
+    expect(screen.getByText(/active alerts:/i)).toHaveTextContent(/active alerts: 2/i);
   });
 
   it("explains how to connect Discord when none is attached", async () => {
@@ -103,7 +104,7 @@ describe("App", () => {
     expect(await screen.findByText(/notifications are off/i)).toBeInTheDocument();
     expect(screen.getByText(/run \/eve-test-notification/i)).toBeInTheDocument();
     expect(screen.getByText(/blocked the app or closed direct messages/i)).toBeInTheDocument();
-    expect(screen.getByText(/active alerts: unavailable/i)).toBeInTheDocument();
+    expect(screen.getByText(/active alerts:/i)).toHaveTextContent(/active alerts: unavailable/i);
   });
 
   it("keeps the workspace visible when the Discord details cannot be loaded", async () => {
@@ -212,5 +213,52 @@ describe("App", () => {
     await screen.findByRole("link", { name: /sign in with eve online/i });
     expect(screen.getByRole("link", { name: /skip to content/i })).toHaveAttribute("href", "#main");
     expect(screen.getAllByRole("main")).toHaveLength(1);
+  });
+
+  describe("navigation", () => {
+    const signedIn = () => script({ "/api/v1/me": [{ status: 200, body: me }], "/api/v1/dashboard": [quiet] });
+
+    it("offers no navigation while signed out", async () => {
+      script({ "/api/v1/me": [{ status: 401 }] });
+      render(<App path="/app/" />);
+      await screen.findByRole("link", { name: /sign in with eve online/i });
+      expect(screen.queryByRole("navigation")).toBeNull();
+      expect(screen.queryByRole("button", { name: /menu/i })).toBeNull();
+    });
+
+    it("lists only the module that exists and marks the current page", async () => {
+      signedIn();
+      render(<App path="/app/" />);
+      await screen.findByRole("heading", { name: /your workspace/i });
+      const nav = screen.getByRole("navigation", { name: /main/i });
+      const links = within(nav).getAllByRole("link");
+      expect(links).toHaveLength(1);
+      expect(links[0]).toHaveAccessibleName("Overview");
+      expect(links[0]).toHaveAttribute("aria-current", "page");
+    });
+
+    it("opens and closes the menu sheet with the button and Escape, returning focus", async () => {
+      signedIn();
+      render(<App path="/app/" />);
+      const button = await screen.findByRole("button", { name: /menu/i });
+      expect(button).toHaveAttribute("aria-expanded", "false");
+      await userEvent.click(button);
+      expect(button).toHaveAttribute("aria-expanded", "true");
+      await userEvent.keyboard("{Escape}");
+      expect(button).toHaveAttribute("aria-expanded", "false");
+      expect(button).toHaveFocus();
+    });
+
+    it("closes the menu when a destination is chosen", async () => {
+      signedIn();
+      render(<App path="/app/" />);
+      const button = await screen.findByRole("button", { name: /menu/i });
+      await userEvent.click(button);
+      // jsdom cannot navigate; the click handler still runs.
+      const nav = screen.getByRole("navigation", { name: /main/i });
+      nav.addEventListener("click", (e) => e.preventDefault());
+      await userEvent.click(within(nav).getByRole("link"));
+      expect(button).toHaveAttribute("aria-expanded", "false");
+    });
   });
 });

@@ -1,0 +1,114 @@
+.skip {
+  position: absolute;
+  left: -999px;
+  top: 0;
+  z-index: 30;
+  padding: var(--space-3) var(--space-4);
+  background: var(--color-signal-blue);
+  color: var(--color-ground);
+  font-weight: 600;
+}
+.skip:focus {
+  left: 0;
+}
+
+/* Below 1024px: top bar plus a navigation sheet. */
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: 56px;
+  padding: var(--space-2) var(--gutter);
+  background: var(--color-panel);
+  border-bottom: 1px solid var(--color-hairline);
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3);
+  font-weight: 600;
+  font-size: 1.125rem;
+  line-height: 1.35;
+}
+.brand__mark {
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border-radius: var(--radius-icon);
+}
+
+.rail {
+  display: none;
+  background: var(--color-panel);
+  border-bottom: 1px solid var(--color-hairline);
+  padding: var(--space-2) var(--gutter) var(--space-4);
+}
+.rail--open {
+  display: block;
+}
+.rail .brand {
+  display: none;
+}
+
+.rail__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.rail__link {
+  display: flex;
+  align-items: center;
+  min-height: var(--control-height);
+  padding: 0 var(--space-3);
+  border-left: 4px solid transparent;
+  color: var(--color-text);
+  text-decoration: none;
+}
+.rail__link:hover {
+  background: var(--color-ground);
+}
+.rail__link[aria-current="page"] {
+  border-left-color: var(--color-signal-blue);
+  font-weight: 600;
+}
+
+.page {
+  width: 100%;
+  max-width: var(--content-max);
+  margin: 0 auto;
+  padding: var(--space-6) var(--gutter) var(--space-12);
+}
+.page--centered {
+  max-width: 40rem;
+}
+
+@media (min-width: 1024px) {
+  .shell--with-rail {
+    display: grid;
+    grid-template-columns: var(--rail-width) minmax(0, 1fr);
+    min-height: 100vh;
+  }
+  .shell--with-rail .topbar {
+    display: none;
+  }
+  .rail {
+    display: block;
+    grid-column: 1;
+    grid-row: 1 / span 2;
+    padding: var(--space-6) var(--space-4);
+    border-bottom: 0;
+    border-right: 1px solid var(--color-hairline);
+  }
+  .rail .brand {
+    display: inline-flex;
+    margin-bottom: var(--space-6);
+  }
+  .shell--with-rail main {
+    grid-column: 2;
+  }
+  .menu-button {
+    display: none;
+  }
+}

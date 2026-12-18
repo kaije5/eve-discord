@@ -1,0 +1,79 @@
+@font-face {
+  font-family: "Overpass";
+  src: url("../fonts/overpass-latin.woff2") format("woff2");
+  font-weight: 400 600;
+  font-style: normal;
+  font-display: swap;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+:root {
+  color-scheme: dark;
+  font-family: var(--font-body);
+  font-size: 100%;
+  line-height: 1.5;
+}
+
+body {
+  margin: 0;
+  background: var(--color-ground);
+  color: var(--color-text);
+}
+
+h1,
+h2 {
+  font-weight: 600;
+  margin: 0;
+}
+h1 {
+  font-size: 1.5rem;
+  line-height: 1.25;
+}
+h1.headline-welcome {
+  font-size: 2rem;
+}
+h2 {
+  font-size: 1.125rem;
+  line-height: 1.35;
+  margin: var(--space-8) 0 var(--space-3);
+}
+p {
+  margin: var(--space-3) 0 0;
+  max-width: var(--prose-max);
+}
+
+h1:focus {
+  outline: none;
+}
+
+a {
+  color: var(--color-signal-blue);
+}
+
+.muted {
+  color: var(--color-text-muted);
+}
+
+.figure {
+  font-feature-settings: var(--figure-features);
+  font-variant-numeric: tabular-nums slashed-zero;
+}
+
+:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}

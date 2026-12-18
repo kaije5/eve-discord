@@ -1,0 +1,26 @@
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--control-height);
+  padding: 0 var(--space-4);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  border: 1px solid var(--color-control-edge);
+  border-radius: var(--radius-control);
+  background: var(--color-panel);
+  color: var(--color-text);
+}
+.button:hover {
+  border-color: var(--color-text-muted);
+}
+.button--primary {
+  background: var(--color-signal-blue);
+  border-color: var(--color-signal-blue);
+  color: var(--color-ground);
+}
+.button--primary:hover {
+  border-color: var(--color-text);
+}

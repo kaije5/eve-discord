@@ -1,0 +1,125 @@
+/* Status chip: a pill that always holds a word. */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 var(--space-2);
+  min-height: 24px;
+  border: 1px solid var(--color-signal-blue);
+  border-radius: var(--radius-pill);
+  color: var(--color-signal-blue);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+/* Notice: tone on the left rule, the message in words. */
+.notice {
+  margin: var(--space-4) 0 0;
+  padding: var(--space-3) var(--space-4);
+  background: var(--color-panel);
+  border-left: 4px solid var(--color-text-muted);
+  max-width: var(--prose-max);
+}
+.notice--caution {
+  border-left-color: var(--color-line-yellow);
+}
+.notice--problem {
+  border-left-color: var(--color-line-red);
+}
+.notice--good {
+  border-left-color: var(--color-line-green);
+}
+
+/* Data table. */
+.table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--color-hairline);
+}
+.table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.table caption {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.table th,
+.table td {
+  min-height: var(--control-height);
+  height: var(--control-height);
+  padding: 0 var(--space-4);
+  text-align: left;
+  border-bottom: 1px solid var(--color-hairline);
+  overflow-wrap: anywhere;
+}
+.table tbody tr:last-child td {
+  border-bottom: 0;
+}
+.table thead th {
+  height: var(--row-height);
+  background: var(--color-panel);
+  color: var(--color-text-muted);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.table .num {
+  text-align: right;
+}
+@media (min-width: 1024px) {
+  .table th,
+  .table td {
+    height: var(--row-height);
+  }
+}
+
+/* Status list: a round marker carries the colour, the text carries the state. */
+.status-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-width: var(--prose-max);
+}
+.status-list__item {
+  display: flex;
+  gap: var(--space-3);
+  align-items: baseline;
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--color-hairline);
+}
+.status-list__item:last-child {
+  border-bottom: 0;
+}
+.status-list__dot {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 3px solid var(--color-text-muted);
+  transform: translateY(1px);
+}
+.status-list__dot--good {
+  background: var(--color-line-green);
+  border-color: var(--color-line-green);
+}
+.status-list__dot--caution {
+  border-color: var(--color-line-yellow);
+}
+.status-list__dot--problem {
+  background: var(--color-line-red);
+  border-color: var(--color-line-red);
+}
+
+.actions {
+  margin-top: var(--space-8);
+}
+.lead {
+  color: var(--color-text-muted);
+}

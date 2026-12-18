@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Button, ButtonLink, DataTable, Notice, Shell, StatusChip, StatusItem, StatusList } from "./components";
 import { fetchDashboard, fetchMe, logout, signInUrl, type Dashboard, type DiscordDetails, type Me } from "./api";
 
 type View =
@@ -63,29 +64,21 @@ export function App({ path }: { path: string }) {
   };
 
   return (
-    <>
-      <a className="skip" href="#main">
-        Skip to content
-      </a>
-      <header className="bar">
-        <span className="brand">EVE Companion</span>
-      </header>
-      <main id="main">
-        {!home ? (
-          <section>
-            <h1 ref={heading} tabIndex={-1}>
-              Page not found
-            </h1>
-            <p>There is nothing at this address.</p>
-            <a className="button" href="/app/">
-              Back to start
-            </a>
-          </section>
-        ) : (
-          <HomeView view={view} path={path} heading={heading} onRetry={load} onSignOut={signOut} />
-        )}
-      </main>
-    </>
+    <Shell withNav={home && view.kind === "signed-in"}>
+      {!home ? (
+        <section className="page page--centered">
+          <h1 ref={heading} tabIndex={-1}>
+            Page not found
+          </h1>
+          <p>There is nothing at this address.</p>
+          <p>
+            <ButtonLink href="/app/">Back to start</ButtonLink>
+          </p>
+        </section>
+      ) : (
+        <HomeView view={view} path={path} heading={heading} onRetry={load} onSignOut={signOut} />
+      )}
+    </Shell>
   );
 }
 
@@ -100,36 +93,48 @@ function HomeView(props: {
   switch (view.kind) {
     case "loading":
       return (
-        <p role="status" className="muted">
-          Checking your session…
-        </p>
+        <div className="page page--centered">
+          <p role="status" className="muted">
+            Checking your session…
+          </p>
+        </div>
       );
     case "unavailable":
       return (
-        <section>
+        <section className="page page--centered">
           <h1 ref={heading} tabIndex={-1}>
             Sign-in is unavailable
           </h1>
-          <p role="alert">EVE Companion is temporarily unavailable. Nothing was changed.</p>
-          <button type="button" onClick={props.onRetry}>
-            Try again
-          </button>
+          <Notice role="alert" tone="problem">
+            EVE Companion is temporarily unavailable. Nothing was changed.
+          </Notice>
+          <p>
+            <Button onClick={props.onRetry}>Try again</Button>
+          </p>
         </section>
       );
     case "signed-out":
       return (
-        <section>
-          <h1 ref={heading} tabIndex={-1}>
+        <section className="page page--centered">
+          <h1 ref={heading} tabIndex={-1} className="headline-welcome">
             Welcome to EVE Companion
           </h1>
-          {view.notice === "signed-out" && <p role="status">You are signed out.</p>}
+          {view.notice === "signed-out" && (
+            <Notice role="status" tone="good">
+              You are signed out.
+            </Notice>
+          )}
           {view.notice === "expired" && (
-            <p role="alert">Your session ended. Sign in again to continue.</p>
+            <Notice role="alert" tone="caution">
+              Your session ended. Sign in again to continue.
+            </Notice>
           )}
           <p>Sign in with your EVE Online character to open your private workspace.</p>
-          <a className="button primary" href={signInUrl(path)}>
-            Sign in with EVE Online
-          </a>
+          <p>
+            <ButtonLink variant="primary" href={signInUrl(path)}>
+              Sign in with EVE Online
+            </ButtonLink>
+          </p>
         </section>
       );
     case "signed-in":
@@ -156,23 +161,26 @@ function Workspace(props: {
   const created = new Date(Number(me.workspace.created_at_unix_ms));
   const createdText = Number.isNaN(created.getTime()) ? null : created.toISOString().slice(0, 10);
   return (
-    <section>
+    <section className="page">
       <h1 ref={props.heading} tabIndex={-1}>
         Your workspace
       </h1>
       {createdText && <p className="muted">Created {createdText}</p>}
       {props.problem && (
-        <p role="alert">Could not sign out. Check your connection and try again.</p>
+        <Notice role="alert" tone="problem">
+          Could not sign out. Check your connection and try again.
+        </Notice>
       )}
       <h2>Characters</h2>
-      <ul className="characters">
-        {me.characters.map((c) => (
-          <li key={c.id}>
-            <span>{c.name}</span>
-            {c.primary && <span className="tag">Primary</span>}
-          </li>
-        ))}
-      </ul>
+      <DataTable
+        caption="Characters"
+        rows={me.characters}
+        rowKey={(c) => c.id}
+        columns={[
+          { header: "Character", cell: (c) => c.name },
+          { header: "Role", cell: (c) => (c.primary ? <StatusChip>Primary</StatusChip> : null) },
+        ]}
+      />
       <h2>Discord</h2>
       <p>{me.discord_connected ? "Discord is connected." : "Discord is not connected."}</p>
       {!me.discord_connected && (
@@ -182,9 +190,9 @@ function Workspace(props: {
         </p>
       )}
       <DiscordPanel connected={me.discord_connected} details={props.details} />
-      <button type="button" onClick={() => props.onSignOut(me, props.details)}>
-        Sign out
-      </button>
+      <div className="actions">
+        <Button onClick={() => props.onSignOut(me, props.details)}>Sign out</Button>
+      </div>
     </section>
   );
 }
@@ -205,7 +213,11 @@ function DiscordPanel(props: { connected: boolean; details: Dashboard | "loading
     );
   }
   if (props.details === "unavailable") {
-    return <p role="alert">Discord details are unavailable right now. Reload the page to try again.</p>;
+    return (
+      <Notice role="alert" tone="caution">
+        Discord details are unavailable right now. Reload the page to try again.
+      </Notice>
+    );
   }
   const discord = props.details.discord;
   if (!discord) return null;
@@ -218,21 +230,26 @@ function DiscordDetailsList({ discord }: { discord: DiscordDetails }) {
       ? null
       : new Date(Number(discord.consent_at_unix_ms)).toISOString().slice(0, 10);
   return (
-    <ul className="details">
-      <li>
+    <StatusList>
+      <StatusItem tone={consent ? "good" : "caution"}>
         {consent
           ? `Notifications are on since ${consent}.`
           : "Notifications are off. Run /eve-test-notification in Discord to turn them on."}
-      </li>
-      <li>
+      </StatusItem>
+      <StatusItem
+        tone={
+          discord.delivery === "ok" ? "good" : discord.delivery === "needs_attention" ? "problem" : "neutral"
+        }
+      >
         {discord.delivery === "ok" && "Direct messages work."}
         {discord.delivery === "unknown" && "Direct messages have not been tested yet."}
         {discord.delivery === "needs_attention" &&
           `Direct messages need attention: ${REASONS[discord.delivery_reason ?? "other"]}.`}
-      </li>
-      <li>
-        Active alerts: {discord.active_alerts === null ? "unavailable" : discord.active_alerts}
-      </li>
-    </ul>
+      </StatusItem>
+      <StatusItem>
+        Active alerts:{" "}
+        <span className="figure">{discord.active_alerts === null ? "unavailable" : discord.active_alerts}</span>
+      </StatusItem>
+    </StatusList>
   );
 }

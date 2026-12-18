@@ -1,0 +1,44 @@
+/* DESIGN.md values as custom properties. A value outside this file is a DESIGN.md change first. */
+:root {
+  --color-signal-blue: #5b9bf0;
+  --color-line-green: #2fa35a;
+  --color-line-red: #f0604d;
+  --color-line-yellow: #f2c230;
+  --color-ground: #121417;
+  --color-panel: #1d2126;
+  --color-text: #f1f1ee;
+  --color-text-muted: #9aa0a6;
+  --color-control-edge: #737b85;
+  --color-hairline: #2c3238;
+
+  --font-body: "Overpass", system-ui, sans-serif;
+  --figure-features: "tnum" 1, "zero" 1;
+
+  --radius-control: 4px;
+  --radius-icon: 2px;
+  --radius-pill: 999px;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+
+  --control-height: 44px;
+  --row-height: 36px;
+  --rail-width: 240px;
+  --content-max: 80rem;
+  --prose-max: 70ch;
+  --gutter: var(--space-4);
+
+  --focus-ring: 3px solid var(--color-signal-blue);
+  --focus-offset: 2px;
+}
+
+@media (min-width: 640px) {
+  :root {
+    --gutter: var(--space-6);
+  }
+}

@@ -83,7 +83,7 @@ components:
 
 # Design System: EVE Companion
 
-Visual authority for the web app in `apps/web`. Product truth lives in [PRODUCT.md](PRODUCT.md); build rules (React structure, state, testing) live in [docs/development/frontend.md](docs/development/frontend.md). The direction "Transit Line" was chosen on 2026-12-18. It replaces the placeholder dark theme in `apps/web/src/styles.css`; that file is not a reference.
+Visual authority for the web app in `apps/web`. Product truth lives in [PRODUCT.md](PRODUCT.md); build rules (React structure, state, testing) live in [docs/development/frontend.md](docs/development/frontend.md). The direction "Transit Line" was chosen on 2026-12-18. It is implemented in `apps/web/src/styles/` (tokens in `tokens.css`) and `apps/web/src/components/`; where code and this file disagree, this file wins and the code is fixed.
 
 ## Overview
 
