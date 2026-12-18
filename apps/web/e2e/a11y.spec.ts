@@ -178,3 +178,29 @@ test("axe: permissions panel empty state and load failure", async ({ page }) => 
   await expect(page.getByText("No permissions have been granted.")).toBeVisible();
   await scan(page);
 });
+
+test("axe: signed-out page after a successful sign-out", async ({ page }) => {
+  await api(page, 200, me);
+  await page.route("**/api/v1/session/logout", (route) => route.fulfill({ status: 204 }));
+  await page.goto("/app/");
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page.getByRole("status")).toHaveText("You are signed out.");
+  await scan(page);
+});
+
+test("axe: failed sign-out notice on the workspace", async ({ page }) => {
+  await api(page, 200, me);
+  await page.route("**/api/v1/session/logout", (route) => route.fulfill({ status: 503 }));
+  await page.goto("/app/");
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page.getByRole("alert")).toContainText("Could not sign out");
+  await scan(page);
+});
+
+test("axe: unavailable Discord details notice", async ({ page }) => {
+  await api(page, 200, me);
+  await page.route("**/api/v1/dashboard", (route) => route.fulfill({ status: 503, contentType: "application/json", body: "{}" }));
+  await page.goto("/app/");
+  await expect(page.getByRole("alert")).toContainText("Discord details are unavailable");
+  await scan(page);
+});
