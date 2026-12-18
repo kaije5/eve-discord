@@ -222,6 +222,33 @@ impl SqliteInventoryStore {
         Ok(done.rows_affected())
     }
 
+    /// Deletes a character's snapshots and its reservations in one transaction. Idempotent.
+    pub async fn purge_character_with_reservations(
+        &self,
+        w: &WorkspaceId,
+        character: EveCharacterId,
+    ) -> Result<(), InventoryError> {
+        let c = character
+            .to_db()
+            .map_err(|_| InventoryError::Range("character id"))?;
+        let mut tx = self.db.begin().await?;
+        sqlx::query("DELETE FROM inventory_snapshots WHERE workspace_id = ? AND character_id = ?")
+            .bind(w.as_str())
+            .bind(c)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query(
+            "DELETE FROM inventory_reservations
+             WHERE workspace_id = ? AND source_character_id = ?",
+        )
+        .bind(w.as_str())
+        .bind(c)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
     /// Deletes everything the workspace has here. Idempotent; returns the rows removed.
     pub async fn erase_workspace(&self, w: &WorkspaceId) -> Result<u64, InventoryError> {
         let mut tx = self.db.begin().await?;

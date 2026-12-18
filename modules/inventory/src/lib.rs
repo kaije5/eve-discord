@@ -5,6 +5,7 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
 mod availability;
+mod eraser;
 mod error;
 mod manual;
 mod reservations;
@@ -15,6 +16,7 @@ mod testkit;
 mod tree;
 
 pub use availability::{compute, GroupState};
+pub use eraser::InventoryEraser;
 pub use error::InventoryError;
 pub use manual::{Alias, Floor, ManualEntry, MAX_QUANTITY};
 pub use reservations::ReservationService;
