@@ -20,7 +20,7 @@ docker compose logs --since 30m companion | grep -E 'monitoring (incident|eviden
 | `monitoring_sample_age_seconds` | Age of the newest sample by the live clock. It grows when the sampler stops, so an alert on it still works when the sampler is dead. Above 120 the whole report reads `unknown` |
 | `monitoring_status{component,status}` | One-hot status per `overall`, `collection`, `evaluation`, `delivery`, `platform` |
 | `monitoring_oldest_due_age_seconds{component}` | Age of the oldest overdue unit (absent when nothing is overdue or the sample is stale) |
-| `monitoring_open_incidents{severity}` | Open incidents by `degraded` or `failing` |
+| `monitoring_open_incidents{severity}` | Open incidents by `degraded` or `failing`; absent from the scrape when the count could not be read (never a stand-in zero) |
 | log `monitoring incident` | One line per opened, changed or resolved incident: `transition`, `component`, `reason`, `severity`, `affected` |
 | log `monitoring evidence unavailable` | A provider failed or timed out: `stage` and error category only |
 

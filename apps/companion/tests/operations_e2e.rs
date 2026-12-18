@@ -1286,7 +1286,7 @@ async fn drill_a_stopped_sampler_is_visible_and_never_resolves_or_duplicates_an_
         .await
         .unwrap();
     let mut out = observability::PromText::new();
-    sampler::render_metrics(&mut out, current.as_ref(), &open, rig.clock.now());
+    sampler::render_metrics(&mut out, current.as_ref(), Some(&open), rig.clock.now());
     let text = out.finish();
     assert!(
         text.contains(r#"monitoring_status{component="overall",status="unknown"} 1"#),

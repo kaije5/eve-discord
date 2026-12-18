@@ -33,7 +33,6 @@ pub const PREFIX: &str = "/api/v1/monitoring";
 pub const SCHEMA_VERSION: u32 = 1;
 
 const DAY_MS: i64 = 86_400_000;
-const BUCKETS_PER_DAY: u64 = 96;
 const DEFAULT_INCIDENT_LIMIT: u32 = 50;
 const MAX_INCIDENT_LIMIT: u32 = 100;
 
@@ -382,7 +381,7 @@ async fn overview(state: &ApiState, params: &Params) -> Response {
     m.insert(
         "coverage_24h".into(),
         json!({
-            "expected_buckets": BUCKETS_PER_DAY,
+            "expected_buckets": buckets.len(),
             "buckets_with_samples": with_samples,
             "complete_buckets": buckets.iter().filter(|b| b.complete()).count(),
             "gap_buckets": buckets.len() - with_samples,
@@ -437,10 +436,11 @@ async fn alerts(state: &ApiState, params: &Params) -> Response {
             "suppressed_24h".into(),
             json!(outcome(kernel::Outcome::Suppressed)),
         );
-        // Every crossing ends in exactly one outcome, so their sum is the crossings of the window.
+        // Counted by when each crossing was created, so a crossing still being delivered counts
+        // and an old one that finishes now does not.
         m.insert(
             "crossings_24h".into(),
-            json!(delivery.map(|d| d.outcomes.values().sum::<u64>())),
+            json!(delivery.and_then(|d| d.crossings)),
         );
     })
     .await
@@ -838,6 +838,8 @@ mod tests {
     }
     fn stage(now: i64, expected: u64, current: u64) -> StageEvidence {
         StageEvidence {
+            crossings: None,
+            due_units: BTreeMap::new(),
             observed_at: at(now),
             expected,
             current,
@@ -875,6 +877,8 @@ mod tests {
         let mut delivery = stage(now, 4, 4);
         delivery.outcomes.insert(Outcome::Sent, 3);
         delivery.outcomes.insert(Outcome::Suppressed, 1);
+        // Six crossings were created in the window; only four deliveries have finished.
+        delivery.crossings = Some(6);
         assess(
             at(now),
             &Evidence {
@@ -1034,10 +1038,15 @@ mod tests {
         assert_eq!(body["delivery_outcomes_24h"]["sent"], 3);
         assert_eq!(body["delivery_outcomes_24h"]["suppressed"], 1);
         let coverage = &body["coverage_24h"];
-        assert_eq!(coverage["expected_buckets"], 96);
+        // The range ends at 00:10, so it covers yesterday's 00:00 bucket through today's: 97
+        // bucket starts, not 96. The totals must describe the same buckets.
+        assert_eq!(coverage["expected_buckets"], 97);
         assert_eq!(coverage["samples"], 2);
-        assert!(coverage["buckets_with_samples"].as_u64().unwrap() >= 1);
-        assert!(coverage["gap_buckets"].as_u64().unwrap() >= 90);
+        let with_samples = coverage["buckets_with_samples"].as_u64().unwrap();
+        let gaps = coverage["gap_buckets"].as_u64().unwrap();
+        assert!(with_samples >= 1);
+        assert_eq!(with_samples + gaps, 97, "every bucket is a sample or a gap");
+        assert!(coverage["complete_buckets"].as_u64().unwrap() <= with_samples);
     }
 
     #[tokio::test]
@@ -1053,6 +1062,10 @@ mod tests {
         assert_eq!(alerts["stage"]["outstanding"]["alert_pending"], 2);
         assert_eq!(alerts["evaluation_lag_seconds"], 200);
         assert_eq!(alerts["suppressed_24h"], 1);
+        assert_eq!(
+            alerts["crossings_24h"], 6,
+            "crossings are counted by creation, not by finished deliveries"
+        );
         let (_, _, notifications) = get(&r, "/api/v1/monitoring/notifications").await;
         assert_eq!(notifications["stage"]["stage"], "delivery");
         assert_eq!(notifications["outcomes_24h"]["sent"], 3);

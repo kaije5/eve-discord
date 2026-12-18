@@ -341,6 +341,8 @@ mod tests {
 
     fn stage_ok(n: u64) -> StageEvidence {
         StageEvidence {
+            crossings: None,
+            due_units: BTreeMap::new(),
             observed_at: UnixMillis(NOW),
             expected: n,
             current: n,

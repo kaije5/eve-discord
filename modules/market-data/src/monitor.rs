@@ -146,6 +146,8 @@ fn classify(
         }
     }
     StageEvidence {
+        crossings: None,
+        due_units: BTreeMap::new(),
         observed_at: cutoff,
         expected: demanded.len() as u64,
         current,

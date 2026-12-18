@@ -23,12 +23,12 @@ Counts are integers, durations are seconds, unavailable measurements are `null`,
 |---|---|
 | `/overview` | `stages` (collection, evaluation, delivery), `platform`, `open_incidents` (`degraded`, `failing`), `delivery_outcomes_24h`, `coverage_24h` |
 | `/markets` | `stage` (collection), `last_esi_success_at` |
-| `/alerts` | `stage` (evaluation), `evaluation_lag_seconds`, `suppressed_24h`, `crossings_24h` (sum of the 24-hour delivery outcomes: every crossing ends in one) |
+| `/alerts` | `stage` (evaluation), `evaluation_lag_seconds`, `suppressed_24h`, `crossings_24h` (crossings created in the last 24 hours, counted from the event's creation time whatever became of them: still pending, sent or suppressed; a delivery that finishes now for an older crossing does not enter it; `null` when there is no delivery assessment) |
 | `/notifications` | `stage` (delivery), `outcomes_24h`, `retries_scheduled` |
 | `/history?from=&to=` | `from`, `to`, `bucket_seconds` (900), `buckets` |
 | `/incidents?limit=&cursor=` | `incidents`, `next_cursor` |
 
-A stage object: `stage`, `status`, `reasons`, `expected`, `current`, `outstanding` (reason code to count), `oldest_due_age_seconds`, `last_success_at`, `observed_at`, `outcomes_24h`. A platform object: `status`, `reasons`, `dependencies` (`dependency`, `available` or `null`, `required`), `oldest_due_age_seconds`, `last_esi_success_at`, `observed_at`. `coverage_24h`: `expected_buckets` (96), `buckets_with_samples`, `complete_buckets`, `gap_buckets`, `samples`, `unknown_samples`.
+A stage object: `stage`, `status`, `reasons`, `expected`, `current`, `outstanding` (reason code to count), `oldest_due_age_seconds`, `last_success_at`, `observed_at`, `outcomes_24h`. A platform object: `status`, `reasons`, `dependencies` (`dependency`, `available` or `null`, `required`), `oldest_due_age_seconds`, `last_esi_success_at`, `observed_at`. `coverage_24h`: `expected_buckets` (the number of 15-minute buckets the 24-hour range overlaps, normally 96 or 97; `buckets_with_samples` plus `gap_buckets` always equals it), `buckets_with_samples`, `complete_buckets`, `gap_buckets`, `samples`, `unknown_samples`.
 
 Example `/overview` (abridged):
 ```json
@@ -51,7 +51,7 @@ Example `/overview` (abridged):
     "observed_at": "2027-01-16T00:10:00Z" },
   "open_incidents": { "degraded": 0, "failing": 1 },
   "delivery_outcomes_24h": { "sent": 3, "suppressed": 1 },
-  "coverage_24h": { "expected_buckets": 96, "buckets_with_samples": 1, "complete_buckets": 0,
+  "coverage_24h": { "expected_buckets": 97, "buckets_with_samples": 1, "complete_buckets": 0,
     "gap_buckets": 96, "samples": 2, "unknown_samples": 0 }
 }
 ```

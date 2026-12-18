@@ -132,6 +132,8 @@ mod tests {
     }
     fn idle() -> StageEvidence {
         StageEvidence {
+            crossings: None,
+            due_units: BTreeMap::new(),
             observed_at: at(0),
             expected: 0,
             current: 0,

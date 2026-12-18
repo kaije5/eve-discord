@@ -142,6 +142,18 @@ pub struct StageEvidence {
     /// Outcomes recorded in the trailing window; empty for stages without terminal outcomes.
     /// Independent of the partition: one event is counted once however many attempts it took.
     pub outcomes: BTreeMap<Outcome, u64>,
+    /// Opaque identity (see [`due_unit_id`]) of each unit of due work and when it fell due, for
+    /// stages whose provider cannot see how long a unit has really been waiting (a new snapshot
+    /// restarts its own age). Empty when the provider's `oldest_due_since` is already exact. The
+    /// sampler carries a unit's earlier due time forward only while the same unit stays due.
+    #[serde(default)]
+    pub due_units: BTreeMap<u64, UnixMillis>,
+    /// Crossings recorded in the trailing window, counted by when each was created and whatever
+    /// became of it (pending, sent, suppressed). Only the delivery stage sets it; `None`
+    /// elsewhere. Independent of the partition and of `outcomes`, which count by when a delivery
+    /// finished.
+    #[serde(default)]
+    pub crossings: Option<u64>,
 }
 
 impl StageEvidence {
@@ -163,6 +175,8 @@ impl StageEvidence {
         };
         self.current.checked_add(out) == Some(self.expected)
             && self.has_due_work() == self.oldest_due_since.is_some()
+            && (self.due_units.is_empty()
+                || self.due_units.values().min().copied() == self.oldest_due_since)
     }
 }
 
@@ -254,6 +268,12 @@ pub struct StageAssessment {
     pub last_success: Option<UnixMillis>,
     pub outcomes: BTreeMap<Outcome, u64>,
     pub observed_at: Option<UnixMillis>,
+    /// The evidence's due units, kept so the next sample can tell which work is still the same.
+    /// Never shown by the read API.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub due_units: BTreeMap<u64, UnixMillis>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crossings: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -405,6 +425,8 @@ fn assess_stage(
         last_success: e.and_then(|e| e.last_success),
         outcomes: e.map(|e| e.outcomes.clone()).unwrap_or_default(),
         observed_at: e.map(|e| e.observed_at),
+        due_units: BTreeMap::new(),
+        crossings: e.and_then(|e| e.crossings),
     };
     let Some(e) = evidence else {
         return unknown(ReasonCode::EvidenceMissing, None);
@@ -455,7 +477,23 @@ fn assess_stage(
         last_success: e.last_success,
         outcomes: e.outcomes.clone(),
         observed_at: Some(e.observed_at),
+        due_units: e.due_units.clone(),
+        crossings: e.crossings,
     }
+}
+
+/// A stable identity for one unit of due work, from the parts that make it the same work on the
+/// next sample. FNV-1a, so it does not change between runs or toolchains.
+#[must_use]
+pub fn due_unit_id(parts: &[i64]) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for part in parts {
+        for byte in part.to_le_bytes() {
+            hash ^= u64::from(byte);
+            hash = hash.wrapping_mul(0x0100_0000_01b3);
+        }
+    }
+    hash
 }
 
 fn assess_platform(
@@ -536,6 +574,8 @@ mod tests {
     }
     fn idle_stage() -> StageEvidence {
         StageEvidence {
+            crossings: None,
+            due_units: BTreeMap::new(),
             observed_at: at(0),
             expected: 0,
             current: 0,

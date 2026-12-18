@@ -199,7 +199,7 @@ const STATUSES: [Status; 5] = [
 pub fn render_metrics(
     out: &mut PromText,
     current: Option<&Current>,
-    open: &BTreeMap<Status, u64>,
+    open: Option<&BTreeMap<Status, u64>>,
     now: UnixMillis,
 ) {
     let age = current.map(|c| age_of(c.sampled_at, now));
@@ -254,21 +254,26 @@ pub fn render_metrics(
         "Age of the oldest overdue unit per component.",
         &series,
     );
-    let labels: Vec<([(&str, &str); 1], u64)> = [Status::Degraded, Status::Failing]
-        .iter()
-        .map(|s| {
-            (
-                [("severity", status_label(*s))],
-                open.get(s).copied().unwrap_or(0),
-            )
-        })
-        .collect();
-    let series: Vec<(&[(&str, &str)], u64)> = labels.iter().map(|(l, n)| (&l[..], *n)).collect();
-    out.gauge_labelled(
-        "monitoring_open_incidents",
-        "Open monitoring incidents by severity.",
-        &series,
-    );
+    // An unreadable count is not a count of zero: without it the family is omitted, so a
+    // database error cannot make open incidents look resolved.
+    if let Some(open) = open {
+        let labels: Vec<([(&str, &str); 1], u64)> = [Status::Degraded, Status::Failing]
+            .iter()
+            .map(|s| {
+                (
+                    [("severity", status_label(*s))],
+                    open.get(s).copied().unwrap_or(0),
+                )
+            })
+            .collect();
+        let series: Vec<(&[(&str, &str)], u64)> =
+            labels.iter().map(|(l, n)| (&l[..], *n)).collect();
+        out.gauge_labelled(
+            "monitoring_open_incidents",
+            "Open monitoring incidents by severity.",
+            &series,
+        );
+    }
 }
 
 #[cfg(test)]
@@ -335,6 +340,8 @@ mod tests {
                     ));
                 }
                 let mut e = StageEvidence {
+                    crossings: None,
+                    due_units: BTreeMap::new(),
                     observed_at: cutoff,
                     expected: 1,
                     current: 1,
@@ -347,7 +354,10 @@ mod tests {
                     e.expected = current + out;
                     e.current = current;
                     e.outstanding.insert(reason, out);
-                    e.oldest_due_since = Some(UnixMillis(cutoff.as_i64() - age_secs * 1000));
+                    let since = UnixMillis(cutoff.as_i64() - age_secs * 1000);
+                    e.oldest_due_since = Some(since);
+                    // The same unfinished work on every sample; a large id like the real ones.
+                    e.due_units.insert(u64::MAX - 7, since);
                 }
                 Ok(e)
             })
@@ -619,13 +629,27 @@ mod tests {
     fn render(current: Option<&monitoring::Current>, open: &[(Status, u64)], now: i64) -> String {
         let mut out = observability::PromText::new();
         let open: BTreeMap<Status, u64> = open.iter().copied().collect();
-        render_metrics(&mut out, current, &open, UnixMillis(now));
+        render_metrics(&mut out, current, Some(&open), UnixMillis(now));
         out.finish()
     }
 
     async fn current_after_sample(r: &Rig) -> monitoring::Current {
         r.sampler.sample(slot(DAY + 60_000)).await.unwrap();
         monitoring::current(&r.d.db).await.unwrap().unwrap()
+    }
+
+    #[tokio::test]
+    async fn an_unreadable_incident_count_omits_the_family_instead_of_reporting_zero() {
+        let mut out = observability::PromText::new();
+        render_metrics(&mut out, None, None, UnixMillis(DAY));
+        let text = out.finish();
+        assert!(!text.contains("monitoring_open_incidents"), "{text}");
+        // A readable count of nothing is a real zero and stays visible.
+        let text = render(None, &[], DAY);
+        assert!(
+            text.contains(r#"monitoring_open_incidents{severity="failing"} 0"#),
+            "{text}"
+        );
     }
 
     #[tokio::test]

@@ -30,7 +30,7 @@ Rules and limits:
 - Active alerts beyond the holds `DemandAudit::holder_counts("market-alerts:")` reports for their market are `alert_demand_missing`, aged from the alert's last write.
 - A missing, stale (older than `MARKET__FRESHNESS_LIMIT_SECS`) or baseline-less input is `alert_waiting_inputs`: the broken prerequisite is reported by collection or by the absent baseline, and the alert is not blamed. A fresh snapshot with no order in the alert's scope is also waiting, never a stall.
 - Alert rows evaluated before migration 0015 have no baseline proof. The provider takes an `unproven_since` instant (the composition root passes the process start); such an alert is `alert_baseline_outdated` from that instant at the earliest, until its next evaluation writes proof.
-- Limitation: the provider can only see the newest snapshot. If several snapshots pass unevaluated, its own age restarts at each new `fetched_at`. The sampler therefore carries the earlier due time forward (`kernel::carry_due_since`) while a stage stays continuously due between samples at most 150 s apart, so a newer snapshot cannot reset a backlog. Across a longer gap in sampling the earlier age cannot be vouched for and the provider's own age applies.
+- Limitation: the provider can only see the newest snapshot. If several snapshots pass unevaluated, its own age restarts at each new `fetched_at`. The provider therefore names each unit of due work (`StageEvidence::due_units`: a hashed identity of market, window, the coverage the alerts hold and the reason) and the sampler carries a unit's earlier due time forward (`kernel::carry_due_since`) only while that same unit is still due and the two samples are at most 150 s apart, so a newer snapshot cannot reset a backlog. Other work in the stage is not proof of the same work: when one alert finishes and another falls due, the new one is measured from its own start. Collection and delivery list no units because they already report the exact age of their oldest due item. Across a longer gap in sampling the earlier age cannot be vouched for and the provider's own age applies.
 - Cost: collection reads are one query over holders joined to subscriptions and snapshots plus one over baselines. Evaluation is one grouped query over the partial index of active alerts. Result size is bounded by markets and proof states, not by alerts. Query plans are asserted in the tests.
 
 ### Delivery and platform (job 9.3)
@@ -88,7 +88,7 @@ Limits: job-queue backlog inside Redis (published but unconsumed jobs) is not re
 | `monitoring_sample_age_seconds` | | Age of the newest sample by the live clock. It keeps growing when the scheduler or the job stops. No series before the first sample |
 | `monitoring_status` | `component` = `overall`, `collection`, `evaluation`, `delivery`, `platform`; `status` | One series per component and status, 1 for the current one. A sample older than 120 s reports `unknown` for every component |
 | `monitoring_oldest_due_age_seconds` | `component` | Age of the oldest overdue unit; absent when nothing is overdue or the sample is stale |
-| `monitoring_open_incidents` | `severity` = `degraded`, `failing` | Open incidents |
+| `monitoring_open_incidents` | `severity` = `degraded`, `failing` | Open incidents. Left out of the scrape when the count cannot be read: absent is not zero |
 
 **Operational responses.**
 

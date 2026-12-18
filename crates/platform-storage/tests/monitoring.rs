@@ -24,6 +24,8 @@ fn th() -> Thresholds {
 }
 fn idle(now: i64) -> StageEvidence {
     StageEvidence {
+        crossings: None,
+        due_units: BTreeMap::new(),
         observed_at: at(now),
         expected: 0,
         current: 0,

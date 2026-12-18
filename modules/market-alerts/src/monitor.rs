@@ -53,6 +53,24 @@ struct Group {
     since: i64,
 }
 
+impl Group {
+    /// Identity of this group's outstanding work for one reason: the market, window and the
+    /// coverage the alerts hold. It changes when the work changes (an evaluation advances the
+    /// coverage) and not when a newer snapshot arrives for work that is still unfinished.
+    fn unit(&self, reason: ReasonCode) -> u64 {
+        let part = |v: Option<i64>| v.unwrap_or(-1);
+        kernel::due_unit_id(&[
+            i64::from(self.market.region.get()),
+            i64::from(self.market.type_id.get()),
+            part(self.window.map(i64::from)),
+            part(self.covered_observed_at),
+            part(self.covered_baseline_revision),
+            part(self.covered_inputs_valid),
+            reason as i64,
+        ])
+    }
+}
+
 type GroupRow = (
     i64,
     i64,
@@ -131,10 +149,17 @@ impl EvaluationMonitor {
         let mut current = 0u64;
         let mut outstanding: BTreeMap<ReasonCode, u64> = BTreeMap::new();
         let mut oldest: Option<i64> = None;
-        let mut add = |reason: ReasonCode, n: u64, due: Option<i64>| {
+        let mut due_units: BTreeMap<u64, UnixMillis> = BTreeMap::new();
+        // `unit` names the work (a group of alerts in one coverage state, for one reason) so the
+        // sampler can tell the same unfinished work from new work on the next sample.
+        let mut add = |reason: ReasonCode, n: u64, due: Option<(i64, u64)>| {
             *outstanding.entry(reason).or_default() += n;
-            if let Some(due) = due {
+            if let Some((due, unit)) = due {
                 oldest = Some(oldest.map_or(due, |o| o.min(due)));
+                due_units
+                    .entry(unit)
+                    .and_modify(|since| *since = UnixMillis((*since).as_i64().min(due)))
+                    .or_insert(UnixMillis(due));
             }
         };
         for g in &groups {
@@ -146,7 +171,11 @@ impl EvaluationMonitor {
                 lost
             };
             if lost > 0 {
-                add(ReasonCode::AlertDemandMissing, lost, Some(g.since));
+                add(
+                    ReasonCode::AlertDemandMissing,
+                    lost,
+                    Some((g.since, g.unit(ReasonCode::AlertDemandMissing))),
+                );
             }
             let n = g.count - lost;
             if n == 0 {
@@ -155,10 +184,12 @@ impl EvaluationMonitor {
             match self.classify(g, states.get(&g.market), cutoff) {
                 Verdict::Current => current += n,
                 Verdict::Waiting => add(ReasonCode::AlertWaitingInputs, n, None),
-                Verdict::Due(reason, since) => add(reason, n, Some(since)),
+                Verdict::Due(reason, since) => add(reason, n, Some((since, g.unit(reason)))),
             }
         }
         Ok(StageEvidence {
+            crossings: None,
+            due_units,
             observed_at: cutoff,
             expected,
             current,
@@ -418,6 +449,60 @@ mod tests {
         assert_eq!(
             e.outstanding,
             BTreeMap::from([(ReasonCode::AlertPending, 1)])
+        );
+    }
+
+    #[tokio::test]
+    async fn due_work_is_named_so_the_same_work_can_be_followed_across_samples() {
+        let m = setup().await;
+        m.r.service.create(user(1), price_spec()).await.unwrap();
+        m.r.view.set_price(PriceSide::Sell, Some(50), START, true);
+        m.publish(START, None);
+        m.evaluate().await;
+        assert!(m.evidence().await.due_units.is_empty(), "nothing is due");
+
+        // A newer snapshot nobody evaluates: the alert is due, and a still newer one must not
+        // change which work it is, only how young the provider thinks it is.
+        m.r.clock.advance(Duration::from_secs(60));
+        m.publish(START + 60_000, None);
+        let first = m.evidence().await;
+        assert_eq!(first.due_units.len(), 1);
+        assert_eq!(
+            first.due_units.values().min().copied(),
+            first.oldest_due_since
+        );
+        m.r.clock.advance(Duration::from_secs(60));
+        m.publish(START + 120_000, None);
+        let second = m.evidence().await;
+        assert_eq!(
+            second.due_units.keys().collect::<Vec<_>>(),
+            first.due_units.keys().collect::<Vec<_>>(),
+            "same unfinished alert, same identity"
+        );
+    }
+
+    #[tokio::test]
+    async fn different_unfinished_work_has_a_different_identity() {
+        let m = setup().await;
+        let a = m.r.service.create(user(1), price_spec()).await.unwrap();
+        m.r.service.create(user(2), average_spec()).await.unwrap();
+        m.r.view.set_price(PriceSide::Sell, Some(50), START, true);
+        m.publish(START, None);
+        m.sql(
+            "UPDATE market_alerts_alerts SET covered_observed_at = NULL WHERE alert_id = ?",
+            a,
+        )
+        .await;
+        let one = m.evidence().await;
+        m.sql(
+            "UPDATE market_alerts_alerts SET covered_observed_at = 7 WHERE alert_id = ?",
+            a,
+        )
+        .await;
+        let other = m.evidence().await;
+        assert_ne!(
+            one.due_units.keys().collect::<Vec<_>>(),
+            other.due_units.keys().collect::<Vec<_>>()
         );
     }
 

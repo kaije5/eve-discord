@@ -139,6 +139,13 @@ impl DeliveryMonitor {
         if suppressed > 0 {
             *outcomes.entry(Outcome::Suppressed).or_default() += count(suppressed);
         }
+        // Crossings by creation time, whatever became of them: the number an operator compares
+        // with alerts firing, not with deliveries finishing.
+        let crossings: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM market_alerts_events WHERE created_at >= ?1")
+                .bind(window_start)
+                .fetch_one(self.db.pool())
+                .await?;
         let last_success: Option<i64> = sqlx::query_scalar(
             "SELECT MAX(updated_at) FROM market_alerts_notifications WHERE state = 'sent'",
         )
@@ -146,6 +153,8 @@ impl DeliveryMonitor {
         .await?;
 
         Ok(StageEvidence {
+            crossings: Some(count(crossings)),
+            due_units: BTreeMap::new(),
             observed_at: cutoff,
             expected: current + open_total + count(missing),
             current,
@@ -401,6 +410,39 @@ mod tests {
             ])
         );
         assert_eq!(e.last_success, Some(UnixMillis(t)));
+    }
+
+    #[tokio::test]
+    async fn crossings_follow_when_the_event_was_created_not_when_delivery_finished() {
+        let d = setup().await;
+        let now = d.now();
+        // Created in the window and still unfinished: a crossing, though it has no outcome yet.
+        d.delivery("pending", "pending", now - 2 * MIN, None, None)
+            .await;
+        // Created and delivered in the window.
+        d.delivery("sent", "sent", now - 3 * MIN, None, None).await;
+        // A crossing the cooldown suppressed never gets a delivery row.
+        d.event("cooldown", "cooldown", "suppressed_cooldown", now - 4 * MIN)
+            .await;
+        // Created two days ago, delivered one minute ago: an outcome of the window, not a
+        // crossing of it.
+        let old = d
+            .event("old", "triggered", "pending", now - 48 * 60 * MIN)
+            .await;
+        d.note(old, "sent", 1, now - MIN, None, None).await;
+        let e = d.evidence().await;
+        assert_eq!(e.crossings, Some(3));
+        assert_eq!(
+            e.outcomes.get(&Outcome::Sent),
+            Some(&2),
+            "finished in window"
+        );
+    }
+
+    #[tokio::test]
+    async fn no_crossings_is_a_count_of_zero() {
+        let d = setup().await;
+        assert_eq!(d.evidence().await.crossings, Some(0));
     }
 
     #[tokio::test]
