@@ -11,7 +11,7 @@ Source specification: [master prompt](product/master-prompt.md). Approved design
 [vision](product/vision.md), [requirements](product/requirements.md), [MVP scope](product/mvp-scope.md), [user stories](product/user-stories.md), [acceptance criteria](product/acceptance-criteria.md)
 
 ## Architecture
-[overview](architecture/overview.md), [domain model](architecture/domain-model.md), [component model](architecture/component-model.md), [dependency graph](architecture/dependency-graph.md), [event model](architecture/event-model.md), [worker architecture](architecture/worker-architecture.md), [scheduling](architecture/scheduling.md), [database](architecture/database.md), [Redis](architecture/redis.md), [market data](architecture/market-data.md), [alert engine](architecture/alert-engine.md), [notification delivery](architecture/notification-delivery.md)
+[overview](architecture/overview.md), [domain model](architecture/domain-model.md), [component model](architecture/component-model.md), [dependency graph](architecture/dependency-graph.md), [event model](architecture/event-model.md), [worker architecture](architecture/worker-architecture.md), [scheduling](architecture/scheduling.md), [database](architecture/database.md), [PostgreSQL schema and transfer](architecture/postgres-schema.md), [Redis](architecture/redis.md), [market data](architecture/market-data.md), [alert engine](architecture/alert-engine.md), [notification delivery](architecture/notification-delivery.md)
 
 ## Integrations
 [Discord](integrations/discord.md), [EVE ESI](integrations/eve-esi.md), [EVE SSO](integrations/eve-sso.md)

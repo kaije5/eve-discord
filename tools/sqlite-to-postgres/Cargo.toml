@@ -1,0 +1,28 @@
+[package]
+name = "sqlite-to-postgres"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "One-shot SQLite to PostgreSQL transfer and verification (ADR 0033). Never linked into the companion."
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "sqlite-to-postgres"
+path = "src/main.rs"
+
+# The workspace `sqlx` entry enables SQLite only. PostgreSQL is enabled here, so the
+# transfer tool owns its driver choice until the storage owner switches the runtime.
+[dependencies]
+sqlx = { workspace = true, features = ["postgres"] }
+futures-util.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+uuid.workspace = true
