@@ -24,6 +24,14 @@ Use synthetic fixtures in tests, then a consenting pilot for live acceptance. Ke
 4. Confirm collection, deliver only part of the return load and refresh. Only the missing balance stays open. Repeat confirmation from Discord and verify the web view agrees.
 5. Rebuild Redis and replay sync jobs. Check allocations, cargo and obligations are unchanged. Revoke a grant; show stale state without blocking manual work. Verify the second account cannot see the data. Record failures before proceeding to P06.
 
+## Infrastructure · PostgreSQL and SQLx before P06
+
+- [ ] Merge P04 and P05, reconcile their migrations and record the Release 1 rehearsal results on SQLite.
+- [ ] Before changing storage, document the decision in a new ADR superseding [ADR 0004](../../adr/0004-sqlite-source-of-truth.md). Cover concurrency, data transfer and rollback.
+- [ ] Port the schema and repositories to PostgreSQL. Convert eligible static queries to SQLx compile-time checked macros, verify offline metadata in CI and test dynamic queries separately.
+- [ ] Update deployment, monitoring and recovery tooling. Verify migrated data, backup restoration and rollback. Test concurrent reservations, duplicate deliveries and outbox replay.
+- [ ] Repeat the Release 1 rehearsal on PostgreSQL and resolve discrepancies with the SQLite results before starting P06.
+
 ## Release 2 · produce and replenish
 
 - [ ] **P06 — colonies.** Proposed `modules/colonies`. Test an expiring extractor, restart, unrouted input, uncertain storage and a repeated pickup. Confirm forecasts cannot be allocated. Stop reminder jobs without losing confirmed movements.
