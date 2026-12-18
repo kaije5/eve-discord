@@ -926,3 +926,58 @@ fn contracts_switches_accept_only_true_or_false() {
         }
     }
 }
+
+#[test]
+fn logistics_defaults_are_off_with_dispatch_on_and_four_hour_exit() {
+    let cfg = AppConfig::from_pairs(required()).unwrap();
+    assert!(!cfg.logistics.enabled);
+    assert!(cfg.logistics.dispatch_enabled);
+    assert_eq!(
+        cfg.logistics.exit_stale_after,
+        std::time::Duration::from_secs(240 * 60)
+    );
+}
+
+#[test]
+fn logistics_needs_web_and_inventory() {
+    let on = with(required(), &k("LOGISTICS", "ENABLED"), "true");
+    let err = AppConfig::from_pairs(on.clone()).unwrap_err();
+    assert!(err.to_string().contains("WEB__ENABLED"), "{err}");
+    let err = AppConfig::from_pairs(web_on(on.clone())).unwrap_err();
+    assert!(
+        matches!(err, ConfigError::Invalid { ref key, .. } if *key == k("LOGISTICS", "ENABLED")),
+        "{err}"
+    );
+    assert!(err.to_string().contains("INVENTORY__ENABLED"), "{err}");
+    let ok = with(web_on(on), &k("INVENTORY", "ENABLED"), "true");
+    assert!(AppConfig::from_pairs(ok).unwrap().logistics.enabled);
+}
+
+#[test]
+fn logistics_switches_and_minutes_are_validated() {
+    for name in ["ENABLED", "DISPATCH_ENABLED"] {
+        let err = AppConfig::from_pairs(with(web_on(required()), &k("LOGISTICS", name), "yes"))
+            .unwrap_err();
+        assert!(
+            matches!(err, ConfigError::Invalid { ref key, .. } if *key == k("LOGISTICS", name)),
+            "{err}"
+        );
+    }
+    for bad in ["0", "abc", "-5"] {
+        let pairs = with(
+            web_on(required()),
+            &k("LOGISTICS", "EXIT_STALE_AFTER_MINUTES"),
+            bad,
+        );
+        assert!(AppConfig::from_pairs(pairs).is_err(), "{bad}");
+    }
+    let pairs = with(
+        web_on(required()),
+        &k("LOGISTICS", "EXIT_STALE_AFTER_MINUTES"),
+        "30",
+    );
+    assert_eq!(
+        AppConfig::from_pairs(pairs).unwrap().logistics.exit_stale_after,
+        std::time::Duration::from_secs(1800)
+    );
+}
