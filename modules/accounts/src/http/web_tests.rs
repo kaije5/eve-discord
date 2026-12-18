@@ -1637,3 +1637,5 @@ mod stock_api {
         assert_eq!(res.json()["error"], "not_found");
     }
 }
+
+mod trips_web_tests;

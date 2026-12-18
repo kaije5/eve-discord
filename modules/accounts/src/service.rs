@@ -10,8 +10,8 @@ use kernel::{
     ActiveAlertCount, CharacterRemovalListener, Clock, CommandAdmission, DeliveryFailure,
     DirectMessage, DiscordUserId, EveCharacterId, GrantCallback, GrantConsole,
     NotificationPermission, NotificationPolicy, NotificationSink, OneTimeStore, PortError,
-    SessionRecord, SessionStore, StockConsole, UnixMillis, UserDataEraser, WindowCounter,
-    WorkspaceDataEraser, WorkspaceId,
+    SessionRecord, SessionStore, StockConsole, TripConsole, UnixMillis, UserDataEraser,
+    WindowCounter, WorkspaceDataEraser, WorkspaceId,
 };
 use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
@@ -176,6 +176,7 @@ pub struct AccountsService {
     grants: Option<GrantHooks>,
     stock: Option<Arc<dyn StockConsole>>,
     obligations: Option<Arc<dyn kernel::ObligationsConsole>>,
+    trips: Option<Arc<dyn TripConsole>>,
     workspace_modules: WorkspaceModules,
     store: Arc<dyn AccountStore>,
     one_time: Arc<dyn OneTimeStore>,
@@ -277,6 +278,7 @@ impl AccountsService {
             grants: None,
             stock: None,
             obligations: None,
+            trips: None,
             workspace_modules: WorkspaceModules::default(),
             limiter: RateLimiter::new(config.rate_limit_per_minute),
             web_login_limiter: RateLimiter::new(WEB_LOGIN_STARTS_PER_MINUTE),
@@ -332,6 +334,19 @@ impl AccountsService {
     #[must_use]
     pub fn obligations(&self) -> Option<&Arc<dyn kernel::ObligationsConsole>> {
         self.obligations.as_ref()
+    }
+
+    /// Turns the trip routes on (`/api/v1/trips`). Without this call they answer 404.
+    #[must_use]
+    pub fn with_trips(mut self, console: Arc<dyn TripConsole>) -> Self {
+        self.trips = Some(console);
+        self
+    }
+
+    /// The trip console, when logistics is on.
+    #[must_use]
+    pub fn trips(&self) -> Option<&Arc<dyn TripConsole>> {
+        self.trips.as_ref()
     }
 
     /// The stock console, when inventory is on.

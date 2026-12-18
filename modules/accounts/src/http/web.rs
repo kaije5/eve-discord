@@ -852,6 +852,7 @@ pub(super) fn routes(service: Arc<AccountsService>, settings: Arc<WebSettings>) 
             put(stock_floor_set).delete(stock_floor_clear),
         )
         .merge(super::obligations::routes())
+        .merge(super::trips::routes())
         .route("/api/{*rest}", any(api_not_found))
         .layer(middleware::map_response(
             |mut response: Response| async move {

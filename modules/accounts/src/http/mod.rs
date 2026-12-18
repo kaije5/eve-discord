@@ -3,6 +3,7 @@
 //! echoes the code, the state or any text from EVE. The browser API lives in [`web`].
 
 mod obligations;
+mod trips;
 mod web;
 
 use std::sync::Arc;
