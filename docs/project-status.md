@@ -4,6 +4,16 @@ Last updated: 2026-12-18 (P01 web design pass on `feat/web-design-system`; P02 g
 
 Private release testing uses the [tag workflow](operations/release.md#private-candidates-and-container-publication). Candidate publication does not complete the live release checks.
 
+## Release validation (2026-12-18)
+
+Validated main `9d845a7` with Rust and Cargo 1.99.1. Earlier phase notes describe the checks available at the time.
+
+- **Image and smoke passed** with Podman 5.4.2 and Docker Compose 2.26.1-4. `env -u SMOKE_ENV_FILE bash scripts/compose-smoke.sh` built the full image and exited 0 with 14 passes, including Redis persistence, expected Discord login rejection and a disposable backup restore (14 migrations applied, none pending). `podman run --rm --network none --entrypoint sh docker.io/library/eve-companion:local -c 'test -s /app/web/index.html && ls /app/web/assets | head'` confirmed the HTML, JS and CSS. **Not run** with dummy credentials were HTTP probes for `/healthz`, `/readyz`, `/metrics` and graceful shutdown after login.
+- **Migrations passed** with SQLx 0.9.1 and SQLite 3.54.1. From an empty temporary directory, `cargo run --offline -j 2 --manifest-path "$S/migcheck/Cargo.toml"` ran a scratch harness ($S is the scratch directory). It used platform-storage's `Database::migrate_to(10)`, seeded two users and three characters, closed the database and copied it. On both the copy and an empty database, `Database::migrate()` twice left 14 successful migrations, `PRAGMA integrity_check` returned `ok` and `PRAGMA foreign_key_check` returned no rows. Joining by workspace preserved all three owner/character pairs. No HACKTOP database was accessed.
+- **Workflow lint passed** with `"$S/actionlint/actionlint" -no-color .github/workflows/*.yml` (1.7.12). Adding `-shellcheck "$S/shellcheck/shellcheck-v0.12.0/shellcheck"` **failed** with SC2016 alone. The publish step intentionally quotes literal Markdown backticks in the printf format.
+- **GitHub CI passed** on [main c46e23c](https://github.com/kaije5/eve-discord/actions/runs/50192334872) with the same workflow. The web job ran frozen pnpm install, typecheck, 24 Vitest tests, build and 14 Chromium tests. The test job used the health-checked `redis:7.4` service on loopback port 6379. All nine validation jobs passed. Tag publication was skipped.
+- **Local checks passed** with `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features -- -D warnings`, `REDIS_URL=redis://127.0.0.1:40163 cargo test --workspace --all-features` (875 passed, 7 ignored, disposable Redis 7.4.12), `cargo build --workspace --release --locked` and `bash scripts/check-docs.sh`.
+
 ## P02 grants and synchronization · done on the branch, awaiting owner review (2026-12-18)
 
 [Design](superpowers/specs/2026-12-18-p02-grants-design.md) · [Plan](superpowers/plans/2026-12-18-p02-grants.md) · [ADR 0029](adr/0029-credential-retention-and-grants-module.md) · [Web API](integrations/web-api.md) · [Secrets management](security/secrets-management.md#key-rotation)
@@ -63,7 +73,7 @@ P01 slice 6 test evidence and acceptance, 2026-12-17 (rustc 1.99.1, Node 24.24.0
   - Deleted account: `deleting_the_account_ends_its_browser_sessions` and the slice 2 service tests.
   - Discord-only functionality preserved: every existing command test and the Discord end-to-end tests pass unchanged; the six commands stay registered with web on or off.
 - Not done in P01: same-user preference edits (no preference exists yet; P01 has no write from the web besides sign-out), and rekeying market alerts to workspaces (not needed while the web cannot create alerts).
-- Not run, owner action needed: a real EVE SSO sign-in in a real browser (that live tokens carry `owner` and that it changes on transfer is unverified), the Discord commands in a real client, migration `0011` against the HACKTOP database (back up first), the full image build and `scripts/compose-smoke.sh`, the CI `web` job on GitHub. Members linked before P01 must run `/eve-login` once before signing in on the web.
+- Not run, owner action needed: a real EVE SSO sign-in in a real browser (that live tokens carry `owner` and that it changes on transfer is unverified), the Discord commands in a real client, migration `0011` against the HACKTOP database (back up first). Members linked before P01 must run `/eve-login` once before signing in on the web.
 - Open: sign-in starts have a global rate limit, not a per-address one; no favicon and no contrast tool run at the time of slice 6 (both closed by the design pass below); no screen reader was run; the alert count reuses a Discord-keyed port.
 - Next: owner review of P01, then P02. Nothing past P01 has been started.
 
@@ -166,7 +176,7 @@ Phase 2, 2026-12-15 (rustc 1.99.1, Redis 7.4 in a local podman container, `REDIS
 - `cargo tree -d --workspace`: duplicates are `syn` 2 and 3, `hashbrown` 0.16 and 0.17, and two `futures-*` crates. No duplicate TLS or HTTP stack (`reqwest` and `serenity` are not yet in the workspace).
 
 ### Phase 2 not verified
-- The new Redis-backed tests have not run in GitHub CI (the `redis:7.4` service is configured but untested). Every earlier run used a local container.
+- The Redis-backed tests subsequently passed in GitHub CI (see Release validation).
 - Nothing measures throughput, latency or database growth; the performance and retention estimates belong to Phase 7.
 - Redis AOF persistence and a real Redis restart were not exercised. Connection loss was simulated by killing the client connection and by making `XADD` fail with `WRONGTYPE`.
 - `testcontainers` against podman is still untried; tests use `REDIS_URL`.
@@ -177,7 +187,7 @@ Phase 2, 2026-12-15 (rustc 1.99.1, Redis 7.4 in a local podman container, `REDIS
 - Redelivery after a reclaim counts toward the redelivery limit even when the message only bounced off a held lease. Config validation (`LEASE_TTL_SECS` must not exceed `RECLAIM_IDLE_SECS`, which must exceed the execution timeout) makes that case rare; the count is not corrected.
 
 ### Phase 1 not verified
-- `.github/workflows/ci.yml` was only parsed as YAML. It has not run on GitHub; `actionlint` is not installed here. `rustup toolchain install` without arguments, the `redis:7.4` service and `taiki-e/install-action` for `cargo-audit` are untested.
+- GitHub CI and standalone actionlint subsequently passed (see Release validation for the optional ShellCheck finding).
 - `cargo audit` has not been run locally or in CI.
 - The `HEALTHCHECK` instruction is ignored by podman in OCI format; the check command itself was run by hand inside the container.
 
@@ -222,7 +232,7 @@ Phase 5, 2026-12-15 (rustc 1.99.1, Redis 7.4 in a local podman container, `REDIS
 | Create `AGENTS.md` | Task 3 | Done |
 | Initialize Cargo workspace | Task 1 | Done |
 | Establish code-quality standards | Task 1 lints, `AGENTS.md`, CI | Done |
-| Configure CI | Task 8 | Written, not run on GitHub |
+| Configure CI | Task 8 | Passed on GitHub in run 50192334872 |
 | Implement strongly typed configuration | Task 6 | Done |
 | Establish startup and shutdown | Tasks 5 and 7 | Done |
 
