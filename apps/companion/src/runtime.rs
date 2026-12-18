@@ -139,10 +139,10 @@ pub async fn start_with(
         &redis,
         &keys,
         &market,
-        grants.as_ref(),
         gateway.sink(),
         clock.clone(),
     )?;
+    let accounts = wiring::attach_grants(accounts, grants.as_ref());
     let alerts = wiring::alert_services(
         config,
         &db,

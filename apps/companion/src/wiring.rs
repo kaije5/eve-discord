@@ -154,10 +154,9 @@ pub fn accounts_service(
     redis: &RedisPool,
     keys: &Keys,
     market: &MarketServices,
-    grants: Option<&GrantServices>,
     sink: Arc<dyn NotificationSink>,
     clock: Arc<dyn Clock>,
-) -> Result<Arc<AccountsService>, RunError> {
+) -> Result<AccountsService, RunError> {
     // The count needs only the database, so accounts can be built before the alert service,
     // which uses accounts for consent and the command limit.
     let alerts: Arc<dyn ActiveAlertCount> = Arc::new(AlertCounter(db.clone()));
@@ -185,7 +184,17 @@ pub fn accounts_service(
             session_ttl: config.web.session_ttl,
         },
     );
-    Ok(Arc::new(match grants {
+    Ok(service)
+}
+
+/// Connects the accounts service to the grants module when it exists: the consent callback,
+/// the character removal hooks and the workspace eraser. Without grants none of it is set.
+#[must_use]
+pub fn attach_grants(
+    service: AccountsService,
+    grants: Option<&GrantServices>,
+) -> Arc<AccountsService> {
+    Arc::new(match grants {
         Some(g) => service.with_grants(
             g.service.clone(),
             g.service.clone(),
@@ -193,7 +202,7 @@ pub fn accounts_service(
             vec![g.service.clone()],
         ),
         None => service,
-    }))
+    })
 }
 
 /// The market data module and the ports other modules use: demand, prices and the catalog.
