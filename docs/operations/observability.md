@@ -4,7 +4,7 @@ Authoritative source for log fields, metrics, health endpoints and operational a
 
 Status: logging implemented in Phase 1. `/readyz`, `/metrics` and job lifecycle logs implemented in Phase 7 step 1.
 
-Planned work verification, history and private read API are described in the [Phase 9 proposal](../superpowers/specs/2026-12-16-phase-9-monitoring.md). The inventory below describes current behavior.
+Work verification, history and the private [read API](monitoring-api.md) are described in the [Phase 9 proposal](../superpowers/specs/2026-12-16-phase-9-monitoring.md). The inventory below describes current behavior.
 
 ## Assessment rules (Phase 9, job 9.1)
 Implemented as pure functions in `kernel::monitoring`. Every rule is evaluated with an injected UTC clock. A limit is exceeded only when the age is strictly greater than it; an age equal to a limit keeps the lower status.

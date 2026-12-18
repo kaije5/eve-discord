@@ -25,7 +25,7 @@ Source specification: [master prompt](product/master-prompt.md). Approved design
 ## Operations
 [Phase 9 monitoring proposal](superpowers/specs/2026-12-16-phase-9-monitoring.md) · [Implementation jobs](superpowers/plans/2026-12-16-phase-9-monitoring.md)
 
-[deployment](operations/deployment.md), [configuration](operations/configuration.md), [observability](operations/observability.md), [backup and restore](operations/backup-restore.md), [troubleshooting](operations/troubleshooting.md), [disaster recovery](operations/disaster-recovery.md), [release](operations/release.md)
+[deployment](operations/deployment.md), [configuration](operations/configuration.md), [observability](operations/observability.md), [monitoring API](operations/monitoring-api.md), [backup and restore](operations/backup-restore.md), [troubleshooting](operations/troubleshooting.md), [disaster recovery](operations/disaster-recovery.md), [release](operations/release.md)
 
 ## Development
 [getting started](development/getting-started.md), [testing](development/testing.md), [coding standards](development/coding-standards.md), [adding commands](development/adding-commands.md), [adding workers](development/adding-workers.md), [adding modules](development/adding-modules.md), [MVP release review](development/release-review.md), [frontend](development/frontend.md) · Web visual system: [DESIGN.md](../DESIGN.md), product context: [PRODUCT.md](../PRODUCT.md)

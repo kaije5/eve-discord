@@ -93,11 +93,29 @@ pub async fn start(config: &AppConfig, shutdown: CancellationToken) -> Result<Ru
 }
 
 /// [`start`] with the Discord side supplied by the caller, so tests do not reach the network.
+/// No administrator authorization exists, so the monitoring API is not mounted.
 pub async fn start_with(
     config: &AppConfig,
     shutdown: CancellationToken,
     gateway: Arc<dyn DiscordGateway>,
 ) -> Result<Running, RunError> {
+    start_with_admin(config, shutdown, gateway, None).await
+}
+
+/// [`start_with`] plus an administrator authorizer. With one, the private monitoring API is
+/// mounted behind it; without, those paths answer `404`. Production refuses an authorizer until a
+/// real administrator identity provider has been reviewed and enabled (ADR 0026).
+pub async fn start_with_admin(
+    config: &AppConfig,
+    shutdown: CancellationToken,
+    gateway: Arc<dyn DiscordGateway>,
+    admin: Option<Arc<dyn crate::monitoring_api::AdminAuthorizer>>,
+) -> Result<Running, RunError> {
+    if admin.is_some() && config.app.environment == crate::config::Environment::Production {
+        return Err(RunError::Task(
+            "the monitoring API cannot be mounted in production without a reviewed administrator identity provider".to_owned(),
+        ));
+    }
     let db = Database::connect(&storage_config(config)).await?;
     db.migrate().await?;
 
@@ -182,7 +200,11 @@ pub async fn start_with(
         })
         .await?;
     let callback = wiring::callback_path(config);
-    if http::RESERVED_PATHS.contains(&callback.as_str()) {
+    let monitoring_prefix = crate::monitoring_api::PREFIX;
+    if callback == monitoring_prefix
+        || callback.starts_with(&format!("{monitoring_prefix}/"))
+        || http::RESERVED_PATHS.contains(&callback.as_str())
+    {
         return Err(RunError::Task(format!(
             "EVE redirect path {callback} collides with an operational route"
         )));
@@ -248,8 +270,9 @@ pub async fn start_with(
             stats: g.stats.clone(),
             rotation: g.rotation.clone(),
         }),
-        clock,
+        clock: clock.clone(),
     };
+    let clock_for_api: Arc<dyn kernel::Clock> = clock;
     let ops = http::Ops::new(std::time::Duration::from_secs(2))
         .probe("sqlite", {
             let db = db.clone();
@@ -269,7 +292,15 @@ pub async fn start_with(
             let sources = sources.clone();
             async move { sources.render().await }
         });
-    let router = http::router_with(callback_routes.merge(http::ops_router(ops)));
+    let mut routes = callback_routes.merge(http::ops_router(ops));
+    if let Some(auth) = admin {
+        routes = routes.merge(crate::monitoring_api::router(
+            auth,
+            Arc::new(crate::monitoring_api::SqliteReads::new(db.clone())),
+            clock_for_api,
+        ));
+    }
+    let router = http::router_with(routes);
 
     let listener = http::bind(config.app.bind_addr).await?;
     let http_addr = listener.local_addr().map_err(|source| RunError::Bind {

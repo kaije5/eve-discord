@@ -9,6 +9,7 @@ pub mod error;
 pub mod http;
 pub mod metrics;
 pub mod monitoring;
+pub mod monitoring_api;
 pub mod retention;
 pub mod runtime;
 pub mod sampler;

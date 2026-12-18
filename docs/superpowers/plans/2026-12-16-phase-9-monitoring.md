@@ -29,7 +29,7 @@ For every job, demonstrate a failing test first, implement the smallest change, 
 - Replay a slot twice and across restart. Verify one effect, no double counts, gaps across downtime, partial reads, stale samples, incident escalation and recovery, UTC rollover, seven-day pruning and account deletion. Confirm historical gaps do not appear healthy. Verify private data stays out of metrics, history and logs.
 
 ### 9.5 — Private read API
-- [ ] Requires 9.4. Build the six specified Axum routes in `apps/companion` behind a required administrator authorization boundary. Document versioned response schemas, examples and error codes in the operations docs. Keep production mounting disabled until real authorization exists. Preserve callback path isolation including configuration collisions.
+- [x] Done 2026-12-18 (evidence in [project status](../../project-status.md)). Requires 9.4. Build the six specified Axum routes in `apps/companion` behind a required administrator authorization boundary. Document versioned response schemas, examples and error codes in the operations docs. Keep production mounting disabled until real authorization exists. Preserve callback path isolation including configuration collisions.
 - Exercise every route with authorized, unauthenticated and denied test callers. Check production route absence, stale and empty reports, storage errors, bounded ranges, cursor validation, redaction and no-store headers. Assert reads never schedule work or call upstreams.
 
 ### 9.6 — Failure drills and overhead verification
