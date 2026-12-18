@@ -1,4 +1,4 @@
--- Logistics (P05, ADR 0031): trips, holds, manifest lines and custody history per workspace.
+-- Logistics (P05, ADR 0032): trips, holds, manifest lines and custody history per workspace.
 -- Every table carries `workspace_id` and references `accounts_workspaces`, the platform's
 -- ownership root (ADR 0028), with ON DELETE CASCADE, as inventory does (ADR 0030): a write that
 -- races with account deletion fails inside its own transaction, and deleting the workspace removes

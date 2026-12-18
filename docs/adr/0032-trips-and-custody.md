@@ -1,4 +1,4 @@
-# ADR 0031: Trips, capacity and custody
+# ADR 0032: Trips, capacity and custody
 
 ## Status
 Accepted, 2026-12-18, for P05. Builds on [ADR 0028](0028-web-first-workspaces-and-eve-sign-in.md) (workspace ownership), [ADR 0030](0030-inventory-and-reservations.md) (stock and reservations) and [ADR 0025](0025-account-deletion-across-modules.md) (deletion across modules). No new infrastructure: SQLite holds everything and Redis holds nothing for trips.
@@ -39,9 +39,9 @@ A pilot hauls goods by hand: stock goes out to a market or a build site, and a s
 - Custody events are never pruned.
 
 ## Consequences
-- Migrations `0020_logistics.sql` and `0021_logistics_pending_releases.sql`; configuration keys `LOGISTICS__ENABLED`, `LOGISTICS__DISPATCH_ENABLED` and `LOGISTICS__EXIT_STALE_AFTER_MINUTES`.
+- Migrations `0022_logistics.sql` and `0023_logistics_pending_releases.sql`; configuration keys `LOGISTICS__ENABLED`, `LOGISTICS__DISPATCH_ENABLED` and `LOGISTICS__EXIT_STALE_AFTER_MINUTES`.
 - The web API gains `/api/v1/trips` and `/api/v1/trip-lines` routes ([web API](../integrations/web-api.md)); Discord gains `/eve-trips`.
-- `AccountsService` gains `with_trips`, and `with_workspace_modules` now adds to the hooks already registered instead of replacing them.
+- `AccountsService` gains `with_trips`, and logistics registers its deletion hooks through `also_workspace_modules`.
 - A follow-up after P04 merges: sealed courier packages and lines driven by obligations, using `requirement_ref`.
 
 ## Reconsider when

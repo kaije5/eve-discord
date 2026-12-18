@@ -35,9 +35,9 @@ Local test evidence (Rust 1.99.1, Redis 7.4.12 in a disposable Podman container,
 
 ## P05 transport · done on the branch, awaiting owner review (2026-12-18)
 
-[Plan](superpowers/plans/2026-12-18-p05-transport.md) · [ADR 0031](adr/0031-trips-and-custody.md) · [Web API](integrations/web-api.md#trips-p05) · [Discord](integrations/discord.md#trip-command-module-logistics) · [Domain model](architecture/domain-model.md#trips-and-custody-p05-adr-0031)
+[Plan](superpowers/plans/2026-12-18-p05-transport.md) · [ADR 0032](adr/0032-trips-and-custody.md) · [Web API](integrations/web-api.md#trips-p05) · [Discord](integrations/discord.md#trip-command-module-logistics) · [Domain model](architecture/domain-model.md#trips-and-custody-p05-adr-0032)
 
-What exists: `modules/logistics` plans one manual round trip. The pilot declares holds (capacity and, for a specialised hold, the accepted item types), reports an exit, lists an outbound manifest drawn from free stock and a return shopping list, and confirms collection and delivery as totals. The web (`/api/v1/trips`, the Trips panel) and Discord (`/eve-trips` and its buttons) call one `TripConsole`, so both show one state. Outbound lines reserve stock through the P03 port; cancelling releases uncollected reservations and keeps collected goods as open custody. It is off by default (`LOGISTICS__ENABLED`, which needs web and inventory); `LOGISTICS__DISPATCH_ENABLED=false` pauses new trips, lines and allocations and keeps the manifest and custody history. Migration `0020_logistics.sql`.
+What exists: `modules/logistics` plans one manual round trip. The pilot declares holds (capacity and, for a specialised hold, the accepted item types), reports an exit, lists an outbound manifest drawn from free stock and a return shopping list, and confirms collection and delivery as totals. The web (`/api/v1/trips`, the Trips panel) and Discord (`/eve-trips` and its buttons) call one `TripConsole`, so both show one state. Outbound lines reserve stock through the P03 port; cancelling releases uncollected reservations and keeps collected goods as open custody. It is off by default (`LOGISTICS__ENABLED`, which needs web and inventory); `LOGISTICS__DISPATCH_ENABLED=false` pauses new trips, lines and allocations and keeps the manifest and custody history. Migration `0022_logistics.sql`.
 
 Test evidence, 2026-12-18 (rustc 1.99.1, Node 24.24.0, pnpm 10.34.6, Redis 7.4 in an isolated local podman container with `REDIS_URL` set):
 - `cargo fmt --all -- --check` and `cargo clippy --workspace --all-targets --all-features -- -D warnings` pass. `cargo build --workspace --release --locked` passes. `bash scripts/check-docs.sh` passes.
@@ -62,7 +62,7 @@ Test evidence, 2026-12-18 (rustc 1.99.1, Node 24.24.0, pnpm 10.34.6, Redis 7.4 i
   - The web page does not show the suggestions list and cannot edit the header or route notes yet; the API supports both.
   - Obligations are not used. Sealed courier packages and obligation-driven lines are a follow-up after P04 merges (`requirement_ref` is the hook).
   - A Redis flush cannot change a trip because trips store nothing in Redis; this is shown by the end-to-end test using no Redis, not by flushing a running server.
-  - Migration `0020` may need renumbering when P04 merges.
+  - P05 uses migrations `0022` and `0023` after P04 merged.
 - **Live checks not run, owner action needed:** a real Discord session pressing the `/eve-trips` buttons (the button interaction path was tested through the action handler, not through Discord), and a hauling trip with a consenting pilot against real stock.
 ## P03 stock · merged (2026-12-18)
 

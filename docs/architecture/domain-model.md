@@ -18,7 +18,7 @@ Status: planned, filled in Phase 4.
 - **Evidence** of acceptance and completion is stored once and never rewritten; a contradicting later sighting only raises a flag.
 - **Reconciliation** of a settled imported exchange: `no_asset_data`, `awaiting_assets` (the character's latest asset observation is older than the completion), `needs_review`, then `acknowledged` for the version the player saw. Nothing moves stock or ISK.
 
-## Trips and custody (P05, [ADR 0031](../adr/0031-trips-and-custody.md))
+## Trips and custody (P05, [ADR 0032](../adr/0032-trips-and-custody.md))
 - A **trip** belongs to a workspace and has a name, an origin and destination label, route notes per leg (gate jumps and wormhole crossings, each possibly unknown) and a version. Its **phase** is derived from its lines: draft, allocated, partly collected, in transit, partly delivered, complete or cancelled. It is never stored.
 - A **hold** is declared by the pilot: a usable capacity in cubic metres and either *general* (any item with a known volume) or *specialised* with a list of accepted item types. Capacity is checked per hold and per leg.
 - A **line** is one item type in one hold on one leg. An *outbound* line names a stock group and holds a reservation, and is collected all at once. A *return* line is a shopping entry with a `requirement_ref`, and is collected and delivered in parts. Each line keeps four totals: collected, delivered, returned and lost.

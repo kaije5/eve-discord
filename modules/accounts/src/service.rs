@@ -356,16 +356,14 @@ impl AccountsService {
     }
 
     /// Registers modules with per-workspace data that must follow a character's removal and the
-    /// workspace's deletion even when grants are off. Their hooks are idempotent. Each call adds
-    /// to what earlier calls registered, so every module can register its own.
+    /// workspace's deletion even when grants are off. Their hooks are idempotent.
     #[must_use]
     pub fn with_workspace_modules(
         mut self,
         listeners: Vec<Arc<dyn CharacterRemovalListener>>,
         erasers: Vec<Arc<dyn WorkspaceDataEraser>>,
     ) -> Self {
-        self.workspace_modules.listeners.extend(listeners);
-        self.workspace_modules.erasers.extend(erasers);
+        self.workspace_modules = WorkspaceModules { listeners, erasers };
         self
     }
 

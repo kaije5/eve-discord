@@ -24,7 +24,7 @@ After the delete the module asks EVE to revoke the token (best effort) and purge
 [ADR 0031](../adr/0031-contracts-and-obligations.md). Imported obligations (terms, item lines of an exchange, acceptance and completion evidence) stay while the grant is active and the contract is in ESI's list. A closed or finished one is dropped 60 days after ESI last listed it; an open one is never dropped by age and is flagged instead. A courier's cargo is never read or stored, only its volume. Disconnecting the contracts grant or removing the character deletes that character's imported obligations and its import record; manual entries stay until the player removes them or the workspace is deleted. Reminder rows follow their obligation. Market depth levels belong to market snapshots and follow the snapshot retention.
 
 ## Trips
-[ADR 0031](../adr/0031-trips-and-custody.md). Trips, holds, lines and the custody history belong to a workspace and are kept until the workspace is deleted. No cargo, route or exit text is logged or used as a metric label. Removing a character deletes that character's uncollected outbound lines (their reservations go with the character); goods already collected stay in the trip as custody. Custody events are not pruned. Redis holds nothing for trips.
+[ADR 0032](../adr/0032-trips-and-custody.md). Trips, holds, lines and the custody history belong to a workspace and are kept until the workspace is deleted. No cargo, route or exit text is logged or used as a metric label. Removing a character deletes that character's uncollected outbound lines (their reservations go with the character); goods already collected stay in the trip as custody. Custody events are not pruned. Redis holds nothing for trips.
 
 ## Short-lived data
 Login state and PKCE verifier live in Redis for at most `SECURITY__OAUTH_STATE_TTL_SECS` and are removed on first use.
@@ -53,7 +53,6 @@ Redis stream messages can survive indefinitely before acknowledgement. When SQLi
 | `grants` | Every EVE grant of the workspace: ciphertext, features, sync state and schedules, then the data of each feature source |
 | `inventory` | Asset snapshots and their groups, manual stock, place names, floors and reservations of the workspace |
 | `contracts` | Imported and manual obligations, their items, evidence, reviews, reminders and import records of the workspace. The markets the obligations held for appraisal are released |
-
 | `logistics` | Every trip of the workspace with its holds, lines and custody history |
 | `accounts` | Linked characters and the user row with consent and delivery state |
 
