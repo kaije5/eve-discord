@@ -445,6 +445,7 @@ dependencies = [
  "accounts",
  "axum",
  "base64 0.22.1",
+ "contracts",
  "dotenvy",
  "futures-util",
  "grants",
@@ -499,6 +500,26 @@ name = "const-oid"
 version = "0.10.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "be95d4a884358a21a199689323c29e9256b4a1b315e22f183d155422041d3a9a"
+
+[[package]]
+name = "contracts"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "kernel",
+ "platform-eve",
+ "platform-storage",
+ "proptest",
+ "secrecy 0.10.3",
+ "sqlx",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "tracing",
+ "url",
+ "uuid",
+ "wiremock",
+]
 
 [[package]]
 name = "core-foundation"

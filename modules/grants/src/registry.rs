@@ -7,17 +7,38 @@ use kernel::{FeatureOffer, SyncSource};
 
 pub struct FeatureRegistry {
     sources: Vec<Arc<dyn SyncSource>>,
+    cleanup_only: Vec<Arc<dyn SyncSource>>,
 }
 
 impl FeatureRegistry {
     #[must_use]
     pub fn new(sources: Vec<Arc<dyn SyncSource>>) -> Self {
-        Self { sources }
+        Self {
+            sources,
+            cleanup_only: Vec::new(),
+        }
     }
 
     #[must_use]
     pub fn all(&self) -> &[Arc<dyn SyncSource>] {
         &self.sources
+    }
+
+    /// Keeps cleanup available for a feature that cannot offer consent or run syncs.
+    #[must_use]
+    pub fn with_cleanup_only(mut self, source: Arc<dyn SyncSource>) -> Self {
+        self.cleanup_only.push(source);
+        self
+    }
+
+    pub(crate) fn sources_to_purge<'a>(
+        &'a self,
+        features: &'a [String],
+    ) -> impl Iterator<Item = &'a Arc<dyn SyncSource>> {
+        self.sources
+            .iter()
+            .chain(&self.cleanup_only)
+            .filter(move |s| features.iter().any(|f| f == s.spec().feature.id))
     }
 
     /// The scopes of `feature`, or `None` when no source registered it.

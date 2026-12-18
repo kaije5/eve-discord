@@ -33,6 +33,10 @@ graph TD
     inventory --> kernel
     inventory --> platform-storage
     inventory --> platform-eve
+    companion --> contracts[modules/contracts]
+    contracts --> kernel
+    contracts --> platform-storage
+    contracts --> platform-eve
     companion --> market-alerts[modules/market-alerts]
     market-alerts --> kernel
     market-alerts --> platform-storage

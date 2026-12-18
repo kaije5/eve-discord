@@ -42,7 +42,7 @@ pub(crate) async fn purge_sources(
     features: &[String],
 ) -> Result<(), PortError> {
     let mut failed = None;
-    for source in registry.sources_for(features) {
+    for source in registry.sources_to_purge(features) {
         let purged = source.purge(workspace, character).await;
         stats.purge(if purged.is_ok() { "ok" } else { "error" });
         if let Err(error) = purged {

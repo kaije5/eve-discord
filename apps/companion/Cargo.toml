@@ -21,6 +21,7 @@ accounts = { path = "../../modules/accounts" }
 axum.workspace = true
 base64.workspace = true
 dotenvy.workspace = true
+contracts = { path = "../../modules/contracts" }
 futures-util.workspace = true
 grants = { path = "../../modules/grants" }
 inventory = { path = "../../modules/inventory" }

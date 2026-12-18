@@ -81,7 +81,7 @@ pub async fn grant_services(
     redis: &RedisPool,
     keys: &Keys,
     clock: Arc<dyn Clock>,
-    sources: Vec<Arc<dyn kernel::SyncSource>>,
+    registry: grants::FeatureRegistry,
 ) -> Result<Option<GrantServices>, RunError> {
     if !config.grants.enabled {
         return Ok(None);
@@ -95,8 +95,7 @@ pub async fn grant_services(
             .as_ref()
             .map(|k| *k.expose()),
     ));
-    // The sources of the enabled use cases (inventory's assets); none when none is enabled.
-    let registry = Arc::new(grants::FeatureRegistry::new(sources));
+    let registry = Arc::new(registry);
     let sso = Arc::new(SsoClient::new(sso_config(config)?, clock.clone())?);
     let source = Arc::new(grants::EveTokenSource::new(sso));
     let stats = Arc::new(grants::GrantStats::default());
@@ -319,6 +318,108 @@ pub fn attach_inventory(
     match inventory {
         Some(i) => service.with_stock(i.console.clone()),
         None => service,
+    }
+}
+
+/// The contracts module (P04): obligations, the contracts sync source, reminders and the
+/// deletion hooks. Built even when the module is switched off, because the hooks and the
+/// reminder handler must exist for data and schedules left from an earlier run.
+pub struct ContractsServices {
+    pub console: Arc<contracts::ObligationsService>,
+    pub source: Arc<contracts::ContractsSource>,
+    pub demand: Arc<contracts::DemandPublisher>,
+    pub eraser: Arc<contracts::ContractsEraser>,
+}
+
+pub fn contracts_services(
+    config: &AppConfig,
+    db: &Database,
+    market: &MarketServices,
+    inventory: Option<&InventoryServices>,
+    clock: Arc<dyn Clock>,
+) -> ContractsServices {
+    let store = contracts::SqliteContractsStore::new(db.clone());
+    let demand: Arc<dyn kernel::MarketDemand> = Arc::new(DemandPort(market.subscriptions.clone()));
+    let publisher = Arc::new(contracts::DemandPublisher::new(
+        store.clone(),
+        demand.clone(),
+        market.catalog.clone(),
+        clock.clone(),
+    ));
+    let console = Arc::new(contracts::ObligationsService::new(
+        contracts::ObligationsDeps {
+            store: store.clone(),
+            clock: clock.clone(),
+            depth: market.reader.clone(),
+            assets: inventory
+                .map(|i| Arc::new(i.store.clone()) as Arc<dyn kernel::AssetObservations>),
+            demand: demand.clone(),
+            catalog: market.catalog.clone(),
+            stock: inventory
+                .map(|i| i.reservations.clone() as Arc<dyn kernel::InventoryReservations>),
+            imports_enabled: config.contracts.imports_enabled,
+            reminders_enabled: config.contracts.reminders_enabled,
+        },
+    ));
+    let source = Arc::new(
+        contracts::ContractsSource::new(
+            Arc::new(contracts::EsiContractsApi::new(market.esi.clone())),
+            store.clone(),
+            clock.clone(),
+        )
+        .with_demand(publisher.clone()),
+    );
+    let eraser = Arc::new(contracts::ContractsEraser::new(
+        store.clone(),
+        demand,
+        market.catalog.clone(),
+        clock.clone(),
+    ));
+    ContractsServices {
+        console,
+        source,
+        demand: publisher,
+        eraser,
+    }
+}
+
+/// The reminder runner. Built even when the module is off: the job handler must exist for a
+/// schedule left from an earlier run, and a switched-off runner does nothing.
+pub fn contracts_reminders(
+    config: &AppConfig,
+    db: &Database,
+    accounts: &Arc<AccountsService>,
+    sink: Arc<dyn NotificationSink>,
+    clock: Arc<dyn Clock>,
+) -> Arc<contracts::ReminderRunner> {
+    Arc::new(contracts::ReminderRunner::new(
+        contracts::SqliteContractsStore::new(db.clone()),
+        clock,
+        sink,
+        accounts.clone(),
+        Arc::new(AccountCharacters::new(Arc::new(SqliteAccountStore::new(
+            db.clone(),
+        )))),
+        config.contracts.enabled && config.contracts.reminders_enabled,
+    ))
+}
+
+/// Connects the accounts service to contracts: the deletion hooks always, the routes only when
+/// the module is on.
+#[must_use]
+pub fn attach_contracts(
+    service: AccountsService,
+    contracts: &ContractsServices,
+    enabled: bool,
+) -> AccountsService {
+    let service = service.also_workspace_modules(
+        vec![contracts.eraser.clone()],
+        vec![contracts.eraser.clone()],
+    );
+    if enabled {
+        service.with_obligations(contracts.console.clone())
+    } else {
+        service
     }
 }
 

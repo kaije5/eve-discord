@@ -129,12 +129,12 @@ pub(super) fn private_headers(response: &mut Response) {
 }
 
 #[derive(Clone)]
-struct WebState {
-    service: Arc<AccountsService>,
-    settings: Arc<WebSettings>,
+pub(super) struct WebState {
+    pub(super) service: Arc<AccountsService>,
+    pub(super) settings: Arc<WebSettings>,
 }
 
-fn api_error(status: StatusCode, code: &'static str) -> Response {
+pub(super) fn api_error(status: StatusCode, code: &'static str) -> Response {
     (status, Json(json!({ "error": code }))).into_response()
 }
 
@@ -325,12 +325,12 @@ async fn logout(State(state): State<WebState>, headers: HeaderMap) -> Response {
     }
 }
 
-async fn api_not_found() -> Response {
+pub(super) async fn api_not_found() -> Response {
     api_error(StatusCode::NOT_FOUND, "not_found")
 }
 
 /// The token and workspace of the signed-in browser, or the response to send instead.
-async fn session_of(
+pub(super) async fn session_of(
     state: &WebState,
     headers: &HeaderMap,
 ) -> Result<(String, WorkspaceId), Response> {
@@ -511,7 +511,10 @@ fn stock_failure(error: &StockError) -> Response {
 
 /// Origin, session and anti-forgery checks of a state-changing request, in that order. The
 /// workspace comes from the session, never from the request.
-async fn mutation_actor(state: &WebState, headers: &HeaderMap) -> Result<WorkspaceId, Response> {
+pub(super) async fn mutation_actor(
+    state: &WebState,
+    headers: &HeaderMap,
+) -> Result<WorkspaceId, Response> {
     if !origin_ok(state, headers) {
         return Err(api_error(StatusCode::FORBIDDEN, "forbidden"));
     }
@@ -848,6 +851,7 @@ pub(super) fn routes(service: Arc<AccountsService>, settings: Arc<WebSettings>) 
             "/api/v1/stock/floors/{type_id}",
             put(stock_floor_set).delete(stock_floor_clear),
         )
+        .merge(super::obligations::routes())
         .route("/api/{*rest}", any(api_not_found))
         .layer(middleware::map_response(
             |mut response: Response| async move {

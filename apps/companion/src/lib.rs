@@ -3,6 +3,7 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
 pub mod config;
+pub mod contracts_job;
 pub mod dbtool;
 pub mod discord;
 pub mod error;

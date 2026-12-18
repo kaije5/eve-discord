@@ -398,7 +398,8 @@ export type StockChange =
   | { kind: "expired" }
   | { kind: "failed" };
 
-async function stockChange(
+async function apiChange(
+  prefix: string,
   method: "POST" | "PUT" | "DELETE",
   path: string,
   csrfToken: string,
@@ -407,7 +408,7 @@ async function stockChange(
   try {
     const headers: Record<string, string> = { "X-CSRF-Token": csrfToken };
     if (body !== undefined) headers["Content-Type"] = "application/json";
-    const response = await fetch(`/api/v1/stock${path}`, {
+    const response = await fetch(`${prefix}${path}`, {
       method,
       credentials: "same-origin",
       headers,
@@ -427,6 +428,9 @@ async function stockChange(
     return { kind: "failed" };
   }
 }
+
+const stockChange = (method: "POST" | "PUT" | "DELETE", path: string, csrfToken: string, body?: unknown) =>
+  apiChange("/api/v1/stock", method, path, csrfToken, body);
 
 export const addManual = (locationId: string, typeId: number, quantity: number, csrf: string) =>
   stockChange("POST", "/manual", csrf, { location_id: locationId, type_id: typeId, quantity });
@@ -448,3 +452,234 @@ export const setFloor = (typeId: number, quantity: number, csrf: string) =>
 
 export const clearFloor = (typeId: number, csrf: string) =>
   stockChange("DELETE", `/floors/${typeId}`, csrf);
+
+// ---- obligations (P04) ----------------------------------------------------------------------
+// Money is ISK hundredths and volumes are micro m³, both as text so a browser number never rounds
+// them; ids and times are text too.
+
+export interface ObligationPlace {
+  id: string;
+  label: string | null;
+}
+
+export interface ObligationItem {
+  type_id: number;
+  type_name: string | null;
+  quantity: number;
+  side: "give" | "receive";
+  kind: "stack" | "singleton" | "blueprint_copy";
+}
+
+export type LineStatus =
+  | "priced"
+  | "partial"
+  | "stale"
+  | "no_orders"
+  | "not_collected"
+  | "unknown_location"
+  | "unpriced";
+
+export interface AppraisalLine {
+  type_id: number;
+  type_name: string | null;
+  quantity: number;
+  side: "give" | "receive";
+  basis: "bid" | "ask";
+  status: LineStatus;
+  priced_quantity: number;
+  value: string;
+  ladder_cut: boolean;
+  observed_at_unix_ms: string | null;
+}
+
+export interface Appraisal {
+  lines: AppraisalLine[];
+  receive_liquidation: string;
+  give_replacement: string;
+  isk_in: string;
+  isk_out: string;
+  complete: boolean;
+  net_estimate: string | null;
+}
+
+export interface Obligation {
+  id: string;
+  origin: "esi" | "manual";
+  kind: "item_exchange" | "courier";
+  role: "issuer" | "assignee" | "acceptor" | null;
+  phase: "open" | "expired" | "in_progress" | "overdue" | "settled" | "closed";
+  title: string;
+  character_id: string | null;
+  contract_id: string | null;
+  start: ObligationPlace | null;
+  end: ObligationPlace | null;
+  isk_in: string;
+  isk_out: string;
+  collateral: string;
+  volume_micro_m3: string | null;
+  deadline_at_unix_ms: string | null;
+  items_state: "none" | "pending" | "known" | "hidden" | "sealed";
+  items: ObligationItem[];
+  appraisal: Appraisal | null;
+  appraisal_note: "hidden" | "sealed" | "pending" | "none" | "not_open" | null;
+  stock: { type_id: number; type_name: string | null; needed: number; available: number | null }[];
+  evidence_conflict: boolean;
+  vanished: boolean;
+  reconciliation: "not_required" | "awaiting_assets" | "needs_review" | "no_asset_data" | "acknowledged";
+  version: number;
+}
+
+export interface ObligationSource {
+  character_id: string;
+  committed_at_unix_ms: string;
+  observed_at_unix_ms: string | null;
+  skipped_invalid: number;
+  skipped_other: number;
+}
+
+export interface Obligations {
+  obligations: Obligation[];
+  sources: ObligationSource[];
+  imports_enabled: boolean;
+  reminders_enabled: boolean;
+  committed_volume_micro_m3: string;
+}
+
+/** `off` is a server where the contracts module is not enabled: the page shows no section. */
+export type ObligationsResult =
+  | { kind: "ok"; obligations: Obligations }
+  | { kind: "off" }
+  | { kind: "signed-out" }
+  | { kind: "unavailable" };
+
+const isText = (v: unknown): v is string => typeof v === "string";
+const isOptionalText = (v: unknown): v is string | null => v === null || isText(v);
+const isQuantity = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
+
+function isObligationPlace(v: unknown): v is ObligationPlace {
+  return isRecord(v) && isText(v.id) && isOptionalText(v.label);
+}
+
+const PHASES = ["open", "expired", "in_progress", "overdue", "settled", "closed"];
+const ITEMS_STATES = ["none", "pending", "known", "hidden", "sealed"];
+const RECONCILIATION = ["not_required", "awaiting_assets", "needs_review", "no_asset_data", "acknowledged"];
+const LINE_STATUS = ["priced", "partial", "stale", "no_orders", "not_collected", "unknown_location", "unpriced"];
+
+function isAppraisal(v: unknown): v is Appraisal {
+  return (
+    isRecord(v) &&
+    Array.isArray(v.lines) &&
+    v.lines.every(
+      (l) =>
+        isRecord(l) &&
+        isQuantity(l.type_id) &&
+        isOptionalText(l.type_name) &&
+        isQuantity(l.quantity) &&
+        (l.side === "give" || l.side === "receive") &&
+        (l.basis === "bid" || l.basis === "ask") &&
+        isText(l.status) &&
+        LINE_STATUS.includes(l.status) &&
+        isQuantity(l.priced_quantity) &&
+        isText(l.value) &&
+        typeof l.ladder_cut === "boolean",
+    ) &&
+    isText(v.receive_liquidation) &&
+    isText(v.give_replacement) &&
+    typeof v.complete === "boolean" &&
+    (v.net_estimate === null || isText(v.net_estimate))
+  );
+}
+
+function isObligation(v: unknown): v is Obligation {
+  return (
+    isRecord(v) &&
+    isText(v.id) &&
+    (v.origin === "esi" || v.origin === "manual") &&
+    (v.kind === "item_exchange" || v.kind === "courier") &&
+    isText(v.phase) &&
+    PHASES.includes(v.phase) &&
+    isText(v.title) &&
+    (v.role === null || v.role === "issuer" || v.role === "assignee" || v.role === "acceptor") &&
+    (v.start === null || isObligationPlace(v.start)) &&
+    (v.end === null || isObligationPlace(v.end)) &&
+    isText(v.isk_in) &&
+    isText(v.isk_out) &&
+    isText(v.collateral) &&
+    (v.volume_micro_m3 === null || isText(v.volume_micro_m3)) &&
+    (v.deadline_at_unix_ms === null || isText(v.deadline_at_unix_ms)) &&
+    isText(v.items_state) &&
+    ITEMS_STATES.includes(v.items_state) &&
+    Array.isArray(v.items) &&
+    v.items.every(
+      (i) => isRecord(i) && isQuantity(i.type_id) && isOptionalText(i.type_name) && isQuantity(i.quantity)
+        && (i.side === "give" || i.side === "receive"),
+    ) &&
+    (v.appraisal === null || isAppraisal(v.appraisal)) &&
+    Array.isArray(v.stock) &&
+    v.stock.every((s) => isRecord(s) && isQuantity(s.type_id) && isOptionalText(s.type_name)
+      && isQuantity(s.needed) && (s.available === null || isQuantity(s.available))) &&
+    typeof v.evidence_conflict === "boolean" &&
+    typeof v.vanished === "boolean" &&
+    isText(v.reconciliation) &&
+    RECONCILIATION.includes(v.reconciliation) &&
+    typeof v.version === "number"
+  );
+}
+
+function isObligations(v: unknown): v is Obligations {
+  return (
+    isRecord(v) &&
+    Array.isArray(v.obligations) &&
+    v.obligations.every(isObligation) &&
+    Array.isArray(v.sources) &&
+    v.sources.every((s) => isRecord(s) && isText(s.character_id) && isText(s.committed_at_unix_ms)
+      && isOptionalText(s.observed_at_unix_ms) && isQuantity(s.skipped_invalid) && isQuantity(s.skipped_other)) &&
+    typeof v.imports_enabled === "boolean" &&
+    typeof v.reminders_enabled === "boolean" &&
+    isText(v.committed_volume_micro_m3)
+  );
+}
+
+export async function fetchObligations(): Promise<ObligationsResult> {
+  try {
+    const response = await fetch("/api/v1/obligations", {
+      credentials: "same-origin",
+      headers: { Accept: "application/json" },
+    });
+    if (response.status === 404) return { kind: "off" };
+    if (response.status === 401) return { kind: "signed-out" };
+    if (response.status !== 200) return { kind: "unavailable" };
+    const body: unknown = await response.json();
+    return isObligations(body) ? { kind: "ok", obligations: body } : { kind: "unavailable" };
+  } catch {
+    return { kind: "unavailable" };
+  }
+}
+
+const obligationChange = (method: "POST" | "PUT" | "DELETE", path: string, csrfToken: string, body?: unknown) =>
+  apiChange("/api/v1/obligations", method, path, csrfToken, body);
+
+export interface ManualObligationInput {
+  kind: "item_exchange" | "courier";
+  title: string;
+  start_location_id: string | null;
+  end_location_id: string | null;
+  isk_in: string;
+  isk_out: string;
+  collateral: string;
+  volume_m3: string | null;
+  expires_at_unix_ms: string | null;
+  items: { type_id: number; quantity: number; give: boolean }[];
+}
+
+export const addManualObligation = (input: ManualObligationInput, csrf: string) =>
+  obligationChange("POST", "/manual", csrf, input);
+
+export const setObligationStatus = (id: string, status: "open" | "done" | "cancelled", version: number, csrf: string) =>
+  obligationChange("PUT", `/${encodeURIComponent(id)}`, csrf, { status, version });
+
+export const deleteObligation = (id: string, version: number, csrf: string) =>
+  obligationChange("DELETE", `/${encodeURIComponent(id)}?version=${version}`, csrf);
+
+export const acknowledgeObligation = (id: string, version: number, csrf: string) =>
+  obligationChange("POST", `/${encodeURIComponent(id)}/acknowledge`, csrf, { version });

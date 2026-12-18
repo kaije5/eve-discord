@@ -175,6 +175,7 @@ struct WorkspaceModules {
 pub struct AccountsService {
     grants: Option<GrantHooks>,
     stock: Option<Arc<dyn StockConsole>>,
+    obligations: Option<Arc<dyn kernel::ObligationsConsole>>,
     workspace_modules: WorkspaceModules,
     store: Arc<dyn AccountStore>,
     one_time: Arc<dyn OneTimeStore>,
@@ -275,6 +276,7 @@ impl AccountsService {
         Self {
             grants: None,
             stock: None,
+            obligations: None,
             workspace_modules: WorkspaceModules::default(),
             limiter: RateLimiter::new(config.rate_limit_per_minute),
             web_login_limiter: RateLimiter::new(WEB_LOGIN_STARTS_PER_MINUTE),
@@ -319,6 +321,19 @@ impl AccountsService {
         self
     }
 
+    /// Turns the obligations routes on (`/api/v1/obligations`). Without this call they answer 404.
+    #[must_use]
+    pub fn with_obligations(mut self, console: Arc<dyn kernel::ObligationsConsole>) -> Self {
+        self.obligations = Some(console);
+        self
+    }
+
+    /// The obligations console, when the contracts module is on.
+    #[must_use]
+    pub fn obligations(&self) -> Option<&Arc<dyn kernel::ObligationsConsole>> {
+        self.obligations.as_ref()
+    }
+
     /// The stock console, when inventory is on.
     #[must_use]
     pub fn stock(&self) -> Option<&Arc<dyn StockConsole>> {
@@ -334,6 +349,19 @@ impl AccountsService {
         erasers: Vec<Arc<dyn WorkspaceDataEraser>>,
     ) -> Self {
         self.workspace_modules = WorkspaceModules { listeners, erasers };
+        self
+    }
+
+    /// Adds to the modules registered by [`Self::with_workspace_modules`], so each module can
+    /// register its own hooks without knowing the others.
+    #[must_use]
+    pub fn also_workspace_modules(
+        mut self,
+        listeners: Vec<Arc<dyn CharacterRemovalListener>>,
+        erasers: Vec<Arc<dyn WorkspaceDataEraser>>,
+    ) -> Self {
+        self.workspace_modules.listeners.extend(listeners);
+        self.workspace_modules.erasers.extend(erasers);
         self
     }
 

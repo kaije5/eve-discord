@@ -34,3 +34,21 @@ impl WorkspaceCharacters for AccountCharacters {
         })
     }
 }
+
+impl kernel::WorkspaceDiscord for AccountCharacters {
+    fn discord_user<'a>(
+        &'a self,
+        w: &'a WorkspaceId,
+    ) -> BoxFuture<'a, Result<Option<kernel::DiscordUserId>, PortError>> {
+        Box::pin(async move {
+            self.store
+                .workspace(w)
+                .await
+                .map(|record| record.and_then(|r| r.discord_user))
+                .map_err(|error| {
+                    tracing::warn!(%error, "could not read a workspace's Discord user");
+                    PortError::new(ErrorCategory::TransientInfra, "workspace lookup failed")
+                })
+        })
+    }
+}

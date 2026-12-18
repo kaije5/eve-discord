@@ -100,13 +100,90 @@ export const stock = {
   reservations_enabled: true,
 };
 
+export const obligations = {
+  obligations: [
+    {
+      id: "a".repeat(32),
+      origin: "esi",
+      kind: "item_exchange",
+      role: "acceptor",
+      phase: "in_progress",
+      title: "Tritanium swap with a rather long contract title that has to wrap",
+      character_id: "1",
+      contract_id: "42",
+      start: { id: "60003760", label: "Jita IV - Moon 4" },
+      end: null,
+      isk_in: "0",
+      isk_out: "123456789",
+      collateral: "0",
+      volume_micro_m3: null,
+      deadline_at_unix_ms: "1766000000000",
+      items_state: "known",
+      items: [{ type_id: 34, type_name: "Tritanium", quantity: 100, side: "receive", kind: "stack" }],
+      appraisal: {
+        lines: [
+          { type_id: 34, type_name: "Tritanium", quantity: 100, side: "receive", basis: "bid", status: "partial", priced_quantity: 30, value: "12000", ladder_cut: false, observed_at_unix_ms: "1765000000000" },
+        ],
+        receive_liquidation: "12000",
+        give_replacement: "0",
+        isk_in: "0",
+        isk_out: "123456789",
+        complete: false,
+        net_estimate: null,
+      },
+      appraisal_note: null,
+      stock: [],
+      evidence_conflict: true,
+      vanished: false,
+      reconciliation: "not_required",
+      version: 3,
+    },
+    {
+      id: "b".repeat(32),
+      origin: "manual",
+      kind: "courier",
+      role: null,
+      phase: "settled",
+      title: "hand-off",
+      character_id: null,
+      contract_id: null,
+      start: { id: "60003760", label: "Jita IV - Moon 4" },
+      end: null,
+      isk_in: "100000050",
+      isk_out: "0",
+      collateral: "5000000000",
+      volume_micro_m3: "5000500000",
+      deadline_at_unix_ms: null,
+      items_state: "sealed",
+      items: [],
+      appraisal: null,
+      appraisal_note: "sealed",
+      stock: [],
+      evidence_conflict: false,
+      vanished: false,
+      reconciliation: "needs_review",
+      version: 2,
+    },
+  ],
+  sources: [{ character_id: "1", committed_at_unix_ms: "1765000000000", observed_at_unix_ms: "1765000000000", skipped_invalid: 1, skipped_other: 2 }],
+  imports_enabled: true,
+  reminders_enabled: false,
+  committed_volume_micro_m3: "5000500000",
+};
+
 export async function api(
   page: Page,
   status: number,
   body?: unknown,
   grantsBody?: unknown,
   stockBody?: unknown,
+  obligationsBody?: unknown,
 ) {
+  await page.route("**/api/v1/obligations", (route) =>
+    obligationsBody === undefined
+      ? route.fulfill({ status: 404, contentType: "application/json", body: '{"error":"not_found"}' })
+      : route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(obligationsBody) }),
+  );
   await page.route("**/api/v1/stock", (route) =>
     stockBody === undefined
       ? route.fulfill({ status: 404, contentType: "application/json", body: '{"error":"not_found"}' })

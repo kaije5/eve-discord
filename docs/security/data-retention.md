@@ -20,6 +20,9 @@ After the delete the module asks EVE to revoke the token (best effort) and purge
 ## Inventory
 [ADR 0030](../adr/0030-inventory-and-reservations.md). Only aggregates of a character's assets are stored: counts per place and type, never item rows. At most two snapshots per character are kept (current and previous). Disconnecting the asset grant deletes that character's snapshots; removing the character from the workspace deletes its snapshots and its reservations; deleting the account or workspace deletes every inventory row of the workspace (the eraser, and a cascade from the workspace row). The hooks are registered even when inventory is switched off, so stock saved earlier is still removed. A stock write that races with deletion is refused. Manual stock, place names and floors belong to the workspace and survive a disconnect. Consumed and released reservations are kept until the workspace is deleted (no pruning in P03; a known limitation).
 
+## Contracts and obligations
+[ADR 0031](../adr/0031-contracts-and-obligations.md). Imported obligations (terms, item lines of an exchange, acceptance and completion evidence) stay while the grant is active and the contract is in ESI's list. A closed or finished one is dropped 60 days after ESI last listed it; an open one is never dropped by age and is flagged instead. A courier's cargo is never read or stored, only its volume. Disconnecting the contracts grant or removing the character deletes that character's imported obligations and its import record; manual entries stay until the player removes them or the workspace is deleted. Reminder rows follow their obligation. Market depth levels belong to market snapshots and follow the snapshot retention.
+
 ## Short-lived data
 Login state and PKCE verifier live in Redis for at most `SECURITY__OAUTH_STATE_TTL_SECS` and are removed on first use.
 
@@ -46,6 +49,7 @@ Redis stream messages can survive indefinitely before acknowledgement. When SQLi
 | `market-alerts` | Every alert (any status), its crossings and their notification records. The alerts' market-demand holders are released, so a market nobody else wants stops being collected |
 | `grants` | Every EVE grant of the workspace: ciphertext, features, sync state and schedules, then the data of each feature source |
 | `inventory` | Asset snapshots and their groups, manual stock, place names, floors and reservations of the workspace |
+| `contracts` | Imported and manual obligations, their items, evidence, reviews, reminders and import records of the workspace. The markets the obligations held for appraisal are released |
 | `accounts` | Linked characters and the user row with consent and delivery state |
 
 Order ([ADR 0025](../adr/0025-account-deletion-across-modules.md)): the alerts are first marked deleted (an evaluation already running loses its write), the holders released, the alert rows deleted; then the account rows in one transaction; then the alert step again, for anything created meanwhile. Every step is idempotent. If one fails the user sees "run the command again". A failure in the first pass leaves the account row in place. A failure in the final pass happens after the account rows are gone, and running the command again finishes the alert data.
