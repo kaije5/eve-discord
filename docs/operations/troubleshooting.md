@@ -4,6 +4,8 @@ Authoritative source for common failures and their diagnosis.
 
 Status: filled in Phase 7. Each entry starts from a symptom you can observe. Metric names are in `docs/operations/observability.md`; commands assume the Compose deployment (`docs/operations/deployment.md`).
 
+For work that silently stops (ready but not evaluating or delivering), see the [monitoring runbook](monitoring-runbook.md).
+
 ## First look
 ```
 docker compose ps

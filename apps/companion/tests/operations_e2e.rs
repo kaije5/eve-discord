@@ -3,18 +3,27 @@
 //! real scheduler, dispatcher and supervisor, mocked ESI, a recording Discord sink. Needs
 //! `REDIS_URL`. The delivery fault matrix (429, transient, exhausted, 50278, 50007, unknown
 //! outcomes) is covered at module level in `market-alerts` (`notification_*` tests).
+//!
+//! Phase 9 job 9.6 adds the monitoring failure drills at the end: the real evidence providers and
+//! the real sampler run over this rig, and each drill checks what the assessment, the incidents
+//! and the history say while one part of the system is broken.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod redis_cleanup;
 
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use companion::monitoring::{Monitoring, PlatformMonitor, PROVIDER_TIMEOUT};
+use companion::sampler::{self, Sampler};
+
 use futures_util::future::BoxFuture;
 use kernel::{
-    CommandAdmission, DeliveryBlock, DeliveryFailure, DirectMessage, DiscordUserId, Isk,
-    ManualClock, MarketId, Module, NotificationPermission, NotificationPolicy, NotificationSink,
-    PortError, PriceSide, RegionId, Scope, TypeId, UnixMillis,
+    Assessment, Clock, CommandAdmission, DeliveryBlock, DeliveryFailure, DirectMessage,
+    DiscordUserId, Isk, ManualClock, MarketId, Module, NotificationPermission, NotificationPolicy,
+    NotificationSink, PortError, PriceSide, RegionId, Scope, Status, Thresholds, TypeId,
+    UnixMillis,
 };
 use market_alerts::{
     AlertPorts, AlertService, AlertSettings, AlertSpec, DemandSync, Direction, Evaluator,
@@ -26,8 +35,9 @@ use market_data::catalog::{
 };
 use market_data::{
     DemandPort, EsiHistorySource, EsiOrdersSource, HistoryCollector, MarketDataModule,
-    MarketReader, MarketSettings, OrdersCollector, SubscriptionService,
+    MarketMonitor, MarketReader, MarketSettings, OrdersCollector, SubscriptionService,
 };
+use platform_discord::{ConnectionStage, GatewayHealth};
 use platform_eve::{EsiClient, EsiConfig};
 use platform_jobs::{
     Dispatcher, FixedJitter, JobsConfig, Keys, RedisPool, Registry, Scheduler, Streams, Supervisor,
@@ -123,21 +133,33 @@ impl CommandAdmission for Allowed {
     }
 }
 
-/// Records every direct message with its recipient.
+/// Records every direct message with its recipient. While held, a send does not return: Discord
+/// accepting the connection and never answering.
 #[derive(Default)]
-struct Inbox(Mutex<Vec<(DiscordUserId, DirectMessage)>>);
+struct Inbox {
+    messages: Mutex<Vec<(DiscordUserId, DirectMessage)>>,
+    held: AtomicBool,
+    entered: AtomicUsize,
+}
 
 impl Inbox {
     fn count(&self) -> usize {
-        self.0.lock().unwrap().len()
+        self.messages.lock().unwrap().len()
     }
     fn to(&self, user: u64) -> usize {
-        self.0
+        self.messages
             .lock()
             .unwrap()
             .iter()
             .filter(|(u, _)| *u == DiscordUserId::new(user))
             .count()
+    }
+    /// Sends that started, finished or not.
+    fn attempts(&self) -> usize {
+        self.entered.load(Ordering::SeqCst)
+    }
+    fn hold(&self, held: bool) {
+        self.held.store(held, Ordering::SeqCst);
     }
 }
 
@@ -147,8 +169,15 @@ impl NotificationSink for Inbox {
         user: DiscordUserId,
         message: &DirectMessage,
     ) -> BoxFuture<'_, Result<(), DeliveryFailure>> {
-        self.0.lock().unwrap().push((user, message.clone()));
-        Box::pin(async { Ok(()) })
+        let message = message.clone();
+        Box::pin(async move {
+            self.entered.fetch_add(1, Ordering::SeqCst);
+            while self.held.load(Ordering::SeqCst) {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            self.messages.lock().unwrap().push((user, message));
+            Ok(())
+        })
     }
 }
 
@@ -256,6 +285,9 @@ struct Rig {
     evaluator: Arc<Evaluator>,
     esi: Arc<EsiClient>,
     workers: Option<Workers>,
+    /// `false` leaves the alerts module unregistered: collection runs, evaluation and delivery
+    /// have no consumer. Only the monitoring drills turn it off.
+    consume_alerts: bool,
 }
 
 impl Rig {
@@ -339,6 +371,7 @@ impl Rig {
             evaluator,
             esi,
             workers: None,
+            consume_alerts: true,
         };
         rig.workers = Some(rig.build_workers().await);
         rig
@@ -370,16 +403,18 @@ impl Rig {
             )));
         let mut registry = Registry::new();
         market_module.register_jobs(&mut registry);
-        MarketAlertsModule::new(
-            self.evaluator.clone(),
-            Arc::new(NotificationWorker::new(
-                self.db.clone(),
-                Arc::new(CatalogSearch::new(self.db.clone())),
-                Arc::new(Allowed),
-                self.inbox.clone(),
-            )),
-        )
-        .register_jobs(&mut registry);
+        if self.consume_alerts {
+            MarketAlertsModule::new(
+                self.evaluator.clone(),
+                Arc::new(NotificationWorker::new(
+                    self.db.clone(),
+                    Arc::new(CatalogSearch::new(self.db.clone())),
+                    Arc::new(Allowed),
+                    self.inbox.clone(),
+                )),
+            )
+            .register_jobs(&mut registry);
+        }
         let jitter = Arc::new(FixedJitter(1.0));
         let supervisor = Supervisor::new(
             self.db.clone(),
@@ -828,5 +863,480 @@ async fn account_deletion_removes_user_data_and_stops_collection() {
         scalar(&rig.db, "SELECT COUNT(*) FROM accounts_users").await,
         0
     );
+    rig.stop().await;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Phase 9 job 9.6: monitoring failure drills. The real evidence providers and the real sampler
+// run over the rig above; the clock is injected, so a drill that spans minutes takes seconds.
+// ---------------------------------------------------------------------------------------------
+
+const ORDERS_REFRESH: Duration = Duration::from_secs(300);
+const FRESHNESS: Duration = Duration::from_secs(900);
+/// A threshold the mocked price never reaches: the alert is watched but never fires.
+const NEVER: i64 = 10_000_000;
+
+impl Rig {
+    /// The sampler as `wiring::monitoring` builds it, over this rig. After a restart it is built
+    /// again, as a new process would.
+    fn sampler(&self) -> Sampler {
+        let market = Arc::new(MarketMonitor::new(self.db.clone(), ORDERS_REFRESH));
+        let redis = self.workers().redis.clone();
+        let gateway = Arc::new(GatewayHealth::new());
+        gateway.observe(0, ConnectionStage::Connected);
+        let platform = PlatformMonitor::new(
+            self.db.clone(),
+            move || {
+                let redis = redis.clone();
+                async move { redis.ping().await.is_ok() }
+            },
+            gateway,
+            self.esi.stats(),
+            PROVIDER_TIMEOUT,
+        );
+        let monitoring = Arc::new(Monitoring::new(
+            vec![
+                market.clone(),
+                Arc::new(market_alerts::EvaluationMonitor::new(
+                    self.db.clone(),
+                    market.clone(),
+                    market,
+                    FRESHNESS,
+                    UnixMillis(NOW),
+                )),
+                Arc::new(market_alerts::DeliveryMonitor::new(self.db.clone())),
+            ],
+            Arc::new(platform),
+            PROVIDER_TIMEOUT,
+        ));
+        Sampler::new(
+            monitoring,
+            self.db.clone(),
+            Thresholds::new(ORDERS_REFRESH, FRESHNESS),
+            self.clock.clone(),
+        )
+    }
+
+    /// Takes one sample at the injected `now` and returns what was recorded.
+    async fn sample(&self, sampler: &Sampler) -> Assessment {
+        let recorded = sampler.sample(self.clock.now()).await.unwrap();
+        assert!(recorded.applied, "two samples in the same millisecond");
+        platform_storage::monitoring::current(&self.db)
+            .await
+            .unwrap()
+            .expect("a sample was recorded")
+            .assessment
+    }
+
+    /// Advances the clock and samples once: one sampler slot of the real schedule.
+    async fn sample_after(&self, sampler: &Sampler, secs: u64) -> Assessment {
+        self.clock.advance(Duration::from_secs(secs));
+        self.settle().await;
+        self.sample(sampler).await
+    }
+
+    /// Ticks until the real workers have nothing left to do at the injected `now`: no due
+    /// schedule or outbox row and no running execution, seen on several ticks in a row. This
+    /// stands in for the wall-clock time a real process would spend between two samples.
+    async fn settle(&self) {
+        let quiet = std::cell::Cell::new(0u8);
+        wait_until("the workers settle", || async {
+            self.tick().await;
+            let due = platform_storage::due::oldest_due(&self.db, self.clock.now())
+                .await
+                .unwrap()
+                .is_some();
+            let running = scalar(
+                &self.db,
+                "SELECT COUNT(*) FROM job_executions WHERE status = 'running'",
+            )
+            .await
+                > 0;
+            quiet.set(if due || running { 0 } else { quiet.get() + 1 });
+            quiet.get() >= 5
+        })
+        .await;
+    }
+
+    /// Starts the stack with no consumer for evaluation or delivery.
+    async fn start_without_alert_workers(server: MockServer) -> Rig {
+        let mut rig = Rig::start(server).await;
+        rig.consume_alerts = false;
+        rig.restart_with_empty_redis().await;
+        rig
+    }
+
+    async fn incidents(&self) -> Vec<platform_storage::monitoring::Incident> {
+        platform_storage::monitoring::incidents(&self.db, None, 100)
+            .await
+            .unwrap()
+    }
+}
+
+fn stage(a: &Assessment, stage: kernel::Stage) -> &kernel::StageAssessment {
+    a.stages.iter().find(|s| s.stage == stage).unwrap()
+}
+
+/// Waits (ticking the real workers) until the first orders snapshot is stored.
+async fn wait_for_snapshot(rig: &Rig) {
+    wait_until("the first snapshot", || async {
+        rig.tick().await;
+        scalar(&rig.db, "SELECT COUNT(*) FROM market_data_snapshots").await >= 1
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn drill_a_quiet_healthy_market_stays_healthy_and_opens_no_incident() {
+    let server = MockServer::start().await;
+    mount_market(&server).await;
+    let rig = Rig::start(server).await;
+    rig.alerts
+        .create(DiscordUserId::new(1), price_alert(NEVER))
+        .await
+        .unwrap();
+    let sampler = rig.sampler();
+
+    // Collected and evaluated, nothing to say: healthy, with the dependencies green.
+    wait_until("collected, evaluated and healthy", || async {
+        let a = rig.sample_after(&sampler, 1).await;
+        let (c, e) = (
+            stage(&a, kernel::Stage::Collection),
+            stage(&a, kernel::Stage::Evaluation),
+        );
+        c.current == Some(1) && e.current == Some(1) && a.status == Status::Healthy
+    })
+    .await;
+    // A full collection cycle later, still healthy, one sample a minute.
+    let mut samples = 0;
+    for _ in 0..12 {
+        let a = rig.sample_after(&sampler, 60).await;
+        samples += 1;
+        assert!(
+            matches!(a.status, Status::Healthy),
+            "sample {samples}: {a:?}"
+        );
+        assert!(a.reasons.is_empty(), "{a:?}");
+    }
+    assert!(
+        rig.incidents().await.is_empty(),
+        "a quiet market is not an incident"
+    );
+    assert_eq!(rig.inbox.count(), 0);
+    // Sampling reads SQLite only: every upstream request was a shared collection.
+    let orders = requests_to(&rig.server, "/orders").await;
+    let history = requests_to(&rig.server, "/history").await;
+    assert_eq!(
+        rig.server.received_requests().await.unwrap().len(),
+        orders + history
+    );
+    assert!(
+        (2..=3).contains(&orders) && history == 1,
+        "orders {orders}, history {history}"
+    );
+
+    // History: the sampled quarter hours are complete and report healthy.
+    let buckets = platform_storage::monitoring::history(
+        &rig.db,
+        UnixMillis(NOW),
+        UnixMillis(NOW + 15 * 60_000),
+    )
+    .await
+    .unwrap();
+    assert_eq!(buckets.len(), 1);
+    assert!(buckets[0].complete(), "{:?}", buckets[0].coverage);
+    assert!(buckets[0].coverage.as_ref().unwrap().samples >= 12);
+    rig.stop().await;
+}
+
+fn open_keys(incidents: &[platform_storage::monitoring::Incident]) -> Vec<(i64, String, String)> {
+    let mut keys: Vec<_> = incidents
+        .iter()
+        .filter(|i| i.resolved_at.is_none())
+        .map(|i| (i.id, i.component.clone(), i.reason.as_str().to_owned()))
+        .collect();
+    keys.sort();
+    keys
+}
+
+#[tokio::test]
+async fn drill_halted_evaluation_with_green_readiness_is_one_incident_across_restart_and_recovery()
+{
+    let server = MockServer::start().await;
+    mount_market(&server).await;
+    let mut rig = Rig::start_without_alert_workers(server).await;
+    rig.alerts
+        .create(DiscordUserId::new(1), price_alert(NEVER))
+        .await
+        .unwrap();
+    wait_for_snapshot(&rig).await;
+    let sampler = rig.sampler();
+
+    // Eight minutes of one sample a minute while nothing consumes evaluation. The collection
+    // keeps running and refreshes the snapshot once in between.
+    let mut ages = Vec::new();
+    let mut last = rig.sample(&sampler).await;
+    for _ in 0..8 {
+        last = rig.sample_after(&sampler, 61).await;
+        ages.push(stage(&last, kernel::Stage::Evaluation).oldest_due_age_secs);
+    }
+    assert!(
+        requests_to(&rig.server, "/orders").await >= 2,
+        "a newer snapshot arrived while evaluation was halted"
+    );
+    let evaluation = stage(&last, kernel::Stage::Evaluation);
+    assert_eq!(evaluation.status, Status::Failing, "{last:?}");
+    assert!(evaluation
+        .reasons
+        .contains(&kernel::ReasonCode::AlertPending));
+    assert_eq!(
+        stage(&last, kernel::Stage::Collection).status,
+        Status::Healthy,
+        "collection kept working"
+    );
+    assert_eq!(last.status, Status::Failing);
+    // Readiness is still green: this is exactly what the old probes could not see.
+    assert!(rig.db.ping().await.is_ok());
+    assert!(rig.workers().redis.ping().await.is_ok());
+    assert_eq!(last.platform.status, Status::Healthy, "{:?}", last.platform);
+
+    // The age never went down, not even when a newer snapshot arrived, and covers the whole stall.
+    let known: Vec<u64> = ages.iter().flatten().copied().collect();
+    assert!(known.windows(2).all(|w| w[0] <= w[1]), "ages {known:?}");
+    assert!(known.last().copied().unwrap_or(0) >= 300, "ages {known:?}");
+
+    // One incident per reason however many samples saw the failure.
+    let before = rig.incidents().await;
+    let keys = open_keys(&before);
+    assert!(keys
+        .iter()
+        .any(|(_, c, r)| c == "evaluation" && r == "alert_pending"));
+    let mut unique: Vec<_> = keys.iter().map(|(_, c, r)| (c, r)).collect();
+    unique.dedup();
+    assert_eq!(unique.len(), keys.len(), "{keys:?}");
+    for _ in 0..3 {
+        rig.sample_after(&sampler, 60).await;
+    }
+    let after = rig.incidents().await;
+    assert_eq!(open_keys(&after), keys, "no new incident, same ids");
+    assert!(after.iter().all(|i| {
+        let was = before.iter().find(|b| b.id == i.id).unwrap();
+        // Updated in place only when severity or the affected count changes.
+        i.opened_at == was.opened_at && i.updated_at >= was.updated_at
+    }));
+
+    // A restart in the middle of the incident: a new sampler over the same database.
+    rig.restart_with_empty_redis().await;
+    let sampler = rig.sampler();
+    let restarted = rig.sample_after(&sampler, 60).await;
+    assert_eq!(restarted.status, Status::Failing);
+    assert_eq!(open_keys(&rig.incidents().await), keys);
+
+    // The evaluation consumer comes back: the backlog drains and the incident resolves.
+    rig.consume_alerts = true;
+    rig.restart_with_empty_redis().await;
+    let sampler = rig.sampler();
+    wait_until("evaluation catches up", || async {
+        let a = rig.sample_after(&sampler, 1).await;
+        stage(&a, kernel::Stage::Evaluation).status != Status::Failing
+    })
+    .await;
+    let resolved = rig.incidents().await;
+    assert!(open_keys(&resolved).is_empty(), "{resolved:?}");
+    assert_eq!(resolved.len(), before.len(), "recovery opened nothing new");
+    assert!(resolved.iter().all(|i| i.resolved_at.is_some()));
+    assert_eq!(rig.inbox.count(), 0);
+
+    // History tells the same story, in order.
+    let buckets = platform_storage::monitoring::history(
+        &rig.db,
+        UnixMillis(NOW),
+        UnixMillis(NOW + 3_600_000),
+    )
+    .await
+    .unwrap();
+    let worst = |b: &platform_storage::monitoring::HistoryBucket| {
+        b.series
+            .iter()
+            .find(|s| s.series == "evaluation")
+            .map(|s| s.worst_status)
+    };
+    assert!(
+        buckets.iter().any(|b| worst(b) == Some(Status::Failing)),
+        "the stall is in the history"
+    );
+    rig.stop().await;
+}
+
+#[tokio::test]
+async fn drill_delayed_delivery_is_one_stuck_delivery_incident_until_the_send_returns() {
+    let server = MockServer::start().await;
+    mount_market(&server).await;
+    let rig = Rig::start(server).await;
+    // Discord accepts the request and never answers.
+    rig.inbox.hold(true);
+    rig.alerts
+        .create(DiscordUserId::new(1), price_alert(350))
+        .await
+        .unwrap();
+    let sampler = rig.sampler();
+    wait_until("the send is claimed and hanging", || async {
+        rig.tick().await;
+        scalar(
+            &rig.db,
+            "SELECT COUNT(*) FROM market_alerts_notifications WHERE state = 'sending'",
+        )
+        .await
+            == 1
+            && rig.inbox.attempts() == 1
+    })
+    .await;
+
+    let mut last = rig.sample(&sampler).await;
+    // Nothing is wrong yet: a send in flight is waiting, not failing.
+    assert_ne!(
+        stage(&last, kernel::Stage::Delivery).status,
+        Status::Failing
+    );
+    for _ in 0..8 {
+        rig.clock.advance(Duration::from_secs(60));
+        rig.tick().await;
+        last = rig.sample(&sampler).await;
+    }
+    let delivery = stage(&last, kernel::Stage::Delivery);
+    assert_eq!(delivery.status, Status::Failing, "{last:?}");
+    assert!(delivery
+        .reasons
+        .contains(&kernel::ReasonCode::DeliveryStuckSending));
+    // Evaluation and collection are fine: the report points at the stage that is broken.
+    assert_eq!(
+        stage(&last, kernel::Stage::Evaluation).status,
+        Status::Healthy
+    );
+    assert!(rig.db.ping().await.is_ok());
+
+    let incidents = rig.incidents().await;
+    let keys = open_keys(&incidents);
+    assert!(
+        keys.iter()
+            .any(|(_, c, r)| c == "delivery" && r == "delivery_stuck_sending"),
+        "{keys:?}"
+    );
+    assert!(keys.iter().all(|(_, c, _)| c == "delivery"), "{keys:?}");
+
+    // Discord answers at last: the message is recorded once and the incident resolves.
+    rig.inbox.hold(false);
+    wait_until("the notification is recorded as sent", || async {
+        rig.tick().await;
+        scalar(
+            &rig.db,
+            "SELECT COUNT(*) FROM market_alerts_notifications WHERE state = 'sent'",
+        )
+        .await
+            == 1
+    })
+    .await;
+    let recovered = rig.sample_after(&sampler, 1).await;
+    assert_ne!(
+        stage(&recovered, kernel::Stage::Delivery).status,
+        Status::Failing,
+        "{recovered:?}"
+    );
+    let after = rig.incidents().await;
+    assert!(open_keys(&after).is_empty(), "{after:?}");
+    assert_eq!(after.len(), incidents.len());
+    assert_eq!(rig.inbox.count(), 1, "the crossing was delivered once");
+    rig.stop().await;
+}
+
+#[tokio::test]
+async fn drill_a_stopped_sampler_is_visible_and_never_resolves_or_duplicates_an_incident() {
+    let server = MockServer::start().await;
+    mount_market(&server).await;
+    let rig = Rig::start_without_alert_workers(server).await;
+    rig.alerts
+        .create(DiscordUserId::new(1), price_alert(NEVER))
+        .await
+        .unwrap();
+    wait_for_snapshot(&rig).await;
+    let sampler = rig.sampler();
+    rig.sample(&sampler).await;
+    for _ in 0..4 {
+        rig.sample_after(&sampler, 61).await;
+    }
+    let opened = rig.incidents().await;
+    let keys = open_keys(&opened);
+    assert!(!keys.is_empty(), "the stalled evaluation is an incident");
+
+    // The sampler stops (the schedule or the job): four minutes pass with only the workers
+    // ticking. (The mocked ESI data is 15 minutes old at 14:14, so the drill stays inside that.)
+    for _ in 0..4 {
+        rig.clock.advance(Duration::from_secs(60));
+        rig.settle().await;
+    }
+    let age = sampler::sample_age(&rig.db, &*rig.clock)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(age >= Duration::from_secs(240), "{age:?}");
+    let current = platform_storage::monitoring::current(&rig.db)
+        .await
+        .unwrap();
+    let open = platform_storage::monitoring::open_incident_counts(&rig.db)
+        .await
+        .unwrap();
+    let mut out = observability::PromText::new();
+    sampler::render_metrics(&mut out, current.as_ref(), &open, rig.clock.now());
+    let text = out.finish();
+    assert!(
+        text.contains(r#"monitoring_status{component="overall",status="unknown"} 1"#),
+        "a stale sample must not keep saying what it said: {text}"
+    );
+    assert!(!text.contains(r#"monitoring_status{component="overall",status="failing"} 1"#));
+    assert_eq!(
+        open_keys(&rig.incidents().await),
+        keys,
+        "silence neither resolves nor opens anything"
+    );
+
+    // Sampling resumes. A pause longer than the continuity limit breaks the carried age (the
+    // backlog cannot be proven to be the same one), so a stall that is still there may resolve
+    // and reopen once its age grows again: never two open incidents for one reason.
+    rig.sample_after(&sampler, 1).await;
+    for _ in 0..4 {
+        rig.sample_after(&sampler, 60).await;
+        let now_open = open_keys(&rig.incidents().await);
+        let mut pairs: Vec<_> = now_open.iter().map(|(_, c, r)| (c, r)).collect();
+        pairs.dedup();
+        assert_eq!(pairs.len(), now_open.len(), "{now_open:?}");
+    }
+    let last = platform_storage::monitoring::current(&rig.db)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        stage(&last.assessment, kernel::Stage::Evaluation).status,
+        Status::Failing,
+        "the stall is still reported once the age has grown again: {:?}",
+        last.assessment
+    );
+    assert_eq!(open_keys(&rig.incidents().await).len(), keys.len());
+    let buckets = platform_storage::monitoring::history(
+        &rig.db,
+        UnixMillis(NOW),
+        UnixMillis(NOW + 3_600_000),
+    )
+    .await
+    .unwrap();
+    let resumed = buckets
+        .iter()
+        .find(|b| b.bucket_start == UnixMillis(NOW))
+        .expect("the bucket where sampling resumed");
+    assert!(
+        !resumed.complete(),
+        "a four minute pause is a gap: {:?}",
+        resumed.coverage
+    );
+    assert!(resumed.coverage.as_ref().unwrap().max_gap_ms >= 240_000);
     rig.stop().await;
 }

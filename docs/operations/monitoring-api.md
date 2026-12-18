@@ -83,4 +83,4 @@ Validation runs after authorization and before any read.
 Bodies hold statuses, fixed reason and outcome codes, counts, ages and timestamps. They carry no user, workspace, character, alert or message data and no error text; a test walks every key of every route and rejects personal names.
 
 ## Remaining prerequisites
-A real administrator identity provider and its review; mounting in production only after that; a frontend. Until then use the metrics in [observability](observability.md#sampling-history-and-incidents-phase-9-job-94) and the structured logs.
+A real administrator identity provider and its review; mounting in production only after that; a frontend. Until then follow the [monitoring runbook](monitoring-runbook.md), which lists the remaining prerequisites, and use the metrics in [observability](observability.md#sampling-history-and-incidents-phase-9-job-94) and the structured logs.

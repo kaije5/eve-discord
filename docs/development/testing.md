@@ -48,6 +48,7 @@ Live verification is opt-in. Use a test application, test account and a private 
 ## Phase 7 operational checks
 All of these run in `cargo test --workspace --all-features` (they need `REDIS_URL`) unless noted.
 - `apps/companion/tests/operations_e2e.rs`: two owners share one market (one orders request, one history request, one message each); a partial collection (a failing second page) leaves no snapshot and a later complete one is used; Redis loss after a commit and after a send neither loses nor repeats work; a restart resumes the schedules. The delivery fault matrix (429, transient, exhausted, `50278`, `50007`, unknown outcome) is covered by the `notification_*` tests in `modules/market-alerts/src/tests.rs`.
+- `apps/companion/tests/operations_e2e.rs`, tests named `drill_` (Phase 9 job 9.6): the real monitoring evidence providers and sampler over the same stack, with an injected clock. Quiet healthy market (twelve samples, no incident, no upstream request made by sampling); halted evaluation with `/readyz` conditions green (one incident per reason, the carried age never decreases across a newer snapshot, same incidents after a restart, resolution when the consumer returns); delayed delivery (a send that never returns, one `delivery_stuck_sending` incident, one message when it returns); stopped sampler (stale sample reads `unknown`, incidents neither resolved nor duplicated, the pause appears as a history gap). What each drill proves and how to respond is in the [monitoring runbook](../operations/monitoring-runbook.md#drills). A mutation check was run once: with the continuity limit set to zero the halted-evaluation drill fails on the age assertion (`ages [61, 122, 183, 244, 305, 0, 61, 122]`).
 - `apps/companion/tests/retention.rs`, `crates/platform-storage/tests/retention.rs` and the module `retention` unit tests: what each retention step removes and keeps.
 - `crates/platform-storage/tests/backup.rs` and `apps/companion/tests/dbtool.rs`: backup, verify and restore, including refusal paths (existing target, sidecar files, damaged file, newer schema).
 - `apps/companion/tests/runtime.rs`: `/readyz`, `/metrics`, the retention schedule and dependency outages.
@@ -79,3 +80,51 @@ What these numbers do and do not say:
 - ESI: with one page per market a 5-minute refresh costs 6 tokens per 15 minutes per market, so 1,000 markets use about half of the 12,000-token `market-order` group (`docs/architecture/market-data.md`). Items with several pages cost proportionally more. Not measured against the real ESI.
 - Database growth: most of the 500 MB is finished jobs (outbox rows with their envelopes, about 0.35 KB each, and execution records). The run advanced simulated time by about 85 hours and ran no retention job, so this is roughly 140 MB per simulated day. With the default `JOB_RETENTION_DAYS=14` the steady state for 1,000 markets is therefore about 2 GB plus alerts, events and history. This estimate predates migration 0010. Budget separately for the execution index and one permanent key per successful job. Shorter detail retention cannot reduce that ongoing growth. This is an extrapolation from one run, not a measurement of a 14-day window.
 - Not measured: memory use, command latency during collection, behaviour under real network latency, a real Discord rate limit, recovery of production data. Treat the numbers as an order-of-magnitude check on the targets, not a capacity promise (master prompt section 25 asks for exactly that caveat).
+
+### Monitoring overhead (Phase 9, job 9.6)
+`apps/companion/tests/load.rs` also measures the monitoring sampler. `LOAD_SAMPLING=1` runs the real sampler (every provider real, one sample per simulated minute) inside the population test above, so the same population can be run with and without it. A second ignored test, `sampler_alone_does_not_grow_memory_and_its_history_stays_small`, takes `LOAD_SAMPLES` samples (default 20,000) with no other work. Run:
+```
+for mode in 0 1; do
+  LOAD_SAMPLING=$mode LOAD_USERS=200 LOAD_ALERTS_PER_USER=5 LOAD_MARKETS=100 \
+    cargo test -p companion --release --test load population -- --ignored --nocapture
+done
+LOAD_USERS=200 LOAD_ALERTS_PER_USER=5 LOAD_MARKETS=100 \
+  cargo test -p companion --release --test load sampler_alone -- --ignored --nocapture
+```
+Results on 2026-12-18 (same machine as above, rustc 1.99.1, release build, Redis 7.4 in podman, `/proc/self/status` for memory). The rounds loop paces itself in wall time, so the simulated time per run differs by a few percent; compare rates, not totals.
+
+Paired runs at 1,000 alerts and 100 markets, three of each, alternating:
+
+| Measure | Sampling off | Sampling on |
+|---|---|---|
+| Peak resident memory of the test process | 82,172, 82,216, 82,496 KiB | 80,264, 79,952, 79,004 KiB |
+| Notifications delivered per second | 12.6, 12.8, 12.7 | 12.9, 13.0, 13.3 |
+| ESI orders requests per simulated round | 0.80, 0.81, 0.80 | 0.82, 0.80, 0.79 |
+| Write transactions in total (`sqlite_write_duration_seconds` count) | 52,666, 52,072, 52,667 | 57,683, 57,246, 56,072 for about 3,900 samples |
+| Mean wait for the write lock | 0.71, 0.74, 0.74 ms | 0.62, 0.58, 0.58 ms |
+| Database size after the run | 72.8, 70.8, 72.8 MB | 68.1, 68.8, 67.9 MB |
+| Sample duration, p50 / p95 / max | | 3.5-3.6 / 6.4-7.0 / 36-44 ms |
+
+One run of each at the full target population (1,000 users, 10,000 alerts, 1,000 markets, every alert crossing at once):
+
+| Measure | Sampling off | Sampling on |
+|---|---|---|
+| Peak resident memory of the test process | 587,608 KiB | 573,112 KiB |
+| Notifications delivered per second | 11.0 | 11.3 |
+| ESI orders requests per second of wall time | 79.1 | 79.0 |
+| Write transactions | 390,830 | 342,592 (4,641 of them samples) |
+| Mean wait for the write lock | 0.55 ms | 0.70 ms |
+| Database size after the run | 541.7 MB | 504.0 MB |
+| Sample duration, p50 / p95 / max | | 32.0 / 45.8 / 114.4 ms |
+
+Sampler alone, 20,000 samples at 1,000 alerts and 100 markets (about 14 days of simulated minutes, no retention run): 4.08 ms per sample; resident memory 20,148 KiB before and 20,480 KiB after (+332 KiB); the history is 1,368 buckets, 6,840 series rows and 55 incidents, about 400 KiB by `dbstat`.
+
+What this says and does not say:
+- The target (under 10 MiB incremental steady-state memory) is met: the sampler alone grew 0.3 MiB over 20,000 samples, and neither paired comparison shows an increase (the runs with sampling peaked lower, which is run-to-run noise: the means differ by 2.5 MiB at 1,000 alerts and the single pair by 13.8 MiB at 10,000). Resolution is limited by that noise; a regression of a few MiB would not show in the large runs.
+- Delivery throughput is the only latency-like measure: the burst drains at the same rate with sampling on. Per-message latency was not measured.
+- Sampling made no upstream request: the drills assert every request the mock received was a collection, and the per-round request rate is unchanged.
+- Sample duration grows with the population (about 3.5 ms at 1,000 alerts, 32 ms at 10,000 alerts), roughly linearly in active alerts because the evaluation provider reads their coverage. At one sample a minute that is 0.05 % of a core at the target size. Not optimized.
+- Write contention: the sampler adds one write transaction per sample (about 1 % of all transactions at full size). At 1,000 alerts the mean lock wait did not rise; at 10,000 alerts it rose from 0.55 to 0.70 ms in the single pair. One pair cannot separate that from noise, and it was not investigated further. Watch `sqlite_write_duration_seconds` after enabling it on a large deployment.
+- The 10,000-alert run is also the first memory measurement at the target population: about 560-574 MiB peak for the whole test process, which includes the mock ESI server, the recording sink and all test bookkeeping, so it overstates the application. It is not a capacity promise.
+- Database size is lower with sampling only because fewer simulated rounds ran; the monitoring history itself is small (400 KiB for 14 days in the sampler-alone run, so about 200 KiB at the seven-day retention).
+- Not measured: real ESI and Discord latency, a multi-day soak, a long-lived process on production hardware.

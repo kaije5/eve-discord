@@ -356,7 +356,7 @@ pub fn alert_services(
         accounts.clone(),
         sink,
     ));
-    // Alerts evaluated before migration 0011 have no baseline proof; do not blame the evaluator
+    // Alerts evaluated before migration 0015 have no baseline proof; do not blame the evaluator
     // for time before this process started watching.
     let evaluation_monitor = Arc::new(market_alerts::EvaluationMonitor::new(
         db.clone(),

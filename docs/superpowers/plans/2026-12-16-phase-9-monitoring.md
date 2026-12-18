@@ -33,7 +33,7 @@ For every job, demonstrate a failing test first, implement the smallest change, 
 - Exercise every route with authorized, unauthenticated and denied test callers. Check production route absence, stale and empty reports, storage errors, bounded ranges, cursor validation, redaction and no-store headers. Assert reads never schedule work or call upstreams.
 
 ### 9.6 — Failure drills and overhead verification
-- [ ] Requires 9.5. Extend the existing end-to-end harness and [capacity measurements](../../development/testing.md). Compare identical workloads with and without sampling. Record steady-state RSS delta, sample duration, SQLite write contention, database growth, delivery latency and upstream request counts. Investigate missed targets and document remaining limitations.
+- [x] Requires 9.5. Extend the existing end-to-end harness and [capacity measurements](../../development/testing.md). Compare identical workloads with and without sampling. Record steady-state RSS delta, sample duration, SQLite write contention, database growth, delivery latency and upstream request counts. Investigate missed targets and document remaining limitations.
 - Demonstrate a quiet healthy market, halted evaluation with readiness still green, delayed delivery, stopped sampler, restart and recovery. Verify incident deduplication and accurate history through each drill. Run the full repository checks, review actual output, and publish the operational runbook and remaining integration prerequisites.
 
 ## Follow-up outside Phase 9
