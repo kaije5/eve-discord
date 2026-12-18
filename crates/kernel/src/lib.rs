@@ -13,6 +13,7 @@ mod ids;
 mod incidents;
 mod inventory;
 mod job;
+mod logistics;
 mod market;
 mod module;
 mod money;
@@ -47,6 +48,11 @@ pub use inventory::{
     StockConsole, StockError, StockLine, StockOverview, StockSource, TypeVolumes, Volume,
 };
 pub use job::{DecodeError, Job, JobEnvelope};
+pub use logistics::{
+    Channel, CustodyEvent, DiscordWorkspaces, EventKind, ExitKind, ExitReport, ExitState, ExitView,
+    HoldSpec, HoldView, Leg, LineView, NewLine, NewTrip, RouteNote, Suggestion, TripConsole,
+    TripEdit, TripError, TripPhase, TripSummary, TripView,
+};
 pub use market::{
     BaselineView, CatalogLookup, DemandAudit, DemandedMarket, Freshness, ItemHit,
     MarketBaselineUpdated, MarketDemand, MarketId, MarketInputs, MarketSnapshotUpdated, MarketView,
