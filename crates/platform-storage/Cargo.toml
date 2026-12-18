@@ -11,7 +11,7 @@ workspace = true
 
 [features]
 # Isolated PostgreSQL databases for tests (`testing::TestDb`). Enable it in dev-dependencies only.
-testing = ["dep:tokio"]
+testing = []
 
 [dependencies]
 observability = { path = "../observability" }
@@ -21,7 +21,7 @@ serde.workspace = true
 serde_json.workspace = true
 sqlx.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, optional = true }
+tokio.workspace = true
 tracing.workspace = true
 uuid.workspace = true
 

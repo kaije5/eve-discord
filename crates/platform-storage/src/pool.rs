@@ -10,6 +10,9 @@ use sqlx::{PgPool, Row};
 
 use crate::StorageError;
 
+/// Longest a scrape waits for the server-side lock statistics.
+const SERVER_READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(2);
+
 /// PostgreSQL settings. The URL carries the password: it is a secret, never printed, and the
 /// errors this crate returns never repeat it.
 #[derive(Debug, Clone)]
@@ -234,7 +237,9 @@ impl Database {
             "Transactions run again after a retryable failure.",
             self.counters.retries.load(Ordering::Relaxed),
         );
-        if let Ok(stats) = self.lock_stats().await {
+        // The server read must not hold up a scrape when the pool is full or the server is slow:
+        // leave these two out and return the local counters.
+        if let Ok(Ok(stats)) = tokio::time::timeout(SERVER_READ_TIMEOUT, self.lock_stats()).await {
             out.gauge(
                 "db_lock_waiting_sessions",
                 "Database sessions waiting for a lock at scrape time.",

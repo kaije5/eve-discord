@@ -468,3 +468,23 @@ async fn every_test_database_is_private() {
         .get(0);
     assert_eq!(n, 0);
 }
+
+#[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
+async fn metrics_render_without_waiting_for_a_busy_pool() {
+    let t = common::TestDb::empty().await;
+    let mut config = t.config();
+    config.max_connections = 1;
+    config.acquire_timeout = std::time::Duration::from_secs(30);
+    let db = platform_storage::Database::connect(&config).await.unwrap();
+    // Hold the only connection: the lock statistics cannot run.
+    let _held = db.pool().acquire().await.unwrap();
+    let mut out = PromText::new();
+    let started = std::time::Instant::now();
+    db.render_metrics(&mut out).await;
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(5),
+        "scrape waited for the pool"
+    );
+    assert!(out.finish().contains("db_pool_max_connections"));
+}

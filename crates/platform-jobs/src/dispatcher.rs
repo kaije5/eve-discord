@@ -75,7 +75,7 @@ impl Dispatcher {
                 report.held_back += 1;
                 // Claimed but not published: give the row back now, or its lease would hide it
                 // from the next tick even though the queue may drain in between.
-                outbox::release(&self.db, row.id, now).await?;
+                outbox::release_claimed(&self.db, &row, now).await?;
                 continue;
             }
             let published = match depth {
@@ -84,7 +84,7 @@ impl Dispatcher {
             };
             match published {
                 Ok(_) => {
-                    outbox::mark_published(&self.db, row.id, self.clock.now()).await?;
+                    outbox::mark_published_claimed(&self.db, &row, self.clock.now()).await?;
                     report.published += 1;
                     tracing::info!(
                         job_id = %row.envelope.job_id,
@@ -97,7 +97,15 @@ impl Dispatcher {
                 }
                 Err(JobsError::Codec(message)) => {
                     // The row can never publish; stop retrying it.
-                    outbox::mark_attempt_failed(&self.db, row.id, now, &message, 1).await?;
+                    outbox::mark_attempt_failed_claimed(
+                        &self.db,
+                        row.id,
+                        row.lease_until,
+                        now,
+                        &message,
+                        1,
+                    )
+                    .await?;
                     report.failed += 1;
                 }
                 Err(error) => {
@@ -112,9 +120,10 @@ impl Dispatcher {
                         RetryDecision::RetryAfter(d) => d,
                         RetryDecision::DeadLetter => self.cfg.retry_max,
                     };
-                    outbox::mark_attempt_failed(
+                    outbox::mark_attempt_failed_claimed(
                         &self.db,
                         row.id,
+                        row.lease_until,
                         now.plus(delay),
                         &error.to_string(),
                         u32::MAX,

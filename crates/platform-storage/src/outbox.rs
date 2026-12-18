@@ -4,7 +4,9 @@
 //! `available_at` forward by [`CLAIM_LEASE`], so a second claimant never sees them. The claimant
 //! then publishes and calls [`mark_published`] or [`mark_attempt_failed`]; if it dies, the
 //! lease runs out and the row is claimed again. Publication is therefore at least once, and
-//! consumers deduplicate on the idempotency key.
+//! consumers deduplicate on the idempotency key. [`release_claimed`], [`mark_published_claimed`]
+//! and [`mark_attempt_failed_claimed`] change a row only while the claim's lease is still the
+//! row's lease, so a slow claimant cannot overwrite a row that was claimed again.
 
 use std::time::Duration;
 
@@ -27,6 +29,9 @@ pub struct OutboxRow {
     pub envelope: JobEnvelope,
     pub idempotency_key: String,
     pub attempts: u32,
+    /// End of this claim's lease. The `*_claimed` updates apply only while the row still carries
+    /// it, so a claimant whose lease ran out cannot touch a row another claimant now holds.
+    pub lease_until: UnixMillis,
 }
 
 fn query_err(message: impl Into<String>) -> StorageError {
@@ -106,7 +111,7 @@ pub async fn claim_batch_in(
         "UPDATE outbox SET available_at = $4 WHERE id IN ( \
              SELECT id FROM outbox WHERE status = 'pending' AND available_at <= $1 \
              AND queue = ANY($2) ORDER BY id LIMIT $3 FOR UPDATE SKIP LOCKED) \
-         RETURNING id, event_type, queue, envelope, idempotency_key, attempts",
+         RETURNING id, event_type, queue, envelope, idempotency_key, attempts, available_at",
     )
     .bind(now.as_i64())
     .bind(names)
@@ -124,7 +129,9 @@ pub async fn claim_batch_in(
             Err(error) => {
                 // A row that can never decode must not block the rows behind it.
                 tracing::error!(outbox_id = id, %error, "undecodable outbox row marked failed");
-                mark_attempt_failed(db, id, now, &error.to_string(), 1).await?;
+                // Guarded: the lease may already have run out and the row been claimed again.
+                mark_attempt_failed_claimed(db, id, lease_until, now, &error.to_string(), 1)
+                    .await?;
             }
         }
     }
@@ -139,6 +146,23 @@ pub async fn release(db: &Database, id: i64, now: UnixMillis) -> Result<(), Stor
         .bind(id)
         .execute(db.pool())
         .await?;
+    Ok(())
+}
+
+/// [`release`] for a claim: does nothing once the lease ended and the row was claimed again.
+pub async fn release_claimed(
+    db: &Database,
+    row: &OutboxRow,
+    now: UnixMillis,
+) -> Result<(), StorageError> {
+    sqlx::query(
+        "UPDATE outbox SET available_at = $1 WHERE id = $2 AND status = 'pending' AND available_at = $3",
+    )
+    .bind(now.as_i64())
+    .bind(row.id)
+    .bind(row.lease_until.as_i64())
+    .execute(db.pool())
+    .await?;
     Ok(())
 }
 
@@ -157,6 +181,7 @@ fn decode_row(row: &sqlx::postgres::PgRow) -> Result<OutboxRow, StorageError> {
         envelope,
         idempotency_key: row.try_get("idempotency_key")?,
         attempts: u32::try_from(attempts).unwrap_or(u32::MAX),
+        lease_until: UnixMillis(row.try_get("available_at")?),
     })
 }
 
@@ -174,6 +199,26 @@ pub async fn mark_published(db: &Database, id: i64, now: UnixMillis) -> Result<(
     Ok(())
 }
 
+/// [`mark_published`] for a claim: does nothing once the lease ended and the row was claimed
+/// again or already finished by the new claimant.
+pub async fn mark_published_claimed(
+    db: &Database,
+    row: &OutboxRow,
+    now: UnixMillis,
+) -> Result<(), StorageError> {
+    sqlx::query(
+        "UPDATE outbox SET status = 'published', published_at = $1, last_error = NULL, \
+         available_at = LEAST(available_at, $1) \
+         WHERE id = $2 AND status = 'pending' AND available_at = $3",
+    )
+    .bind(now.as_i64())
+    .bind(row.id)
+    .bind(row.lease_until.as_i64())
+    .execute(db.pool())
+    .await?;
+    Ok(())
+}
+
 /// Records a failed publish: bumps `attempts`, delays the row to `retry_at`, and marks it
 /// `failed` once `attempts >= max_attempts`.
 pub async fn mark_attempt_failed(
@@ -183,15 +228,41 @@ pub async fn mark_attempt_failed(
     error: &str,
     max_attempts: u32,
 ) -> Result<(), StorageError> {
+    mark_failed_where(db, id, None, retry_at, error, max_attempts).await
+}
+
+/// [`mark_attempt_failed`] for a claim: does nothing once the lease ended and the row was
+/// claimed again. `lease_until` is the claim's [`OutboxRow::lease_until`].
+pub async fn mark_attempt_failed_claimed(
+    db: &Database,
+    id: i64,
+    lease_until: UnixMillis,
+    retry_at: UnixMillis,
+    error: &str,
+    max_attempts: u32,
+) -> Result<(), StorageError> {
+    mark_failed_where(db, id, Some(lease_until), retry_at, error, max_attempts).await
+}
+
+async fn mark_failed_where(
+    db: &Database,
+    id: i64,
+    lease_until: Option<UnixMillis>,
+    retry_at: UnixMillis,
+    error: &str,
+    max_attempts: u32,
+) -> Result<(), StorageError> {
     let message: String = error.chars().take(MAX_ERROR_LEN).collect();
     sqlx::query(
         "UPDATE outbox SET attempts = attempts + 1, available_at = $1, last_error = $2, \
-         status = CASE WHEN attempts + 1 >= $3 THEN 'failed' ELSE 'pending' END WHERE id = $4",
+         status = CASE WHEN attempts + 1 >= $3 THEN 'failed' ELSE 'pending' END \
+         WHERE id = $4 AND ($5::bigint IS NULL OR (status = 'pending' AND available_at = $5))",
     )
     .bind(retry_at.as_i64())
     .bind(message)
     .bind(i64::from(max_attempts))
     .bind(id)
+    .bind(lease_until.map(UnixMillis::as_i64))
     .execute(db.pool())
     .await?;
     Ok(())

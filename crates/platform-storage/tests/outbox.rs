@@ -516,3 +516,58 @@ async fn a_row_that_was_claimed_and_published_is_due_again_at_once_after_redis_l
         .unwrap();
     assert_eq!(again.iter().map(|r| r.id).collect::<Vec<_>>(), vec![id]);
 }
+
+#[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
+async fn an_expired_claim_cannot_touch_a_row_another_claimant_holds() {
+    let t = common::migrated().await;
+    let id = put(&t, "a", 1).await;
+    let stale = outbox::claim_batch(&t.db, UnixMillis(10), 10)
+        .await
+        .unwrap()
+        .remove(0);
+    // The lease runs out and a second dispatcher claims the row.
+    let later = UnixMillis(10)
+        .plus(outbox::CLAIM_LEASE)
+        .plus(std::time::Duration::from_secs(1));
+    let current = outbox::claim_batch(&t.db, later, 10)
+        .await
+        .unwrap()
+        .remove(0);
+    assert_eq!(current.id, id);
+    assert_ne!(stale.lease_until, current.lease_until);
+
+    // The slow first dispatcher now finishes: none of its updates may land.
+    outbox::release_claimed(&t.db, &stale, later).await.unwrap();
+    outbox::mark_attempt_failed_claimed(&t.db, id, stale.lease_until, later, "late", 5)
+        .await
+        .unwrap();
+    outbox::mark_published_claimed(&t.db, &stale, later)
+        .await
+        .unwrap();
+    let (status, attempts): (String, i64) =
+        sqlx::query_as("SELECT status, attempts FROM outbox WHERE id = $1")
+            .bind(id)
+            .fetch_one(t.db.pool())
+            .await
+            .unwrap();
+    assert_eq!((status.as_str(), attempts), ("pending", 0));
+    assert!(outbox::claim_batch(&t.db, later, 10)
+        .await
+        .unwrap()
+        .is_empty());
+
+    // The current holder still can, and a later stale failure cannot undo it.
+    outbox::mark_published_claimed(&t.db, &current, later)
+        .await
+        .unwrap();
+    outbox::mark_attempt_failed_claimed(&t.db, id, stale.lease_until, later, "late", 5)
+        .await
+        .unwrap();
+    let status: String = sqlx::query_scalar("SELECT status FROM outbox WHERE id = $1")
+        .bind(id)
+        .fetch_one(t.db.pool())
+        .await
+        .unwrap();
+    assert_eq!(status, "published");
+}
