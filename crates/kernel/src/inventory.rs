@@ -120,6 +120,8 @@ pub enum ReservationError {
     Insufficient { available: u64 },
     #[error("new reservations are switched off")]
     Disabled,
+    #[error("the request is not valid")]
+    Invalid,
     #[error("reservation not found")]
     NotFound,
     #[error("the reservation was already released or consumed")]
@@ -190,6 +192,7 @@ mod tests {
         assert!(shown.contains('4'));
         for e in [
             ReservationError::Disabled,
+            ReservationError::Invalid,
             ReservationError::NotFound,
             ReservationError::WrongState,
             ReservationError::Conflict,

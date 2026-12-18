@@ -64,6 +64,10 @@ impl SqliteInventoryStore {
         Self { db }
     }
 
+    pub(crate) fn db(&self) -> &Database {
+        &self.db
+    }
+
     pub(crate) fn pool(&self) -> &sqlx::SqlitePool {
         self.db.pool()
     }

@@ -4,16 +4,20 @@
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
+mod availability;
 mod error;
 mod manual;
+mod reservations;
 mod source;
 mod sqlite;
 #[cfg(test)]
 mod testkit;
 mod tree;
 
+pub use availability::{compute, GroupState};
 pub use error::InventoryError;
 pub use manual::{Alias, Floor, ManualEntry, MAX_QUANTITY};
+pub use reservations::ReservationService;
 pub use source::{
     AssetsApi, AssetsSource, EsiAssetsApi, FetchedAssets, ASSETS_FEATURE, ASSETS_SCOPE,
 };
