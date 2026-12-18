@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, ButtonLink, DataTable, Notice, Shell, StatusChip, StatusItem, StatusList } from "./components";
 import { GrantsPanel } from "./Grants";
+import { ObligationsPanel } from "./Obligations";
 import { StockPanel } from "./Stock";
 import { fetchDashboard, fetchMe, logout, signInUrl, type Dashboard, type DiscordDetails, type Me } from "./api";
 
@@ -204,6 +205,7 @@ function Workspace(props: {
       <DiscordPanel connected={me.discord_connected} details={props.details} />
       <GrantsPanel me={me} onExpired={props.onExpired} />
       <StockPanel me={me} onExpired={props.onExpired} />
+      <ObligationsPanel me={me} onExpired={props.onExpired} />
       <div className="actions">
         <Button onClick={() => props.onSignOut(me, props.details)}>Sign out</Button>
       </div>

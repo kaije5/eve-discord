@@ -244,6 +244,16 @@ h3 {
   border-radius: var(--radius-control);
   max-width: 100%;
 }
+.stock-form select {
+  min-height: var(--control-height);
+  padding: 0 var(--space-3);
+  font: inherit;
+  color: var(--color-text);
+  background: var(--color-panel);
+  border: 1px solid var(--color-control-edge);
+  border-radius: var(--radius-control);
+  max-width: 100%;
+}
 .stock-form input[aria-invalid="true"] {
   border-color: var(--color-line-red);
 }
@@ -256,7 +266,40 @@ h3 {
   .stock-form,
   .stock-form label,
   .stock-form input,
+  .stock-form select,
   .stock-form .button {
     width: 100%;
   }
+}
+
+/* Obligations panel. */
+.obligation-part {
+  display: block;
+  margin-top: var(--space-1);
+}
+.obligation-lines {
+  margin: var(--space-2) 0;
+  padding-left: var(--space-4);
+}
+.obligations details summary {
+  min-height: var(--control-height);
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+}
+.obligation-item {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: flex-end;
+  flex-basis: 100%;
+  margin: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--radius-control);
+}
+.obligation-item legend {
+  padding: 0 var(--space-2);
+  color: var(--color-text-muted);
+  font-size: 0.8125rem;
 }

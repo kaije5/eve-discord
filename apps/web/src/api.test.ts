@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { disconnectGrant, fetchDashboard, fetchGrants, fetchMe, logout, signInUrl, startGrant, type Me } from "./api";
+import { disconnectGrant, fetchDashboard, fetchGrants, fetchMe, fetchObligations, logout, signInUrl, startGrant, type Me } from "./api";
 
 const me: Me = {
   workspace: { id: "0".repeat(32), created_at_unix_ms: "1765000000000" },
@@ -161,5 +161,28 @@ describe("grants api", () => {
     expect(await startGrant("2", ["assets"], "tok")).toEqual({ kind: "expired" });
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(reply(500)));
     expect(await startGrant("2", ["assets"], "tok")).toEqual({ kind: "failed" });
+  });
+});
+
+describe("fetchObligations", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const reply = (status: number, body?: unknown) =>
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(body === undefined ? null : JSON.stringify(body), { status })));
+
+  it("maps 404 to off and 401 to signed-out", async () => {
+    reply(404);
+    expect(await fetchObligations()).toEqual({ kind: "off" });
+    reply(401);
+    expect(await fetchObligations()).toEqual({ kind: "signed-out" });
+  });
+
+  it("refuses an unknown phase and a missing field", async () => {
+    const base = { obligations: [], sources: [], imports_enabled: true, reminders_enabled: true, committed_volume_micro_m3: "0" };
+    reply(200, { ...base, committed_volume_micro_m3: 0 });
+    expect(await fetchObligations()).toEqual({ kind: "unavailable" });
+    reply(200, { ...base, obligations: [{ id: "x", phase: "mystery" }] });
+    expect(await fetchObligations()).toEqual({ kind: "unavailable" });
+    reply(200, base);
+    expect((await fetchObligations()).kind).toBe("ok");
   });
 });
