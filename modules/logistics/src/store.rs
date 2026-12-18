@@ -573,7 +573,163 @@ pub(crate) async fn events(
         .collect()
 }
 
-#[allow(dead_code)]
-pub(crate) fn event_names() -> (fn(EventKind) -> &'static str, fn(Channel) -> &'static str) {
-    (kind_str, channel_str)
+pub(crate) async fn line_row(
+    conn: &mut SqliteConnection,
+    w: &WorkspaceId,
+    trip: &str,
+    line: &str,
+) -> Result<LineRow, TripError> {
+    let sql = format!(
+        "SELECT {LINE_COLUMNS} FROM logistics_lines
+         WHERE line_id = ? AND trip_id = ? AND workspace_id = ?"
+    );
+    let row = sqlx::query(sqlx::AssertSqlSafe(sql))
+        .bind(line)
+        .bind(trip)
+        .bind(w.as_str())
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(storage)?;
+    row.as_ref()
+        .map(line_from)
+        .transpose()?
+        .ok_or(TripError::NotFound)
+}
+
+/// A line by its id alone, for the Discord and web confirmations that carry no trip id. The
+/// workspace filter is what authorizes it.
+pub(crate) async fn line_of_workspace(
+    conn: &mut SqliteConnection,
+    w: &WorkspaceId,
+    line: &str,
+) -> Result<LineRow, TripError> {
+    let sql = format!(
+        "SELECT {LINE_COLUMNS} FROM logistics_lines WHERE line_id = ? AND workspace_id = ?"
+    );
+    let row = sqlx::query(sqlx::AssertSqlSafe(sql))
+        .bind(line)
+        .bind(w.as_str())
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(storage)?;
+    row.as_ref()
+        .map(line_from)
+        .transpose()?
+        .ok_or(TripError::NotFound)
+}
+
+pub(crate) struct NewLineRow<'a> {
+    pub id: &'a str,
+    pub trip_id: &'a str,
+    pub leg: Leg,
+    pub hold_id: &'a str,
+    pub type_id: TypeId,
+    pub quantity: u64,
+    pub unit_volume_micro_m3: u64,
+    pub source: Option<GroupKey>,
+    pub requirement_ref: &'a str,
+    pub value_limit_hundredths: Option<i64>,
+}
+
+pub(crate) async fn insert_line(
+    conn: &mut SqliteConnection,
+    w: &WorkspaceId,
+    line: &NewLineRow<'_>,
+    now: UnixMillis,
+) -> Result<(), TripError> {
+    let (kind, character, location) = match line.source {
+        None => (None, None, None),
+        Some(GroupKey {
+            source: StockSource::Manual,
+            location_id,
+            ..
+        }) => (Some("manual"), None, Some(int(location_id)?)),
+        Some(GroupKey {
+            source: StockSource::Character(c),
+            location_id,
+            ..
+        }) => (
+            Some("character"),
+            Some(c.to_db().map_err(storage)?),
+            Some(int(location_id)?),
+        ),
+    };
+    sqlx::query(
+        "INSERT INTO logistics_lines
+             (line_id, trip_id, workspace_id, leg, hold_id, type_id, quantity,
+              unit_volume_micro_m3, source_kind, source_character_id, source_location_id,
+              requirement_ref, value_limit_hundredths, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(line.id)
+    .bind(line.trip_id)
+    .bind(w.as_str())
+    .bind(match line.leg {
+        Leg::Outbound => "outbound",
+        Leg::Return => "return",
+    })
+    .bind(line.hold_id)
+    .bind(i64::from(line.type_id.get()))
+    .bind(int(line.quantity)?)
+    .bind(int(line.unit_volume_micro_m3)?)
+    .bind(kind)
+    .bind(character)
+    .bind(location)
+    .bind(line.requirement_ref)
+    .bind(line.value_limit_hundredths)
+    .bind(now.as_i64())
+    .bind(now.as_i64())
+    .execute(&mut *conn)
+    .await
+    .map_err(storage)?;
+    Ok(())
+}
+
+pub(crate) async fn delete_line(
+    conn: &mut SqliteConnection,
+    w: &WorkspaceId,
+    line: &str,
+) -> Result<(), TripError> {
+    sqlx::query("DELETE FROM logistics_lines WHERE line_id = ? AND workspace_id = ?")
+        .bind(line)
+        .bind(w.as_str())
+        .execute(&mut *conn)
+        .await
+        .map_err(storage)?;
+    Ok(())
+}
+
+/// Records one custody step. A repeat of the same step (same line, kind and resulting total)
+/// is refused by the unique index, so the history cannot hold a step twice.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn insert_event(
+    conn: &mut SqliteConnection,
+    w: &WorkspaceId,
+    trip: &str,
+    line: &str,
+    kind: EventKind,
+    type_id: TypeId,
+    quantity: u64,
+    total_after: u64,
+    channel: Channel,
+    at: UnixMillis,
+) -> Result<(), TripError> {
+    sqlx::query(
+        "INSERT INTO logistics_events
+             (workspace_id, trip_id, line_id, kind, type_id, quantity, total_after, channel, at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(w.as_str())
+    .bind(trip)
+    .bind(line)
+    .bind(kind_str(kind))
+    .bind(i64::from(type_id.get()))
+    .bind(int(quantity)?)
+    .bind(int(total_after)?)
+    .bind(channel_str(channel))
+    .bind(at.as_i64())
+    .execute(&mut *conn)
+    .await
+    .map_err(storage)?;
+    Ok(())
 }

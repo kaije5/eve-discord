@@ -4,6 +4,7 @@
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
+mod lines;
 pub mod rules;
 mod service;
 mod store;
@@ -11,6 +12,8 @@ mod store;
 pub use service::{TripService, TripSettings};
 pub use store::TripStore;
 
+#[cfg(test)]
+mod lines_tests;
 #[cfg(test)]
 mod service_tests;
 #[cfg(test)]

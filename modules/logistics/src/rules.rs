@@ -78,10 +78,11 @@ pub fn trip_phase(cancelled: bool, lines: &[LineState]) -> TripPhase {
         .iter()
         .filter(|l| l.leg == Leg::Outbound)
         .all(|l| l.allocated);
-    if lines.is_empty() || !outbound_ready {
+    let collected: u64 = lines.iter().map(|l| l.collected).sum();
+    // Once goods have moved the trip never goes back to draft, even if a line is added later.
+    if lines.is_empty() || (!outbound_ready && collected == 0) {
         return TripPhase::Draft;
     }
-    let collected: u64 = lines.iter().map(|l| l.collected).sum();
     let planned: u64 = lines.iter().map(|l| l.quantity).sum();
     let resolved: u64 = lines.iter().map(LineState::resolved).sum();
     if collected == 0 {
@@ -210,6 +211,15 @@ mod tests {
         part[1].delivered = 5;
         assert_eq!(phase(&part, false), TripPhase::Reconciled);
         assert_eq!(phase(&part, true), TripPhase::Cancelled);
+    }
+
+    #[test]
+    fn a_line_added_after_collection_does_not_send_the_trip_back_to_draft() {
+        let lines = [
+            line(Leg::Outbound, 10, true, 10, 0),
+            line(Leg::Outbound, 5, false, 0, 0),
+        ];
+        assert_eq!(trip_phase(false, &lines), TripPhase::PartiallyPickedUp);
     }
 
     #[test]
