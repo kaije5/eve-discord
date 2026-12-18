@@ -37,6 +37,11 @@ graph TD
     contracts --> kernel
     contracts --> platform-storage
     contracts --> platform-eve
+
+    companion --> logistics[modules/logistics]
+    logistics --> kernel
+    logistics --> platform-storage
+    logistics --> platform-discord
     companion --> market-alerts[modules/market-alerts]
     market-alerts --> kernel
     market-alerts --> platform-storage

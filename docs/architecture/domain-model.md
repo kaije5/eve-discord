@@ -18,6 +18,14 @@ Status: planned, filled in Phase 4.
 - **Evidence** of acceptance and completion is stored once and never rewritten; a contradicting later sighting only raises a flag.
 - **Reconciliation** of a settled imported exchange: `no_asset_data`, `awaiting_assets` (the character's latest asset observation is older than the completion), `needs_review`, then `acknowledged` for the version the player saw. Nothing moves stock or ISK.
 
+## Trips and custody (P05, [ADR 0031](../adr/0031-trips-and-custody.md))
+- A **trip** belongs to a workspace and has a name, an origin and destination label, route notes per leg (gate jumps and wormhole crossings, each possibly unknown) and a version. Its **phase** is derived from its lines: draft, allocated, partly collected, in transit, partly delivered, complete or cancelled. It is never stored.
+- A **hold** is declared by the pilot: a usable capacity in cubic metres and either *general* (any item with a known volume) or *specialised* with a list of accepted item types. Capacity is checked per hold and per leg.
+- A **line** is one item type in one hold on one leg. An *outbound* line names a stock group and holds a reservation, and is collected all at once. A *return* line is a shopping entry with a `requirement_ref`, and is collected and delivered in parts. Each line keeps four totals: collected, delivered, returned and lost.
+- **Custody** is what was collected and not yet delivered, returned or lost. A trip is complete only when custody is zero. Cancelling releases uncollected reservations and keeps custody open.
+- A **confirmation** says "total is now T, I saw P". Equal to T is a no-op success; not P is a conflict. Each applied step writes one **custody event** with the channel (web or Discord).
+- An **exit report** is a dated manual statement of where the pilot left known space. It is *fresh* or *stale* by age and matters only when a leg records wormhole crossings.
+
 ## Inventory (P03, [ADR 0030](../adr/0030-inventory-and-reservations.md))
 - A **stock group** is the quantity of one type at one root location (a station, a solar system, a structure or an id the asset list did not contain) from one **source**: a character's latest complete asset snapshot, or the workspace's manual stock. Groups of different sources are never merged.
 - Each unit in a snapshot falls in exactly one **category**: `eligible` (hangar, unlocked or locked), `assembled` (a singleton in a hangar), `fitted`, `hold` (cargo, bays, specialized holds), `non_transferable` (deliveries, asset safety) or `unresolved` (an unknown flag, a missing parent, a cycle or a chain deeper than 24). The categories of a group add up to the quantity read, which a property test checks. Unresolved stock is never available.
