@@ -449,6 +449,7 @@ dependencies = [
  "futures-util",
  "grants",
  "http-body-util",
+ "inventory",
  "kernel",
  "market-alerts",
  "market-data",

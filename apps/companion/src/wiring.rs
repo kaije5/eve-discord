@@ -81,6 +81,7 @@ pub async fn grant_services(
     redis: &RedisPool,
     keys: &Keys,
     clock: Arc<dyn Clock>,
+    sources: Vec<Arc<dyn kernel::SyncSource>>,
 ) -> Result<Option<GrantServices>, RunError> {
     if !config.grants.enabled {
         return Ok(None);
@@ -94,8 +95,8 @@ pub async fn grant_services(
             .as_ref()
             .map(|k| *k.expose()),
     ));
-    // The production registry is empty until a use case (P03) registers its sources.
-    let registry = Arc::new(grants::FeatureRegistry::new(Vec::new()));
+    // The sources of the enabled use cases (inventory's assets); none when none is enabled.
+    let registry = Arc::new(grants::FeatureRegistry::new(sources));
     let sso = Arc::new(SsoClient::new(sso_config(config)?, clock.clone())?);
     let source = Arc::new(grants::EveTokenSource::new(sso));
     let stats = Arc::new(grants::GrantStats::default());
@@ -259,6 +260,66 @@ pub fn attach_grants(
     })
 }
 
+/// The inventory module (P03): stock, reservations, the asset sync source and its deletion
+/// hooks. Built only when inventory is enabled.
+pub struct InventoryServices {
+    pub store: inventory::SqliteInventoryStore,
+    pub console: Arc<inventory::StockService>,
+    pub reservations: Arc<inventory::ReservationService>,
+    pub eraser: Arc<inventory::InventoryEraser>,
+    /// Registered with the grants runner when grants are on.
+    pub source: Arc<inventory::AssetsSource>,
+}
+
+#[must_use]
+pub fn inventory_services(
+    config: &AppConfig,
+    db: &Database,
+    market: &MarketServices,
+    clock: Arc<dyn Clock>,
+) -> Option<InventoryServices> {
+    if !config.inventory.enabled {
+        return None;
+    }
+    let store = inventory::SqliteInventoryStore::new(db.clone());
+    Some(InventoryServices {
+        console: Arc::new(inventory::StockService::new(
+            store.clone(),
+            market.catalog.clone(),
+            market.catalog.clone(),
+            clock.clone(),
+            config.inventory.reservations_enabled,
+        )),
+        reservations: Arc::new(inventory::ReservationService::new(
+            store.clone(),
+            clock.clone(),
+            config.inventory.reservations_enabled,
+        )),
+        eraser: Arc::new(inventory::InventoryEraser::new(store.clone())),
+        source: Arc::new(inventory::AssetsSource::new(
+            Arc::new(inventory::EsiAssetsApi::new(market.esi.clone())),
+            store.clone(),
+            clock,
+        )),
+        store,
+    })
+}
+
+/// Connects the accounts service to inventory: the stock routes, and the deletion hooks that run
+/// whether or not grants are on. Without inventory nothing is set.
+#[must_use]
+pub fn attach_inventory(
+    service: AccountsService,
+    inventory: Option<&InventoryServices>,
+) -> AccountsService {
+    match inventory {
+        Some(i) => service
+            .with_stock(i.console.clone())
+            .with_workspace_modules(vec![i.eraser.clone()], vec![i.eraser.clone()]),
+        None => service,
+    }
+}
+
 /// The market data module and the ports other modules use: demand, prices and the catalog.
 pub struct MarketServices {
     pub module: MarketDataModule,
@@ -266,6 +327,8 @@ pub struct MarketServices {
     pub reader: Arc<MarketReader>,
     pub catalog: Arc<CatalogSearch>,
     pub esi_stats: Arc<platform_eve::EsiStats>,
+    /// The shared ESI client: one rate budget for market data and character assets.
+    pub esi: Arc<EsiClient>,
     /// Evidence for monitoring: collection state, demand holds and baseline revisions.
     pub monitor: Arc<market_data::MarketMonitor>,
 }
@@ -320,7 +383,7 @@ pub fn market_services(
     let history = Arc::new(HistoryCollector::new(
         db.clone(),
         clock.clone(),
-        Arc::new(EsiHistorySource(esi)),
+        Arc::new(EsiHistorySource(esi.clone())),
         periods,
         true,
     ));
@@ -345,6 +408,7 @@ pub fn market_services(
         reader,
         catalog: Arc::new(CatalogSearch::new(db.clone())),
         esi_stats,
+        esi,
         monitor: Arc::new(market_data::MarketMonitor::new(
             db.clone(),
             config.market.orders_refresh,
