@@ -195,3 +195,68 @@ h3 {
     width: 100%;
   }
 }
+
+/* Stock panel. */
+.stock-fresh {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 var(--space-4);
+}
+.stock-list {
+  list-style: none;
+  margin: 0 0 var(--space-4);
+  padding: 0;
+  border: 1px solid var(--color-hairline);
+}
+.stock-list > li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--color-hairline);
+  overflow-wrap: anywhere;
+}
+.stock-list > li:last-child {
+  border-bottom: 0;
+}
+.stock-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: flex-end;
+  margin: var(--space-3) 0;
+}
+.stock-form label {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  font-size: 0.875rem;
+}
+.stock-form input {
+  min-height: var(--control-height);
+  padding: 0 var(--space-3);
+  font: inherit;
+  color: var(--color-text);
+  background: var(--color-panel);
+  border: 1px solid var(--color-control-edge);
+  border-radius: var(--radius-control);
+  max-width: 100%;
+}
+.stock-form input[aria-invalid="true"] {
+  border-color: var(--color-line-red);
+}
+.field-error {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--color-line-red);
+}
+@media (max-width: 30rem) {
+  .stock-form,
+  .stock-form label,
+  .stock-form input,
+  .stock-form .button {
+    width: 100%;
+  }
+}
