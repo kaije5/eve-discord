@@ -45,6 +45,7 @@ tracing.workspace = true
 url.workspace = true
 
 [dev-dependencies]
+platform-storage = { path = "../../crates/platform-storage", features = ["testing"] }
 tokio = { workspace = true, features = ["test-util"] }
 redis.workspace = true
 http-body-util.workspace = true

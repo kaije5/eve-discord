@@ -1,38 +1,86 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 mod common;
 
-use platform_storage::StorageError;
-use sqlx::Row;
+use platform_storage::testing::TestDb;
+use platform_storage::{Database, StorageError};
 
 #[tokio::test]
-async fn migrate_on_fresh_database_creates_all_tables() {
+#[ignore = "needs TEST_POSTGRES_URL"]
+async fn migrate_on_fresh_database_creates_the_baseline_tables() {
     let t = common::migrated().await;
+    let tables: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM information_schema.tables \
+         WHERE table_schema = 'public' AND table_type = 'BASE TABLE' AND table_name <> '_sqlx_migrations'",
+    )
+    .fetch_one(t.db.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        tables, 50,
+        "the baseline reproduces SQLite migrations 1 to 23"
+    );
     for table in ["outbox", "job_executions", "scheduled_jobs"] {
-        let n: i64 =
-            sqlx::query("SELECT count(*) FROM sqlite_master WHERE type='table' AND name = ?")
-                .bind(table)
-                .fetch_one(t.db.pool())
-                .await
-                .unwrap()
-                .get(0);
+        let n: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM information_schema.tables WHERE table_name = $1",
+        )
+        .bind(table)
+        .fetch_one(t.db.pool())
+        .await
+        .unwrap();
         assert_eq!(n, 1, "{table}");
     }
 }
 
+#[test]
+fn the_postgres_history_starts_at_one_and_is_separate_from_the_sqlite_one() {
+    assert_eq!(Database::known_migrations(), vec![1]);
+    assert_eq!(
+        platform_storage::backup::known_sqlite_migrations().len(),
+        23,
+        "the SQLite history stays immutable for source verification"
+    );
+}
+
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn migrate_twice_is_a_no_op() {
     let t = common::migrated().await;
     t.db.migrate().await.unwrap();
+    let applied: i64 = sqlx::query_scalar("SELECT count(*) FROM _sqlx_migrations")
+        .fetch_one(t.db.pool())
+        .await
+        .unwrap();
+    assert_eq!(applied, 1);
 }
 
-async fn insert_execution(
-    t: &common::TestDb,
-    job_id: &str,
-    status: &str,
-) -> Result<(), StorageError> {
+#[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
+async fn two_processes_migrating_at_once_leave_one_consistent_history() {
+    let t = TestDb::empty().await;
+    let other = t.another().await;
+    let (a, b) = tokio::join!(t.db.migrate(), other.migrate());
+    a.unwrap();
+    b.unwrap();
+    t.db.ping().await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
+async fn migrate_refuses_a_changed_migration_and_failure_text_has_no_sql() {
+    let t = common::migrated().await;
+    sqlx::query("UPDATE _sqlx_migrations SET checksum = '\\x01' WHERE version = 1")
+        .execute(t.db.pool())
+        .await
+        .unwrap();
+    let error = t.db.migrate().await.unwrap_err();
+    assert!(matches!(error, StorageError::Migrate(_)));
+    assert!(!error.to_string().to_lowercase().contains("create table"));
+}
+
+async fn insert_execution(t: &TestDb, job_id: &str, status: &str) -> Result<(), StorageError> {
     sqlx::query(
         "INSERT INTO job_executions (job_id, attempt, job_type, idempotency_key, correlation_id, status, started_at) \
-         VALUES (?, 0, 'T', 'same-key', 'c', ?, 1)",
+         VALUES ($1, 0, 'T', 'same-key', 'c', $2, 1)",
     )
     .bind(job_id)
     .bind(status)
@@ -42,6 +90,7 @@ async fn insert_execution(
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn success_unique_index_rejects_second_success_for_same_key() {
     let t = common::migrated().await;
     insert_execution(&t, "j1", "succeeded").await.unwrap();
@@ -53,6 +102,7 @@ async fn success_unique_index_rejects_second_success_for_same_key() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn outbox_status_check_rejects_unknown_value() {
     let t = common::migrated().await;
     let r = sqlx::query(
@@ -62,44 +112,4 @@ async fn outbox_status_check_rejects_unknown_value() {
     .execute(t.db.pool())
     .await;
     assert!(r.is_err());
-}
-
-#[tokio::test]
-async fn upgrading_from_migration_0008_keeps_rows_and_adds_the_retry_deadline() {
-    let dir = tempfile::TempDir::new().unwrap();
-    let db = platform_storage::Database::connect(&common::config(&dir))
-        .await
-        .unwrap();
-    // The history as it stood at migration 0008.
-    let full = sqlx::migrate::Migrator::new(std::path::Path::new("../../migrations"))
-        .await
-        .unwrap();
-    let old = sqlx::migrate::Migrator {
-        migrations: full
-            .migrations
-            .iter()
-            .filter(|m| m.version <= 8)
-            .cloned()
-            .collect::<Vec<_>>()
-            .into(),
-        ..sqlx::migrate::Migrator::DEFAULT
-    };
-    old.run(db.pool()).await.unwrap();
-    sqlx::query(
-        "INSERT INTO job_executions (job_id, attempt, job_type, idempotency_key, correlation_id, \
-         status, started_at) VALUES ('j', 0, 'Echo', 'k', 'c', 'retry', 1)",
-    )
-    .execute(db.pool())
-    .await
-    .unwrap();
-
-    db.migrate().await.unwrap();
-    let retry_at: Option<i64> =
-        sqlx::query("SELECT retry_at FROM job_executions WHERE job_id = 'j'")
-            .fetch_one(db.pool())
-            .await
-            .unwrap()
-            .get(0);
-    assert_eq!(retry_at, None, "an old retry row has no stored deadline");
-    db.ping().await.unwrap();
 }

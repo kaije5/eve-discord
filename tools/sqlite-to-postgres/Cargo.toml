@@ -14,10 +14,8 @@ workspace = true
 name = "sqlite-to-postgres"
 path = "src/main.rs"
 
-# The workspace `sqlx` entry enables SQLite only. PostgreSQL is enabled here, so the
-# transfer tool owns its driver choice until the storage owner switches the runtime.
 [dependencies]
-sqlx = { workspace = true, features = ["postgres"] }
+sqlx.workspace = true
 futures-util.workspace = true
 sha2.workspace = true
 thiserror.workspace = true

@@ -1,4 +1,4 @@
-//! Starts and stops the platform services: SQLite, Redis jobs, scheduler, dispatcher and HTTP.
+//! Starts and stops the platform services: PostgreSQL, Redis jobs, scheduler, dispatcher and HTTP.
 
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -25,10 +25,14 @@ pub fn modules() -> Vec<Box<dyn Module>> {
 
 #[must_use]
 pub fn storage_config(config: &AppConfig) -> StorageConfig {
+    let d = &config.database;
     StorageConfig {
-        path: config.database.path.clone(),
-        max_connections: config.database.max_connections,
-        busy_timeout: config.database.busy_timeout,
+        url: d.url.clone(),
+        max_connections: d.max_connections,
+        acquire_timeout: d.acquire_timeout,
+        statement_timeout: d.statement_timeout,
+        lock_timeout: d.lock_timeout,
+        idle_in_transaction_timeout: d.idle_in_transaction_timeout,
     }
 }
 
@@ -311,7 +315,7 @@ pub async fn start_with_admin(
     };
     let clock_for_api: Arc<dyn kernel::Clock> = clock;
     let ops = http::Ops::new(std::time::Duration::from_secs(2))
-        .probe("sqlite", {
+        .probe("postgres", {
             let db = db.clone();
             move || {
                 let db = db.clone();

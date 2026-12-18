@@ -61,9 +61,12 @@ pub const KNOWN_KEYS: &[&str] = &[
     "EVE_COMPANION__EVE__USER_AGENT",
     "EVE_COMPANION__EVE__COMPATIBILITY_DATE",
     "EVE_COMPANION__EVE__REQUEST_TIMEOUT_SECS",
-    "EVE_COMPANION__DATABASE__PATH",
+    "EVE_COMPANION__DATABASE__URL",
     "EVE_COMPANION__DATABASE__MAX_CONNECTIONS",
-    "EVE_COMPANION__DATABASE__BUSY_TIMEOUT_MS",
+    "EVE_COMPANION__DATABASE__ACQUIRE_TIMEOUT_MS",
+    "EVE_COMPANION__DATABASE__STATEMENT_TIMEOUT_MS",
+    "EVE_COMPANION__DATABASE__LOCK_TIMEOUT_MS",
+    "EVE_COMPANION__DATABASE__IDLE_IN_TRANSACTION_TIMEOUT_MS",
     "EVE_COMPANION__DATABASE__SNAPSHOT_RETENTION_DAYS",
     "EVE_COMPANION__DATABASE__HISTORY_RETENTION_DAYS",
     "EVE_COMPANION__DATABASE__JOB_RETENTION_DAYS",
@@ -120,7 +123,7 @@ pub struct AppConfig {
     pub discord: DiscordSection,
     /// EVE SSO and ESI settings.
     pub eve: EveSection,
-    /// SQLite settings and retention.
+    /// PostgreSQL settings and retention.
     pub database: DatabaseSection,
     /// Redis settings.
     pub redis: RedisSection,

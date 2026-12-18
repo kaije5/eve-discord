@@ -30,9 +30,12 @@ Rules:
 | `EVE_COMPANION__EVE__USER_AGENT` | string | eve-companion/<version> | in production | `User-Agent` for ESI. Add an app name, version and contact. In `production` it must contain an email address or an `http(s)://` URL, or start-up fails. |
 | `EVE_COMPANION__EVE__COMPATIBILITY_DATE` | date | 2026-12-01 | no | Sent as `X-Compatibility-Date` (`YYYY-MM-DD`). |
 | `EVE_COMPANION__EVE__REQUEST_TIMEOUT_SECS` | seconds | 30 | no | Timeout for ESI and SSO requests. |
-| `EVE_COMPANION__DATABASE__PATH` | path | data/companion.db | no | SQLite file; must be on local storage. |
-| `EVE_COMPANION__DATABASE__MAX_CONNECTIONS` | integer | 5 | no | Pool size (positive). |
-| `EVE_COMPANION__DATABASE__BUSY_TIMEOUT_MS` | milliseconds | 5000 | no | Writer wait for the database lock. |
+| `EVE_COMPANION__DATABASE__URL` | secret URL | none | yes | `postgres://user:password@host:port/database`. Contains the password: redacted in `Debug`, never logged, and never repeated in an error. A wrong password, host or database fails startup with a generic message. |
+| `EVE_COMPANION__DATABASE__MAX_CONNECTIONS` | integer | 10 | no | Pool size (positive). Keep it below the server's `max_connections` minus other clients. |
+| `EVE_COMPANION__DATABASE__ACQUIRE_TIMEOUT_MS` | milliseconds | 5000 | no | How long a caller waits for a pooled connection, and the limit for opening one. |
+| `EVE_COMPANION__DATABASE__STATEMENT_TIMEOUT_MS` | milliseconds | 30000 | no | Server-side limit per statement; a longer one is cancelled. |
+| `EVE_COMPANION__DATABASE__LOCK_TIMEOUT_MS` | milliseconds | 5000 | no | Server-side limit for waiting on a row lock; expiry rolls the transaction back as retryable. |
+| `EVE_COMPANION__DATABASE__IDLE_IN_TRANSACTION_TIMEOUT_MS` | milliseconds | 30000 | no | Server ends a session whose transaction sits open without running a statement, so a stuck caller cannot hold locks. |
 | `EVE_COMPANION__DATABASE__SNAPSHOT_RETENTION_DAYS` | days | 30 | no | Snapshots of markets nobody holds are removed this long after they were fetched. See [data retention](../security/data-retention.md). |
 | `EVE_COMPANION__DATABASE__HISTORY_RETENTION_DAYS` | days | 365 | no | Daily history retention; never below the longest `MARKET__SUPPORTED_PERIODS_DAYS` window. |
 | `EVE_COMPANION__DATABASE__JOB_RETENTION_DAYS` | days | 14 | no | Finished jobs (outbox rows and execution records) are removed this long after publication. Unfinished jobs and compact success keys are retained indefinitely. |
@@ -80,4 +83,4 @@ Rules:
 | `EVE_COMPANION__LOGISTICS__EXIT_STALE_AFTER_MINUTES` | positive integer | 240 | no | Age after which a manually reported exit counts as stale. Only a trip leg with recorded wormhole crossings needs a fresh exit; a stale exit then blocks allocation and outbound collection. |
 
 ## Compose overrides
-`compose.yaml` loads the env file (`.env`, or the file named by `COMPANION_ENV_FILE`) and then sets three values itself, which therefore win over the file: `EVE_COMPANION__REDIS__URL` (the `redis` service), `EVE_COMPANION__DATABASE__PATH` (`/app/data/companion.db` on the data volume) and `EVE_COMPANION__APP__BIND_ADDR` (`0.0.0.0:8080` inside the container). Three variables belong to Compose itself and are not application settings: `COMPANION_ENV_FILE`, `COMPANION_HOST_PORT` (default 8766, bound to `127.0.0.1`) and `COMPANION_DATA_VOLUME` (default `eve-companion-data`). See `docs/operations/deployment.md`.
+`compose.yaml` loads the env file (`.env`, or the file named by `COMPANION_ENV_FILE`) and then sets three values itself, which therefore win over the file: `EVE_COMPANION__REDIS__URL` (the `redis` service), `EVE_COMPANION__DATABASE__URL` and `EVE_COMPANION__APP__BIND_ADDR` (`0.0.0.0:8080` inside the container). Three variables belong to Compose itself and are not application settings: `COMPANION_ENV_FILE`, `COMPANION_HOST_PORT` (default 8766, bound to `127.0.0.1`) and `COMPANION_DATA_VOLUME` (default `eve-companion-data`). See `docs/operations/deployment.md`.

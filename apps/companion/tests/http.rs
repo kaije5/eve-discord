@@ -261,7 +261,7 @@ mod ops {
 
     fn toggled(flag: Arc<AtomicBool>) -> Ops {
         Ops::new(Duration::from_millis(200))
-            .probe("sqlite", move || {
+            .probe("postgres", move || {
                 let flag = flag.clone();
                 async move { flag.load(Ordering::SeqCst) }
             })
@@ -275,7 +275,7 @@ mod ops {
         let app = ops_router(toggled(up.clone()));
         let (status, body) = get(app.clone(), "/readyz").await;
         assert_eq!(status, 503);
-        assert!(body.contains("sqlite"), "{body}");
+        assert!(body.contains("postgres"), "{body}");
         assert!(!body.contains("redis"), "{body}");
         up.store(true, Ordering::SeqCst);
         let (status, body) = get(app.clone(), "/readyz").await;

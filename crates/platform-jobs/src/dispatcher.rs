@@ -73,6 +73,9 @@ impl Dispatcher {
                 .is_ok_and(|d| *d >= self.cfg.backpressure_limit)
             {
                 report.held_back += 1;
+                // Claimed but not published: give the row back now, or its lease would hide it
+                // from the next tick even though the queue may drain in between.
+                outbox::release(&self.db, row.id, now).await?;
                 continue;
             }
             let published = match depth {
@@ -125,7 +128,7 @@ impl Dispatcher {
         Ok(report)
     }
 
-    /// Polls until `shutdown`. An unreachable Redis or SQLite never ends the loop.
+    /// Polls until `shutdown`. An unreachable Redis or PostgreSQL never ends the loop.
     pub async fn run(self, shutdown: CancellationToken) -> Result<(), JobsError> {
         let mut in_outage = false;
         loop {

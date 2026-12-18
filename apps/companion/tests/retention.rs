@@ -5,8 +5,8 @@ use std::time::Duration;
 
 use companion::retention::{run_once, Settings};
 use kernel::{Clock, ManualClock, UnixMillis};
-use platform_storage::{Database, StorageConfig};
-use tempfile::TempDir;
+use platform_storage::testing::TestDb;
+use platform_storage::Database;
 
 const DAY: i64 = 86_400_000;
 const NOW: i64 = 500 * DAY;
@@ -23,17 +23,10 @@ fn settings() -> Settings {
     }
 }
 
-async fn database() -> (TempDir, Database) {
-    let dir = TempDir::new().unwrap();
-    let db = Database::connect(&StorageConfig {
-        path: dir.path().join("t.db"),
-        max_connections: 4,
-        busy_timeout: Duration::from_secs(5),
-    })
-    .await
-    .unwrap();
-    db.migrate().await.unwrap();
-    (dir, db)
+async fn database() -> (TestDb, Database) {
+    let t = TestDb::migrated().await;
+    let db = t.db.clone();
+    (t, db)
 }
 
 async fn exec(db: &Database, sql: &str, binds: &[i64]) {
@@ -138,6 +131,7 @@ async fn seed(db: &Database) {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn one_run_applies_every_policy_in_bounded_rounds_and_a_second_run_is_a_no_op() {
     let (_dir, db) = database().await;
     seed(&db).await;
@@ -177,6 +171,7 @@ async fn one_run_applies_every_policy_in_bounded_rounds_and_a_second_run_is_a_no
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn a_run_is_bounded_by_max_rounds_and_reports_that_more_remains() {
     let (_dir, db) = database().await;
     seed(&db).await;
@@ -192,6 +187,7 @@ async fn a_run_is_bounded_by_max_rounds_and_reports_that_more_remains() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn a_cancelled_run_stops_before_touching_anything() {
     let (_dir, db) = database().await;
     seed(&db).await;
@@ -203,6 +199,7 @@ async fn a_cancelled_run_stops_before_touching_anything() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn rows_exactly_at_the_cutoff_are_kept() {
     let (_dir, db) = database().await;
     exec(
@@ -232,6 +229,7 @@ async fn rows_exactly_at_the_cutoff_are_kept() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn prunes_week_old_monitoring_history_in_batches_and_keeps_open_incidents() {
     let (_dir, db) = database().await;
     let bucket = 900_000_i64;

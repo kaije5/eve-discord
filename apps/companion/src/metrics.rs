@@ -191,11 +191,7 @@ impl MetricSources {
                 .into_iter()
                 .collect();
         out.gauge_labelled("outbox_pending", "Outbox rows not yet published.", &pending);
-        out.histogram(
-            "sqlite_write_duration_seconds",
-            "Time write transactions waited for the SQLite write lock.",
-            self.db.write_wait(),
-        );
+        self.db.render_metrics(&mut out).await;
         render_monitoring(&mut out, &self.db, &*self.clock).await;
         out.finish()
     }
@@ -295,24 +291,15 @@ mod tests {
     #![allow(clippy::unwrap_used, clippy::expect_used)]
 
     use std::sync::Arc;
-    use std::time::Duration;
 
     use kernel::ManualClock;
     use observability::PromText;
-    use platform_storage::{Database, StorageConfig};
+    use platform_storage::testing::TestDb;
 
     use super::{render_grants, render_monitoring, GrantMetrics};
 
-    async fn metrics(dir: &tempfile::TempDir) -> GrantMetrics {
-        let db = Database::connect(&StorageConfig {
-            path: dir.path().join("m.db"),
-            max_connections: 2,
-            busy_timeout: Duration::from_secs(5),
-        })
-        .await
-        .unwrap();
-        db.migrate().await.unwrap();
-        let store = Arc::new(grants::SqliteGrantStore::new(db));
+    async fn metrics(t: &TestDb) -> GrantMetrics {
+        let store = Arc::new(grants::SqliteGrantStore::new(t.db.clone()));
         let clock = Arc::new(ManualClock::new(kernel::UnixMillis(1_000)));
         GrantMetrics {
             rotation: Arc::new(grants::KeyRotation::new(
@@ -326,9 +313,10 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn metrics_have_no_character_or_workspace_label() {
-        let dir = tempfile::tempdir().unwrap();
-        let g = metrics(&dir).await;
+        let t = TestDb::migrated().await;
+        let g = metrics(&t).await;
         g.stats.refresh("ok");
         g.stats.sync("assets", "rate_limited");
         g.stats.purge("error");
@@ -354,16 +342,10 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn an_unreadable_incident_table_omits_the_open_incident_metric() {
-        let dir = tempfile::tempdir().unwrap();
-        let db = Database::connect(&StorageConfig {
-            path: dir.path().join("m.db"),
-            max_connections: 2,
-            busy_timeout: Duration::from_secs(5),
-        })
-        .await
-        .unwrap();
-        db.migrate().await.unwrap();
+        let t = TestDb::migrated().await;
+        let db = t.db.clone();
         let clock = ManualClock::new(kernel::UnixMillis(1_000));
 
         let mut out = PromText::new();

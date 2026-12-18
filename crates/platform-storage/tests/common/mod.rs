@@ -1,28 +1,12 @@
 #![allow(dead_code)]
-use std::time::Duration;
+//! Shared setup. Tests that use `migrated()` need `TEST_POSTGRES_URL` and are `#[ignore]`d;
+//! run them with `cargo test -p platform-storage -- --include-ignored`.
 
-use platform_storage::{Database, StorageConfig};
-use tempfile::TempDir;
+pub use platform_storage::testing::TestDb;
 
-pub struct TestDb {
-    pub db: Database,
-    _dir: TempDir,
-}
-
-pub fn config(dir: &TempDir) -> StorageConfig {
-    StorageConfig {
-        path: dir.path().join("test.db"),
-        max_connections: 4,
-        busy_timeout: Duration::from_secs(5),
-    }
-}
-
-/// A fresh, migrated database in a temp directory.
+/// A fresh database with the migration history applied, private to the calling test.
 pub async fn migrated() -> TestDb {
-    let dir = TempDir::new().unwrap();
-    let db = Database::connect(&config(&dir)).await.unwrap();
-    db.migrate().await.unwrap();
-    TestDb { db, _dir: dir }
+    TestDb::migrated().await
 }
 
 use kernel::{JobEnvelope, UnixMillis};
