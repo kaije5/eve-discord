@@ -7,11 +7,13 @@
 mod allocate;
 mod cancel;
 mod confirm;
+mod eraser;
 mod lines;
 pub mod rules;
 mod service;
 mod store;
 
+pub use eraser::TripEraser;
 pub use service::{TripService, TripSettings};
 pub use store::TripStore;
 
@@ -19,6 +21,8 @@ pub use store::TripStore;
 mod allocate_tests;
 #[cfg(test)]
 mod confirm_tests;
+#[cfg(test)]
+mod eraser_tests;
 #[cfg(test)]
 mod lines_tests;
 #[cfg(test)]
