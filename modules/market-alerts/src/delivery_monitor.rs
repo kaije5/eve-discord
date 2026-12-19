@@ -49,11 +49,11 @@ impl DeliveryMonitor {
         let open: Vec<(String, bool, i64, i64)> = sqlx::query_as(
             "SELECT state,
                     CASE WHEN state = 'pending'
-                         THEN COALESCE(next_attempt_at, updated_at) <= ?1
-                         ELSE updated_at + ?2 <= ?1 END,
+                         THEN COALESCE(next_attempt_at, updated_at) <= $1
+                         ELSE updated_at + $2 <= $1 END,
                     COUNT(*),
                     MIN(CASE WHEN state = 'pending' THEN COALESCE(next_attempt_at, updated_at)
-                             ELSE updated_at + ?2 END)
+                             ELSE updated_at + $2 END)
              FROM market_alerts_notifications
              WHERE state IN ('pending', 'sending', 'blocking')
              GROUP BY 1, 2",
@@ -81,7 +81,7 @@ impl DeliveryMonitor {
             "SELECT COUNT(*), MIN(e.created_at)
              FROM market_alerts_events e
              LEFT JOIN market_alerts_notifications n ON n.event_id = e.event_id
-             WHERE e.created_at >= ?1 AND e.delivery = 'pending' AND e.outcome = 'triggered'
+             WHERE e.created_at >= $1 AND e.delivery = 'pending' AND e.outcome = 'triggered'
                AND n.event_id IS NULL",
         )
         .bind(window_start)
@@ -106,7 +106,7 @@ impl DeliveryMonitor {
              FROM market_alerts_notifications
              WHERE state IN ('sent', 'failed', 'cancelled', 'suppressed_no_consent',
                              'suppressed_blocked')
-               AND updated_at >= ?1
+               AND updated_at >= $1
              GROUP BY 1, 2",
         )
         .bind(window_start)
@@ -130,7 +130,7 @@ impl DeliveryMonitor {
         // Crossings that never became deliveries (cooldown, no consent, blocked) are outcomes too.
         let suppressed: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM market_alerts_events
-             WHERE created_at >= ?1
+             WHERE created_at >= $1
                AND delivery IN ('suppressed_cooldown', 'suppressed_no_consent', 'suppressed_blocked')",
         )
         .bind(window_start)
@@ -142,7 +142,7 @@ impl DeliveryMonitor {
         // Crossings by creation time, whatever became of them: the number an operator compares
         // with alerts firing, not with deliveries finishing.
         let crossings: i64 =
-            sqlx::query_scalar("SELECT COUNT(*) FROM market_alerts_events WHERE created_at >= ?1")
+            sqlx::query_scalar("SELECT COUNT(*) FROM market_alerts_events WHERE created_at >= $1")
                 .bind(window_start)
                 .fetch_one(self.db.pool())
                 .await?;
@@ -227,7 +227,7 @@ mod tests {
         async fn event(&self, key: &str, outcome: &str, delivery: &str, created_at: i64) -> i64 {
             sqlx::query_scalar(
                 "INSERT INTO market_alerts_events (event_key, alert_id, owner_id, outcome, price,
-                    observed_at, delivery, created_at) VALUES (?, ?, 1, ?, 150, ?, ?, ?)
+                    observed_at, delivery, created_at) VALUES ($1, $2, 1, $3, 150, $4, $5, $6)
                  RETURNING event_id",
             )
             .bind(key)
@@ -253,7 +253,7 @@ mod tests {
             sqlx::query(
                 "INSERT INTO market_alerts_notifications
                  (event_id, state, attempts, updated_at, next_attempt_at, last_error)
-                 VALUES (?, ?, ?, ?, ?, ?)",
+                 VALUES ($1, $2, $3, $4, $5, $6)",
             )
             .bind(event)
             .bind(state)
@@ -292,6 +292,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn no_crossings_expect_nothing() {
         let d = setup().await;
         let e = d.evidence().await;
@@ -302,6 +303,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn a_queued_first_attempt_is_due_from_its_queue_time() {
         let d = setup().await;
         let queued = d.now() - 7 * MIN;
@@ -313,6 +315,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn an_event_without_a_delivery_row_is_missing() {
         let d = setup().await;
         let created = d.now() - 2 * MIN;
@@ -329,6 +332,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn a_future_retry_is_waiting_and_a_past_one_is_overdue() {
         let d = setup().await;
         let now = d.now();
@@ -351,6 +355,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn a_claim_is_in_flight_until_it_outlives_the_worker_timeout() {
         let d = setup().await;
         let claimed = d.now();
@@ -367,6 +372,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn a_block_repair_that_never_finishes_is_reported() {
         let d = setup().await;
         let started = d.now() - 5 * MIN;
@@ -378,6 +384,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn every_terminal_outcome_is_counted_once_and_separately() {
         let d = setup().await;
         let t = d.now() - 10 * MIN;
@@ -413,6 +420,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn crossings_follow_when_the_event_was_created_not_when_delivery_finished() {
         let d = setup().await;
         let now = d.now();
@@ -440,12 +448,14 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn no_crossings_is_a_count_of_zero() {
         let d = setup().await;
         assert_eq!(d.evidence().await.crossings, Some(0));
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn rows_older_than_the_window_are_not_counted() {
         let d = setup().await;
         let old = d.now() - 25 * 60 * MIN;
@@ -463,6 +473,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn one_overdue_delivery_stands_out_among_finished_ones() {
         let d = setup().await;
         let now = d.now();
@@ -478,6 +489,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn collecting_evidence_writes_nothing_and_sends_nothing() {
         let d = setup().await;
         let now = d.now();
@@ -489,7 +501,7 @@ mod tests {
             "SELECT COUNT(*) FROM outbox",
             "SELECT COUNT(*) FROM market_alerts_events",
             "SELECT COUNT(*) FROM market_alerts_notifications",
-            "SELECT COALESCE(SUM(attempts * 7 + updated_at), 0) FROM market_alerts_notifications",
+            "SELECT COALESCE(SUM(attempts * 7 + updated_at), 0)::bigint FROM market_alerts_notifications",
             "SELECT COUNT(*) FROM job_executions",
             "SELECT COUNT(*) FROM scheduled_jobs",
         ];
@@ -508,30 +520,29 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn the_open_row_query_uses_the_state_index() {
         let d = setup().await;
-        let plan: Vec<(i64, i64, i64, String)> = sqlx::query_as(
-            "EXPLAIN QUERY PLAN SELECT state, COUNT(*) FROM market_alerts_notifications
+        let plan = crate::testkit::plan(
+            &d.r.t.db,
+            "SELECT state, COUNT(*) FROM market_alerts_notifications
              WHERE state IN ('pending', 'sending', 'blocking') GROUP BY 1",
         )
-        .fetch_all(d.r.t.db.pool())
-        .await
-        .unwrap();
+        .await;
         assert!(
             plan.iter()
-                .any(|r| r.3.contains("ix_market_alerts_notifications_state")),
+                .any(|l| l.contains("ix_market_alerts_notifications_state")),
             "{plan:?}"
         );
-        let plan: Vec<(i64, i64, i64, String)> = sqlx::query_as(
-            "EXPLAIN QUERY PLAN SELECT COUNT(*) FROM market_alerts_events
+        let plan = crate::testkit::plan(
+            &d.r.t.db,
+            "SELECT COUNT(*) FROM market_alerts_events
              WHERE created_at >= 1 AND delivery IN ('suppressed_cooldown')",
         )
-        .fetch_all(d.r.t.db.pool())
-        .await
-        .unwrap();
+        .await;
         assert!(
             plan.iter()
-                .any(|r| r.3.contains("ix_market_alerts_events_created")),
+                .any(|l| l.contains("ix_market_alerts_events_created")),
             "{plan:?}"
         );
         let _ = START;

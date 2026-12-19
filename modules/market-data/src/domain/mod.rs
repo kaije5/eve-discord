@@ -1,4 +1,4 @@
-//! Pure market rules: no HTTP, SQLite or job types.
+//! Pure market rules: no HTTP, PostgreSQL or job types.
 
 mod aggregate;
 mod baseline;

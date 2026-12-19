@@ -29,7 +29,7 @@ pub(crate) async fn subscription(
     id: i64,
 ) -> Result<Option<(MarketId, i64)>, MarketError> {
     let row: Option<(i64, i64, i64)> = sqlx::query_as(
-        "SELECT region_id, type_id, demand FROM market_data_subscriptions WHERE id = ?",
+        "SELECT region_id, type_id, demand FROM market_data_subscriptions WHERE id = $1",
     )
     .bind(id)
     .fetch_optional(&mut *conn)
@@ -47,12 +47,22 @@ pub(crate) async fn subscription(
     .transpose()
 }
 
+/// Locks the subscription row so that two collections of one market, or a collection and a
+/// release, run one after the other. Take it first, before reading what the write depends on.
+pub(crate) async fn lock_subscription(conn: &mut Connection, id: i64) -> Result<(), MarketError> {
+    sqlx::query("SELECT id FROM market_data_subscriptions WHERE id = $1 FOR NO KEY UPDATE")
+        .bind(id)
+        .fetch_optional(&mut *conn)
+        .await?;
+    Ok(())
+}
+
 pub(crate) async fn snapshot_head(
     conn: &mut Connection,
     id: i64,
 ) -> Result<Option<SnapshotHead>, MarketError> {
     let row: Option<(i64, Option<String>, Option<i64>)> = sqlx::query_as(
-        "SELECT observed_at, etag, expires_at FROM market_data_snapshots WHERE subscription_id = ?",
+        "SELECT observed_at, etag, expires_at FROM market_data_snapshots WHERE subscription_id = $1",
     )
     .bind(id)
     .fetch_optional(&mut *conn)
@@ -72,8 +82,8 @@ pub(crate) async fn touch_snapshot(
     expires_at: Option<UnixMillis>,
 ) -> Result<(), MarketError> {
     sqlx::query(
-        "UPDATE market_data_snapshots SET fetched_at = ?, expires_at = COALESCE(?, expires_at)
-         WHERE subscription_id = ?",
+        "UPDATE market_data_snapshots SET fetched_at = $1, expires_at = COALESCE($2, expires_at)
+         WHERE subscription_id = $3",
     )
     .bind(fetched_at.as_i64())
     .bind(expires_at.map(UnixMillis::as_i64))
@@ -94,7 +104,7 @@ pub(crate) async fn store_snapshot(
     sqlx::query(
         "INSERT INTO market_data_snapshots
          (subscription_id, observed_at, fetched_at, etag, expires_at, order_count, levels_stored)
-         VALUES (?, ?, ?, ?, ?, ?, 1)
+         VALUES ($1, $2, $3, $4, $5, $6, 1)
          ON CONFLICT (subscription_id) DO UPDATE SET observed_at = excluded.observed_at,
              fetched_at = excluded.fetched_at, etag = excluded.etag,
              expires_at = excluded.expires_at, order_count = excluded.order_count,
@@ -108,11 +118,11 @@ pub(crate) async fn store_snapshot(
     .bind(i64::try_from(snapshot.order_count).unwrap_or(i64::MAX))
     .execute(&mut *conn)
     .await?;
-    sqlx::query("DELETE FROM market_data_snapshot_locations WHERE subscription_id = ?")
+    sqlx::query("DELETE FROM market_data_snapshot_locations WHERE subscription_id = $1")
         .bind(id)
         .execute(&mut *conn)
         .await?;
-    sqlx::query("DELETE FROM market_data_snapshot_levels WHERE subscription_id = ?")
+    sqlx::query("DELETE FROM market_data_snapshot_levels WHERE subscription_id = $1")
         .bind(id)
         .execute(&mut *conn)
         .await?;
@@ -120,7 +130,7 @@ pub(crate) async fn store_snapshot(
         sqlx::query(
             "INSERT INTO market_data_snapshot_locations
              (subscription_id, location_id, best_sell, sell_volume, best_buy, buy_volume)
-             VALUES (?, ?, ?, ?, ?, ?)",
+             VALUES ($1, $2, $3, $4, $5, $6)",
         )
         .bind(id)
         .bind(i64::try_from(row.location_id).unwrap_or(i64::MAX))
@@ -134,8 +144,8 @@ pub(crate) async fn store_snapshot(
     for ladder in ladders {
         let location = i64::try_from(ladder.location_id).unwrap_or(i64::MAX);
         sqlx::query(
-            "UPDATE market_data_snapshot_locations SET asks_truncated = ?, bids_truncated = ?
-             WHERE subscription_id = ? AND location_id = ?",
+            "UPDATE market_data_snapshot_locations SET asks_truncated = $1, bids_truncated = $2
+             WHERE subscription_id = $3 AND location_id = $4",
         )
         .bind(i64::from(ladder.asks_truncated))
         .bind(i64::from(ladder.bids_truncated))
@@ -148,7 +158,7 @@ pub(crate) async fn store_snapshot(
                 sqlx::query(
                     "INSERT INTO market_data_snapshot_levels
                      (subscription_id, location_id, side, rank, price, volume)
-                     VALUES (?, ?, ?, ?, ?, ?)",
+                     VALUES ($1, $2, $3, $4, $5, $6)",
                 )
                 .bind(id)
                 .bind(location)

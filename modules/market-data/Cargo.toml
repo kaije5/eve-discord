@@ -23,6 +23,7 @@ tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+platform-storage = { path = "../../crates/platform-storage", features = ["testing"] }
 platform-jobs = { path = "../../crates/platform-jobs" }
 redis.workspace = true
 secrecy.workspace = true

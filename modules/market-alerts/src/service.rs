@@ -331,6 +331,9 @@ impl AlertService {
     ) -> Result<(), AlertError> {
         let now = self.clock.now();
         let mut tx = self.db.begin().await?;
+        // First lock of the transaction: an evaluation of this alert, which updates the same row
+        // before it writes a crossing, waits here and then finds the new status.
+        store::lock_alert(&mut tx, id).await?;
         if let Some(event) = source_event {
             store::notifications::validate_pause(&mut tx, id, event).await?;
         }
