@@ -32,15 +32,21 @@ fn text_ok(text: &str) -> bool {
 
 /// The states of every group in the workspace (of one type when `only` is set) and the floors
 /// by type id.
+/// A stored value that does not fit its type. Database errors stay `StorageError` as they are, so
+/// the retry loop sees a lock timeout or deadlock.
+fn rng(error: impl std::fmt::Display) -> StorageError {
+    StorageError::Query(error.to_string())
+}
+
 pub(crate) async fn load_states(
     conn: &mut PgConnection,
     w: &WorkspaceId,
     only: Option<TypeId>,
-) -> Result<(Vec<GroupState>, BTreeMap<u32, u64>), ReservationError> {
+) -> Result<(Vec<GroupState>, BTreeMap<u32, u64>), StorageError> {
     let filter: Option<i64> = only.map(|t| i64::from(t.get()));
     let mut states: BTreeMap<GroupKey, GroupState> = BTreeMap::new();
-    let type_of = |raw: i64| -> Result<TypeId, ReservationError> {
-        Ok(TypeId::new(u32::try_from(raw).map_err(storage)?))
+    let type_of = |raw: i64| -> Result<TypeId, StorageError> {
+        Ok(TypeId::new(u32::try_from(raw).map_err(rng)?))
     };
 
     let stock = sqlx::query(
@@ -53,23 +59,22 @@ pub(crate) async fn load_states(
     .bind(w.as_str())
     .bind(filter)
     .fetch_all(&mut *conn)
-    .await
-    .map_err(storage)?;
+    .await?;
     for r in &stock {
-        let character: i64 = r.try_get("character_id").map_err(storage)?;
-        let location: i64 = r.try_get("root_location_id").map_err(storage)?;
-        let eligible: i64 = r.try_get("eligible").map_err(storage)?;
+        let character: i64 = r.try_get("character_id")?;
+        let location: i64 = r.try_get("root_location_id")?;
+        let eligible: i64 = r.try_get("eligible")?;
         let key = GroupKey {
-            source: StockSource::Character(EveCharacterId::from_db(character).map_err(storage)?),
-            location_id: u64::try_from(location).map_err(storage)?,
-            type_id: type_of(r.try_get("type_id").map_err(storage)?)?,
+            source: StockSource::Character(EveCharacterId::from_db(character).map_err(rng)?),
+            location_id: u64::try_from(location).map_err(rng)?,
+            type_id: type_of(r.try_get("type_id")?)?,
         };
         states.insert(
             key,
             GroupState {
                 key,
-                eligible: u64::try_from(eligible).map_err(storage)?,
-                observed_at: UnixMillis(r.try_get("committed_at").map_err(storage)?),
+                eligible: u64::try_from(eligible).map_err(rng)?,
+                observed_at: UnixMillis(r.try_get("committed_at")?),
                 active_reserved: 0,
                 consumed_pending: 0,
             },
@@ -83,22 +88,21 @@ pub(crate) async fn load_states(
     .bind(w.as_str())
     .bind(filter)
     .fetch_all(&mut *conn)
-    .await
-    .map_err(storage)?;
+    .await?;
     for r in &manual {
-        let location: i64 = r.try_get("location_id").map_err(storage)?;
-        let quantity: i64 = r.try_get("quantity").map_err(storage)?;
+        let location: i64 = r.try_get("location_id")?;
+        let quantity: i64 = r.try_get("quantity")?;
         let key = GroupKey {
             source: StockSource::Manual,
-            location_id: u64::try_from(location).map_err(storage)?,
-            type_id: type_of(r.try_get("type_id").map_err(storage)?)?,
+            location_id: u64::try_from(location).map_err(rng)?,
+            type_id: type_of(r.try_get("type_id")?)?,
         };
         states.insert(
             key,
             GroupState {
                 key,
-                eligible: u64::try_from(quantity).map_err(storage)?,
-                observed_at: UnixMillis(r.try_get("updated_at").map_err(storage)?),
+                eligible: u64::try_from(quantity).map_err(rng)?,
+                observed_at: UnixMillis(r.try_get("updated_at")?),
                 active_reserved: 0,
                 consumed_pending: 0,
             },
@@ -113,13 +117,12 @@ pub(crate) async fn load_states(
     )
     .bind(w.as_str())
     .fetch_all(&mut *conn)
-    .await
-    .map_err(storage)?;
+    .await?;
     let mut snapshot_at: BTreeMap<i64, UnixMillis> = BTreeMap::new();
     for r in &snapshot_rows {
         snapshot_at.insert(
-            r.try_get("character_id").map_err(storage)?,
-            UnixMillis(r.try_get("committed_at").map_err(storage)?),
+            r.try_get("character_id")?,
+            UnixMillis(r.try_get("committed_at")?),
         );
     }
 
@@ -132,23 +135,22 @@ pub(crate) async fn load_states(
     .bind(w.as_str())
     .bind(filter)
     .fetch_all(&mut *conn)
-    .await
-    .map_err(storage)?;
+    .await?;
     for r in &held {
-        let character: Option<i64> = r.try_get("source_character_id").map_err(storage)?;
-        let location: i64 = r.try_get("location_id").map_err(storage)?;
-        let quantity: i64 = r.try_get("quantity").map_err(storage)?;
-        let state: String = r.try_get("state").map_err(storage)?;
-        let at = UnixMillis(r.try_get("updated_at").map_err(storage)?);
+        let character: Option<i64> = r.try_get("source_character_id")?;
+        let location: i64 = r.try_get("location_id")?;
+        let quantity: i64 = r.try_get("quantity")?;
+        let state: String = r.try_get("state")?;
+        let at = UnixMillis(r.try_get("updated_at")?);
         let key = GroupKey {
             source: match character {
-                Some(c) => StockSource::Character(EveCharacterId::from_db(c).map_err(storage)?),
+                Some(c) => StockSource::Character(EveCharacterId::from_db(c).map_err(rng)?),
                 None => StockSource::Manual,
             },
-            location_id: u64::try_from(location).map_err(storage)?,
-            type_id: type_of(r.try_get("type_id").map_err(storage)?)?,
+            location_id: u64::try_from(location).map_err(rng)?,
+            type_id: type_of(r.try_get("type_id")?)?,
         };
-        let quantity = u64::try_from(quantity).map_err(storage)?;
+        let quantity = u64::try_from(quantity).map_err(rng)?;
         // A group the latest observation does not contain holds no stock, so nothing consumed
         // from it can still be counted: it is observed as of its source's latest snapshot, and
         // not at all (never pending) when the source has none.
@@ -176,15 +178,14 @@ pub(crate) async fn load_states(
     .bind(w.as_str())
     .bind(filter)
     .fetch_all(&mut *conn)
-    .await
-    .map_err(storage)?;
+    .await?;
     let mut floors = BTreeMap::new();
     for r in &floor_rows {
-        let type_id: i64 = r.try_get("type_id").map_err(storage)?;
-        let quantity: i64 = r.try_get("quantity").map_err(storage)?;
+        let type_id: i64 = r.try_get("type_id")?;
+        let quantity: i64 = r.try_get("quantity")?;
         floors.insert(
-            u32::try_from(type_id).map_err(storage)?,
-            u64::try_from(quantity).map_err(storage)?,
+            u32::try_from(type_id).map_err(rng)?,
+            u64::try_from(quantity).map_err(rng)?,
         );
     }
     Ok((states.into_values().collect(), floors))
@@ -194,7 +195,7 @@ pub(crate) async fn load_states(
 pub(crate) async fn availability_all(
     conn: &mut PgConnection,
     w: &WorkspaceId,
-) -> Result<Vec<(GroupKey, Availability)>, ReservationError> {
+) -> Result<Vec<(GroupKey, Availability)>, StorageError> {
     let (states, floors) = load_states(conn, w, None).await?;
     let mut by_type: BTreeMap<u32, Vec<GroupState>> = BTreeMap::new();
     for state in states {
@@ -214,7 +215,7 @@ async fn availability_in(
     conn: &mut PgConnection,
     w: &WorkspaceId,
     group: GroupKey,
-) -> Result<Availability, ReservationError> {
+) -> Result<Availability, StorageError> {
     let (states, floors) = load_states(conn, w, Some(group.type_id)).await?;
     let floor = floors.get(&group.type_id.get()).copied().unwrap_or(0);
     Ok(compute(states, floor)
@@ -355,10 +356,7 @@ impl ReservationService {
             if !self.reservations_enabled {
                 return Ok(Err(ReservationError::Disabled));
             }
-            let availability = match availability_in(&mut tx, w, request.group).await {
-                Ok(a) => a,
-                Err(e) => return Ok(Err(e)),
-            };
+            let availability = availability_in(&mut tx, w, request.group).await?;
             if availability.available < request.quantity {
                 return Ok(Err(ReservationError::Insufficient {
                     available: availability.available,
@@ -446,7 +444,7 @@ impl InventoryReservations for ReservationService {
         Box::pin(async move {
             // One read transaction: the stock, holds and floors come from one database state.
             let mut tx = read_tx(self.store.db()).await.map_err(storage)?;
-            availability_in(&mut tx, w, group).await
+            availability_in(&mut tx, w, group).await.map_err(storage)
         })
     }
 
