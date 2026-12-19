@@ -5,7 +5,7 @@ Authoritative source for responding to work-verification signals and for what is
 Status: Phase 9 backend complete (jobs 9.1 to 9.6). The administrator identity provider, a frontend and alert routing are not built; see [Remaining prerequisites](#remaining-prerequisites). Rules and definitions are in [observability](observability.md); the read API is in [monitoring-api](monitoring-api.md).
 
 ## What this answers
-`/readyz` says SQLite and Redis answer. The monitoring says whether the work the application promised is getting done: markets collected, alerts evaluated against the newest data, crossings delivered. A process can be ready and still have stopped evaluating; the drills below show exactly that case.
+`/readyz` says PostgreSQL and Redis answer. The monitoring says whether the work the application promised is getting done: markets collected, alerts evaluated against the newest data, crossings delivered. A process can be ready and still have stopped evaluating; the drills below show exactly that case.
 
 ## Where to look
 There is no dashboard yet. Use the metrics and the structured logs:
@@ -38,7 +38,7 @@ Find the component and reason in the `monitoring incident` log, then follow the 
 | `delivery` | `delivery_blocked_account` | An account repair after a permanent rejection did not finish | The delivery worker's logs for the account update; a replay finishes the block without resending |
 | `delivery` | `delivery_row_missing` | A triggered event has no notification row | Treat as a defect: the row is written with the event. Keep the logs and open an issue |
 | `delivery` | `delivery_failed`, `delivery_unconfirmed` | A delivery ended in a terminal failure or an unknown outcome in the last 24 h | Degraded warning, cleared only when the failure leaves the window. Recipient rejections (`50278`, `50007`) are not counted as failures |
-| `platform` | `dependency_unavailable` | SQLite or Redis (required) or the gateway (optional) is down | `/readyz`, container state, free disk |
+| `platform` | `dependency_unavailable` | The database (reported as `sqlite`) or Redis (required) or the gateway (optional) is down | `/readyz`, container state, free disk |
 | `platform` | `platform_work_overdue` | The oldest due outbox row or schedule is overdue | Dispatcher and scheduler logs; Redis health |
 | any | `evidence_missing`, `evidence_stale`, `evidence_inconsistent` | The monitoring itself cannot read this stage | Never an incident by itself. Read `monitoring evidence unavailable`; check the sampler job |
 

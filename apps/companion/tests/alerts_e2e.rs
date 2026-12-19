@@ -1,8 +1,8 @@
-//! End to end for market evaluation and private delivery: mocked ESI, real SQLite and Redis, the real scheduler, dispatcher and
+//! End to end for market evaluation and private delivery: mocked ESI, real PostgreSQL and Redis, the real scheduler, dispatcher and
 //! supervisor, with the market data and market alerts modules wired as in the binary. Creating
 //! alerts starts shared collection; the market events reach the evaluator through the outbox and
 //! `jobs:alerts:evaluate`; each crossing is recorded once despite duplicate deliveries; pausing
-//! stops collection; another user cannot touch the alerts. Needs `REDIS_URL`.
+//! stops collection; another user cannot touch the alerts. Needs `REDIS_URL` and `TEST_POSTGRES_URL`.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::sync::Arc;
@@ -30,7 +30,8 @@ use platform_eve::{EsiClient, EsiConfig};
 use platform_jobs::{
     Dispatcher, FixedJitter, JobsConfig, Keys, RedisPool, Registry, Scheduler, Streams, Supervisor,
 };
-use platform_storage::{Database, StorageConfig};
+use platform_storage::testing::TestDb;
+use platform_storage::Database;
 use rust_decimal::Decimal;
 use secrecy::SecretString;
 use tokio_util::sync::CancellationToken;
@@ -199,6 +200,7 @@ fn ctx(clock: Arc<ManualClock>) -> JobContext {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL and REDIS_URL"]
 async fn alerts_drive_collection_and_record_each_crossing_once() {
     let server = MockServer::start().await;
     Mock::given(method("GET"))
@@ -225,15 +227,8 @@ async fn alerts_drive_collection_and_record_each_crossing_once() {
         .mount(&server)
         .await;
 
-    let dir = tempfile::tempdir().unwrap();
-    let db = Database::connect(&StorageConfig {
-        path: dir.path().join("e2e.db"),
-        max_connections: 1,
-        busy_timeout: Duration::from_secs(5),
-    })
-    .await
-    .unwrap();
-    db.migrate().await.unwrap();
+    let test_db = TestDb::migrated().await;
+    let db = test_db.db.clone();
     let cfg = jobs_config();
     let keys = Keys::new(&cfg.key_namespace).unwrap();
     let redis = RedisPool::connect(&cfg).await.unwrap();

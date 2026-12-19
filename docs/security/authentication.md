@@ -16,7 +16,7 @@ The twelve steps of master prompt section 16:
 8. The callback consumes the state atomically (`GETDEL`). A missing, unknown, expired, replayed, oversized or corrupt state answers `400` before any call to EVE.
 9. The code is exchanged at the token endpoint from the cached metadata document, with `client_secret_basic` and the PKCE verifier. Redirects are not followed.
 10. The returned JWT is validated (see below).
-11. The character is linked to the Discord user that owns the state, in one SQLite transaction. A character already linked to another user is refused and never overwritten. Relinking the same character is idempotent.
+11. The character is linked to the Discord user that owns the state, in one database transaction. A character already linked to another user is refused and never overwritten. Relinking the same character is idempotent.
 12. The callback answers with a small HTML page that names the Discord account being linked. Failure pages are actionable and carry no internal text.
 
 An `error` parameter from EVE or a missing `code` also burns the state, so the user starts over.
@@ -28,7 +28,7 @@ Signature from the JWKS key chosen by `kid`; algorithm pinned to RS256 (`none` a
 `EVE__SCOPES` is a space separated list, empty by default (identity only). The app requests no scope the code does not use. If EVE rejects a zero-scope login, the documented fallback is `publicData`; this is verified live in Task 12 of the Phase 3 plan.
 
 ## What is stored
-Stored in SQLite: Discord user id, character id, character name, login time, consent and delivery state. Stored in Redis for at most the state TTL: the login state and PKCE verifier.
+Stored in PostgreSQL: Discord user id, character id, character name, login time, consent and delivery state. Stored in Redis for at most the state TTL: the login state and PKCE verifier.
 Not stored, not logged, not held in a type that implements a printing `Debug`: the authorization code, the access token, the refresh token, the client secret. They are dropped after identity validation ([ADR 0012](../adr/0012-oauth-credential-retention.md)).
 
 ## Authorization of interactions

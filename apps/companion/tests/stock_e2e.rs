@@ -1,6 +1,6 @@
 //! P03 acceptance: consent, a real asset sync through the grants runner into the stock console,
 //! a sync fenced by a generation change, disconnect, character removal and account deletion, over
-//! real SQLite and Redis (`REDIS_URL`). A scripted `TokenSource` stands in for EVE SSO and a fake
+//! real PostgreSQL (`TEST_POSTGRES_URL`) and Redis (`REDIS_URL`). A scripted `TokenSource` stands in for EVE SSO and a fake
 //! `AssetsApi` for ESI's asset pages; everything between them is the production code.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -22,9 +22,9 @@ use kernel::{
 };
 use platform_eve::{GrantTokens, VerifiedIdentity};
 use platform_jobs::{JobsConfig, Keys, RedisPool};
-use platform_storage::{Database, StorageConfig};
+use platform_storage::testing::TestDb;
+use platform_storage::Database;
 use secrecy::{ExposeSecret, SecretString};
-use tempfile::TempDir;
 use url::Url;
 use uuid::Uuid;
 
@@ -267,7 +267,7 @@ struct Rig {
     runner: Arc<SyncRunner>,
     accounts: accounts::AccountsService,
     store: Arc<accounts::SqliteAccountStore>,
-    _dir: TempDir,
+    _test_db: TestDb,
 }
 
 impl Rig {
@@ -278,16 +278,8 @@ impl Rig {
     /// `inventory_on = false` is the production wiring with `INVENTORY__ENABLED=false`: no stock
     /// routes, but the deletion hooks stay.
     async fn start_with(inventory_on: bool) -> Self {
-        let dir = TempDir::new().unwrap();
-        let db_path = dir.path().join("g.db");
-        let db = Database::connect(&StorageConfig {
-            path: db_path.clone(),
-            max_connections: 4,
-            busy_timeout: Duration::from_secs(5),
-        })
-        .await
-        .unwrap();
-        db.migrate().await.unwrap();
+        let test_db = TestDb::migrated().await;
+        let db = test_db.db.clone();
         let cfg = jobs_config(&format!("test-{}", Uuid::new_v4()));
         let redis = RedisPool::connect(&cfg).await.unwrap();
         let keys = Keys::new(&cfg.key_namespace).unwrap();
@@ -414,7 +406,7 @@ impl Rig {
             runner,
             accounts,
             store: account_store,
-            _dir: dir,
+            _test_db: test_db,
         }
     }
 
@@ -504,6 +496,7 @@ fn hangar_row(item_id: u64, type_id: u32, quantity: u64) -> inventory::AssetRow 
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL and REDIS_URL"]
 async fn consent_sync_stock_stale_job_disconnect_and_account_deletion() {
     let rig = Rig::start().await;
     let ws = rig.link(1).await;
@@ -578,6 +571,7 @@ async fn consent_sync_stock_stale_job_disconnect_and_account_deletion() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL and REDIS_URL"]
 async fn account_deletion_erases_stock_even_when_inventory_is_switched_off() {
     // Stock saved while inventory was on stays in the database after the feature is switched off.
     let rig = Rig::start_with(false).await;
@@ -609,6 +603,7 @@ async fn account_deletion_erases_stock_even_when_inventory_is_switched_off() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL and REDIS_URL"]
 async fn character_removal_drops_its_stock_even_when_inventory_is_switched_off() {
     let rig = Rig::start_with(false).await;
     let ws = rig.link(1).await;

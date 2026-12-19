@@ -266,12 +266,15 @@ mod tests {
     #[ignore = "needs TEST_POSTGRES_URL"]
     async fn a_hung_redis_probe_is_unknown_after_the_timeout() {
         let d = db().await;
+        // Open the first connection now: the probe deadline must expire on Redis, not on the
+        // cost of connecting a cold pool.
+        d.db.ping().await.unwrap();
         let m = PlatformMonitor::new(
             d.db.clone(),
             std::future::pending::<bool>,
             connected(),
             Arc::new(EsiStats::default()),
-            Duration::from_millis(50),
+            Duration::from_millis(250),
         );
         let e = m.collect(UnixMillis(NOW)).await.unwrap();
         assert_eq!(check(&e, Dependency::Redis).available, None);
@@ -285,7 +288,7 @@ mod tests {
         sqlx::query(
             "INSERT INTO outbox (event_id, event_type, queue, envelope, idempotency_key, status,
                                  available_at, created_at)
-             VALUES ('e1', 'Evt', 'jobs:maintenance', '{}', 'k', 'pending', ?1, ?1)",
+             VALUES ('e1', 'Evt', 'jobs:maintenance', '{}', 'k', 'pending', $1, $1)",
         )
         .bind(NOW - 900_000)
         .execute(d.db.pool())

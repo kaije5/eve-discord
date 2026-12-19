@@ -3,18 +3,60 @@
 #   cp .env.example .env   # fill in real values; production needs https URLs
 #   docker compose up -d --build
 #
-# Two stores, two volumes: SQLite (the source of truth) in `companion-data`, and Redis with AOF
-# (rebuildable cache and queues) in `redis-data`. Redis is not published. The application listens
-# on host loopback only; publish just the OAuth callback path through Tailscale Funnel.
+# Three services. PostgreSQL (the source of truth) keeps its data in the `postgres-data` volume;
+# Redis with AOF (rebuildable cache and queues) in `redis-data`. Neither is published: both sit on
+# an internal network that only the application shares. The application listens on host loopback
+# only; publish just the OAuth callback path through Tailscale Funnel.
+#
+# One secret opens the database: POSTGRES_PASSWORD in `.env` (use `openssl rand -hex 32`; it goes
+# into a URL, so it must be URL-safe). Compose reads it for both the server and the application
+# URL below, so there is no second copy to keep in step. Back up with scripts/backup.sh.
 name: eve-companion
 
 services:
+  postgres:
+    image: docker.io/library/postgres:17
+    environment:
+      POSTGRES_USER: eve_companion
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env (openssl rand -hex 32)}
+      POSTGRES_DB: ${COMPANION_DB_NAME:-eve_companion}
+      # Page checksums catch silent storage corruption; they can only be chosen at initdb.
+      POSTGRES_INITDB_ARGS: "--data-checksums"
+    command:
+      - postgres
+      # The application pool is 10 connections by default; the rest is headroom for backups.
+      - -c
+      - max_connections=100
+      - -c
+      - log_min_duration_statement=1000
+      - -c
+      - log_lock_waits=on
+      - -c
+      - deadlock_timeout=1s
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    networks: [backend]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U eve_companion -d ${COMPANION_DB_NAME:-eve_companion}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+    # Longer than the server's fast shutdown, so a stop never ends in a crash recovery.
+    stop_grace_period: 60s
+    shm_size: 128mb
+    cap_drop: [ALL]
+    # What the image entrypoint needs to own the data directory and drop to the postgres user.
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    security_opt: ["no-new-privileges:true"]
+
   redis:
     image: docker.io/library/redis:7.4
     # AOF on, fsync every second; no RDB snapshots (the AOF is the persistence).
     command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec", "--save", ""]
     volumes:
       - redis-data:/data
+    networks: [backend]
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -29,16 +71,18 @@ services:
     # COMPANION_ENV_FILE lets the smoke test point at a throwaway file.
     env_file: ${COMPANION_ENV_FILE:-.env}
     environment:
-      # These three belong to the container layout and override anything in the env file.
+      # These belong to the container layout and override anything in the env file.
       EVE_COMPANION__REDIS__URL: redis://redis:6379
-      EVE_COMPANION__DATABASE__PATH: /app/data/companion.db
+      EVE_COMPANION__DATABASE__URL: postgres://eve_companion:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/${COMPANION_DB_NAME:-eve_companion}
       EVE_COMPANION__APP__BIND_ADDR: 0.0.0.0:8080
     ports:
       # Host loopback -> container 8080. Never publish on all interfaces.
       - "127.0.0.1:${COMPANION_HOST_PORT:-8766}:8080"
-    volumes:
-      - companion-data:/app/data
+    # Outbound access (Discord, ESI) through the default network; the stores through `backend`.
+    networks: [default, backend]
     depends_on:
+      postgres:
+        condition: service_healthy
       redis:
         condition: service_healthy
     read_only: true
@@ -51,9 +95,14 @@ services:
     stop_grace_period: 45s
     restart: unless-stopped
 
+networks:
+  # No route out and none in: the stores can be reached only by the services attached here.
+  backend:
+    internal: true
+
 volumes:
-  companion-data:
-    # Switch volumes only with a fresh Redis namespace on restore
-    # (docs/operations/backup-restore.md). The old volume stays as the rollback.
-    name: ${COMPANION_DATA_VOLUME:-eve-companion-data}
+  postgres-data:
+    # Switch databases, not volumes, on restore (docs/operations/backup-restore.md): the old
+    # database stays in this volume as the rollback.
+    name: ${COMPANION_POSTGRES_VOLUME:-eve-companion-postgres}
   redis-data:

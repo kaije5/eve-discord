@@ -24,6 +24,36 @@ Use consistent lock order, conditional updates and unique idempotency keys.
 Keep the outbox in the same transaction. Retry only complete, replay-safe
 transactions on serialization failure or deadlock. Never repeat external effects.
 
+## Amendment: how the SQL is checked (assignment 6)
+The decision said to compile eligible literal SQL against the migrated database and keep offline
+metadata. The code has some 460 SQL call sites, almost all `sqlx::query(...).bind(...)` chains
+written for the SQLite engine and ported to PostgreSQL by three owners in parallel. Rewriting them
+as `query!` macros changes row types and nullability at every site and cannot be reviewed as a
+port, so it was not done. The check that was built keeps the property the decision wanted (a wrong
+table, column, placeholder count or type fails before release) with a different mechanism:
+
+- `crates/platform-storage/tests/checked_sql.rs` parses every production source file with `syn`,
+  collects each string literal passed to `sqlx::query`, `query_as` or `query_scalar`, and prepares
+  it on a fresh connection to a freshly migrated database. A statement the server rejects fails the
+  test and names the file and function.
+- The shape of each statement (parameter types, column names and types) is committed in
+  `sql/checked-queries.json`. A schema change that alters a statement shows up as a diff of that
+  file, which is the offline metadata of this design. CI compares it with what the migrated
+  database reports; `UPDATE_SQL_MANIFEST=1` regenerates it.
+- Statements assembled at run time (`format!` of fixed fragments, `concat!`, a macro, or one of a
+  fixed set chosen by a `match` or array) cannot be read from the source. Each is listed in the
+  test with the integration test that runs it, and a new unlisted one fails the check. Fixed
+  literals chosen at run time are also prepared. No statement is built from user input.
+- No `query!` macro exists, so no build step reads a database: `SQLX_OFFLINE=true` is set in CI and
+  the Dockerfile and the release build is offline and locked.
+
+Not covered: Rust types of bound values and decoded columns (a `String` read from a `bigint` fails
+at run time, in the integration tests), and the SQLite statements of the transfer tool and
+`platform-storage/src/backup.rs`, which read the migration source.
+
+Reconsider the macros when the SQLite code is gone and the ports have settled: the manifest then
+lists the statements to convert, a module at a time.
+
 ## Alternatives
 SQLite with checked queries costs less to operate and retains a single writer.
 Diesel adds a repository rewrite. Supporting both engines permanently doubles

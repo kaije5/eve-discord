@@ -11,6 +11,9 @@ permissions:
 
 env:
   CARGO_TERM_COLOR: always
+  # No query macro reads a live database at build time; the SQL is checked by a test against a
+  # migrated database (crates/platform-storage/tests/checked_sql.rs). Builds stay offline.
+  SQLX_OFFLINE: "true"
 
 jobs:
   fmt:
@@ -40,45 +43,47 @@ jobs:
           --health-interval 5s
           --health-timeout 3s
           --health-retries 10
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_PASSWORD: ci-only-disposable
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s
-          --health-timeout 3s
-          --health-retries 10
     env:
-      # Integration tests (storage, jobs, runtime) read these and fail when they are unset.
+      # Integration tests (storage, jobs, runtime, modules) read these and fail when they are unset.
       REDIS_URL: redis://127.0.0.1:6379
-      # Disposable service container; every test creates and drops its own database.
+      # Disposable server below; every test creates and drops its own database.
       TEST_POSTGRES_URL: postgres://postgres:ci-only-disposable@127.0.0.1:5432/postgres
       # Keep workspace test binaries and incremental artifacts within runner disk capacity.
       CARGO_PROFILE_TEST_DEBUG: "0"
       CARGO_INCREMENTAL: "0"
     steps:
       - uses: actions/checkout@v4
+      # Started by hand rather than as a service so the connection limit can be raised: many tests
+      # run at once and each opens its own pools. The server holds nothing but test databases.
+      - name: Start disposable PostgreSQL
+        run: |
+          docker run -d --name ci-postgres -p 127.0.0.1:5432:5432 \
+            -e POSTGRES_PASSWORD=ci-only-disposable postgres:17 \
+            postgres -c max_connections=400 -c fsync=off
+          for _ in $(seq 1 60); do
+            docker exec ci-postgres pg_isready -U postgres && exit 0
+            sleep 1
+          done
+          docker logs ci-postgres
+          exit 1
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
         with:
           key: test-no-debuginfo
-      - run: cargo test --workspace --all-features
-      # Database tests are #[ignore]d so a plain run never claims coverage it did not make.
-      - run: cargo test -p platform-storage --all-features -- --include-ignored
-      # Stock reservations and trips: real concurrent PostgreSQL races, never skipped in CI.
-      - run: cargo test -p inventory -p logistics --all-features -- --include-ignored
-      - run: cargo test -p companion --test transport_e2e --all-features -- --include-ignored
-      # Accounts, grants and contracts hold the PostgreSQL race tests; the companion e2e tests
-      # run them over real Redis too.
-      - run: cargo test -p accounts -p grants -p contracts --all-features -- --include-ignored
-      - run: cargo test -p companion --all-features --test grants_e2e --test contracts_e2e -- --include-ignored
-      # Market database tests need the same server; the end-to-end test also needs REDIS_URL.
-      - run: cargo test -p market-data -p market-alerts --all-features -- --include-ignored
+      # The baseline's structure, constraints and trigger on an empty database.
+      - name: PostgreSQL schema check
+        run: |
+          docker exec ci-postgres createdb -U postgres schema_check
+          bash scripts/check-postgres-schema.sh docker exec -i ci-postgres psql -U postgres -d schema_check
+      # Every test, with the database and Redis tests that are #[ignore]d so a plain `cargo test`
+      # never claims coverage it did not make: storage and job races, stock and trips,
+      # accounts/grants/contracts, market, the SQL check against the migrated schema, the
+      # SQLite-to-PostgreSQL transfer tool and the companion end-to-end tests. Live Discord/ESI
+      # tests and load measurements are opt-in and excluded.
+      - run: bash scripts/test-integration.sh
 
   build:
+    # Offline (SQLX_OFFLINE above) and locked: what the image build runs.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

@@ -30,33 +30,34 @@ Set `EVE_COMPANION__WEB__ENABLED=true` to expose `/api/v1` (see [web API](../int
 Sign-in starts are limited per client address (`WEB__SIGN_IN_PER_ADDRESS_PER_MINUTE`, default 20) as well as globally. The address is the one of the TCP connection. A reverse proxy, Tailscale Funnel or the Compose port mapping makes every visitor arrive from the same address, so without configuration they share one budget of 20 starts a minute. To count visitors separately, list the proxy in `EVE_COMPANION__WEB__TRUSTED_PROXIES` (for example `127.0.0.1`, or the Docker bridge gateway for the Compose port mapping) and make sure it sends `X-Forwarded-For` with the client address. Only requests that arrive from a listed proxy have their header read, from the right, so a client cannot choose its own address by sending the header itself. Do not list a range that internet clients can connect from. The header name is fixed. Whether Tailscale Funnel on the owner's host sends `X-Forwarded-For`, and from which local address it connects, has not been checked; check it before relying on per-visitor budgets there ([project status](../project-status.md)).
 
 ## Docker Compose (Phase 7)
-`compose.yaml` runs the application and Redis. Podman works through `docker compose` (compose provider).
+`compose.yaml` runs the application, PostgreSQL and Redis. Podman works through `docker compose` (compose provider).
 
 Setup:
-1. Copy `.env.example` to `.env` and fill in the `EVE_COMPANION__*` values (`docs/operations/configuration.md`). The file holds secrets: keep it out of git and readable only by the operator. Use another file with `COMPANION_ENV_FILE=/path/to/file`.
+1. Copy `.env.example` to `.env`, set `POSTGRES_PASSWORD` (`openssl rand -hex 32`: it is placed in a URL, so keep it URL-safe) and fill in the `EVE_COMPANION__*` values (`docs/operations/configuration.md`). The file holds secrets: keep it out of git and readable only by the operator. Use another file with `COMPANION_ENV_FILE=/path/to/file` **and** pass it to Compose with `--env-file`, because Compose reads `POSTGRES_PASSWORD` and `COMPANION_DB_NAME` for its own substitutions from `.env` or `--env-file`, not from `COMPANION_ENV_FILE`.
 2. `docker compose up -d --build`.
-3. Check: `docker compose ps` (both services `healthy`) and `curl -s http://127.0.0.1:8766/readyz`.
+3. Check: `docker compose ps` (all three services `healthy`) and `curl -s http://127.0.0.1:8766/readyz`.
 
 What the file sets (and what you should not override):
-- **Redis**: `redis:7.4`, append-only file on (`appendfsync everysec`, no RDB snapshots), data in the `redis-data` volume, no published port, reachable only as `redis:6379` on the Compose network. Redis loss is survivable by design: SQLite is the source of truth and unfinished work is republished from it (`docs/architecture/redis.md`), but keep AOF on to avoid needless recovery runs.
-- **Application**: built from the `Dockerfile`; Redis URL, database path (`/app/data/companion.db`) and bind address (`0.0.0.0:8080`) are set by Compose and override the env file.
+- **PostgreSQL**: `postgres:17`, role `eve_companion`, database `${COMPANION_DB_NAME:-eve_companion}`, data in the `postgres-data` volume (named `${COMPANION_POSTGRES_VOLUME:-eve-companion-postgres}`), page checksums on, no published port. It and Redis sit on the `backend` network, which is `internal`: no route in from the host and none out to the internet; only the application is attached to it as well. The password is `POSTGRES_PASSWORD`, one value that Compose uses for both the server and the application URL. Connections are limited to 100 (the application uses at most `DATABASE__MAX_CONNECTIONS`, default 10, so a backup and a restore drill fit beside it). Statements slower than 1 s and lock waits are logged by the server. Capabilities are dropped except those the image entrypoint needs to own its data directory.
+- **Redis**: `redis:7.4`, append-only file on (`appendfsync everysec`, no RDB snapshots), data in the `redis-data` volume, no published port, reachable only as `redis:6379` on the `backend` network. Redis loss is survivable by design: PostgreSQL is the source of truth and unfinished work is republished from it (`docs/architecture/redis.md`), but keep AOF on to avoid needless recovery runs.
+- **Application**: built from the `Dockerfile`; Redis URL, database URL and bind address (`0.0.0.0:8080`) are set by Compose and override the env file. It starts only after PostgreSQL and Redis are healthy, applies the migrations itself and keeps nothing on disk.
 - **Host port**: `127.0.0.1:${COMPANION_HOST_PORT:-8766}` maps to container port 8080, which is the address the Funnel command below expects. The port is loopback only, so `/readyz` and `/metrics` are not reachable from the network.
-- **Data volume**: `companion-data` is named `${COMPANION_DATA_VOLUME:-eve-companion-data}`. Before starting a restored volume, switch this variable and select a fresh Redis namespace (`docs/operations/backup-restore.md`).
+- **Database switch**: to start a restored database, set `COMPANION_DB_NAME` to its name and select a fresh Redis namespace (`docs/operations/backup-restore.md`). The volume stays; the old database stays in it as the rollback.
 - **Hardening**: non-root user (UID 10001), read-only root file system with a tmpfs `/tmp`, all capabilities dropped, `no-new-privileges`.
-- **Restarts**: `restart: unless-stopped` and a 45 s stop grace period, longer than the 30 s default drain (`APP__SHUTDOWN_TIMEOUT_SECS`). A fatal start-up error (for example a refused Discord token) makes the container restart in a loop; read `docker compose logs companion`.
+- **Restarts**: `restart: unless-stopped` and, for the application, a 45 s stop grace period, longer than the 30 s default drain (`APP__SHUTDOWN_TIMEOUT_SECS`); PostgreSQL gets 60 s for a clean shutdown. A fatal start-up error (for example a refused Discord token) makes the container restart in a loop; read `docker compose logs companion`.
 
 Runtime image needs `ca-certificates`: without the system trust store the EVE SSO client cannot be built and the app exits at start. The Compose smoke test found this; the image installs the package.
 
 ### Upgrade and rollback
 - Upgrade: take a backup (`scripts/backup.sh`), `git pull`, `docker compose up -d --build`. Migrations run at start and are forward-only.
-- Rollback of the image: only safe while no new migration has been applied. After a migration, roll back by restoring the backup taken before the upgrade into a new volume (`docs/operations/backup-restore.md`) and starting the previous image.
+- Rollback of the image: only safe while no new migration has been applied. After a migration, roll back by restoring the backup taken before the upgrade into a new database (`docs/operations/backup-restore.md`) and starting the previous image.
 - Never edit an applied migration (`docs/architecture/database.md`).
 
 ### Resources
 No limits are set in `compose.yaml`. Measured usage and the recommended host size are in `docs/development/testing.md#capacity-and-recovery-measurements`.
 
 ### Compose smoke test
-`bash scripts/compose-smoke.sh` builds the image and starts an isolated project (own network, containers and data volume, removed afterwards). It checks the rendered configuration, Redis (ping, AOF, no published port, data surviving recreation), the non-root user, the writable data volume, the read-only application files and the absence of secrets in logs. With fake credentials the application cannot log in to Discord, so the HTTP checks are reported as BLOCKED. Set `SMOKE_ENV_FILE` to a real env file to run `/healthz`, `/readyz`, `/metrics` and the graceful stop as well.
+`bash scripts/compose-smoke.sh` builds the image and starts an isolated project (own network, containers and data volume, removed afterwards). It generates its own database password and checks the rendered configuration, PostgreSQL (accepts connections, page checksums, no published port, internal network, data surviving recreation), Redis (ping, AOF, no published port, data surviving recreation), that the application migrated the database, that start-up with the database down fails with a storage error and no password and recovers when the database returns, the non-root user, the read-only application files, the absence of secrets in logs, and the backup and restore scripts (permissions, restore into a fresh database with its checks, refusal to overwrite, refusal of a damaged backup). With fake credentials the application cannot log in to Discord, so the HTTP checks are reported as BLOCKED. Set `SMOKE_ENV_FILE` to a real env file to run `/healthz`, `/readyz`, `/metrics` and the graceful stop as well.
 
 ## Registry deployment
 
@@ -66,11 +67,12 @@ Log in to ghcr.io as the operator with a classic token limited to `read:packages
 
 ```bash
 export COMPANION_ENV_FILE="$HOME/.config/eve-companion/production.env"
+export COMPOSE="docker compose --env-file $COMPANION_ENV_FILE"
 read -r -p 'Image digest (sha256:...): ' digest
 export COMPANION_IMAGE="ghcr.io/kaije5/eve-discord@$digest"
-docker compose pull companion &&
-  docker compose up -d --no-build &&
+$COMPOSE pull companion &&
+  $COMPOSE up -d --no-build &&
   curl --retry 15 --retry-connrefused --retry-delay 2 -fsS http://127.0.0.1:8766/readyz
 ```
 
-Check both services and run the live checklist. For upgrades take a backup first, record the old tag and digest, then repeat with the new checkout and digest. Follow the migration restrictions under [upgrade and rollback](#upgrade-and-rollback). Stop a failed first deployment with `docker compose down` and preserve volumes. Never use `--build` with a registry reference.
+Check all three services and run the live checklist. For upgrades take a backup first (`COMPOSE="docker compose --env-file $COMPANION_ENV_FILE" bash scripts/backup.sh`), record the old tag and digest, then repeat with the new checkout and digest. Follow the migration restrictions under [upgrade and rollback](#upgrade-and-rollback). Stop a failed first deployment with `$COMPOSE down` and preserve volumes. Never use `--build` with a registry reference.
