@@ -1,7 +1,7 @@
 //! Market alerts module: alert configuration, the evaluation state machine, durable alert events
 //! and the alert commands. Other modules are reached only through `kernel` ports (market data,
 //! market demand, notification policy, command admission). Domain code knows no Discord or
-//! SQLite types; those live in `store` and `discord`.
+//! PostgreSQL types; those live in `store` and `discord`.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 

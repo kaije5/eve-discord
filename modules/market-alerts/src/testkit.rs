@@ -12,8 +12,7 @@ use kernel::{
     NotificationPolicy, PortError, PriceObservation, PriceSide, RegionHit, RegionId, Scope,
     StationHit, TypeId, UnixMillis,
 };
-use platform_storage::{Database, StorageConfig};
-use tempfile::TempDir;
+pub use platform_storage::testing::TestDb;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
@@ -31,22 +30,49 @@ pub fn market() -> MarketId {
     }
 }
 
-pub struct TestDb {
-    pub db: Database,
-    _dir: TempDir,
+pub async fn test_db() -> TestDb {
+    TestDb::migrated().await
 }
 
-pub async fn test_db() -> TestDb {
-    let dir = tempfile::tempdir().unwrap();
-    let db = Database::connect(&StorageConfig {
-        path: dir.path().join("test.db"),
-        max_connections: 4,
-        busy_timeout: Duration::from_secs(5),
-    })
+/// Installs a trigger on `table` that makes `event` (for example `INSERT`) fail with `refused`,
+/// or, with `skip`, silently skip the row. `when` is an optional condition on `NEW`.
+pub async fn trigger(
+    db: &platform_storage::Database,
+    name: &str,
+    table: &str,
+    event: &str,
+    when: Option<&str>,
+    skip: bool,
+) {
+    let body = if skip {
+        "RETURN NULL;"
+    } else {
+        "RAISE EXCEPTION 'refused';"
+    };
+    let when = when.map(|w| format!("WHEN ({w})")).unwrap_or_default();
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+        "CREATE FUNCTION {name}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN {body} END $$;
+         CREATE TRIGGER {name} BEFORE {event} ON {table} FOR EACH ROW {when}
+         EXECUTE FUNCTION {name}();"
+    )))
+    .execute(db.pool())
     .await
     .unwrap();
-    db.migrate().await.unwrap();
-    TestDb { db, _dir: dir }
+}
+
+/// The plan of `sql` as text lines, with sequential scans disabled so that a small test table
+/// still shows the index the query can use.
+pub async fn plan(db: &platform_storage::Database, sql: &'static str) -> Vec<String> {
+    let mut tx = db.begin().await.unwrap();
+    sqlx::query("SET LOCAL enable_seqscan = off")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let rows: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("EXPLAIN {sql}")))
+        .fetch_all(&mut *tx)
+        .await
+        .unwrap();
+    rows
 }
 
 /// Market data that tests set directly.

@@ -72,6 +72,8 @@ jobs:
       # run them over real Redis too.
       - run: cargo test -p accounts -p grants -p contracts --all-features -- --include-ignored
       - run: cargo test -p companion --all-features --test grants_e2e --test contracts_e2e -- --include-ignored
+      # Market database tests need the same server; the end-to-end test also needs REDIS_URL.
+      - run: cargo test -p market-data -p market-alerts --all-features -- --include-ignored
 
   build:
     runs-on: ubuntu-latest

@@ -19,7 +19,7 @@ pub struct HistoryRow {
 /// The cache window of the stored history of a subscription.
 pub(crate) async fn expires_at(conn: &mut Connection, id: i64) -> Result<Option<i64>, MarketError> {
     let row: Option<(Option<i64>,)> = sqlx::query_as(
-        "SELECT expires_at FROM market_data_history_state WHERE subscription_id = ?",
+        "SELECT expires_at FROM market_data_history_state WHERE subscription_id = $1",
     )
     .bind(id)
     .fetch_optional(&mut *conn)
@@ -29,7 +29,7 @@ pub(crate) async fn expires_at(conn: &mut Connection, id: i64) -> Result<Option<
 
 pub(crate) async fn etag(conn: &mut Connection, id: i64) -> Result<Option<String>, MarketError> {
     let row: Option<(Option<String>,)> =
-        sqlx::query_as("SELECT etag FROM market_data_history_state WHERE subscription_id = ?")
+        sqlx::query_as("SELECT etag FROM market_data_history_state WHERE subscription_id = $1")
             .bind(id)
             .fetch_optional(&mut *conn)
             .await?;
@@ -46,9 +46,9 @@ pub(crate) async fn put_state(
 ) -> Result<(), MarketError> {
     sqlx::query(
         "INSERT INTO market_data_history_state (subscription_id, etag, expires_at, fetched_at)
-         VALUES (?, ?, ?, ?)
-         ON CONFLICT (subscription_id) DO UPDATE SET etag = COALESCE(excluded.etag, etag),
-             expires_at = COALESCE(excluded.expires_at, expires_at),
+         VALUES ($1, $2, $3, $4)
+         ON CONFLICT (subscription_id) DO UPDATE SET etag = COALESCE(excluded.etag, market_data_history_state.etag),
+             expires_at = COALESCE(excluded.expires_at, market_data_history_state.expires_at),
              fetched_at = excluded.fetched_at",
     )
     .bind(id)
@@ -68,7 +68,7 @@ pub(crate) async fn upsert_days(
     for d in days {
         sqlx::query(
             "INSERT INTO market_data_history (subscription_id, day, average, volume, order_count)
-             VALUES (?, ?, ?, ?, ?)
+             VALUES ($1, $2, $3, $4, $5)
              ON CONFLICT (subscription_id, day) DO UPDATE SET average = excluded.average,
                  volume = excluded.volume, order_count = excluded.order_count",
         )
@@ -91,7 +91,7 @@ pub(crate) async fn days_from(
 ) -> Result<Vec<HistoryDayInput>, MarketError> {
     let rows: Vec<(i64, i64, i64)> = sqlx::query_as(
         "SELECT day, average, volume FROM market_data_history
-         WHERE subscription_id = ? AND day >= ? ORDER BY day",
+         WHERE subscription_id = $1 AND day >= $2 ORDER BY day",
     )
     .bind(id)
     .bind(first_day)
@@ -116,7 +116,7 @@ pub(crate) async fn replace_baselines(
     baselines: &[BaselineView],
     computed_at: UnixMillis,
 ) -> Result<(), MarketError> {
-    sqlx::query("DELETE FROM market_data_baselines WHERE subscription_id = ?")
+    sqlx::query("DELETE FROM market_data_baselines WHERE subscription_id = $1")
         .bind(id)
         .execute(&mut *conn)
         .await?;
@@ -124,7 +124,7 @@ pub(crate) async fn replace_baselines(
         sqlx::query(
             "INSERT INTO market_data_baselines
              (subscription_id, window_days, average, days_used, total_volume, computed_at)
-             VALUES (?, ?, ?, ?, ?, ?)",
+             VALUES ($1, $2, $3, $4, $5, $6)",
         )
         .bind(id)
         .bind(i64::from(b.window_days))

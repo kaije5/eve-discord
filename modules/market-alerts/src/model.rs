@@ -1,4 +1,4 @@
-//! Application-level alert records: what is stored, independent of SQLite types.
+//! Application-level alert records: what is stored, independent of PostgreSQL types.
 
 use kernel::{DiscordUserId, MarketId, PriceSide, Scope, UnixMillis};
 use rust_decimal::Decimal;

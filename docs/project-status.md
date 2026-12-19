@@ -28,6 +28,13 @@ imports and verifies a snapshot (see [schema and transfer](architecture/postgres
 conversion (assignments 2 to 5), workspace metadata for checked queries and the operational
 changes (assignment 6) are pending. No live data or backup was read.
 
+Assignment 4 (market-data and market-alerts) is ported on `feat/postgresql-a4-market`: all SQL, both
+test harnesses (`TestDb`, `#[ignore = "needs TEST_POSTGRES_URL"]`) and the end-to-end test. Against
+disposable PostgreSQL 17 and Valkey 8 containers: market-data 109 unit and 1 end-to-end test,
+market-alerts 100 unit and 4 domain tests passed; without `TEST_POSTGRES_URL` the database tests are
+reported as ignored. See [market data](architecture/market-data.md#postgresql-concurrency-adr-0033)
+and [alert engine](architecture/alert-engine.md#postgresql-concurrency-adr-0033) for the locking rules.
+
 ## Release validation (2026-12-18)
 
 Validated main `9d845a7` with Rust and Cargo 1.99.1. Earlier phase notes describe the checks available at the time.

@@ -1,4 +1,4 @@
-//! Service and evaluator tests against a real migrated SQLite database and fake ports.
+//! Service and evaluator tests against a real migrated PostgreSQL database (`TEST_POSTGRES_URL`) and fake ports.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -46,7 +46,7 @@ async fn events(r: &Rig) -> Vec<(i64, String, String)> {
 }
 
 async fn status(r: &Rig, id: AlertId) -> String {
-    sqlx::query_scalar("SELECT status FROM market_alerts_alerts WHERE alert_id = ?")
+    sqlx::query_scalar("SELECT status FROM market_alerts_alerts WHERE alert_id = $1")
         .bind(id.0)
         .fetch_one(r.t.db.pool())
         .await
@@ -63,6 +63,7 @@ async fn evaluate(r: &Rig) -> crate::EvaluationReport {
 // ---- management ----
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn create_holds_the_market_and_queues_a_first_evaluation() {
     let r = rig().await;
     let id = r
@@ -94,6 +95,7 @@ async fn create_holds_the_market_and_queues_a_first_evaluation() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn invalid_input_creates_nothing() {
     let r = rig().await;
     let mut bad_period = average_spec(10, Direction::Above, 7);
@@ -128,6 +130,7 @@ async fn invalid_input_creates_nothing() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn structures_are_accepted_by_id() {
     let r = rig().await;
     let mut spec = price_spec(100, Direction::Above, true);
@@ -139,6 +142,7 @@ async fn structures_are_accepted_by_id() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn the_per_user_limit_holds_under_concurrent_creates() {
     let r = Arc::new(rig().await);
     let mut tasks = Vec::new();
@@ -172,6 +176,7 @@ async fn the_per_user_limit_holds_under_concurrent_creates() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn other_users_cannot_see_or_change_an_alert() {
     let r = rig().await;
     let id = r
@@ -193,6 +198,7 @@ async fn other_users_cannot_see_or_change_an_alert() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn pause_resume_and_delete_follow_the_lifecycle_and_the_demand() {
     let r = rig().await;
     let id = r
@@ -242,6 +248,7 @@ async fn pause_resume_and_delete_follow_the_lifecycle_and_the_demand() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn a_failed_hold_creates_nothing() {
     let r = rig().await;
     *r.demand.fail_next_hold.lock().unwrap() = true;
@@ -258,15 +265,18 @@ async fn a_failed_hold_creates_nothing() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn a_failed_insert_releases_the_hold() {
     let r = rig().await;
-    sqlx::query(
-        "CREATE TRIGGER refuse_alert BEFORE INSERT ON market_alerts_alerts
-         BEGIN SELECT RAISE(ABORT, 'refused'); END",
+    crate::testkit::trigger(
+        &r.t.db,
+        "refuse_alert",
+        "market_alerts_alerts",
+        "INSERT",
+        None,
+        false,
     )
-    .execute(r.t.db.pool())
-    .await
-    .unwrap();
+    .await;
     assert!(r
         .service
         .create(user(1), price_spec(100, Direction::Above, true))
@@ -277,6 +287,7 @@ async fn a_failed_insert_releases_the_hold() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn reconcile_repairs_demand_after_a_crash_between_the_two_commits() {
     let r = rig().await;
     let a = r
@@ -324,6 +335,7 @@ async fn reconcile_repairs_demand_after_a_crash_between_the_two_commits() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn concurrent_pause_and_resume_converge_to_the_final_status() {
     let r = Arc::new(rig().await);
     let id = r
@@ -345,6 +357,7 @@ async fn concurrent_pause_and_resume_converge_to_the_final_status() {
 // ---- evaluation ----
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn price_alert_triggers_once_per_crossing_with_cooldown() {
     let r = rig().await;
     let id = r
@@ -394,6 +407,7 @@ async fn price_alert_triggers_once_per_crossing_with_cooldown() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn missing_consent_and_blocked_delivery_are_recorded_and_never_sent_later() {
     let r = rig().await;
     r.policy
@@ -433,6 +447,7 @@ async fn missing_consent_and_blocked_delivery_are_recorded_and_never_sent_later(
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn missing_and_stale_data_never_trigger_or_rearm() {
     let r = rig().await;
     r.service
@@ -459,6 +474,7 @@ async fn missing_and_stale_data_never_trigger_or_rearm() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn older_observations_are_rejected() {
     let r = rig().await;
     r.service
@@ -478,6 +494,7 @@ async fn older_observations_are_rejected() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn concurrent_history_change_cannot_rearm_a_crossing() {
     check_history_race(false).await;
     check_history_race(true).await;
@@ -510,6 +527,7 @@ async fn check_history_race(already_met: bool) {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn a_new_baseline_reevaluates_with_the_same_snapshot() {
     let r = rig().await;
     r.service
@@ -533,6 +551,7 @@ async fn a_new_baseline_reevaluates_with_the_same_snapshot() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn one_time_alert_completes_and_releases_its_market() {
     let r = rig().await;
     let id = r
@@ -562,6 +581,7 @@ async fn one_time_alert_completes_and_releases_its_market() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn paused_alerts_are_not_evaluated() {
     let r = rig().await;
     let id = r
@@ -576,6 +596,7 @@ async fn paused_alerts_are_not_evaluated() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn concurrent_evaluations_record_one_event() {
     let r = Arc::new(rig().await);
     for n in 0..5 {
@@ -601,6 +622,7 @@ async fn concurrent_evaluations_record_one_event() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn state_survives_a_restart() {
     let r = rig().await;
     r.service
@@ -628,19 +650,22 @@ async fn state_survives_a_restart() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn a_failed_event_write_rolls_back_the_state_and_the_retry_records_it() {
     let r = rig().await;
     r.service
         .create(user(1), price_spec(100, Direction::Above, true))
         .await
         .unwrap();
-    sqlx::query(
-        "CREATE TRIGGER refuse_event BEFORE INSERT ON market_alerts_events
-         BEGIN SELECT RAISE(ABORT, 'refused'); END",
+    crate::testkit::trigger(
+        &r.t.db,
+        "refuse_event",
+        "market_alerts_events",
+        "INSERT",
+        None,
+        false,
     )
-    .execute(r.t.db.pool())
-    .await
-    .unwrap();
+    .await;
     r.view.set_price(PriceSide::Sell, Some(150), START, true);
     assert!(r
         .evaluator
@@ -655,7 +680,7 @@ async fn a_failed_event_write_rolls_back_the_state_and_the_retry_records_it() {
         phase, "unknown",
         "the state write rolled back with the event"
     );
-    sqlx::query("DROP TRIGGER refuse_event")
+    sqlx::query("DROP TRIGGER refuse_event ON market_alerts_events")
         .execute(r.t.db.pool())
         .await
         .unwrap();
@@ -663,6 +688,7 @@ async fn a_failed_event_write_rolls_back_the_state_and_the_retry_records_it() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn other_markets_are_not_touched() {
     let r = rig().await;
     r.service
@@ -695,6 +721,7 @@ async fn firing() -> Rig {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn notification_outbox_is_atomic_and_unique() {
     let r = firing().await;
     evaluate(&r).await;
@@ -720,7 +747,15 @@ async fn notification_outbox_is_atomic_and_unique() {
         .await
         .unwrap();
     r.view.set_price(PriceSide::Sell, Some(150), START, true);
-    sqlx::query("CREATE TRIGGER reject_dm BEFORE INSERT ON outbox WHEN NEW.queue='jobs:notifications' BEGIN SELECT RAISE(ABORT,'reject'); END").execute(r.t.db.pool()).await.unwrap();
+    crate::testkit::trigger(
+        &r.t.db,
+        "reject_dm",
+        "outbox",
+        "INSERT",
+        Some("NEW.queue='jobs:notifications'"),
+        false,
+    )
+    .await;
     assert!(r
         .evaluator
         .evaluate_market(market(), &ctx(r.clock.clone()))
@@ -762,6 +797,7 @@ fn dm(attempt: u32) -> crate::SendNotification {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn notification_concurrent_replay_and_authorized_actions() {
     let r = firing().await;
     let sink = Arc::new(Inbox::default());
@@ -817,6 +853,7 @@ async fn notification_concurrent_replay_and_authorized_actions() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn notification_rechecks_consent_and_handles_permanent_failures() {
     for failure in [
         kernel::DeliveryFailure::Blocked,
@@ -861,6 +898,7 @@ async fn notification_rechecks_consent_and_handles_permanent_failures() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn notification_rate_limit_is_durable_and_bounded() {
     let r = firing().await;
     let sink = Arc::new(Inbox {
@@ -901,6 +939,7 @@ async fn notification_rate_limit_is_durable_and_bounded() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn notification_backfill_and_one_time_action() {
     let r = rig().await;
     r.service
@@ -957,6 +996,7 @@ async fn notification_backfill_and_one_time_action() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn notification_transient_retry_survives_restart_and_pause_invalidates_button() {
     let r = firing().await;
     let sink = Arc::new(Inbox {
@@ -988,6 +1028,7 @@ async fn notification_transient_retry_survives_restart_and_pause_invalidates_but
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn notification_backfill_skips_deleted_and_paused_alerts() {
     let r = firing().await;
     sqlx::query("DELETE FROM market_alerts_notifications")
@@ -1013,6 +1054,7 @@ async fn notification_backfill_skips_deleted_and_paused_alerts() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn notification_replay_after_unknown_outcome_does_not_resend() {
     let r = firing().await;
     sqlx::query("UPDATE market_alerts_notifications SET state='sending',attempts=1")
@@ -1030,6 +1072,7 @@ async fn notification_replay_after_unknown_outcome_does_not_resend() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn notification_block_repair_never_resends_and_does_not_leak_errors() {
     let r = firing().await;
     sqlx::query(
@@ -1078,6 +1121,7 @@ impl kernel::NotificationSink for HangingSink {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn notification_timeout_retries_and_records_metrics() {
     let r = firing().await;
     let mut w = crate::NotificationWorker::new(
@@ -1093,6 +1137,7 @@ async fn notification_timeout_retries_and_records_metrics() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn notification_manage_shows_current_alert_and_valid_commands() {
     let r = firing().await;
     let w = worker(&r, Arc::new(Inbox::default()));
@@ -1112,6 +1157,7 @@ async fn notification_manage_shows_current_alert_and_valid_commands() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn notification_retry_keeps_creation_time_and_correlation() {
     let r = firing().await;
     let c = ctx(r.clock.clone());
@@ -1134,6 +1180,7 @@ async fn notification_retry_keeps_creation_time_and_correlation() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn notification_rejects_mismatched_event_owner() {
     let r = firing().await;
     sqlx::query("UPDATE market_alerts_events SET owner_id=2")
@@ -1150,6 +1197,7 @@ async fn notification_rejects_mismatched_event_owner() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn notification_result_save_retries_before_giving_up() {
     let calls = std::sync::atomic::AtomicUsize::new(0);
     let value = crate::delivery::retry_save(|| async {
@@ -1176,16 +1224,19 @@ async fn notification_result_save_retries_before_giving_up() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn notification_unsaved_result_is_an_error_and_never_resent() {
     let r = firing().await;
     // Ignore every save of the result, as if the database kept failing.
-    sqlx::query(
-        "CREATE TRIGGER fail_save BEFORE UPDATE ON market_alerts_notifications
-         WHEN NEW.state='blocking' BEGIN SELECT RAISE(IGNORE); END",
+    crate::testkit::trigger(
+        &r.t.db,
+        "fail_save",
+        "market_alerts_notifications",
+        "UPDATE",
+        Some("NEW.state='blocking'"),
+        true,
     )
-    .execute(r.t.db.pool())
-    .await
-    .unwrap();
+    .await;
     let sink = Arc::new(Inbox {
         error: Some(kernel::DeliveryFailure::Blocked),
         ..Default::default()
@@ -1242,6 +1293,7 @@ impl kernel::NotificationSink for SlowRejection {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn notification_block_is_stamped_with_request_start_not_completion() {
     let r = firing().await;
     let policy = Arc::new(StampPolicy::default());
@@ -1264,19 +1316,21 @@ fn eraser(r: &Rig) -> crate::AlertEraser {
 
 async fn owned_rows(r: &Rig, owner: u64) -> (i64, i64, i64) {
     let owner = i64::try_from(owner).unwrap();
-    let alerts = sqlx::query_scalar("SELECT COUNT(*) FROM market_alerts_alerts WHERE owner_id = ?")
-        .bind(owner)
-        .fetch_one(r.t.db.pool())
-        .await
-        .unwrap();
-    let events = sqlx::query_scalar("SELECT COUNT(*) FROM market_alerts_events WHERE owner_id = ?")
-        .bind(owner)
-        .fetch_one(r.t.db.pool())
-        .await
-        .unwrap();
+    let alerts =
+        sqlx::query_scalar("SELECT COUNT(*) FROM market_alerts_alerts WHERE owner_id = $1")
+            .bind(owner)
+            .fetch_one(r.t.db.pool())
+            .await
+            .unwrap();
+    let events =
+        sqlx::query_scalar("SELECT COUNT(*) FROM market_alerts_events WHERE owner_id = $1")
+            .bind(owner)
+            .fetch_one(r.t.db.pool())
+            .await
+            .unwrap();
     let notifications = sqlx::query_scalar(
         "SELECT COUNT(*) FROM market_alerts_notifications n
-         JOIN market_alerts_events e USING (event_id) WHERE e.owner_id = ?",
+         JOIN market_alerts_events e USING (event_id) WHERE e.owner_id = $1",
     )
     .bind(owner)
     .fetch_one(r.t.db.pool())
@@ -1300,6 +1354,7 @@ async fn two_users_firing() -> Rig {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn erase_user_removes_alerts_events_and_notifications_of_only_that_user() {
     let r = two_users_firing().await;
     assert_eq!(owned_rows(&r, 1).await, (2, 2, 2));
@@ -1314,6 +1369,7 @@ async fn erase_user_removes_alerts_events_and_notifications_of_only_that_user() 
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn erase_user_is_idempotent() {
     let r = two_users_firing().await;
     let e = eraser(&r);
@@ -1335,6 +1391,7 @@ async fn erase_user_is_idempotent() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn erase_user_releases_holds_but_shared_market_stays_held() {
     let r = two_users_firing().await;
     assert_eq!(r.demand.holders().len(), 3);
@@ -1355,6 +1412,7 @@ async fn erase_user_releases_holds_but_shared_market_stays_held() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn erase_user_keeps_rows_when_a_release_fails_and_a_retry_finishes() {
     let r = two_users_firing().await;
     *r.demand.fail_next_release.lock().unwrap() = true;
@@ -1375,6 +1433,7 @@ async fn erase_user_keeps_rows_when_a_release_fails_and_a_retry_finishes() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn evaluation_started_before_erase_leaves_no_orphan_event() {
     let r = rig().await;
     let id = r
@@ -1418,10 +1477,11 @@ async fn evaluation_started_before_erase_leaves_no_orphan_event() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn delivery_of_an_erased_event_ends_without_retry() {
     for state in ["pending", "sending"] {
         let r = firing().await;
-        sqlx::query("UPDATE market_alerts_notifications SET state = ?")
+        sqlx::query("UPDATE market_alerts_notifications SET state = $1")
             .bind(state)
             .execute(r.t.db.pool())
             .await
@@ -1461,6 +1521,7 @@ impl kernel::NotificationSink for ErasingSink {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn erasing_during_a_send_ends_the_job_without_error() {
     let r = firing().await;
     let sink = Arc::new(ErasingSink {
@@ -1488,29 +1549,113 @@ async fn erasing_during_a_send_ends_the_job_without_error() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn an_alert_erased_between_the_two_reads_of_load_ends_the_job() {
     let r = firing().await;
     // The erase deletes the alert with its crossing in one transaction; simulate the reader
-    // seeing the crossing first by removing only the alert on a connection without the
-    // foreign-key check.
-    let mut conn = r.t.db.pool().acquire().await.unwrap();
-    sqlx::query("PRAGMA foreign_keys = OFF")
-        .execute(&mut *conn)
-        .await
-        .unwrap();
+    // seeing the crossing first by removing only the alert. The test database is private, so
+    // dropping the foreign key here affects nothing else.
+    sqlx::query(
+        "ALTER TABLE market_alerts_events DROP CONSTRAINT market_alerts_events_alert_id_fkey",
+    )
+    .execute(r.t.db.pool())
+    .await
+    .unwrap();
     sqlx::query("DELETE FROM market_alerts_alerts")
-        .execute(&mut *conn)
+        .execute(r.t.db.pool())
         .await
         .unwrap();
-    sqlx::query("PRAGMA foreign_keys = ON")
-        .execute(&mut *conn)
-        .await
-        .unwrap();
-    drop(conn);
     let sink = Arc::new(Inbox::default());
     worker(&r, sink.clone())
         .run(&ctx(r.clock.clone()), dm(1))
         .await
         .unwrap();
     assert!(sink.calls.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
+async fn simultaneous_crossings_queue_one_notification_each() {
+    let r = Arc::new(rig().await);
+    for n in 0..5 {
+        r.service
+            .create(user(n), price_spec(100 + n as i64, Direction::Above, true))
+            .await
+            .unwrap();
+    }
+    r.view.set_price(PriceSide::Sell, Some(150), START, true);
+    let tasks: Vec<_> = (0..8)
+        .map(|_| {
+            let r = Arc::clone(&r);
+            tokio::spawn(async move {
+                r.evaluator
+                    .evaluate_market(market(), &ctx(r.clock.clone()))
+                    .await
+            })
+        })
+        .collect();
+    for t in tasks {
+        t.await.unwrap().unwrap();
+    }
+    assert_eq!(events(&r).await.len(), 5);
+    assert_eq!(
+        count(
+            &r,
+            "SELECT COUNT(*) FROM market_alerts_notifications WHERE state='pending'"
+        )
+        .await,
+        5
+    );
+    assert_eq!(
+        count(
+            &r,
+            "SELECT COUNT(*) FROM outbox WHERE queue='jobs:notifications'"
+        )
+        .await,
+        5,
+        "one send job per crossing, however many evaluators raced"
+    );
+}
+
+#[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
+async fn concurrent_backfills_queue_each_crossing_once_and_do_not_fail() {
+    let r = Arc::new(rig().await);
+    for n in 0..4 {
+        r.service
+            .create(user(n), price_spec(100, Direction::Above, false))
+            .await
+            .unwrap();
+    }
+    r.view.set_price(PriceSide::Sell, Some(150), START, true);
+    evaluate(&r).await;
+    sqlx::query("DELETE FROM market_alerts_notifications")
+        .execute(r.t.db.pool())
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM outbox WHERE queue='jobs:notifications'")
+        .execute(r.t.db.pool())
+        .await
+        .unwrap();
+    let tasks: Vec<_> = (0..4)
+        .map(|_| {
+            let r = Arc::clone(&r);
+            tokio::spawn(async move { crate::backfill(&r.t.db, UnixMillis(START)).await })
+        })
+        .collect();
+    for t in tasks {
+        t.await.unwrap().unwrap();
+    }
+    assert_eq!(
+        count(&r, "SELECT COUNT(*) FROM market_alerts_notifications").await,
+        4
+    );
+    assert_eq!(
+        count(
+            &r,
+            "SELECT COUNT(*) FROM outbox WHERE queue='jobs:notifications'"
+        )
+        .await,
+        4
+    );
 }

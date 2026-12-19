@@ -10,7 +10,7 @@ use platform_storage::{outbox, Database};
 
 use crate::domain::{aggregate, ladders, OrderInput};
 use crate::jobs::FetchMarketOrders;
-use crate::sqlite::collect;
+use crate::postgres::collect;
 use crate::MarketError;
 
 /// What a source returns for one market.
@@ -175,6 +175,7 @@ impl OrdersCollector {
                 let rows = aggregate(&orders);
                 let ladders = ladders(&orders);
                 let mut tx = self.db.begin().await?;
+                collect::lock_subscription(&mut tx, job.subscription_id).await?;
                 let stored = collect::snapshot_head(&mut tx, job.subscription_id).await?;
                 if stored.is_some_and(|s| s.observed_at > observed_at.as_i64()) {
                     return Ok(CollectOutcome::Older);
@@ -357,6 +358,7 @@ mod tests {
     const OUTBOX_ROWS: &str = "SELECT COUNT(*) FROM outbox";
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn stores_snapshot_and_outbox_event_atomically() {
         let r = rig(true).await;
         r.reply(Ok(complete(5_000, Some(2_000_000), "\"e1\"")));
@@ -373,6 +375,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn events_off_writes_no_outbox_row() {
         let r = rig(false).await;
         r.reply(Ok(complete(5_000, None, "\"e1\"")));
@@ -382,6 +385,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn older_observation_never_replaces_newer() {
         let r = rig(true).await;
         r.reply(Ok(complete(9_000, None, "\"new\"")));
@@ -406,6 +410,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn failed_fetch_keeps_old_snapshot_and_is_transient() {
         let r = rig(true).await;
         r.reply(Ok(complete(5_000, None, "\"e1\"")));
@@ -421,6 +426,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn not_modified_only_touches_timestamps_and_emits_no_event() {
         let r = rig(true).await;
         r.reply(Ok(complete(5_000, Some(1_100_000), "\"e1\"")));
@@ -451,6 +457,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn released_subscription_is_skipped_without_request() {
         let r = rig(true).await;
         sqlx::query("UPDATE market_data_subscriptions SET demand = 0")
@@ -470,6 +477,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn early_fire_before_expires_is_skipped() {
         let r = rig(true).await;
         r.reply(Ok(complete(5_000, Some(1_300_000), "\"e1\"")));
@@ -483,6 +491,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn empty_market_stores_unavailable_observation() {
         let r = rig(true).await;
         r.reply(Ok(complete(5_000, None, "\"e1\"")));
@@ -509,6 +518,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn rate_limited_returns_retry_after() {
         let r = rig(true).await;
         r.reply(Err(EsiError::Throttled {
@@ -521,6 +531,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn duplicate_delivery_same_observation_emits_one_outbox_row() {
         let r = rig(true).await;
         r.reply(Ok(complete(5_000, None, "\"e1\"")));
@@ -532,11 +543,14 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn outbox_failure_rolls_back_snapshot() {
         let r = rig(true).await;
-        sqlx::query(
-            "CREATE TRIGGER refuse_outbox BEFORE INSERT ON outbox
-             BEGIN SELECT RAISE(ABORT, 'refused'); END",
+        sqlx::raw_sql(
+            "CREATE FUNCTION refuse_outbox() RETURNS trigger LANGUAGE plpgsql AS $$
+             BEGIN RAISE EXCEPTION 'refused'; END $$;
+             CREATE TRIGGER refuse_outbox BEFORE INSERT ON outbox
+             FOR EACH ROW EXECUTE FUNCTION refuse_outbox();",
         )
         .execute(r.t.db.pool())
         .await
