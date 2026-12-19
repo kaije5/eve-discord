@@ -500,3 +500,26 @@ async fn an_acknowledgement_loses_to_a_change_made_first() {
     assert_eq!(click.await.unwrap(), Err(crate::ContractsError::Conflict));
     assert_eq!(count(&t, "SELECT COUNT(*) FROM contracts_reviews").await, 0);
 }
+
+#[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
+async fn a_read_sees_one_version_even_when_a_purge_commits_midway() {
+    let (t, store) = store().await;
+    store
+        .commit_sync(&commit(NOW, vec![exchange(7)]))
+        .await
+        .unwrap();
+    let mut read = store.snapshot().await.unwrap();
+    let before: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM contracts_obligations")
+        .fetch_one(&mut *read)
+        .await
+        .unwrap();
+    let other = SqliteContractsStore::new(t.another().await);
+    other.purge_character(&ws(WS), character()).await.unwrap();
+    // Obligations and their items must come from the same state.
+    let items: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM contracts_items")
+        .fetch_one(&mut *read)
+        .await
+        .unwrap();
+    assert_eq!((before, items), (1, 1));
+}

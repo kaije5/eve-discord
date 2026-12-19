@@ -88,7 +88,19 @@ impl ReminderRunner {
         self.store.enqueue_reminders(now).await?;
         let claimed = self.store.claim_reminders(BATCH, now).await?;
         for (at, reminder) in claimed.iter().enumerate() {
-            match self.handle(reminder, now).await? {
+            let outcome = match self.handle(reminder, now).await {
+                Ok(outcome) => outcome,
+                Err(error) => {
+                    // Free this claim and the unprocessed ones, not wait out their lease.
+                    for unfinished in &claimed[at..] {
+                        if let Err(release) = self.store.release_reminder(&unfinished.id).await {
+                            tracing::warn!(%release, "could not release a reminder claim");
+                        }
+                    }
+                    return Err(error);
+                }
+            };
+            match outcome {
                 Outcome::Sent => report.sent += 1,
                 Outcome::Skipped => report.skipped += 1,
                 Outcome::Deferred { stop } => {

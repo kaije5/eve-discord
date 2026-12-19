@@ -60,14 +60,22 @@ impl NotificationPolicy for Policy {
     }
 }
 
-struct Discord(Mutex<Option<DiscordUserId>>);
+struct Discord(Mutex<Option<DiscordUserId>>, std::sync::atomic::AtomicBool);
 
 impl WorkspaceDiscord for Discord {
     fn discord_user<'a>(
         &'a self,
         _w: &'a WorkspaceId,
     ) -> BoxFuture<'a, Result<Option<DiscordUserId>, PortError>> {
-        Box::pin(async move { Ok(*self.0.lock().unwrap()) })
+        Box::pin(async move {
+            if self.1.load(std::sync::atomic::Ordering::SeqCst) {
+                return Err(PortError::new(
+                    kernel::ErrorCategory::TransientInfra,
+                    "directory down",
+                ));
+            }
+            Ok(*self.0.lock().unwrap())
+        })
     }
 }
 
@@ -89,7 +97,10 @@ async fn rig(enabled: bool) -> Rig {
         permission: Mutex::new(NotificationPermission::Allowed),
         blocked: Mutex::default(),
     });
-    let discord = Arc::new(Discord(Mutex::new(Some(DiscordUserId::new(42)))));
+    let discord = Arc::new(Discord(
+        Mutex::new(Some(DiscordUserId::new(42))),
+        Default::default(),
+    ));
     let runner = ReminderRunner::new(
         w.store.clone(),
         w.clock.clone(),
@@ -443,4 +454,26 @@ async fn two_runners_send_one_message_per_reminder() {
     let (a, b) = (a.unwrap(), b.unwrap());
     assert_eq!(a.sent + b.sent, 1);
     assert_eq!(sent(&r), 1);
+}
+
+#[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
+async fn an_error_mid_batch_releases_every_unfinished_claim() {
+    let r = rig(true).await;
+    for i in 0..3 {
+        let mut m = manual_courier();
+        m.title = format!("m{i}");
+        m.expires_at = Some(UnixMillis(NOW + 20 * HOUR));
+        r.w.store
+            .insert_manual(&ws(WS), &m, "t", UnixMillis(NOW))
+            .await
+            .unwrap();
+    }
+    r.discord.1.store(true, std::sync::atomic::Ordering::SeqCst);
+    assert!(r.runner.run_once().await.is_err());
+    // The next run does not wait for the lease to end.
+    r.discord
+        .1
+        .store(false, std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(r.runner.run_once().await.unwrap().sent, 3);
 }

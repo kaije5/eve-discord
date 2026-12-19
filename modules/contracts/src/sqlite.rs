@@ -504,6 +504,16 @@ impl SqliteContractsStore {
         self.db.pool()
     }
 
+    /// A read-only transaction that sees one committed state for all of its statements, so an
+    /// obligation is never returned with the items or evidence of a different version.
+    pub(crate) async fn snapshot(&self) -> Result<platform_storage::Tx<'static>, ContractsError> {
+        let mut tx = self.db.begin().await?;
+        sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+            .execute(&mut *tx)
+            .await?;
+        Ok(tx)
+    }
+
     /// Publishes one complete contract list in a single transaction. Replaying the same list
     /// changes no row but the sighting time. Any failure rolls everything back.
     pub async fn commit_sync(&self, commit: &SyncCommit) -> Result<CommitReport, ContractsError> {
@@ -619,7 +629,7 @@ impl SqliteContractsStore {
 
     /// Every obligation of the workspace, soonest deadline first, in one read transaction.
     pub async fn list(&self, w: &WorkspaceId) -> Result<Vec<Obligation>, ContractsError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = self.snapshot().await?;
         let rows = sqlx::query(obligation_select!(
             "WHERE o.workspace_id = $1
              ORDER BY o.deadline_at NULLS LAST, o.updated_at DESC, o.obligation_id COLLATE \"C\""
@@ -640,7 +650,7 @@ impl SqliteContractsStore {
         w: &WorkspaceId,
         id: &str,
     ) -> Result<Option<Obligation>, ContractsError> {
-        let mut tx = self.pool().begin().await?;
+        let mut tx = self.snapshot().await?;
         let row = sqlx::query(obligation_select!(
             "WHERE o.workspace_id = $1 AND o.obligation_id = $2"
         ))

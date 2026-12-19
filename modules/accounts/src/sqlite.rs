@@ -442,11 +442,11 @@ impl AccountStore for SqliteAccountStore {
             let mut previous_workspace = None;
             let mut home = character_home(&mut tx, character).await?;
             if let Some((workspace, _)) = &home {
-                // Waits for an erasure of that workspace in progress. If it was erased, its
-                // characters went with it and this is a first sign-in.
-                if !lock_workspace(&mut tx, workspace).await? {
-                    home = character_home(&mut tx, character).await?;
-                }
+                // Waits for a change of that workspace in progress: an erasure, or an unlink
+                // that deleted this character. What was read before the wait may be stale
+                // whether or not the workspace survived, so read the character again.
+                lock_workspace(&mut tx, workspace).await?;
+                home = character_home(&mut tx, character).await?;
             }
             let (workspace, outcome) = match home {
                 Some((workspace, Some(stored))) if stored == owner => {
@@ -1584,5 +1584,52 @@ mod tests {
             "{results:?}"
         );
         assert_eq!(count(&db, "SELECT COUNT(*) FROM accounts_users").await, 1);
+    }
+
+    async fn wait_for_lock_waiter(db: &Database) {
+        for _ in 0..2_000 {
+            let waiting: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM pg_stat_activity
+                 WHERE datname = current_database() AND wait_event_type = 'Lock'",
+            )
+            .fetch_one(db.pool())
+            .await
+            .unwrap();
+            if waiting > 0 {
+                return;
+            }
+            tokio::task::yield_now().await;
+        }
+        panic!("no session ever waited for a lock");
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    #[ignore = "needs TEST_POSTGRES_URL"]
+    async fn a_web_sign_in_that_waited_for_an_unlink_does_not_trust_the_old_link() {
+        let (s, db, d) = store().await;
+        let claim = owned(c(9), "Pilot", "OWNER");
+        s.link_character(u(1), &claim, t(1)).await.unwrap();
+        let workspace: String = sqlx::query_scalar("SELECT workspace_id FROM accounts_characters")
+            .fetch_one(db.pool())
+            .await
+            .unwrap();
+        // An unlink has locked the workspace and deleted the character, but not committed.
+        let mut unlink = d.db.begin().await.unwrap();
+        sqlx::query("SELECT 1 FROM accounts_workspaces WHERE workspace_id = $1 FOR NO KEY UPDATE")
+            .bind(&workspace)
+            .execute(&mut *unlink)
+            .await
+            .unwrap();
+        sqlx::query("DELETE FROM accounts_characters")
+            .execute(&mut *unlink)
+            .await
+            .unwrap();
+        let other = SqliteAccountStore::new(d.another().await);
+        let sign_in = tokio::spawn(async move { other.web_sign_in(&claim, t(2)).await });
+        wait_for_lock_waiter(&db).await;
+        unlink.commit().await.unwrap();
+        let signed = sign_in.await.unwrap().unwrap();
+        assert_eq!(signed.outcome, WebSignInOutcome::NewWorkspace);
+        assert_ne!(signed.workspace.as_str(), workspace);
     }
 }
