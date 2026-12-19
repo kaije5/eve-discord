@@ -25,147 +25,252 @@ use syn::visit::Visit;
 /// SQLite-only sources that read the migration source file; their SQL is not PostgreSQL.
 const SQLITE_FILES: &[&str] = &["crates/platform-storage/src/backup.rs"];
 
-/// Runtime-built statements: `(file, function, number of sites, covering tests)`. A covering test
-/// is the name of a test function that executes every variant of the statement against
-/// PostgreSQL; each name must exist in the workspace.
-const DYNAMIC: &[(&str, &str, usize, &[&str])] = &[
+/// A function that builds SQL at run time, which the literal check cannot see.
+struct Dynamic {
+    file: &'static str,
+    function: &'static str,
+    /// How many `sqlx::query` calls with a non-literal statement the function holds.
+    sites: usize,
+    /// Tests that execute every variant of the statement; each name must exist in the workspace.
+    tests: &'static [&'static str],
+    /// Patterns for the statements the server must have executed, as `pg_stat_statements`
+    /// normalizes them (constants become `$n`). `*` matches any text. Together they name every
+    /// variant the function can run.
+    ran: &'static [&'static str],
+}
+
+/// Runtime-built statements and the evidence that they ran. The scan below fails when this list
+/// and the sources disagree; [`dynamic_statements_ran_in_the_suite`] fails when the server did not
+/// execute a listed statement during the suite.
+const DYNAMIC: &[Dynamic] = &[
     // Statements assembled from `format!` of fixed fragments, `concat!` or a macro, or chosen from
     // a fixed array or `match`. Fixed literals chosen at run time are also prepared above.
-    (
-        "crates/platform-storage/src/retention.rs",
-        "prune_jobs",
-        2,
-        &[
-            "prunes_final_jobs_older_than_the_cutoff_with_their_execution_rows",
-            "prunes_old_final_execution_rows_that_have_no_outbox_row",
+    Dynamic {
+        file: "crates/platform-storage/src/retention.rs",
+        function: "prune_jobs",
+        sites: 2,
+        tests: &["prunes_final_jobs_older_than_the_cutoff_with_their_execution_rows", "prunes_old_final_execution_rows_that_have_no_outbox_row"],
+        ran: &[
+            "SELECT o.id FROM outbox o WHERE *",
+            "DELETE FROM job_executions WHERE idempotency_key IN (SELECT idempotency_key FROM outbox WHERE id = ANY($1))",
+            "DELETE FROM outbox WHERE id = ANY($1)",
+            "DELETE FROM job_executions WHERE (job_id, attempt) IN (SELECT e.job_id, e.attempt *",
         ],
-    ),
-    (
-        "modules/accounts/src/sqlite.rs",
-        "delete_user",
-        1,
-        &["delete_user_removes_characters_and_user_row_only_for_that_user"],
-    ),
-    (
-        "modules/contracts/src/sqlite.rs",
-        "get",
-        1,
-        &["another_workspace_sees_nothing_and_cannot_touch_it"],
-    ),
-    (
-        "modules/contracts/src/sqlite.rs",
-        "list",
-        1,
-        &["an_import_creates_the_obligation_with_its_items"],
-    ),
-    (
-        "modules/inventory/src/manual.rs",
-        "list_manual_in",
-        1,
-        &["manual_update_and_delete_are_guarded_by_version"],
-    ),
-    (
-        "modules/inventory/src/manual.rs",
-        "update_manual",
-        1,
-        &["manual_update_and_delete_are_guarded_by_version"],
-    ),
-    (
-        "modules/inventory/src/store.rs",
-        "erase_workspace",
-        1,
-        &["erase_workspace_removes_all_tables_and_is_idempotent"],
-    ),
-    (
-        "modules/logistics/src/eraser.rs",
-        "erase_workspace",
-        1,
-        &["erasing_a_workspace_removes_all_its_rows_and_only_its_rows"],
-    ),
-    (
-        "modules/logistics/src/store.rs",
-        "all_lines",
-        1,
-        &["a_new_trip_is_an_empty_draft_at_version_one"],
-    ),
-    (
-        "modules/logistics/src/store.rs",
-        "fetch_trip",
-        1,
-        &["an_edit_on_a_stale_version_is_a_conflict_and_changes_nothing"],
-    ),
-    (
-        "modules/logistics/src/store.rs",
-        "line_of_workspace",
-        1,
-        &["web_and_discord_confirmations_share_one_state"],
-    ),
-    (
-        "modules/logistics/src/store.rs",
-        "line_row",
-        1,
-        &["removing_a_line_frees_its_capacity_and_a_hold_in_use_cannot_be_removed"],
-    ),
-    (
-        "modules/logistics/src/store.rs",
-        "lines",
-        1,
-        &["removing_a_line_frees_its_capacity_and_a_hold_in_use_cannot_be_removed"],
-    ),
-    (
-        "modules/logistics/src/store.rs",
-        "set_counter",
-        1,
-        &["collecting_an_outbound_line_consumes_its_reservation_once"],
-    ),
-    (
-        "modules/logistics/src/store.rs",
-        "trip_rows",
-        1,
-        &["another_workspace_cannot_see_or_change_a_trip"],
-    ),
-    (
-        "modules/market-alerts/src/erase.rs",
-        "delete_owner",
-        1,
-        &["erase_user_removes_alerts_events_and_notifications_of_only_that_user"],
-    ),
-    (
-        "modules/market-alerts/src/store.rs",
-        "active_for_market",
-        1,
-        &["price_alert_triggers_once_per_crossing_with_cooldown"],
-    ),
-    (
-        "modules/market-alerts/src/store.rs",
-        "all_active",
-        1,
-        &["reconcile_repairs_demand_after_a_crash_between_the_two_commits"],
-    ),
-    (
-        "modules/market-alerts/src/store.rs",
-        "by_owner",
-        1,
-        &["other_users_cannot_see_or_change_an_alert"],
-    ),
-    (
-        "modules/market-alerts/src/store.rs",
-        "get",
-        1,
-        &["pause_resume_and_delete_follow_the_lifecycle_and_the_demand"],
-    ),
-    (
-        "modules/market-data/src/postgres/catalog.rs",
-        "replace",
-        1,
-        &["reimport_replaces_rows"],
-    ),
-    (
-        "modules/market-data/src/postgres/subscriptions.rs",
-        "lock_creation",
-        1,
-        &["reconcile_waits_for_a_hold_that_is_still_creating_a_subscription"],
-    ),
+    },
+    Dynamic {
+        file: "modules/accounts/src/sqlite.rs",
+        function: "delete_user",
+        sites: 1,
+        tests: &["delete_user_removes_characters_and_user_row_only_for_that_user"],
+        ran: &[
+            "SELECT $2::BIGINT FROM accounts_workspaces WHERE workspace_id = $1 FOR UPDATE",
+            "DELETE FROM accounts_characters WHERE workspace_id = $1",
+            "DELETE FROM accounts_users WHERE workspace_id = $1",
+            "DELETE FROM accounts_workspaces WHERE workspace_id = $1",
+        ],
+    },
+    Dynamic {
+        file: "modules/contracts/src/sqlite.rs",
+        function: "get",
+        sites: 1,
+        tests: &["another_workspace_sees_nothing_and_cannot_touch_it"],
+        ran: &[
+            "SELECT * LEFT JOIN contracts_reviews r ON r.obligation_id = o.obligation_id WHERE o.workspace_id = $1 AND o.obligation_id = $2",
+        ],
+    },
+    Dynamic {
+        file: "modules/contracts/src/sqlite.rs",
+        function: "list",
+        sites: 1,
+        tests: &["an_import_creates_the_obligation_with_its_items"],
+        ran: &[
+            "SELECT * LEFT JOIN contracts_reviews r ON r.obligation_id = o.obligation_id WHERE o.workspace_id = $1 ORDER BY o.deadline_at NULLS LAST*",
+        ],
+    },
+    Dynamic {
+        file: "modules/inventory/src/manual.rs",
+        function: "list_manual_in",
+        sites: 1,
+        tests: &["manual_update_and_delete_are_guarded_by_version"],
+        ran: &[
+            "SELECT * FROM inventory_manual_stock WHERE workspace_id = $1 ORDER BY location_id, type_id",
+        ],
+    },
+    Dynamic {
+        file: "modules/inventory/src/manual.rs",
+        function: "update_manual",
+        sites: 1,
+        tests: &["manual_update_and_delete_are_guarded_by_version"],
+        ran: &[
+            "UPDATE inventory_manual_stock SET quantity = $1, author = $2, updated_at = $3, version = version + $7 WHERE stock_id = $4 AND workspace_id = $5 AND version = $6 RETURNING *",
+        ],
+    },
+    Dynamic {
+        file: "modules/inventory/src/store.rs",
+        function: "erase_workspace",
+        sites: 1,
+        tests: &["erase_workspace_removes_all_tables_and_is_idempotent"],
+        ran: &[
+            "DELETE FROM inventory_snapshots WHERE workspace_id = $1",
+            "DELETE FROM inventory_manual_stock WHERE workspace_id = $1",
+            "DELETE FROM inventory_aliases WHERE workspace_id = $1",
+            "DELETE FROM inventory_floors WHERE workspace_id = $1",
+            "DELETE FROM inventory_reservations WHERE workspace_id = $1",
+        ],
+    },
+    Dynamic {
+        file: "modules/logistics/src/eraser.rs",
+        function: "erase_workspace",
+        sites: 1,
+        tests: &["erasing_a_workspace_removes_all_its_rows_and_only_its_rows"],
+        ran: &[
+            "SELECT trip_id FROM logistics_trips WHERE workspace_id = $1 ORDER BY trip_id FOR UPDATE",
+            "DELETE FROM logistics_pending_releases WHERE workspace_id = $1",
+            "DELETE FROM logistics_events WHERE workspace_id = $1",
+            "DELETE FROM logistics_lines WHERE workspace_id = $1",
+            "DELETE FROM logistics_holds WHERE workspace_id = $1",
+            "DELETE FROM logistics_trips WHERE workspace_id = $1",
+        ],
+    },
+    Dynamic {
+        file: "modules/logistics/src/store.rs",
+        function: "all_lines",
+        sites: 1,
+        tests: &["a_new_trip_is_an_empty_draft_at_version_one"],
+        ran: &[
+            "SELECT * FROM logistics_lines WHERE workspace_id = $1",
+        ],
+    },
+    Dynamic {
+        file: "modules/logistics/src/store.rs",
+        function: "fetch_trip",
+        sites: 1,
+        tests: &["an_edit_on_a_stale_version_is_a_conflict_and_changes_nothing"],
+        ran: &[
+            "SELECT * FROM logistics_trips WHERE trip_id = $1 AND workspace_id = $2",
+            "SELECT * FROM logistics_trips WHERE trip_id = $1 AND workspace_id = $2 FOR UPDATE",
+        ],
+    },
+    Dynamic {
+        file: "modules/logistics/src/store.rs",
+        function: "line_of_workspace",
+        sites: 1,
+        tests: &["web_and_discord_confirmations_share_one_state"],
+        ran: &[
+            "SELECT * FROM logistics_lines WHERE line_id = $1 AND workspace_id = $2",
+        ],
+    },
+    Dynamic {
+        file: "modules/logistics/src/store.rs",
+        function: "line_row",
+        sites: 1,
+        tests: &["removing_a_line_frees_its_capacity_and_a_hold_in_use_cannot_be_removed"],
+        ran: &[
+            "SELECT * FROM logistics_lines WHERE line_id = $1 AND trip_id = $2 AND workspace_id = $3",
+        ],
+    },
+    Dynamic {
+        file: "modules/logistics/src/store.rs",
+        function: "lines",
+        sites: 1,
+        tests: &["removing_a_line_frees_its_capacity_and_a_hold_in_use_cannot_be_removed"],
+        ran: &[
+            "SELECT * FROM logistics_lines WHERE trip_id = $1 AND workspace_id = $2 ORDER BY created_at, line_id COLLATE \"C\"",
+        ],
+    },
+    Dynamic {
+        file: "modules/logistics/src/store.rs",
+        function: "set_counter",
+        sites: 1,
+        tests: &["collecting_an_outbound_line_consumes_its_reservation_once"],
+        ran: &[
+            "UPDATE logistics_lines SET collected = $1, updated_at = $2 WHERE line_id = $3 AND workspace_id = $4 AND collected = $5",
+            "UPDATE logistics_lines SET delivered = $1, updated_at = $2 WHERE line_id = $3 AND workspace_id = $4 AND delivered = $5",
+            "UPDATE logistics_lines SET returned = $1, updated_at = $2 WHERE line_id = $3 AND workspace_id = $4 AND returned = $5",
+            "UPDATE logistics_lines SET lost = $1, updated_at = $2 WHERE line_id = $3 AND workspace_id = $4 AND lost = $5",
+        ],
+    },
+    Dynamic {
+        file: "modules/logistics/src/store.rs",
+        function: "trip_rows",
+        sites: 1,
+        tests: &["another_workspace_cannot_see_or_change_a_trip"],
+        ran: &[
+            "SELECT * FROM logistics_trips WHERE workspace_id = $1 ORDER BY updated_at DESC, trip_id",
+        ],
+    },
+    Dynamic {
+        file: "modules/market-alerts/src/erase.rs",
+        function: "delete_owner",
+        sites: 1,
+        tests: &["erase_user_removes_alerts_events_and_notifications_of_only_that_user"],
+        ran: &[
+            "SELECT alert_id FROM market_alerts_alerts WHERE owner_id = $1 ORDER BY alert_id FOR UPDATE",
+            "DELETE FROM market_alerts_notifications WHERE event_id IN (SELECT event_id FROM market_alerts_events WHERE alert_id IN (SELECT alert_id FROM market_alerts_alerts WHERE owner_id = $1))",
+            "DELETE FROM market_alerts_events WHERE alert_id IN (SELECT alert_id FROM market_alerts_alerts WHERE owner_id = $1)",
+            "DELETE FROM market_alerts_alerts WHERE owner_id = $1",
+        ],
+    },
+    Dynamic {
+        file: "modules/market-alerts/src/store.rs",
+        function: "active_for_market",
+        sites: 1,
+        tests: &["price_alert_triggers_once_per_crossing_with_cooldown"],
+        ran: &[
+            "SELECT * FROM market_alerts_alerts WHERE region_id = $1 AND type_id = $2 AND status = $3 ORDER BY alert_id",
+        ],
+    },
+    Dynamic {
+        file: "modules/market-alerts/src/store.rs",
+        function: "all_active",
+        sites: 1,
+        tests: &["reconcile_repairs_demand_after_a_crash_between_the_two_commits"],
+        ran: &[
+            "SELECT * FROM market_alerts_alerts WHERE status = $1 ORDER BY alert_id",
+        ],
+    },
+    Dynamic {
+        file: "modules/market-alerts/src/store.rs",
+        function: "by_owner",
+        sites: 1,
+        tests: &["other_users_cannot_see_or_change_an_alert"],
+        ran: &[
+            "SELECT * FROM market_alerts_alerts WHERE owner_id = $1 AND status <> $2 ORDER BY alert_id",
+        ],
+    },
+    Dynamic {
+        file: "modules/market-alerts/src/store.rs",
+        function: "get",
+        sites: 1,
+        tests: &["pause_resume_and_delete_follow_the_lifecycle_and_the_demand"],
+        ran: &[
+            "SELECT * FROM market_alerts_alerts WHERE alert_id = $1 ORDER BY alert_id",
+        ],
+    },
+    Dynamic {
+        file: "modules/market-data/src/postgres/catalog.rs",
+        function: "replace",
+        sites: 1,
+        tests: &["reimport_replaces_rows"],
+        ran: &[
+            "DELETE FROM market_data_types",
+            "DELETE FROM market_data_regions",
+            "DELETE FROM market_data_stations",
+            "INSERT INTO market_data_types (type_id, name, name_lower, market_group_id, marketable, volume_micro_m3) VALUES ($1, $2, $3, $4, $5, $6)",
+            "INSERT INTO market_data_regions (region_id, name, name_lower) VALUES ($1, $2, $3)",
+            "INSERT INTO market_data_stations (station_id, name, name_lower, region_id) VALUES ($1, $2, $3, $4)",
+        ],
+    },
+    Dynamic {
+        file: "modules/market-data/src/postgres/subscriptions.rs",
+        function: "lock_creation",
+        sites: 1,
+        tests: &["reconcile_waits_for_a_hold_that_is_still_creating_a_subscription"],
+        ran: &[
+            "SELECT pg_advisory_xact_lock(hashtextextended($1, $2))",
+            "SELECT pg_advisory_xact_lock_shared(hashtextextended($1, $2))",
+        ],
+    },
 ];
 
 struct Found {
@@ -176,6 +281,9 @@ struct Found {
     /// A literal found in the body of a function that builds statements at run time, not a call
     /// argument.
     from_set: bool,
+    /// For a statement built at run time: the string literals of its function, which hold the
+    /// fragments the statement is assembled from.
+    literals: Vec<String>,
 }
 
 /// The function being visited: its name, whether it builds a statement at run time and the
@@ -184,6 +292,8 @@ struct Frame {
     name: String,
     dynamic: bool,
     literals: Vec<String>,
+    /// Indices into the output of the run-time-built statements found in this function.
+    dynamic_sites: Vec<usize>,
 }
 
 struct Scan<'a> {
@@ -207,6 +317,7 @@ impl Scan<'_> {
             name: name.to_string(),
             dynamic: false,
             literals: Vec::new(),
+            dynamic_sites: Vec::new(),
         });
     }
 
@@ -214,6 +325,9 @@ impl Scan<'_> {
     /// an array), those literals are checked too: they are the whole set the function can run.
     fn leave(&mut self) {
         let frame = self.frames.pop().expect("frame");
+        for &site in &frame.dynamic_sites {
+            self.out[site].literals.clone_from(&frame.literals);
+        }
         if frame.dynamic {
             for text in frame
                 .literals
@@ -225,6 +339,7 @@ impl Scan<'_> {
                     function: frame.name.clone(),
                     sql: Some(text),
                     from_set: true,
+                    literals: Vec::new(),
                 });
             }
         }
@@ -289,6 +404,9 @@ impl<'ast> Visit<'ast> for Scan<'_> {
                 };
                 if let Some(frame) = self.frames.last_mut() {
                     frame.dynamic |= sql.is_none();
+                    if sql.is_none() {
+                        frame.dynamic_sites.push(self.out.len());
+                    }
                 }
                 self.out.push(Found {
                     file: self.file.to_owned(),
@@ -299,6 +417,7 @@ impl<'ast> Visit<'ast> for Scan<'_> {
                         .unwrap_or_default(),
                     sql,
                     from_set: false,
+                    literals: Vec::new(),
                 });
             }
         }
@@ -429,15 +548,26 @@ fn every_runtime_built_statement_is_listed_and_covered() {
     }
     let listed: BTreeMap<(String, String), usize> = DYNAMIC
         .iter()
-        .map(|(f, func, n, _)| (((*f).to_owned(), (*func).to_owned()), *n))
+        .map(|d| ((d.file.to_owned(), d.function.to_owned()), d.sites))
         .collect();
     assert_eq!(
         actual, listed,
         "runtime-built SQL changed: update DYNAMIC (and name the test that executes it)"
     );
     let sources = all_test_names();
-    for (file, function, _, tests) in DYNAMIC {
+    for Dynamic {
+        file,
+        function,
+        tests,
+        ran,
+        ..
+    } in DYNAMIC
+    {
         assert!(!tests.is_empty(), "{file}::{function} has no covering test");
+        assert!(
+            !ran.is_empty(),
+            "{file}::{function} names no executed statement"
+        );
         for t in *tests {
             assert!(
                 sources.contains(&format!("fn {t}(")),
@@ -445,6 +575,113 @@ fn every_runtime_built_statement_is_listed_and_covered() {
             );
         }
     }
+}
+
+/// `pattern` matches `text` when `text` starts with the part before the first `*`, ends with the
+/// part after the last one and holds the parts between them in order.
+fn glob(pattern: &str, text: &str) -> bool {
+    let parts: Vec<&str> = pattern.split('*').collect();
+    let (first, last) = (parts[0], parts[parts.len() - 1]);
+    if parts.len() == 1 {
+        return text == pattern;
+    }
+    if text.len() < first.len() + last.len() || !text.starts_with(first) || !text.ends_with(last) {
+        return false;
+    }
+    let end = text.len() - last.len();
+    let mut at = first.len();
+    for part in &parts[1..parts.len() - 1] {
+        match text[at..end].find(part) {
+            Some(i) => at += i + part.len(),
+            None => return false,
+        }
+    }
+    true
+}
+
+#[test]
+fn an_executed_statement_pattern_cannot_be_satisfied_by_another_function() {
+    let found = scan();
+    for d in DYNAMIC {
+        for pattern in d.ran {
+            for f in found.iter().filter(|f| !f.from_set) {
+                let Some(sql) = &f.sql else { continue };
+                if f.file == d.file && f.function == d.function {
+                    continue;
+                }
+                assert!(
+                    !glob(pattern, &collapse(sql)),
+                    "{}::{}: `{pattern}` also matches the literal statement of {}::{}",
+                    d.file,
+                    d.function,
+                    f.file,
+                    f.function
+                );
+            }
+        }
+    }
+}
+
+/// Run twice around the whole integration suite by `scripts/test-integration.sh`:
+/// `DYNAMIC_SQL_STATS=reset` clears the server's statement statistics before it, and this test
+/// without the variable checks them after it. The statements built at run time bypass the literal
+/// check above, so this is what shows that each of them really ran against PostgreSQL: a covering
+/// test that no longer calls its function, or is compiled out, leaves its statement unexecuted
+/// and fails here. Needs a disposable server started with
+/// `-c shared_preload_libraries=pg_stat_statements -c pg_stat_statements.max=200000
+/// -c pg_stat_statements.track_utility=off` (every test database adds its own entries; the
+/// statistics outlive the dropped databases). It never runs by itself in a plain `cargo test`.
+#[tokio::test]
+#[ignore = "run by scripts/test-integration.sh after the whole suite"]
+async fn dynamic_statements_ran_in_the_suite() {
+    let url = std::env::var("TEST_POSTGRES_URL").expect("set TEST_POSTGRES_URL");
+    let mut conn = PgConnection::connect(&url).await.unwrap();
+    sqlx::query("CREATE EXTENSION IF NOT EXISTS pg_stat_statements")
+        .execute(&mut conn)
+        .await
+        .expect("pg_stat_statements is not available: start the server with `-c shared_preload_libraries=pg_stat_statements`");
+    if std::env::var("DYNAMIC_SQL_STATS").is_ok_and(|v| v == "reset") {
+        sqlx::query("SELECT pg_stat_statements_reset()")
+            .execute(&mut conn)
+            .await
+            .unwrap();
+        return;
+    }
+    let dealloc: i64 = sqlx::query_scalar("SELECT dealloc FROM pg_stat_statements_info")
+        .fetch_one(&mut conn)
+        .await
+        .unwrap();
+    assert_eq!(
+        dealloc, 0,
+        "pg_stat_statements evicted {dealloc} entries, so absence proves nothing: raise \
+         pg_stat_statements.max"
+    );
+    let executed: Vec<String> = sqlx::query_scalar(
+        "SELECT regexp_replace(query, '\\s+', ' ', 'g') FROM pg_stat_statements",
+    )
+    .fetch_all(&mut conn)
+    .await
+    .unwrap();
+    assert!(
+        executed.len() > 100,
+        "only {} statements were recorded: was the statistics reset before the suite and did the \
+         suite run?",
+        executed.len()
+    );
+    let mut missing = Vec::new();
+    for d in DYNAMIC {
+        for pattern in d.ran {
+            if !executed.iter().any(|q| glob(pattern, q)) {
+                missing.push(format!("{}::{}: {pattern}", d.file, d.function));
+            }
+        }
+    }
+    assert!(
+        missing.is_empty(),
+        "{} runtime-built statements did not run during the suite (covering tests: see DYNAMIC):\n{}",
+        missing.len(),
+        missing.join("\n")
+    );
 }
 
 #[tokio::test]

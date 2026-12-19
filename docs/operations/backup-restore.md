@@ -16,7 +16,7 @@ Copying the data directory of a running server gives a torn state. `pg_dump` rea
 ```
 bash scripts/backup.sh ./backups        # writes ./backups/companion-<UTC stamp>.dump and a .sha256 file
 ```
-Use the same `--env-file` as the deployment if the environment file is not `.env`: `COMPOSE="docker compose --env-file $COMPANION_ENV_FILE" bash scripts/backup.sh`.
+The script dumps the database the application is configured for: it reads the name from the rendered Compose configuration (the application URL), so a `COMPANION_DB_NAME` set in `.env`, in an `--env-file` or in the shell after a restore switch is honoured and the superseded database is never dumped. Use the same `--env-file` as the deployment if the environment file is not `.env`: `COMPOSE="docker compose --env-file $COMPANION_ENV_FILE" bash scripts/backup.sh`. The script stops, without dumping, when it cannot tell the database.
 
 The directory is created mode 0700 and the files 0600. The script writes `<name>.partial`, lists the dump with `pg_restore --list`, refuses to publish one that has no migration history, renames it into place and writes the checksum. A failed run leaves nothing but a removed partial file. It never rotates or deletes earlier backups: expiring them is yours to do, by hand.
 

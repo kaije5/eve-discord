@@ -555,7 +555,24 @@ async fn start_limited(proxies: &[&str]) -> (runtime::Running, CancellationToken
     let running = runtime::start_with(&cfg, shutdown.clone(), idle().0)
         .await
         .unwrap();
+    wait_out_the_minute_boundary().await;
     (running, shutdown, site, dir)
+}
+
+/// The sign-in budget counts in wall-clock minutes. A burst that straddles a minute boundary sees
+/// two fresh windows and is not refused, so a test of the limit starts only when the whole burst
+/// fits before the next boundary. Costs at most ten seconds, and only in the last seconds of a
+/// minute.
+async fn wait_out_the_minute_boundary() {
+    let into_minute_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis()
+        % 60_000;
+    if into_minute_ms > 50_000 {
+        let wait = u64::try_from(60_000 - into_minute_ms).unwrap() + 200;
+        tokio::time::sleep(Duration::from_millis(wait)).await;
+    }
 }
 
 #[tokio::test]

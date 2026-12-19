@@ -148,14 +148,21 @@ if [ "$code" != 0 ] && echo "$out" | grep -qi 'storage\|database'; then pass "st
 if echo "$out" | grep -qF "$PGPASS"; then failed "the database password appears in the failure output"; else pass "the failure output holds no database password"; fi
 compose up -d postgres >/dev/null 2>&1
 for _ in $(seq 1 60); do compose exec -T postgres pg_isready -U eve_companion -d eve_companion >/dev/null 2>&1 && break; sleep 1; done
+# Remove the stopped container so its logs go with it: the earlier `discord login failed` line
+# must not be able to satisfy the recovery check below.
+compose rm -f companion >/dev/null 2>&1
 compose up -d companion >/dev/null 2>&1
 if [ "$AUTH" = 1 ]; then
   ok=0
   for _ in $(seq 1 60); do curl -fsS "http://127.0.0.1:$PORT/readyz" >/dev/null 2>&1 && { ok=1; break; }; sleep 1; done
   [ "$ok" = 1 ] && pass "the application is ready again after the database returns" || failed "the application did not recover after the database returned"
 else
-  sleep 5
-  if compose logs companion 2>&1 | grep -qi 'discord login failed'; then pass "the application reaches the database again after it returns"; else failed "the application did not reach the database after it returned"; fi
+  reached=0
+  for _ in $(seq 1 60); do
+    compose logs companion 2>&1 | grep -qi 'discord login failed' && { reached=1; break; }
+    sleep 1
+  done
+  if [ "$reached" = 1 ]; then pass "the application reaches the database again after it returns"; else failed "the application did not reach the database after it returned"; fi
 fi
 
 # 7. Runtime user and read-only filesystem. The application keeps nothing on disk: all of its
@@ -178,7 +185,22 @@ if bash scripts/backup.sh "$WORK/backups" >"$WORK/backup.log" 2>&1; then
   cp "$dump" "$WORK/damaged.dump"; printf 'x' >>"$WORK/damaged.dump"
   sed 's/ .*/  damaged.dump/' "$dump.sha256" >"$WORK/damaged.dump.sha256"
   if bash scripts/restore.sh "$WORK/damaged.dump" smoke_damaged >/dev/null 2>&1; then failed "restore accepted a damaged backup"; else pass "restore refuses a backup that fails its checksum"; fi
-  if [ -z "$(psql_app -c "SELECT 1 FROM pg_database WHERE datname IN ('smoke_drill','smoke_damaged')" 2>/dev/null)" ]; then pass "a failed or finished drill leaves no database behind"; else failed "a restore left a database behind"; fi
+  # After a restore switch the active database is named only in the Compose configuration (an env
+  # file, not the shell). The backup must follow it, not dump the superseded database.
+  if bash scripts/restore.sh "$dump" smoke_active >"$WORK/restore-active.log" 2>&1; then
+    compose exec -T postgres psql -U eve_companion -d smoke_active -X -q -v ON_ERROR_STOP=1 -c 'CREATE TABLE smoke_switch_marker (id int)' >/dev/null 2>&1
+    printf 'COMPANION_DB_NAME=smoke_active\n' >"$WORK/active.env"
+    if COMPOSE="$COMPOSE --env-file $WORK/active.env" bash scripts/backup.sh "$WORK/backups-active" >"$WORK/backup-active.log" 2>&1 \
+      && compose exec -T postgres pg_restore --list <"$(ls "$WORK"/backups-active/*.dump)" 2>/dev/null | grep -q smoke_switch_marker; then
+      pass "backup follows the active database set in the env file"
+    else
+      failed "backup did not dump the database selected by COMPANION_DB_NAME"; tail -3 "$WORK/backup-active.log"
+    fi
+    compose exec -T postgres psql -U eve_companion -d postgres -X -q -c 'DROP DATABASE smoke_active' >/dev/null 2>&1
+  else
+    failed "could not restore into smoke_active"; tail -3 "$WORK/restore-active.log"
+  fi
+  if [ -z "$(psql_app -c "SELECT 1 FROM pg_database WHERE datname IN ('smoke_drill','smoke_damaged','smoke_active')" 2>/dev/null)" ]; then pass "a failed or finished drill leaves no database behind"; else failed "a restore left a database behind"; fi
 else
   failed "backup (see tail below)"; tail -5 "$WORK/backup.log"
 fi

@@ -211,12 +211,14 @@ async fn a_pool_with_every_connection_busy_times_out_instead_of_waiting_forever(
     let t = common::migrated().await;
     let mut config = t.config();
     config.max_connections = 1;
-    config.acquire_timeout = Duration::from_millis(300);
+    // The timeout also bounds the first connection, which a busy test server can delay by
+    // hundreds of milliseconds, so it is generous; the point is that the wait ends.
+    config.acquire_timeout = Duration::from_secs(2);
     let db = Database::connect(&config).await.unwrap();
     let _held = db.begin().await.unwrap();
     let started = std::time::Instant::now();
     let error = db.begin().await.unwrap_err();
-    assert!(started.elapsed() < Duration::from_secs(3));
+    assert!(started.elapsed() < Duration::from_secs(10));
     assert_eq!(
         error.category(),
         kernel::ErrorCategory::TransientInfra,

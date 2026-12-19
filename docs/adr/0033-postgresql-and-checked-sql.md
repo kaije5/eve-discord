@@ -44,6 +44,12 @@ table, column, placeholder count or type fails before release) with a different 
   fixed set chosen by a `match` or array) cannot be read from the source. Each is listed in the
   test with the integration test that runs it, and a new unlisted one fails the check. Fixed
   literals chosen at run time are also prepared. No statement is built from user input.
+- A name in that list proves nothing about what ran, so each entry also names the statement text
+  the server must have executed. `scripts/test-integration.sh` clears `pg_stat_statements` before
+  the whole suite and fails afterwards when a listed statement was not executed, or when the server
+  evicted entries (then an absence proves nothing). A covering test that is deleted, compiled out,
+  commented out or no longer calls its function therefore fails the run. The disposable server
+  needs `shared_preload_libraries=pg_stat_statements` and a large `pg_stat_statements.max`.
 - No `query!` macro exists, so no build step reads a database: `SQLX_OFFLINE=true` is set in CI and
   the Dockerfile and the release build is offline and locked.
 

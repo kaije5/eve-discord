@@ -25,17 +25,20 @@ The CI `test` job disables debug information and incremental compilation to limi
 Database and Redis tests are `#[ignore]`d so that a plain `cargo test` never claims coverage it did not make. One script runs all of them, plus the schema check below it, against disposable services (it never starts or stops anything itself):
 ```
 podman run -d --name eve-test-pg -e POSTGRES_PASSWORD=test -p 127.0.0.1:55432:5432 postgres:17 \
-  postgres -c max_connections=300 -c fsync=off
+  postgres -c max_connections=300 -c fsync=off -c shared_preload_libraries=pg_stat_statements \
+  -c pg_stat_statements.max=200000 -c pg_stat_statements.track_utility=off
 podman run -d --name eve-test-redis -p 127.0.0.1:56379:6379 redis:7.4
 export TEST_POSTGRES_URL=postgres://postgres:test@127.0.0.1:55432/postgres REDIS_URL=redis://127.0.0.1:56379
 bash scripts/test-integration.sh
 ```
 It runs `cargo test --workspace --all-features -- --include-ignored` (without `platform-eve`, whose `--ignored` tests are live network calls, and without the Discord token check and the two load measurements) with `--no-fail-fast`. Many tests run at once and each opens its own pools, hence `max_connections=300`; with the default of 100 an occasional test fails with "timed out waiting for a database connection". The CI `test` job starts the same server, runs `scripts/check-postgres-schema.sh` on an empty database and then this script. Without `TEST_POSTGRES_URL` or `REDIS_URL` a test that needs it fails; it never skips.
 
+The script clears the server's `pg_stat_statements` before the run and checks it after: every statement built at run time must appear among the statements the server executed (see Checked SQL). The statistics hold one entry per test database and survive dropping it, so `pg_stat_statements.max` must be large; the check fails when the server evicted any entry (`dealloc` above 0), because then a missing statement would prove nothing.
+
 The transfer tool's tests (`tools/sqlite-to-postgres`) are part of the same run and are removed with the tool after the rollback window.
 
 ## Checked SQL
-`cargo test -p platform-storage --test checked_sql -- --include-ignored` prepares every SQL literal of the production code against a freshly migrated database and compares the result with `sql/checked-queries.json`; a second test fails when a statement built at run time is not listed together with the integration test that runs it. Details, limits and how to regenerate the manifest are in the [ADR 0033 amendment](../adr/0033-postgresql-and-checked-sql.md#amendment-how-the-sql-is-checked-assignment-6). The builds need no database (`SQLX_OFFLINE=true`).
+`cargo test -p platform-storage --test checked_sql -- --include-ignored` prepares every SQL literal of the production code against a freshly migrated database and compares the result with `sql/checked-queries.json`; a second test fails when a statement built at run time is not listed together with the integration test that runs it. Each listed statement also names the statement text the server must have executed; `scripts/test-integration.sh` checks that against `pg_stat_statements` after the whole suite, so a covering test that stops calling its function, or is compiled out, fails the run instead of leaving the statement unchecked. Details, limits and how to regenerate the manifest are in the [ADR 0033 amendment](../adr/0033-postgresql-and-checked-sql.md#amendment-how-the-sql-is-checked-assignment-6). The builds need no database (`SQLX_OFFLINE=true`).
 
 ## Redis for integration tests
 Tests that touch the database need a disposable PostgreSQL server, never production. `platform_storage::testing::TestDb` (feature `testing`, dev-dependencies only) reads `TEST_POSTGRES_URL`, creates a private database per test, applies the migrations, and drops it when the value goes out of scope, so tests run in parallel without shared rows or sequences. `TestDb::migrated()` and `TestDb::empty()` build one; `t.db` is the `Database`, `t.another().await` opens a second pool for a second claimant or process, `t.url()` and `t.config()` reach the same database. A test that needs it and finds the variable unset **panics**; it never passes silently. Storage tests are `#[ignore]`d so a plain `cargo test` does not claim a run it did not make; run them explicitly:
