@@ -58,6 +58,7 @@ async fn trip_with_two_lines(h: &Harness) -> TripView {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn allocate_reserves_each_line_once_even_when_repeated() {
     let h = harness().await;
     let t = trip_with_two_lines(&h).await;
@@ -76,6 +77,7 @@ async fn allocate_reserves_each_line_once_even_when_repeated() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn insufficient_stock_allocates_nothing_and_leaves_no_reservation_behind() {
     let h = harness().await;
     let t = trip_with_two_lines(&h).await;
@@ -97,6 +99,7 @@ async fn insufficient_stock_allocates_nothing_and_leaves_no_reservation_behind()
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn a_reservation_made_before_a_crash_is_adopted_not_doubled() {
     let h = harness().await;
     let t = trip_with_two_lines(&h).await;
@@ -125,6 +128,7 @@ async fn a_reservation_made_before_a_crash_is_adopted_not_doubled() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn a_released_reservation_under_the_key_gets_a_fresh_one() {
     let h = harness().await;
     let t = trip_with_two_lines(&h).await;
@@ -157,6 +161,7 @@ async fn a_released_reservation_under_the_key_gets_a_fresh_one() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn dispatch_pause_and_switched_off_reservations_refuse_allocation() {
     let h = harness().await;
     let t = trip_with_two_lines(&h).await;
@@ -173,6 +178,7 @@ async fn dispatch_pause_and_switched_off_reservations_refuse_allocation() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn another_workspace_and_a_stale_version_cannot_allocate() {
     let h = harness().await;
     let t = trip_with_two_lines(&h).await;
@@ -188,6 +194,7 @@ async fn another_workspace_and_a_stale_version_cannot_allocate() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn a_trip_with_nothing_on_it_cannot_be_allocated() {
     let h = harness().await;
     let t = h
@@ -209,6 +216,7 @@ async fn a_trip_with_nothing_on_it_cannot_be_allocated() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn a_stale_exit_blocks_a_wormhole_route_until_it_is_confirmed_again() {
     let h = harness().await;
     let t = trip_with_two_lines(&h).await;
@@ -263,6 +271,7 @@ async fn a_stale_exit_blocks_a_wormhole_route_until_it_is_confirmed_again() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn a_gate_only_route_ignores_the_age_of_the_exit_report() {
     let h = harness().await;
     let t = trip_with_two_lines(&h).await;
@@ -291,6 +300,7 @@ async fn a_gate_only_route_ignores_the_age_of_the_exit_report() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn removing_an_allocated_line_releases_its_stock_and_keeps_the_trail() {
     let h = harness().await;
     let t = trip_with_two_lines(&h).await;
@@ -313,6 +323,7 @@ async fn removing_an_allocated_line_releases_its_stock_and_keeps_the_trail() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn allocation_recovers_after_repeated_shortages() {
     let h = harness().await;
     let t = trip_with_two_lines(&h).await;
@@ -336,6 +347,7 @@ async fn allocation_recovers_after_repeated_shortages() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn concurrent_allocation_preserves_the_winning_reservations() {
     let h = harness().await;
     let t = trip_with_two_lines(&h).await;
@@ -358,6 +370,7 @@ async fn concurrent_allocation_preserves_the_winning_reservations() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn stale_changes_leave_stock_reserved_and_committed_removal_can_retry_release() {
     let h = harness().await;
     let workspace = ws(WS);
@@ -409,6 +422,7 @@ async fn stale_changes_leave_stock_reserved_and_committed_removal_can_retry_rele
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn adding_to_an_allocated_trip_uses_the_remaining_stock() {
     let h = harness().await;
     let workspace = ws(WS);

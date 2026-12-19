@@ -1,18 +1,18 @@
 //! Release intents are committed with the trip change, then retried idempotently.
 
 use kernel::{ReservationError, TripError, WorkspaceId};
-use sqlx::SqliteConnection;
+use sqlx::PgConnection;
 
 use crate::{service::TripService, store::storage};
 
 pub(crate) async fn queue(
-    conn: &mut SqliteConnection,
+    conn: &mut PgConnection,
     w: &WorkspaceId,
     id: &str,
 ) -> Result<(), TripError> {
     sqlx::query(
         "INSERT INTO logistics_pending_releases (workspace_id, reservation_id)
-         VALUES (?, ?) ON CONFLICT DO NOTHING",
+         VALUES ($1, $2) ON CONFLICT DO NOTHING",
     )
     .bind(w.as_str())
     .bind(id)
@@ -47,7 +47,7 @@ impl TripService {
     async fn finish_releases(&self, w: &WorkspaceId) -> Result<(), TripError> {
         let pool = self.store.db().pool();
         let pending: Vec<String> = sqlx::query_scalar(
-            "SELECT reservation_id FROM logistics_pending_releases WHERE workspace_id = ?",
+            "SELECT reservation_id FROM logistics_pending_releases WHERE workspace_id = $1",
         )
         .bind(w.as_str())
         .fetch_all(pool)
@@ -67,7 +67,7 @@ impl TripService {
                 }
             }
             sqlx::query(
-                "DELETE FROM logistics_pending_releases WHERE workspace_id = ? AND reservation_id = ?",
+                "DELETE FROM logistics_pending_releases WHERE workspace_id = $1 AND reservation_id = $2",
             )
             .bind(w.as_str())
             .bind(&raw)

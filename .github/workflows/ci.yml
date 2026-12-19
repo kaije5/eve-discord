@@ -68,6 +68,9 @@ jobs:
       - run: cargo test --workspace --all-features
       # Database tests are #[ignore]d so a plain run never claims coverage it did not make.
       - run: cargo test -p platform-storage --all-features -- --include-ignored
+      # Stock reservations and trips: real concurrent PostgreSQL races, never skipped in CI.
+      - run: cargo test -p inventory -p logistics --all-features -- --include-ignored
+      - run: cargo test -p companion --test transport_e2e --all-features -- --include-ignored
       # Accounts, grants and contracts hold the PostgreSQL race tests; the companion e2e tests
       # run them over real Redis too.
       - run: cargo test -p accounts -p grants -p contracts --all-features -- --include-ignored

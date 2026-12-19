@@ -1,4 +1,4 @@
-//! A migrated temporary SQLite database and fakes of the kernel ports for the logistics tests.
+//! A migrated disposable PostgreSQL database and fakes of the kernel ports for the logistics tests.
 #![allow(dead_code)]
 
 use std::collections::{BTreeMap, HashMap};
@@ -12,8 +12,6 @@ use kernel::{
     ReservationState, ReserveRequest, StationHit, StockConsole, StockError, StockOverview,
     StockSource, TypeId, TypeVolumes, UnixMillis, Volume, WorkspaceId,
 };
-use platform_storage::{Database, StorageConfig};
-use tempfile::TempDir;
 
 use crate::{TripService, TripSettings};
 
@@ -27,31 +25,22 @@ pub const GAS: u32 = 25_268;
 /// 0.01 m³ per unit.
 pub const SMALL: Volume = Volume(10_000);
 
-pub struct TestDb {
-    pub db: Database,
-    _dir: TempDir,
-}
+pub use platform_storage::testing::TestDb;
 
+/// A migrated disposable PostgreSQL database with both workspaces seeded. Needs
+/// `TEST_POSTGRES_URL`; tests that call it carry `#[ignore]`.
 pub async fn test_db() -> TestDb {
-    let dir = tempfile::tempdir().unwrap();
-    let db = Database::connect(&StorageConfig {
-        path: dir.path().join("test.db"),
-        max_connections: 4,
-        busy_timeout: Duration::from_secs(5),
-    })
-    .await
-    .unwrap();
-    db.migrate().await.unwrap();
+    let t = TestDb::migrated().await;
     for workspace in [WS, OTHER_WS] {
         sqlx::query(
-            "INSERT INTO accounts_workspaces (workspace_id, kind, created_at) VALUES (?, 'personal', 0)",
+            "INSERT INTO accounts_workspaces (workspace_id, kind, created_at) VALUES ($1, 'personal', 0)",
         )
         .bind(workspace)
-        .execute(db.pool())
+        .execute(t.db.pool())
         .await
         .unwrap();
     }
-    TestDb { db, _dir: dir }
+    t
 }
 
 pub fn ws(raw: &str) -> WorkspaceId {

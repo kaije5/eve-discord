@@ -6,16 +6,16 @@ use kernel::{
     WorkspaceId,
 };
 
-use crate::{InventoryError, SqliteInventoryStore};
+use crate::{InventoryError, InventoryStore};
 
 /// Erases a workspace's stock and follows a character that leaves it.
 pub struct InventoryEraser {
-    store: SqliteInventoryStore,
+    store: InventoryStore,
 }
 
 impl InventoryEraser {
     #[must_use]
-    pub fn new(store: SqliteInventoryStore) -> Self {
+    pub fn new(store: InventoryStore) -> Self {
         Self { store }
     }
 }
@@ -61,15 +61,15 @@ mod tests {
 
     use super::*;
     use crate::testkit::{character, group, test_db, ws, CHARACTER, JITA, OTHER_WS, WS};
-    use crate::{ReservationService, SnapshotCommit, SqliteInventoryStore};
+    use crate::{InventoryStore, ReservationService, SnapshotCommit};
 
     async fn count(db: &platform_storage::Database, table: &str, workspace: &str) -> i64 {
         let sql = match table {
-            "snapshots" => "SELECT COUNT(*) FROM inventory_snapshots WHERE workspace_id = ?",
-            "manual" => "SELECT COUNT(*) FROM inventory_manual_stock WHERE workspace_id = ?",
-            "aliases" => "SELECT COUNT(*) FROM inventory_aliases WHERE workspace_id = ?",
-            "floors" => "SELECT COUNT(*) FROM inventory_floors WHERE workspace_id = ?",
-            "reservations" => "SELECT COUNT(*) FROM inventory_reservations WHERE workspace_id = ?",
+            "snapshots" => "SELECT COUNT(*) FROM inventory_snapshots WHERE workspace_id = $1",
+            "manual" => "SELECT COUNT(*) FROM inventory_manual_stock WHERE workspace_id = $1",
+            "aliases" => "SELECT COUNT(*) FROM inventory_aliases WHERE workspace_id = $1",
+            "floors" => "SELECT COUNT(*) FROM inventory_floors WHERE workspace_id = $1",
+            "reservations" => "SELECT COUNT(*) FROM inventory_reservations WHERE workspace_id = $1",
             other => panic!("unknown table {other}"),
         };
         sqlx::query_scalar(sql)
@@ -80,7 +80,7 @@ mod tests {
     }
 
     /// Stock of every kind in `workspace` for the given characters.
-    async fn fill(store: &SqliteInventoryStore, workspace: &str, characters: &[u64]) {
+    async fn fill(store: &InventoryStore, workspace: &str, characters: &[u64]) {
         for c in characters {
             store
                 .commit_snapshot(&SnapshotCommit {
@@ -129,9 +129,10 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn erase_workspace_removes_all_tables_and_is_idempotent() {
         let t = test_db().await;
-        let store = SqliteInventoryStore::new(t.db.clone());
+        let store = InventoryStore::new(t.db.clone());
         fill(&store, WS, &[CHARACTER]).await;
         fill(&store, OTHER_WS, &[CHARACTER]).await;
         let svc = ReservationService::new(
@@ -154,9 +155,10 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn deleting_the_workspace_row_removes_every_inventory_row_and_late_snapshots_fail() {
         let t = test_db().await;
-        let store = SqliteInventoryStore::new(t.db.clone());
+        let store = InventoryStore::new(t.db.clone());
         fill(&store, WS, &[CHARACTER]).await;
         fill(&store, OTHER_WS, &[CHARACTER]).await;
         crate::testkit::delete_workspace_row(&t.db, WS).await;
@@ -179,9 +181,10 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn character_removed_purges_only_that_character() {
         let t = test_db().await;
-        let store = SqliteInventoryStore::new(t.db.clone());
+        let store = InventoryStore::new(t.db.clone());
         fill(&store, WS, &[CHARACTER, 42]).await;
         let svc = ReservationService::new(
             store.clone(),

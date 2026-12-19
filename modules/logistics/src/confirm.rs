@@ -35,6 +35,9 @@ impl TripService {
             (line.trip_id.clone(), line)
         };
         let outbound_pickup = counter == Counter::Collected && preread.source.is_some();
+        // Set once this call consumed the line's reservation. The stock is gone then, so the
+        // pickup must be recorded even if a cancellation committed in between.
+        let mut consumed = false;
         if outbound_pickup && counter.of(&preread) == expected && target != counter.of(&preread) {
             // An outbound line is collected all at once: its reservation has no partial consume.
             if expected != 0 || target != preread.quantity {
@@ -71,10 +74,15 @@ impl TripService {
                     }
                     _ => TripError::Unavailable,
                 })?;
+            consumed = true;
         }
 
         let now = self.clock.now();
         let mut tx = self.store.db().begin().await.map_err(store::storage)?;
+        // Trip first, then the line: the order every other change to a trip uses, so no two
+        // transactions wait on each other. The lock also makes a second click on the same
+        // button wait here and then see the first one's result.
+        let trip = store::trip_row_locked(&mut tx, w, &trip_id).await?;
         let line = store::line_of_workspace(&mut tx, w, line_id).await?;
         let current = counter.of(&line);
         if current == target {
@@ -85,10 +93,9 @@ impl TripService {
         if expected != current || target < current {
             return Err(TripError::Conflict);
         }
-        let trip = store::trip_row(&mut tx, w, &trip_id).await?;
         match counter {
             Counter::Collected => {
-                if trip.cancelled_at.is_some() {
+                if trip.cancelled_at.is_some() && !consumed {
                     return Err(TripError::Blocked("This trip is cancelled."));
                 }
                 if target > line.quantity {
@@ -100,7 +107,9 @@ impl TripService {
                             "An outbound line is collected all at once. Remove it and add the part you took.",
                         ));
                     }
-                    if line.reservation_id.is_none() {
+                    // A cancellation that raced the consume cleared the reservation id, but
+                    // the stock was taken: the pickup stands.
+                    if line.reservation_id.is_none() && !consumed {
                         return Err(TripError::Blocked("Allocate the trip first."));
                     }
                 }

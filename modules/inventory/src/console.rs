@@ -12,7 +12,7 @@ use kernel::{
 };
 
 use crate::reservations::availability_all;
-use crate::{InventoryError, RootKind, SqliteInventoryStore, StockGroup};
+use crate::{InventoryError, InventoryStore, RootKind, StockGroup};
 
 /// Structure ids start here; anything below that is an NPC station the SDE can name.
 const FIRST_STRUCTURE_ID: u64 = 1_000_000_000_000;
@@ -54,7 +54,7 @@ struct Draft {
 }
 
 pub struct StockService {
-    store: SqliteInventoryStore,
+    store: InventoryStore,
     catalog: Arc<dyn CatalogLookup>,
     volumes: Arc<dyn TypeVolumes>,
     clock: Arc<dyn Clock>,
@@ -64,7 +64,7 @@ pub struct StockService {
 impl StockService {
     #[must_use]
     pub fn new(
-        store: SqliteInventoryStore,
+        store: InventoryStore,
         catalog: Arc<dyn CatalogLookup>,
         volumes: Arc<dyn TypeVolumes>,
         clock: Arc<dyn Clock>,
@@ -188,17 +188,19 @@ impl StockConsole for StockService {
             // database state: a sync or an edit in between cannot make `eligible` and
             // `available` disagree.
             let (all, manual, floors, aliases, availability) = {
-                let mut tx = self.store.pool().begin().await.map_err(storage)?;
-                let all = SqliteInventoryStore::all_groups_in(&mut tx, w)
+                let mut tx = crate::store::read_tx(self.store.db())
+                    .await
+                    .map_err(storage)?;
+                let all = InventoryStore::all_groups_in(&mut tx, w)
                     .await
                     .map_err(console_error)?;
-                let manual = SqliteInventoryStore::list_manual_in(&mut tx, w)
+                let manual = InventoryStore::list_manual_in(&mut tx, w)
                     .await
                     .map_err(console_error)?;
-                let floors = SqliteInventoryStore::floors_in(&mut tx, w)
+                let floors = InventoryStore::floors_in(&mut tx, w)
                     .await
                     .map_err(console_error)?;
-                let aliases: BTreeMap<u64, String> = SqliteInventoryStore::aliases_in(&mut tx, w)
+                let aliases: BTreeMap<u64, String> = InventoryStore::aliases_in(&mut tx, w)
                     .await
                     .map_err(console_error)?
                     .into_iter()
@@ -512,7 +514,7 @@ mod tests {
 
     use super::*;
     use crate::testkit::{character, group, test_db, ws, CHARACTER, JITA, OTHER_WS, WS};
-    use crate::{ReservationService, SnapshotCommit, SqliteInventoryStore};
+    use crate::{InventoryStore, ReservationService, SnapshotCommit};
 
     const STRUCTURE: u64 = 1_030_000_000_001;
 
@@ -566,14 +568,14 @@ mod tests {
 
     struct Rig {
         _t: crate::testkit::TestDb,
-        store: SqliteInventoryStore,
+        store: InventoryStore,
         console: StockService,
         reservations: ReservationService,
     }
 
     async fn rig() -> Rig {
         let t = test_db().await;
-        let store = SqliteInventoryStore::new(t.db.clone());
+        let store = InventoryStore::new(t.db.clone());
         let clock = Arc::new(ManualClock::new(UnixMillis(50_000)));
         Rig {
             console: StockService::new(
@@ -589,7 +591,7 @@ mod tests {
         }
     }
 
-    async fn sync(store: &SqliteInventoryStore, groups: Vec<crate::StockGroup>, at: i64) {
+    async fn sync(store: &InventoryStore, groups: Vec<crate::StockGroup>, at: i64) {
         store
             .commit_snapshot(&SnapshotCommit {
                 workspace: ws(WS),
@@ -618,6 +620,7 @@ mod tests {
     const C: fn() -> StockSource = || StockSource::Character(EveCharacterId::new(CHARACTER));
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn overview_names_places_and_items_and_sums_volume() {
         let r = rig().await;
         let mut g = group(JITA, 34, 100);
@@ -640,6 +643,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn an_alias_replaces_the_name_and_names_an_unresolved_place() {
         let r = rig().await;
         sync(
@@ -672,6 +676,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn changes_are_measured_against_the_previous_complete_snapshot() {
         let r = rig().await;
         sync(
@@ -698,6 +703,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn reservations_floors_and_deficits_show_on_the_line() {
         let r = rig().await;
         sync(&r.store, vec![group(JITA, 34, 100)], 1_000).await;
@@ -737,6 +743,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn manual_stock_is_its_own_source_with_validation() {
         let r = rig().await;
         sync(&r.store, vec![group(JITA, 34, 100)], 1_000).await;
@@ -778,6 +785,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn manual_update_and_delete_are_guarded_by_version() {
         let r = rig().await;
         let e = r
@@ -813,6 +821,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn floors_need_a_known_item_and_zero_clears() {
         let r = rig().await;
         assert!(matches!(
@@ -832,6 +841,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn another_workspace_sees_and_changes_nothing() {
         let r = rig().await;
         sync(&r.store, vec![group(JITA, 34, 100)], 1_000).await;
@@ -844,6 +854,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn alias_text_is_validated_for_the_owner() {
         let r = rig().await;
         assert!(matches!(
