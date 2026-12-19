@@ -40,9 +40,22 @@ jobs:
           --health-interval 5s
           --health-timeout 3s
           --health-retries 10
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: ci-only-disposable
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
     env:
-      # Integration tests (storage, jobs, runtime) read it and fail when it is unset.
+      # Integration tests (storage, jobs, runtime) read these and fail when they are unset.
       REDIS_URL: redis://127.0.0.1:6379
+      # Disposable service container; every test creates and drops its own database.
+      TEST_POSTGRES_URL: postgres://postgres:ci-only-disposable@127.0.0.1:5432/postgres
       # Keep workspace test binaries and incremental artifacts within runner disk capacity.
       CARGO_PROFILE_TEST_DEBUG: "0"
       CARGO_INCREMENTAL: "0"
@@ -53,6 +66,8 @@ jobs:
         with:
           key: test-no-debuginfo
       - run: cargo test --workspace --all-features
+      # Database tests are #[ignore]d so a plain run never claims coverage it did not make.
+      - run: cargo test -p platform-storage --all-features -- --include-ignored
 
   build:
     runs-on: ubuntu-latest

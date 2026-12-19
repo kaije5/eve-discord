@@ -288,8 +288,8 @@ mod tests {
         PlatformEvidenceProvider, PortError, ReasonCode, Stage, StageEvidence,
         StageEvidenceProvider, Status, Thresholds, UnixMillis,
     };
-    use platform_storage::{monitoring, schedule, Database, StorageConfig};
-    use tempfile::TempDir;
+    use platform_storage::testing::TestDb;
+    use platform_storage::{monitoring, schedule};
 
     use super::*;
     use crate::monitoring::Monitoring;
@@ -297,22 +297,10 @@ mod tests {
     /// 2027-01-15 00:00:00 UTC.
     const DAY: i64 = 1_800_057_600_000;
 
-    struct Db {
-        db: Database,
-        _dir: TempDir,
-    }
+    type Db = TestDb;
 
     async fn db() -> Db {
-        let dir = tempfile::tempdir().unwrap();
-        let db = Database::connect(&StorageConfig {
-            path: dir.path().join("t.db"),
-            max_connections: 2,
-            busy_timeout: Duration::from_secs(5),
-        })
-        .await
-        .unwrap();
-        db.migrate().await.unwrap();
-        Db { db, _dir: dir }
+        TestDb::migrated().await
     }
 
     /// `(current, outstanding, reason, age in seconds)` a stage reports; `None` is all current.
@@ -586,6 +574,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn the_schedule_is_one_row_per_minute_and_preparing_twice_keeps_one() {
         let d = db().await;
         let clock = ManualClock::new(UnixMillis(DAY));

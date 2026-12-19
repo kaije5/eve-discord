@@ -95,7 +95,7 @@ fn config_pairs(
             "REDIS__KEY_NAMESPACE",
             format!("test-{}", uuid::Uuid::new_v4()),
         ),
-        ("DATABASE__PATH", db_path.to_owned()),
+        ("DATABASE__URL", db_path.to_owned()),
     ]
     .into_iter()
     .map(|(k, v)| (format!("{p}{k}"), v))
@@ -1045,7 +1045,7 @@ async fn production_refuses_an_injected_administrator_authorizer() {
             format!("test-{}", uuid::Uuid::new_v4()),
         ),
         (
-            "DATABASE__PATH",
+            "DATABASE__URL",
             dir.path().join("c.db").to_str().unwrap().to_owned(),
         ),
     ]

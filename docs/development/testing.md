@@ -22,6 +22,15 @@ Test-driven: write a failing test, watch it fail for the expected reason, write 
 The CI `test` job disables debug information and incremental compilation to limit disk usage during the full workspace test run.
 
 ## Redis for integration tests
+Tests that touch the database need a disposable PostgreSQL server, never production. `platform_storage::testing::TestDb` (feature `testing`, dev-dependencies only) reads `TEST_POSTGRES_URL`, creates a private database per test, applies the migrations, and drops it when the value goes out of scope, so tests run in parallel without shared rows or sequences. `TestDb::migrated()` and `TestDb::empty()` build one; `t.db` is the `Database`, `t.another().await` opens a second pool for a second claimant or process, `t.url()` and `t.config()` reach the same database. A test that needs it and finds the variable unset **panics**; it never passes silently. Storage tests are `#[ignore]`d so a plain `cargo test` does not claim a run it did not make; run them explicitly:
+
+```
+TEST_POSTGRES_URL=postgres://postgres:...@127.0.0.1:5432/postgres \
+  cargo test -p platform-storage -- --include-ignored
+```
+
+Tests in `platform-jobs` use the same variable together with `REDIS_URL` and fail when either is missing.
+
 Tests in `platform-jobs` and `companion` need Redis. They read `REDIS_URL` and **fail** when it is unset or unreachable; they never skip. Each test uses a random key namespace and removes its keys, so tests share one server. CI provides a `redis:7.4` service and sets `REDIS_URL`. Locally start one and export `REDIS_URL`:
 ```
 podman run --rm -d --name eve-test-redis -p 127.0.0.1:6379:6379 redis:7.4

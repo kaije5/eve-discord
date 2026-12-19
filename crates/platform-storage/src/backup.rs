@@ -1,4 +1,7 @@
-//! Consistent backups, integrity checks and restores of the SQLite database.
+//! Consistent backups, integrity checks and restores of a SQLite database file.
+//!
+//! SQLite is no longer the runtime store (ADR 0033). These functions stay for the source side
+//! of the migration: verifying a frozen snapshot before import and rolling back to it.
 //!
 //! A backup is `VACUUM INTO` from a read-only connection: a single consistent snapshot that
 //! includes everything committed to the WAL, written as a standalone file with no `-wal` or
@@ -10,8 +13,6 @@ use std::path::{Path, PathBuf};
 
 use sqlx::sqlite::SqliteConnectOptions;
 use sqlx::{ConnectOptions, Connection, Row};
-
-use crate::Database;
 
 #[derive(Debug, thiserror::Error)]
 pub enum BackupError {
@@ -60,6 +61,15 @@ const SAMPLE_TABLES: [&str; 6] = [
     "market_alerts_alerts",
     "market_alerts_events",
 ];
+
+/// Versions of the SQLite migration history (`migrations/*.sql`), which stays immutable.
+#[must_use]
+pub fn known_sqlite_migrations() -> Vec<i64> {
+    sqlx::migrate!("../../migrations")
+        .iter()
+        .map(|m| m.version)
+        .collect()
+}
 
 fn unreadable(e: impl std::fmt::Display) -> BackupError {
     BackupError::Unreadable(e.to_string())
@@ -119,7 +129,7 @@ async fn verify_open(conn: &mut sqlx::SqliteConnection) -> Result<VerifyReport, 
             .fetch_all(&mut *conn)
             .await
             .map_err(unreadable)?;
-    let known = Database::known_migrations();
+    let known = known_sqlite_migrations();
     for (version, success) in &applied {
         if !success {
             return Err(BackupError::FailedMigration(*version));

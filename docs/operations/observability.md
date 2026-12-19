@@ -114,7 +114,7 @@ Secrets never reach logs: Discord bot token, EVE client secret, OAuth access and
 
 ## Health and metrics
 - `/healthz` is liveness: the process is running and serving HTTP. It checks no dependency.
-- `/readyz` is readiness: SQLite answers and has applied migrations; Redis answers `PING`. Each probe has a 2 s timeout. Failure returns 503 with `not ready: <names>` (`sqlite`, `redis`) and nothing else; recovery returns 200 without a restart. Discord and ESI outages never affect it.
+- `/readyz` is readiness: PostgreSQL answers and its migration history is exactly the one this build ships; Redis answers `PING`. Each probe has a 2 s timeout. Failure returns 503 with `not ready: <names>` (`postgres`, `redis`) and nothing else; recovery returns 200 without a restart. Discord and ESI outages never affect it.
 - `/metrics` serves Prometheus text (0.0.4), rendered by `observability::PromText` (no extra crate; ADR 0015 unchanged). The app refuses to start when the EVE redirect path equals `/healthz`, `/readyz` or `/metrics`. Bind the listener to loopback; Funnel publishes only the callback path.
 
 ### Metrics
@@ -138,10 +138,16 @@ All names below are served; counters reset at process start. Labels are fixed id
 | `notifications_sent_total` | counter | | Notifications delivered |
 | `notifications_failed_total` | counter | `outcome` = `retry`, `terminal` | Failed delivery attempts |
 | `outbox_pending` | gauge | | Outbox rows not yet published |
-| `sqlite_write_duration_seconds` | histogram | | Time write transactions waited for the write lock (`begin`); the contention signal, not total write time |
+| `db_acquire_duration_seconds` | histogram | | Time to check out a connection and begin a transaction (`begin`); the pool-pressure signal, not total write time |
+| `db_pool_connections` | gauge | `state` (`idle`, `in_use`) | Pooled connections by state |
+| `db_pool_max_connections` | gauge | | Configured pool size |
+| `db_transaction_rollbacks_total` | counter | `cause` (`serialization_failure`, `deadlock`, `lock_timeout`) | Transactions rolled back by a concurrent change |
+| `db_transaction_retries_total` | counter | | Transactions run again by `retry_transaction` |
+| `db_lock_waiting_sessions` | gauge | | Sessions of this database waiting for a lock at scrape time |
+| `db_deadlocks_total` | counter | | Deadlocks the server resolved in this database |
 | `monitoring_sample_age_seconds`, `monitoring_status`, `monitoring_oldest_due_age_seconds`, `monitoring_open_incidents` | gauge | `component`, `status`, `severity` | Work-verification state; see [Sampling, history and incidents](#sampling-history-and-incidents-phase-9-job-94) |
 
-A source that fails or exceeds 2 s in a scrape (Redis down, query error) leaves its family without samples for that scrape; `/metrics` still answers 200. `market_data_age_seconds` also has no sample while no market in demand has a snapshot. Writes that bypass `Database::begin` are not in `sqlite_write_duration_seconds`.
+A source that fails or exceeds 2 s in a scrape (Redis down, query error) leaves its family without samples for that scrape; `/metrics` still answers 200. `market_data_age_seconds` also has no sample while no market in demand has a snapshot. Work that bypasses `Database::begin` is not in `db_acquire_duration_seconds`.
 
 ### Job logs
 Every job emits `job enqueued` (dispatcher) and `job attempt finished` (supervisor) with `job_id`, `correlation_id`, `worker_type`, `queue`, `attempt`, and, on completion, `duration_ms`, `result` (`ok`, `retry`, `permanent_failure`, `attempts_exhausted`) and the error `category`. The handler's error text is never logged.
@@ -155,5 +161,6 @@ Run these in your own Prometheus; none ships with the deployment. Tune threshold
 | Stale markets | `market_data_age_seconds > 1800` | Check `esi_requests_total{outcome="rate_limited"}`, then collector job failures; ESI outage means stale data is expected and alerts stay suppressed |
 | Rate limits | `increase(esi_rate_limited_total[15m]) > 0` | Confirm one request path per market; lower the market refresh pressure; never bypass the budget |
 | Delivery failures | `increase(notifications_failed_total{outcome="terminal"}[1h]) > 0` | Read `result` and `category` in the `job attempt finished` logs; see ADR 0013 for blocked DMs |
-| Slow writes | `histogram_quantile(0.95, rate(sqlite_write_duration_seconds_bucket[5m])) > 0.5` | Look for a long transaction or backup; check disk latency |
+| Pool pressure | `histogram_quantile(0.95, rate(db_acquire_duration_seconds_bucket[5m])) > 0.5` | Look for a long transaction or a pool that is too small; compare `db_pool_connections{state="in_use"}` with `db_pool_max_connections` |
+| Lock contention | `db_lock_waiting_sessions > 0` for several minutes, or `rate(db_deadlocks_total[5m]) > 0` | Find the blocking transaction in `pg_stat_activity`; a deadlock means two code paths lock rows in different orders |
 | Unpublished work | `outbox_pending > 100` for 10 min | `/readyz` for Redis; dispatcher warnings in the logs |

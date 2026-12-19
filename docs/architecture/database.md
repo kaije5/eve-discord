@@ -1,17 +1,27 @@
 # Database architecture
 
-Authoritative source for the SQLite schema conventions, migrations and repositories.
+Authoritative source for the schema conventions, migrations and repositories. The runtime store is PostgreSQL ([ADR 0033](../adr/0033-postgresql-and-checked-sql.md)); the SQLite sections below describe the legacy schema that the PostgreSQL baseline reproduces. Type mapping and the transfer tool are in [PostgreSQL schema and transfer](postgres-schema.md).
 
 Status: Phase 2 implemented for the platform tables; Phase 3 adds the accounts tables; Phase 4 adds the `market_data_*` tables; Phase 5 adds the demand holders and the `market_alerts_*` tables; P01 adds workspaces (migration 0011).
 
-## Connection
-`platform-storage` opens one SQLx pool (`DATABASE__MAX_CONNECTIONS`). Every connection uses WAL journaling, `synchronous=NORMAL`, `foreign_keys=ON` and a busy timeout (`DATABASE__BUSY_TIMEOUT_MS`). The file and its parent directory are created when missing. The file must live on local storage ([ADR 0004](../adr/0004-sqlite-source-of-truth.md)). Module storage adapters also use `sqlx` under [ADR 0018](../adr/0018-phase-3-adapters-and-ports.md).
+## Connection and runtime storage contract
+`platform-storage` opens one SQLx PostgreSQL pool from `DATABASE__URL` (a secret; see [configuration](../operations/configuration.md)). Only this crate builds the pool; module adapters receive a `Database` and use `db.pool()`, `db.begin()` and the `Connection` and `Tx` aliases.
+
+- **Startup.** `Database::connect` returns after one connection works. Errors are fixed phrases ("database authentication failed", "database not found", "database connection failed or timed out"); they never contain the URL, host, user, database name or password. `application_name` is `eve-companion`.
+- **Bounded waiting.** `DATABASE__ACQUIRE_TIMEOUT_MS` limits the wait for a pooled connection. The server enforces `statement_timeout`, `lock_timeout` and `idle_in_transaction_session_timeout` (`DATABASE__STATEMENT_TIMEOUT_MS`, `__LOCK_TIMEOUT_MS`, `__IDLE_IN_TRANSACTION_TIMEOUT_MS`) as session settings, so a runaway statement or a stuck holder cannot pin locks or connections.
+- **Migrations.** `Database::migrate` applies `migrations/postgres/` (SQLx history version 1 is the baseline of SQLite 1 to 23). `Database::ping`, used by `/readyz`, compares `_sqlx_migrations` with the embedded history: an unknown (newer), failed, altered or missing migration is not ready. Two processes that migrate at once are serialized by SQLx.
+- **Transactions.** `db.begin()` is `READ COMMITTED`. `db.begin_serializable()` is `SERIALIZABLE`. Rules for read-modify-write code (ADR 0033): lock the stable parent row first (`SELECT ... FOR UPDATE`), also when a dependent row does not exist yet; take locks in one order; prefer conditional updates and `ON CONFLICT` with the unique idempotency keys; keep the outbox write in the same transaction; never hold a transaction across a network call.
+- **Retry.** A lost serialization race, a deadlock victim and a lock timeout surface as `StorageError::Retryable(reason)`. `platform_storage::retry_transaction(&db, attempts, || async { ... })` runs the whole transaction again, without sleeping, up to `attempts` runs. The closure must begin and commit its own transaction and must have no effect outside the database. Never wrap a Discord or ESI call in it.
+- **Queues.** `outbox::claim_batch*` leases rows (`FOR UPDATE SKIP LOCKED`, `available_at` moved forward by `outbox::CLAIM_LEASE`), so concurrent dispatchers receive disjoint rows and a dead claimant's rows return when the lease ends. `mark_published` drops the lease. `outbox::release` hands a claimed row back. `schedule::get_enabled` locks the schedule row, so a second scheduler that planned the same due time skips it. Retention and recovery statements use `SKIP LOCKED` and never wait on each other.
+- **Observability.** `Database::render_metrics` adds `db_pool_connections{state}`, `db_pool_max_connections`, `db_acquire_duration_seconds`, `db_transaction_rollbacks_total{cause}`, `db_transaction_retries_total`, `db_lock_waiting_sessions` and `db_deadlocks_total` to `/metrics`. The last two come from the server (`pg_stat_activity`, `pg_stat_database`).
+- **Legacy file tools.** `platform_storage::backup` still opens SQLite files (`companion db backup|verify|restore`) so a frozen snapshot can be verified and a rollback restored. Nothing else in the runtime opens SQLite. `Database::migrate_to` no longer exists: the PostgreSQL history has one version.
 
 ## Conventions
-- Timestamps are UTC unix milliseconds in `INTEGER` columns (`kernel::UnixMillis`).
-- Discord and EVE ids are `u64` in code. They are stored as `INTEGER` through a checked conversion; a value above `i64::MAX` is an error, never wrapped.
+- Timestamps are UTC unix milliseconds in `BIGINT` columns (`kernel::UnixMillis`).
+- Discord and EVE ids are `u64` in code. They are stored as `BIGINT` through a checked conversion; a value above `i64::MAX` is an error, never wrapped.
 - ISK is stored as integer hundredths (Phase 4).
-- SQL is parameterized; `sqlx::query` is used at runtime, not the `query!` macros, so builds need no database.
+- SQL is parameterized with `$1`, `$2`. The platform repositories use `sqlx::query` at runtime for now; compile-time checking of literal queries arrives with the offline metadata set (assignment 6). Dynamic SQL needs `sqlx::AssertSqlSafe` and an integration test.
+- Text order: PostgreSQL follows the database collation. Where the order of text keys matters, write `COLLATE "C"` (bytewise, as SQLite did).
 - Transactions are short and never span a network call.
 
 ## Migrations
@@ -32,7 +42,7 @@ Migration `0011` ([ADR 0028](../adr/0028-web-first-workspaces-and-eve-sign-in.md
 | `accounts_users` | The optional Discord attachment of a workspace: `discord_user_id` (primary key), `workspace_id` (unique, so one Discord user per workspace), `consent_at` (first successful opt-in), `delivery_state` (`unknown`, `ok`, `needs_attention`) with `delivery_code` (`app_uninstalled`, `blocked`, `other`), `delivery_checked_at`, `last_test_at` (used to refuse repeated test messages). A Discord user's row and workspace are created together on first use inside one write transaction. |
 | `accounts_characters` | Linked EVE characters. `character_id` is the primary key, so a character belongs to at most one workspace. A partial unique index allows one primary character per workspace. `owner_hash` holds the EVE SSO `owner` claim from the last login that proved control (`NULL` for links made before it was kept; a token without an owner never erases it). No OAuth token is stored ([ADR 0012](../adr/0012-oauth-credential-retention.md)). |
 
-Unlinking deletes `accounts_characters` rows only; the workspace, user row, consent and delivery state stay. Account deletion removes the characters, the user row and the workspace. The SQL lives in the accounts module's `sqlite` adapter ([ADR 0018](../adr/0018-phase-3-adapters-and-ports.md)). `Database::migrate_to(version)` applies the history up to a version, for migration tests.
+Unlinking deletes `accounts_characters` rows only; the workspace, user row, consent and delivery state stay. Account deletion removes the characters, the user row and the workspace. The SQL lives in the accounts module's `sqlite` adapter ([ADR 0018](../adr/0018-phase-3-adapters-and-ports.md)).
 
 ## Market data tables (Phase 4)
 Migration `0004`: the SDE catalog. Only published types are stored.

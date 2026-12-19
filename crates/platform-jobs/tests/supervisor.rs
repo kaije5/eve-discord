@@ -675,7 +675,7 @@ async fn startup_closes_only_running_rows_too_old_to_be_alive() {
         let db = h.db.clone();
         async move {
             sqlx::query_scalar::<_, String>(
-                "SELECT status FROM job_executions WHERE idempotency_key = ?",
+                "SELECT status FROM job_executions WHERE idempotency_key = $1",
             )
             .bind(key)
             .fetch_one(db.pool())
