@@ -351,6 +351,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn valid_cached_token_is_reused() {
         let h = harness().await;
         connect(&h).await;
@@ -361,6 +362,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn two_concurrent_requests_make_one_upstream_refresh() {
         let h = harness().await;
         connect(&h).await;
@@ -373,6 +375,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn token_inside_the_margin_is_refreshed() {
         let h = harness().await;
         connect(&h).await;
@@ -388,6 +391,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn rotated_refresh_token_replaces_ciphertext() {
         let h = harness().await;
         let id = connect(&h).await;
@@ -410,6 +414,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn refresh_after_disconnect_is_dropped() {
         let h = harness().await;
         let id = connect(&h).await;
@@ -429,6 +434,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn invalid_grant_marks_needs_reauth() {
         let h = harness().await;
         let id = connect(&h).await;
@@ -442,6 +448,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn changed_owner_deletes_grant() {
         let h = harness().await;
         let id = connect(&h).await;
@@ -451,6 +458,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn token_of_another_character_deletes_grant() {
         let h = harness().await;
         let id = connect(&h).await;
@@ -460,6 +468,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn unknown_key_fails_closed_and_keeps_row() {
         let h = harness().await;
         let id = connect(&h).await;
@@ -474,6 +483,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn feature_not_enabled_is_rejected() {
         let h = harness().await;
         connect(&h).await;
@@ -487,6 +497,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn other_workspace_or_unknown_character_is_not_found() {
         let h = harness().await;
         connect(&h).await;
@@ -507,6 +518,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn transient_failure_is_unavailable_and_keeps_grant() {
         let h = harness().await;
         let id = connect(&h).await;
@@ -517,6 +529,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn lease_held_elsewhere_is_unavailable_without_refresh() {
         let h = harness().await;
         connect(&h).await;
@@ -526,6 +539,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn lease_is_released_after_every_refresh() {
         let h = harness().await;
         connect(&h).await;
@@ -541,19 +555,32 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn access_token_never_written_to_store() {
         let h = harness().await;
         connect(&h).await;
         let t = token(&h).await.unwrap();
         let secret = t.token.expose_secret().to_owned();
-        for suffix in ["", "-wal", "-shm"] {
-            let path = format!("{}{suffix}", h.db_path.display());
-            if let Ok(bytes) = std::fs::read(&path) {
-                assert!(
-                    !bytes.windows(secret.len()).any(|w| w == secret.as_bytes()),
-                    "access token found in {path}"
-                );
-            }
+        // Every table, rendered as text: the token must be in none of them.
+        let tables: Vec<String> = sqlx::query_scalar(
+            "SELECT table_name::TEXT FROM information_schema.tables WHERE table_schema = 'public'",
+        )
+        .fetch_all(h.db.pool())
+        .await
+        .unwrap();
+        assert!(tables.len() > 10, "the check must see the schema");
+        for table in tables {
+            // The names come from the catalog, not from input.
+            let dump: Option<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+                "SELECT string_agg(t::TEXT, ' ') FROM \"{table}\" t"
+            )))
+            .fetch_one(h.db.pool())
+            .await
+            .unwrap();
+            assert!(
+                !dump.unwrap_or_default().contains(&secret),
+                "access token found in {table}"
+            );
         }
     }
 }

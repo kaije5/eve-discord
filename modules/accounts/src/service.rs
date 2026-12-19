@@ -252,6 +252,7 @@ fn store_err(error: AccountsStoreError) -> AccountsError {
             AccountsError::Identity(kernel::ErrorCategory::Authentication)
         }
         AccountsStoreError::Storage(message) => AccountsError::Store(message),
+        AccountsStoreError::Contended(reason) => AccountsError::Store(reason.to_string()),
     }
 }
 
@@ -1122,6 +1123,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn begin_login_stores_bound_state_with_ttl_and_returns_url() {
         let h = harness().await;
         let url = h.svc.begin_login(u(42)).await.unwrap();
@@ -1136,6 +1138,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn complete_login_links_character_for_the_state_user() {
         let h = harness().await;
         let state = state_of(&h.svc.begin_login(u(42)).await.unwrap());
@@ -1148,6 +1151,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn notification_block_replay_cannot_override_newer_test() {
         let h = harness().await;
         h.store.record_consent(u(7), UnixMillis(1)).await.unwrap();
@@ -1173,6 +1177,7 @@ mod tests {
         );
     }
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn notification_permission_needs_consent_and_no_permanent_failure() {
         let h = harness().await;
         assert_eq!(
@@ -1208,6 +1213,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn command_admission_shares_the_accounts_limit() {
         let h = harness_with_limit(2).await;
         let gate: &dyn CommandAdmission = h.svc.as_ref();
@@ -1217,12 +1223,14 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn login_ttl_reports_the_configured_lifetime() {
         let h = harness().await;
         assert_eq!(h.svc.login_ttl(), Duration::from_secs(600));
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn cancel_login_burns_the_state() {
         let h = harness().await;
         let state = state_of(&h.svc.begin_login(u(1)).await.unwrap());
@@ -1235,6 +1243,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn state_is_single_use() {
         let h = harness().await;
         let state = state_of(&h.svc.begin_login(u(1)).await.unwrap());
@@ -1247,6 +1256,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn unknown_state_never_calls_identity() {
         let h = harness().await;
         assert_eq!(
@@ -1257,6 +1267,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn corrupt_stored_state_is_refused_without_calling_identity() {
         let h = harness().await;
         h.one_time
@@ -1271,6 +1282,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn state_for_user_a_never_links_to_user_b() {
         let h = harness().await;
         let state_a = state_of(&h.svc.begin_login(u(1)).await.unwrap());
@@ -1281,6 +1293,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn character_owned_by_another_user_is_refused_and_not_overwritten() {
         let h = harness().await;
         let a = state_of(&h.svc.begin_login(u(1)).await.unwrap());
@@ -1295,6 +1308,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn relink_same_character_reports_not_new() {
         let h = harness().await;
         for expect_new in [true, false] {
@@ -1307,6 +1321,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn identity_failure_after_state_consumed_requires_new_login() {
         let h = harness().await;
         let s = state_of(&h.svc.begin_login(u(1)).await.unwrap());
@@ -1328,6 +1343,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn logout_unlinks_reports_count_and_is_idempotent() {
         let h = harness().await;
         let s = state_of(&h.svc.begin_login(u(1)).await.unwrap());
@@ -1341,6 +1357,7 @@ mod tests {
     /// name; the second asks for the first's workspace and learns nothing, not even that it
     /// exists.
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn another_actors_workspace_is_indistinguishable_from_a_missing_one() {
         let h = harness().await;
         h.store
@@ -1376,6 +1393,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn dashboard_of_a_web_only_workspace_has_no_discord_part() {
         let h = harness().await;
         let id = h
@@ -1396,6 +1414,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn dashboard_reports_consent_delivery_and_the_alert_count_of_the_attached_discord_user() {
         let h = harness().await;
         let s = state_of(&h.svc.begin_login(u(1)).await.unwrap());
@@ -1436,6 +1455,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn one_address_cannot_start_more_sign_ins_than_its_limit_but_others_can() {
         let (h, _) = limited(2).await;
         for _ in 0..2 {
@@ -1458,6 +1478,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn the_address_limit_resets_with_the_minute_of_the_injected_clock() {
         let (h, _) = limited(1).await;
         h.svc
@@ -1477,6 +1498,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn an_ipv6_network_shares_one_budget() {
         let (h, _) = limited(1).await;
         h.svc
@@ -1497,6 +1519,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn a_refused_address_does_not_use_up_the_global_budget() {
         let (h, _) = limited(1).await;
         h.svc
@@ -1527,6 +1550,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn the_global_limit_still_applies_without_an_address_or_a_counter() {
         let h = harness().await;
         for _ in 0..60 {
@@ -1544,6 +1568,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn a_failing_counter_refuses_the_sign_in_instead_of_skipping_the_limit() {
         let (h, counter) = limited(5).await;
         *counter.fail.lock().unwrap() = true;
@@ -1558,6 +1583,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn address_counters_expire_after_their_minute_and_never_hold_the_raw_address_key_forever()
     {
         let (h, counter) = limited(5).await;
@@ -1572,6 +1598,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn linked_character_is_the_primary_one_and_absent_without_a_link() {
         let h = harness().await;
         assert_eq!(h.svc.linked_character(u(1)).await.unwrap(), None);
@@ -1587,6 +1614,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn alert_counts_are_asked_for_by_workspace() {
         let h = harness().await;
         let ws = h.svc.discord_actor(u(1)).await.unwrap();
@@ -1596,6 +1624,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn profile_of_a_user_without_a_workspace_still_shows_their_alerts() {
         // Alerts can be created before the user ever signs in, so no workspace exists yet.
         let h = harness().await;
@@ -1607,6 +1636,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn dashboard_says_the_alert_count_is_unavailable_instead_of_showing_zero() {
         let h = harness().await;
         let ws = h.svc.discord_actor(u(1)).await.unwrap();
@@ -1616,6 +1646,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn dashboard_of_another_workspace_is_not_found_like_a_missing_one() {
         let h = harness().await;
         let first = h.svc.discord_actor(u(1)).await.unwrap();
@@ -1628,6 +1659,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn discord_actor_is_created_once_and_reused() {
         let h = harness().await;
         let a = h.svc.discord_actor(u(5)).await.unwrap();
@@ -1638,6 +1670,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn deleted_account_workspace_is_gone_and_a_new_one_is_not_the_old_one() {
         let h = harness().await;
         let old = h.svc.discord_actor(u(5)).await.unwrap();
@@ -1671,6 +1704,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn begin_web_login_keeps_state_bound_to_the_browser_without_the_binding_itself() {
         let h = harness().await;
         let start = h.svc.begin_web_login(None).await.unwrap();
@@ -1683,6 +1717,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn web_sign_in_of_a_new_character_opens_a_session_for_a_new_workspace() {
         let h = harness().await;
         h.identity.set(Ok(owned_claim(5, "Five", "A")));
@@ -1706,6 +1741,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn a_binding_from_another_browser_burns_the_state_before_reaching_eve() {
         let h = harness().await;
         h.identity.set(Ok(owned_claim(5, "Five", "A")));
@@ -1730,6 +1766,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn a_web_sign_in_callback_cannot_be_replayed() {
         let h = harness().await;
         h.identity.set(Ok(owned_claim(5, "Five", "A")));
@@ -1750,6 +1787,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn an_unknown_or_oversized_web_state_never_reaches_eve() {
         let h = harness().await;
         for state in ["", "nope", &"x".repeat(500)] {
@@ -1765,6 +1803,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn only_local_app_paths_are_accepted_as_return_targets() {
         let h = harness().await;
         let cases = [
@@ -1789,6 +1828,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn a_character_linked_before_owners_were_kept_must_confirm_in_discord_first() {
         let h = harness().await;
         let s = state_of(&h.svc.begin_login(u(1)).await.unwrap());
@@ -1807,6 +1847,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn a_session_stops_at_its_absolute_lifetime_even_if_the_store_keeps_it() {
         let h = harness().await;
         h.identity.set(Ok(owned_claim(5, "Five", "A")));
@@ -1830,6 +1871,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn a_failing_session_store_denies_and_is_not_mistaken_for_a_signed_out_user() {
         let h = harness().await;
         h.identity.set(Ok(owned_claim(5, "Five", "A")));
@@ -1847,6 +1889,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn unknown_empty_and_oversized_tokens_are_unauthenticated() {
         let h = harness().await;
         for token in ["", "not-a-session", &"x".repeat(500)] {
@@ -1858,6 +1901,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn ending_a_session_signs_out_the_browser_but_keeps_the_character() {
         let h = harness().await;
         h.identity.set(Ok(owned_claim(5, "Five", "A")));
@@ -1878,6 +1922,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn deleting_an_account_revokes_its_sessions() {
         let h = harness().await;
         h.identity.set(Ok(owned_claim(5, "Five", "A")));
@@ -1898,6 +1943,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn a_session_whose_workspace_no_longer_exists_is_not_honored() {
         let h = harness().await;
         let gone: kernel::WorkspaceId = "0123456789abcdef0123456789abcdef".parse().unwrap();
@@ -1919,6 +1965,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn discord_login_joins_the_web_workspace_of_the_same_character() {
         let h = harness().await;
         h.identity.set(Ok(owned_claim(5, "Five", "A")));
@@ -1930,6 +1977,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn discord_login_with_its_own_data_is_refused_a_web_workspace_with_a_clear_message() {
         let h = harness().await;
         h.identity.set(Ok(owned_claim(8, "Discord Pilot", "X")));
@@ -1944,6 +1992,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn one_callback_path_serves_both_kinds_of_login() {
         let h = harness().await;
         h.identity.set(Ok(owned_claim(5, "Five", "A")));
@@ -1966,6 +2015,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn a_web_state_without_its_binding_is_burned_and_never_reaches_eve() {
         let h = harness().await;
         let web = h.svc.begin_web_login(None).await.unwrap();
@@ -1988,6 +2038,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn cancelling_burns_a_web_state_as_well_as_a_discord_one() {
         let h = harness().await;
         let web = h.svc.begin_web_login(None).await.unwrap();
@@ -2004,6 +2055,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn the_csrf_token_belongs_to_one_session_and_is_not_the_cookie() {
         let h = harness().await;
         h.identity.set(Ok(owned_claim(5, "Five", "A")));
@@ -2023,6 +2075,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn anonymous_web_sign_in_starts_are_limited_so_they_cannot_flood_the_state_store() {
         let h = harness().await;
         for _ in 0..60 {
@@ -2038,6 +2091,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn delete_account_runs_erasers_before_and_after_own_rows() {
         let h = harness().await;
         let s = state_of(&h.svc.begin_login(u(1)).await.unwrap());
@@ -2054,6 +2108,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn delete_account_keeps_account_when_an_eraser_fails() {
         let h = harness().await;
         let s = state_of(&h.svc.begin_login(u(1)).await.unwrap());
@@ -2070,6 +2125,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn repeating_delete_after_a_failure_finishes() {
         let h = harness().await;
         let s = state_of(&h.svc.begin_login(u(1)).await.unwrap());
@@ -2084,6 +2140,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn profile_for_unknown_user_is_empty_not_error() {
         let h = harness().await;
         let p = h.svc.profile(u(9)).await.unwrap();
@@ -2096,6 +2153,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn profile_shows_character_and_alert_count() {
         let h = harness().await;
         let s = state_of(&h.svc.begin_login(u(1)).await.unwrap());
@@ -2108,6 +2166,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn profile_survives_alert_count_failure() {
         let h = harness().await;
         *h.alerts.0.lock().unwrap() = Err(());
@@ -2115,6 +2174,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn test_notification_requires_consent_flag() {
         let h = harness().await;
         assert_eq!(
@@ -2135,6 +2195,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn delivered_sets_ok_and_records_consent() {
         let h = harness().await;
         assert_eq!(
@@ -2148,6 +2209,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn app_uninstalled_sets_needs_attention_and_is_not_retried() {
         let h = harness().await;
         h.sink.set(Err(DeliveryFailure::AppUninstalled));
@@ -2163,6 +2225,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn blocked_sets_needs_attention() {
         let h = harness().await;
         h.sink.set(Err(DeliveryFailure::Blocked));
@@ -2173,6 +2236,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn other_permanent_failure_sets_needs_attention_other() {
         let h = harness().await;
         h.sink.set(Err(DeliveryFailure::Permanent("x".into())));
@@ -2183,6 +2247,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn transient_failure_changes_no_state() {
         let h = harness().await;
         h.svc.send_test_notification(u(1), true).await.unwrap();
@@ -2210,6 +2275,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn second_test_within_60s_is_refused_without_calling_sink() {
         let h = harness().await;
         h.svc.send_test_notification(u(1), true).await.unwrap();
@@ -2228,6 +2294,7 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn concurrent_confirmations_send_only_one_message() {
         let h = std::sync::Arc::new(harness().await);
         let mut tasks = Vec::new();
@@ -2249,6 +2316,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn failed_test_still_counts_toward_the_cooldown() {
         let h = harness().await;
         h.sink.set(Err(DeliveryFailure::Blocked));
@@ -2261,6 +2329,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn successful_test_after_needs_attention_clears_it() {
         let h = harness().await;
         h.sink.set(Err(DeliveryFailure::Blocked));
@@ -2275,6 +2344,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn commands_are_rate_limited_per_user() {
         let h = harness_with_limit(2).await;
         h.svc.admit_command(u(1)).unwrap();
@@ -2289,6 +2359,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn use_case_methods_do_not_count_again_after_admission() {
         let h = harness_with_limit(1).await;
         h.svc.admit_command(u(1)).unwrap();
@@ -2333,6 +2404,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn discord_workspace_lookup_never_creates_a_workspace() {
         use kernel::DiscordWorkspaces;
         let h = harness().await;

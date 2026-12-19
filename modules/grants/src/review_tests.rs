@@ -25,7 +25,7 @@ fn aad(id: &GrantId) -> Aad {
     }
 }
 
-async fn bump_generation(pool: &sqlx::SqlitePool) {
+async fn bump_generation(pool: &sqlx::PgPool) {
     sqlx::query("UPDATE grants_grants SET generation = generation + 1")
         .execute(pool)
         .await
@@ -34,7 +34,7 @@ async fn bump_generation(pool: &sqlx::SqlitePool) {
 
 async fn enabled_schedules(h: &Harness) -> i64 {
     sqlx::query_scalar(
-        "SELECT COALESCE(SUM(enabled), 0) FROM scheduled_jobs WHERE schedule_key LIKE 'grants-sync:%'",
+        "SELECT COALESCE(SUM(enabled), 0)::BIGINT FROM scheduled_jobs WHERE schedule_key LIKE 'grants-sync:%'",
     )
     .fetch_one(h.db.pool())
     .await
@@ -60,12 +60,20 @@ async fn first_grant(h: &Harness) -> GrantId {
 
 // 1. Disconnect must not report success while the credential is still stored.
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn disconnect_reports_unavailable_when_the_delete_fails() {
     let h = harness().await;
     let id = connect(&h).await;
     sqlx::query(
+        "CREATE FUNCTION refuse_grant_delete() RETURNS trigger LANGUAGE plpgsql AS \
+         $$ BEGIN RAISE EXCEPTION 'refused'; END $$",
+    )
+    .execute(h.db.pool())
+    .await
+    .unwrap();
+    sqlx::query(
         "CREATE TRIGGER refuse_grant_delete BEFORE DELETE ON grants_grants \
-         BEGIN SELECT RAISE(ABORT, 'refused'); END",
+         FOR EACH ROW EXECUTE FUNCTION refuse_grant_delete()",
     )
     .execute(h.db.pool())
     .await
@@ -80,6 +88,7 @@ async fn disconnect_reports_unavailable_when_the_delete_fails() {
 
 // 2. Key rotation must not put an older refresh token back.
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn rotation_does_not_restore_an_older_token() {
     let h = harness().await;
     let id = connect(&h).await;
@@ -108,6 +117,7 @@ async fn rotation_does_not_restore_an_older_token() {
 
 // 3. A failure of an older connection must not disable the new one.
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn a_late_unauthorized_from_an_old_run_leaves_the_new_connection_active() {
     let h = harness().await;
     let id = connect(&h).await;
@@ -124,6 +134,7 @@ async fn a_late_unauthorized_from_an_old_run_leaves_the_new_connection_active() 
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn a_refresh_rejected_after_a_reconnect_leaves_the_new_connection_active() {
     let h = harness().await;
     let id = connect(&h).await;
@@ -145,6 +156,7 @@ async fn a_refresh_rejected_after_a_reconnect_leaves_the_new_connection_active()
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn an_owner_change_found_after_a_reconnect_does_not_remove_the_new_connection() {
     let h = harness().await;
     let id = connect(&h).await;
@@ -166,6 +178,7 @@ async fn an_owner_change_found_after_a_reconnect_does_not_remove_the_new_connect
 
 // 4. A purge that failed when the grant was removed is retried by erasure.
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn erasure_retries_a_purge_that_failed_when_the_grant_was_removed() {
     let h = harness().await;
     let id = connect(&h).await;
@@ -181,6 +194,7 @@ async fn erasure_retries_a_purge_that_failed_when_the_grant_was_removed() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn the_sweep_finishes_purges_that_are_still_owed() {
     let h = harness().await;
     connect(&h).await;
@@ -197,6 +211,7 @@ async fn the_sweep_finishes_purges_that_are_still_owed() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn a_new_consent_replaces_an_owed_purge() {
     let h = harness().await;
     connect(&h).await;
@@ -212,6 +227,7 @@ async fn a_new_consent_replaces_an_owed_purge() {
 
 // 8. An owner change removes what the sources stored, or keeps the purge owed.
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn an_owner_change_purges_what_sources_stored() {
     let h = harness().await;
     let id = connect(&h).await;
@@ -228,6 +244,7 @@ async fn an_owner_change_purges_what_sources_stored() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn an_owner_change_with_a_failing_purge_keeps_it_owed_for_erasure() {
     let h = harness().await;
     connect(&h).await;
@@ -246,6 +263,7 @@ async fn an_owner_change_with_a_failing_purge_keeps_it_owed_for_erasure() {
 
 // 9. A stale run must not erase data a newer connection wrote.
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn a_stale_run_that_commits_after_a_reconnect_does_not_purge() {
     let h = harness().await;
     let id = connect(&h).await;
@@ -262,6 +280,7 @@ async fn a_stale_run_that_commits_after_a_reconnect_does_not_purge() {
 
 // 10. The refresh token is read after the lease is held.
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn refresh_uses_the_token_another_process_stored_while_waiting_for_the_lease() {
     let h = harness().await;
     let id = connect(&h).await;
@@ -297,6 +316,7 @@ async fn refresh_uses_the_token_another_process_stored_while_waiting_for_the_lea
 
 // 7. A consent that loses the race with a removal cannot recreate the credential.
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn consent_for_a_character_removed_meanwhile_is_undone() {
     let h = harness().await;
     let url = h
@@ -325,6 +345,7 @@ async fn consent_for_a_character_removed_meanwhile_is_undone() {
 
 // Second review round.
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn a_new_consent_keeps_the_owed_purge_of_features_it_does_not_enable() {
     let h = harness().await;
     connect(&h).await;
@@ -345,6 +366,7 @@ async fn a_new_consent_keeps_the_owed_purge_of_features_it_does_not_enable() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn purge_numbers_are_not_reused_after_the_table_empties() {
     let h = harness().await;
     connect(&h).await;
@@ -366,13 +388,14 @@ async fn purge_numbers_are_not_reused_after_the_table_empties() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn a_sweep_that_read_a_row_before_a_reconnect_leaves_the_new_data_alone() {
     let h = harness().await;
     connect(&h).await;
     // The row a sweep read earlier is still there, but a live grant covers its feature again.
     sqlx::query(
         "INSERT INTO grants_pending_purges (workspace_id, character_id, features, seq) \
-         VALUES (?, ?, 'assets', 999)",
+         VALUES ($1, $2, 'assets', 999)",
     )
     .bind(WS)
     .bind(i64::try_from(character().get()).unwrap())
@@ -387,6 +410,7 @@ async fn a_sweep_that_read_a_row_before_a_reconnect_leaves_the_new_data_alone() 
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn a_sync_commit_waits_for_a_purge_that_is_running_on_the_same_character() {
     let h = harness().await;
     let id = connect(&h).await;

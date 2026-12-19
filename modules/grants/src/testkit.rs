@@ -1,4 +1,4 @@
-//! In-memory fakes and a real temp-file SQLite for the grants tests.
+//! In-memory fakes and a migrated PostgreSQL test database for the grants tests.
 #![allow(dead_code)]
 
 use std::collections::HashMap;
@@ -12,9 +12,9 @@ use kernel::{
     SyncReport, SyncRun, SyncSource, SyncSourceSpec, UnixMillis, WorkspaceCharacters, WorkspaceId,
 };
 use platform_eve::{GrantTokens, VerifiedIdentity};
-use platform_storage::{Database, StorageConfig};
+use platform_storage::testing::TestDb;
+use platform_storage::Database;
 use secrecy::{ExposeSecret, SecretString};
-use tempfile::TempDir;
 use url::Url;
 
 use crate::{
@@ -443,8 +443,7 @@ pub struct Harness {
     pub leases: Arc<FakeLeases>,
     pub registry: Arc<FeatureRegistry>,
     pub db: Database,
-    pub db_path: std::path::PathBuf,
-    _dir: TempDir,
+    pub t: TestDb,
 }
 
 /// Builds a token service over this harness's store with the given key ring.
@@ -481,15 +480,8 @@ pub async fn connect(h: &Harness) -> kernel::GrantId {
 }
 
 pub async fn harness() -> Harness {
-    let dir = TempDir::new().unwrap();
-    let db = Database::connect(&StorageConfig {
-        path: dir.path().join("t.db"),
-        max_connections: 4,
-        busy_timeout: Duration::from_secs(5),
-    })
-    .await
-    .unwrap();
-    db.migrate().await.unwrap();
+    let t = TestDb::migrated().await;
+    let db = t.db.clone();
     let clock = Arc::new(ManualClock::new(UnixMillis(START_MS)));
     let store = Arc::new(SqliteGrantStore::new(db.clone()));
     let sso = Arc::new(FakeSso::new(clock.clone()));
@@ -517,7 +509,6 @@ pub async fn harness() -> Harness {
         })
         .with_stats(stats.clone()),
     );
-    let db_path = dir.path().join("t.db");
     let tokens = Arc::new(
         TokenService::new(TokenDeps {
             store: store.clone(),
@@ -553,7 +544,6 @@ pub async fn harness() -> Harness {
         leases,
         registry,
         db,
-        db_path,
-        _dir: dir,
+        t,
     }
 }

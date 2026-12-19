@@ -86,13 +86,19 @@ impl ReminderRunner {
         }
         let now = self.clock.now();
         self.store.enqueue_reminders(now).await?;
-        for reminder in self.store.pending_reminders(BATCH).await? {
-            match self.handle(&reminder, now).await? {
+        let claimed = self.store.claim_reminders(BATCH, now).await?;
+        for (at, reminder) in claimed.iter().enumerate() {
+            match self.handle(reminder, now).await? {
                 Outcome::Sent => report.sent += 1,
                 Outcome::Skipped => report.skipped += 1,
                 Outcome::Deferred { stop } => {
+                    // Give the reminder back so the next run, not the lease timeout, retries it.
+                    self.store.release_reminder(&reminder.id).await?;
                     report.deferred += 1;
                     if stop {
+                        for rest in &claimed[at + 1..] {
+                            self.store.release_reminder(&rest.id).await?;
+                        }
                         break;
                     }
                 }

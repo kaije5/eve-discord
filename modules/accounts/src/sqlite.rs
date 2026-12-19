@@ -1,9 +1,9 @@
-//! SQLite adapter for [`AccountStore`]. Ids are converted with checked conversions; a value that
+//! PostgreSQL adapter for [`AccountStore`]. Ids are converted with checked conversions; a value that
 //! does not fit a signed 64-bit integer is an error, never wrapped.
 
 use futures_util::future::BoxFuture;
 use kernel::{DiscordUserId, EveCharacterId, IdError, UnixMillis, WorkspaceId};
-use platform_storage::{Connection, Database, StorageError};
+use platform_storage::{retry_transaction, Connection, Database, StorageError};
 use sqlx::Row;
 
 use std::time::Duration;
@@ -34,11 +34,84 @@ fn id_err(error: IdError) -> AccountsStoreError {
 }
 
 fn store_err(error: StorageError) -> AccountsStoreError {
-    storage(error)
+    match error {
+        StorageError::Retryable(reason) => AccountsStoreError::Contended(reason),
+        other => storage(other),
+    }
 }
 
 fn sql_err(error: sqlx::Error) -> AccountsStoreError {
-    storage(StorageError::from(error))
+    store_err(StorageError::from(error))
+}
+
+/// Maximum runs of one operation that keeps losing to a concurrent change.
+const ATTEMPTS: u32 = 4;
+
+/// Runs a whole operation again when a deadlock or lost race rolled its transaction back. The
+/// operation must hold no effect outside the database: every caller here only reads and writes
+/// rows in one transaction.
+async fn retried<T, F, Fut>(db: &Database, mut operation: F) -> Result<T, AccountsStoreError>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Result<T, AccountsStoreError>>,
+{
+    let outcome = retry_transaction(db, ATTEMPTS, || {
+        let attempt = operation();
+        async move {
+            match attempt.await {
+                Err(AccountsStoreError::Contended(reason)) => Err(StorageError::Retryable(reason)),
+                other => Ok(other),
+            }
+        }
+    })
+    .await;
+    match outcome {
+        Ok(result) => result,
+        Err(error) => Err(store_err(error)),
+    }
+}
+
+/// Serializes the writers of one Discord user, including the first use that creates the user
+/// and workspace rows (there is no row to lock yet). Held until the transaction ends.
+async fn lock_user(conn: &mut Connection, user: i64) -> Result<(), AccountsStoreError> {
+    sqlx::query(
+        "SELECT pg_advisory_xact_lock(hashtextextended('accounts:user:' || $1::BIGINT::TEXT, 0))",
+    )
+    .bind(user)
+    .execute(conn)
+    .await
+    .map_err(sql_err)?;
+    Ok(())
+}
+
+/// Serializes the writers that claim, move or release one EVE character, including a first
+/// link that has no row yet. Taken after [`lock_user`] when both are needed.
+async fn lock_character(conn: &mut Connection, character: i64) -> Result<(), AccountsStoreError> {
+    sqlx::query(
+        "SELECT pg_advisory_xact_lock(hashtextextended('accounts:character:' || $1::BIGINT::TEXT, 0))",
+    )
+    .bind(character)
+    .execute(conn)
+    .await
+    .map_err(sql_err)?;
+    Ok(())
+}
+
+/// Takes the workspace row, so that changes to its characters take turns and an erased
+/// workspace reads as gone (`false`). `FOR NO KEY UPDATE` lets inserts that only reference the
+/// row proceed but blocks the erasure, which takes the stronger lock.
+async fn lock_workspace(
+    conn: &mut Connection,
+    workspace: &str,
+) -> Result<bool, AccountsStoreError> {
+    let found: Option<i64> = sqlx::query_scalar(
+        "SELECT 1::BIGINT FROM accounts_workspaces WHERE workspace_id = $1 FOR NO KEY UPDATE",
+    )
+    .bind(workspace)
+    .fetch_optional(conn)
+    .await
+    .map_err(sql_err)?;
+    Ok(found.is_some())
 }
 
 fn encode_state(state: DeliveryState) -> (&'static str, Option<&'static str>) {
@@ -82,25 +155,25 @@ async fn workspace_of(
     conn: &mut Connection,
     user: i64,
 ) -> Result<Option<String>, AccountsStoreError> {
-    sqlx::query_scalar("SELECT workspace_id FROM accounts_users WHERE discord_user_id = ?")
+    sqlx::query_scalar("SELECT workspace_id FROM accounts_users WHERE discord_user_id = $1")
         .bind(user)
         .fetch_optional(conn)
         .await
         .map_err(sql_err)
 }
 
-/// A new personal workspace. 128 bits from SQLite's randomness source; the id is not a
-/// credential (ADR 0028).
+/// A new personal workspace. A random version 4 UUID (122 random bits) from the server; the id
+/// is not a credential (ADR 0028).
 async fn create_workspace(
     conn: &mut Connection,
     now: UnixMillis,
 ) -> Result<String, AccountsStoreError> {
-    let workspace: String = sqlx::query_scalar("SELECT lower(hex(randomblob(16)))")
+    let workspace: String = sqlx::query_scalar("SELECT replace(gen_random_uuid()::TEXT, '-', '')")
         .fetch_one(&mut *conn)
         .await
         .map_err(sql_err)?;
     sqlx::query(
-        "INSERT INTO accounts_workspaces (workspace_id, kind, created_at) VALUES (?, 'personal', ?)",
+        "INSERT INTO accounts_workspaces (workspace_id, kind, created_at) VALUES ($1, 'personal', $2)",
     )
     .bind(&workspace)
     .bind(now.as_i64())
@@ -118,8 +191,13 @@ async fn insert_character(
     claim: &IdentityClaim,
     now: UnixMillis,
 ) -> Result<(), AccountsStoreError> {
+    // The count below decides which character is primary: lock the workspace so that two
+    // first links cannot both see an empty one.
+    if !lock_workspace(conn, workspace).await? {
+        return Err(storage("workspace no longer exists"));
+    }
     let existing: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM accounts_characters WHERE workspace_id = ?")
+        sqlx::query_scalar("SELECT COUNT(*) FROM accounts_characters WHERE workspace_id = $1")
             .bind(workspace)
             .fetch_one(&mut *conn)
             .await
@@ -127,7 +205,7 @@ async fn insert_character(
     sqlx::query(
         "INSERT INTO accounts_characters \
          (character_id, workspace_id, character_name, is_primary, linked_at, owner_hash) \
-         VALUES (?, ?, ?, ?, ?, ?)",
+         VALUES ($1, $2, $3, $4, $5, $6)",
     )
     .bind(character)
     .bind(workspace)
@@ -148,7 +226,9 @@ async fn detach_character(
     workspace: &str,
     character: i64,
 ) -> Result<(), AccountsStoreError> {
-    sqlx::query("DELETE FROM accounts_characters WHERE character_id = ?")
+    // Gone is fine: the workspace was erased and took its characters with it.
+    lock_workspace(conn, workspace).await?;
+    sqlx::query("DELETE FROM accounts_characters WHERE character_id = $1")
         .bind(character)
         .execute(&mut *conn)
         .await
@@ -156,7 +236,8 @@ async fn detach_character(
     // The removal listeners must hear about this even if the process stops before they are
     // called: the row is retried until they have run.
     sqlx::query(
-        "INSERT OR IGNORE INTO accounts_pending_removals (workspace_id, character_id) VALUES (?, ?)",
+        "INSERT INTO accounts_pending_removals (workspace_id, character_id) VALUES ($1, $2) \
+         ON CONFLICT (workspace_id, character_id) DO NOTHING",
     )
     .bind(workspace)
     .bind(character)
@@ -165,10 +246,10 @@ async fn detach_character(
     .map_err(sql_err)?;
     sqlx::query(
         "UPDATE accounts_characters SET is_primary = 1 WHERE character_id = ( \
-             SELECT character_id FROM accounts_characters WHERE workspace_id = ?1 \
+             SELECT character_id FROM accounts_characters WHERE workspace_id = $1 \
              ORDER BY linked_at, character_id LIMIT 1) \
          AND NOT EXISTS ( \
-             SELECT 1 FROM accounts_characters WHERE workspace_id = ?1 AND is_primary = 1)",
+             SELECT 1 FROM accounts_characters WHERE workspace_id = $1 AND is_primary = 1)",
     )
     .bind(workspace)
     .execute(&mut *conn)
@@ -183,7 +264,7 @@ async fn character_home(
     character: i64,
 ) -> Result<Option<(String, Option<String>)>, AccountsStoreError> {
     let row = sqlx::query(
-        "SELECT workspace_id, owner_hash FROM accounts_characters WHERE character_id = ?",
+        "SELECT workspace_id, owner_hash FROM accounts_characters WHERE character_id = $1",
     )
     .bind(character)
     .fetch_optional(conn)
@@ -193,18 +274,20 @@ async fn character_home(
 }
 
 /// The Discord user's workspace, creating a personal workspace and the user row on first use.
-/// Callers hold a write transaction (`BEGIN IMMEDIATE`), so two first uses cannot both create.
+/// The user lock makes two first uses of one user take turns: the second finds the rows the
+/// first created instead of creating a second workspace.
 async fn ensure_user(
     conn: &mut Connection,
     user: i64,
     now: UnixMillis,
 ) -> Result<String, AccountsStoreError> {
+    lock_user(conn, user).await?;
     if let Some(workspace) = workspace_of(conn, user).await? {
         return Ok(workspace);
     }
     let workspace = create_workspace(conn, now).await?;
     sqlx::query(
-        "INSERT INTO accounts_users (discord_user_id, workspace_id, created_at) VALUES (?, ?, ?)",
+        "INSERT INTO accounts_users (discord_user_id, workspace_id, created_at) VALUES ($1, $2, $3)",
     )
     .bind(user)
     .bind(&workspace)
@@ -216,7 +299,7 @@ async fn ensure_user(
 }
 
 fn character_rows(
-    rows: &[sqlx::sqlite::SqliteRow],
+    rows: &[sqlx::postgres::PgRow],
 ) -> Result<Vec<LinkedCharacter>, AccountsStoreError> {
     rows.iter()
         .map(|row| {
@@ -255,9 +338,12 @@ impl AccountStore for SqliteAccountStore {
     ) -> BoxFuture<'_, Result<LinkResult, AccountsStoreError>> {
         let claim = claim.clone();
         Box::pin(async move {
+            retried(&self.db, || async {
             let user = user.to_db().map_err(id_err)?;
             let character = claim.character_id.to_db().map_err(id_err)?;
             let mut tx = self.db.begin().await.map_err(store_err)?;
+            lock_user(&mut tx, user).await?;
+            lock_character(&mut tx, character).await?;
             let home = character_home(&mut tx, character).await?;
             let mine = workspace_of(&mut tx, user).await?;
             let result = match home {
@@ -265,8 +351,8 @@ impl AccountStore for SqliteAccountStore {
                     // The user just proved control, so the owner is refreshed; a token without
                     // one never erases it.
                     sqlx::query(
-                        "UPDATE accounts_characters SET character_name = ?, \
-                         owner_hash = COALESCE(?, owner_hash) WHERE character_id = ?",
+                        "UPDATE accounts_characters SET character_name = $1, \
+                         owner_hash = COALESCE($2, owner_hash) WHERE character_id = $3",
                     )
                     .bind(&claim.name)
                     .bind(claim.owner_hash.as_deref())
@@ -286,8 +372,10 @@ impl AccountStore for SqliteAccountStore {
                         let mine = ensure_user(&mut tx, user, now).await?;
                         insert_character(&mut tx, &mine, character, &claim, now).await?;
                     } else {
+                        // Two users claiming one web workspace take turns here.
+                        lock_workspace(&mut tx, &workspace).await?;
                         let attached: Option<i64> = sqlx::query_scalar(
-                            "SELECT discord_user_id FROM accounts_users WHERE workspace_id = ?",
+                            "SELECT discord_user_id FROM accounts_users WHERE workspace_id = $1",
                         )
                         .bind(&workspace)
                         .fetch_optional(&mut *tx)
@@ -301,7 +389,7 @@ impl AccountStore for SqliteAccountStore {
                         }
                         sqlx::query(
                             "INSERT INTO accounts_users (discord_user_id, workspace_id, created_at) \
-                             VALUES (?, ?, ?)",
+                             VALUES ($1, $2, $3)",
                         )
                         .bind(user)
                         .bind(&workspace)
@@ -310,8 +398,8 @@ impl AccountStore for SqliteAccountStore {
                         .await
                         .map_err(sql_err)?;
                         sqlx::query(
-                            "UPDATE accounts_characters SET character_name = ?, \
-                             owner_hash = COALESCE(?, owner_hash) WHERE character_id = ?",
+                            "UPDATE accounts_characters SET character_name = $1, \
+                             owner_hash = COALESCE($2, owner_hash) WHERE character_id = $3",
                         )
                         .bind(&claim.name)
                         .bind(claim.owner_hash.as_deref())
@@ -330,6 +418,8 @@ impl AccountStore for SqliteAccountStore {
             };
             tx.commit().await.map_err(sql_err)?;
             Ok(result)
+            })
+            .await
         })
     }
 
@@ -340,18 +430,28 @@ impl AccountStore for SqliteAccountStore {
     ) -> BoxFuture<'_, Result<WebSignIn, AccountsStoreError>> {
         let claim = claim.clone();
         Box::pin(async move {
+            retried(&self.db, || async {
             let owner = claim
                 .owner_hash
                 .as_deref()
                 .ok_or(AccountsStoreError::OwnerMissing)?;
             let character = claim.character_id.to_db().map_err(id_err)?;
-            // `begin` takes the write lock, so two first sign-ins cannot both create.
             let mut tx = self.db.begin().await.map_err(store_err)?;
+            // Two first sign-ins of one character take turns here, so only one creates.
+            lock_character(&mut tx, character).await?;
             let mut previous_workspace = None;
-            let (workspace, outcome) = match character_home(&mut tx, character).await? {
+            let mut home = character_home(&mut tx, character).await?;
+            if let Some((workspace, _)) = &home {
+                // Waits for an erasure of that workspace in progress. If it was erased, its
+                // characters went with it and this is a first sign-in.
+                if !lock_workspace(&mut tx, workspace).await? {
+                    home = character_home(&mut tx, character).await?;
+                }
+            }
+            let (workspace, outcome) = match home {
                 Some((workspace, Some(stored))) if stored == owner => {
                     sqlx::query(
-                        "UPDATE accounts_characters SET character_name = ? WHERE character_id = ?",
+                        "UPDATE accounts_characters SET character_name = $1 WHERE character_id = $2",
                     )
                     .bind(&claim.name)
                     .bind(character)
@@ -380,6 +480,8 @@ impl AccountStore for SqliteAccountStore {
                 outcome,
                 previous_workspace,
             })
+            })
+            .await
         })
     }
 
@@ -389,7 +491,7 @@ impl AccountStore for SqliteAccountStore {
         Box::pin(async move {
             let rows = sqlx::query(
                 "SELECT workspace_id, character_id FROM accounts_pending_removals \
-                 ORDER BY workspace_id, character_id",
+                 ORDER BY workspace_id COLLATE \"C\", character_id",
             )
             .fetch_all(self.db.pool())
             .await
@@ -414,7 +516,7 @@ impl AccountStore for SqliteAccountStore {
         Box::pin(async move {
             let character = character.to_db().map_err(id_err)?;
             sqlx::query(
-                "DELETE FROM accounts_pending_removals WHERE workspace_id = ? AND character_id = ?",
+                "DELETE FROM accounts_pending_removals WHERE workspace_id = $1 AND character_id = $2",
             )
             .bind(workspace.as_str())
             .bind(character)
@@ -435,7 +537,7 @@ impl AccountStore for SqliteAccountStore {
             let character = character.to_db().map_err(id_err)?;
             let row = sqlx::query(
                 "SELECT owner_hash FROM accounts_characters \
-                 WHERE workspace_id = ? AND character_id = ?",
+                 WHERE workspace_id = $1 AND character_id = $2",
             )
             .bind(workspace.as_str())
             .bind(character)
@@ -448,57 +550,78 @@ impl AccountStore for SqliteAccountStore {
 
     fn unlink_all(&self, user: DiscordUserId) -> BoxFuture<'_, Result<u32, AccountsStoreError>> {
         Box::pin(async move {
-            let user = user.to_db().map_err(id_err)?;
-            let mut tx = self.db.begin().await.map_err(store_err)?;
-            sqlx::query(
-                "INSERT OR IGNORE INTO accounts_pending_removals (workspace_id, character_id) \
+            retried(&self.db, || async {
+                let user = user.to_db().map_err(id_err)?;
+                let mut tx = self.db.begin().await.map_err(store_err)?;
+                lock_user(&mut tx, user).await?;
+                if let Some(workspace) = workspace_of(&mut tx, user).await? {
+                    lock_workspace(&mut tx, &workspace).await?;
+                }
+                sqlx::query(
+                    "INSERT INTO accounts_pending_removals (workspace_id, character_id) \
                  SELECT workspace_id, character_id FROM accounts_characters WHERE workspace_id = \
-                 (SELECT workspace_id FROM accounts_users WHERE discord_user_id = ?)",
-            )
-            .bind(user)
-            .execute(&mut *tx)
+                 (SELECT workspace_id FROM accounts_users WHERE discord_user_id = $1) \
+                 ON CONFLICT (workspace_id, character_id) DO NOTHING",
+                )
+                .bind(user)
+                .execute(&mut *tx)
+                .await
+                .map_err(sql_err)?;
+                let done = sqlx::query(
+                    "DELETE FROM accounts_characters WHERE workspace_id = \
+                 (SELECT workspace_id FROM accounts_users WHERE discord_user_id = $1)",
+                )
+                .bind(user)
+                .execute(&mut *tx)
+                .await
+                .map_err(sql_err)?;
+                tx.commit().await.map_err(sql_err)?;
+                Ok(u32::try_from(done.rows_affected()).unwrap_or(u32::MAX))
+            })
             .await
-            .map_err(sql_err)?;
-            let done = sqlx::query(
-                "DELETE FROM accounts_characters WHERE workspace_id = \
-                 (SELECT workspace_id FROM accounts_users WHERE discord_user_id = ?)",
-            )
-            .bind(user)
-            .execute(&mut *tx)
-            .await
-            .map_err(sql_err)?;
-            tx.commit().await.map_err(sql_err)?;
-            Ok(u32::try_from(done.rows_affected()).unwrap_or(u32::MAX))
         })
     }
 
     fn delete_user(&self, user: DiscordUserId) -> BoxFuture<'_, Result<u64, AccountsStoreError>> {
         Box::pin(async move {
-            let user = user.to_db().map_err(id_err)?;
-            let mut tx = self.db.begin().await.map_err(store_err)?;
-            let Some(workspace) = workspace_of(&mut tx, user).await? else {
-                return Ok(0);
-            };
-            let mut removed = 0;
-            for sql in [
-                "DELETE FROM accounts_characters WHERE workspace_id = ?",
-                "DELETE FROM accounts_users WHERE workspace_id = ?",
-            ] {
-                removed += sqlx::query(sql)
+            retried(&self.db, || async {
+                let user = user.to_db().map_err(id_err)?;
+                let mut tx = self.db.begin().await.map_err(store_err)?;
+                lock_user(&mut tx, user).await?;
+                let Some(workspace) = workspace_of(&mut tx, user).await? else {
+                    return Ok(0);
+                };
+                // The strongest row lock: writers that lock the workspace, and inserts that only
+                // reference it, wait until the erasure has committed and then find it gone.
+                sqlx::query(
+                    "SELECT 1::BIGINT FROM accounts_workspaces WHERE workspace_id = $1 FOR UPDATE",
+                )
+                .bind(&workspace)
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(sql_err)?;
+                let mut removed = 0;
+                for sql in [
+                    "DELETE FROM accounts_characters WHERE workspace_id = $1",
+                    "DELETE FROM accounts_users WHERE workspace_id = $1",
+                ] {
+                    removed += sqlx::query(sql)
+                        .bind(&workspace)
+                        .execute(&mut *tx)
+                        .await
+                        .map_err(sql_err)?
+                        .rows_affected();
+                }
+                // The workspace row goes with its user row and is not counted separately.
+                sqlx::query("DELETE FROM accounts_workspaces WHERE workspace_id = $1")
                     .bind(&workspace)
                     .execute(&mut *tx)
                     .await
-                    .map_err(sql_err)?
-                    .rows_affected();
-            }
-            // The workspace row goes with its user row and is not counted separately.
-            sqlx::query("DELETE FROM accounts_workspaces WHERE workspace_id = ?")
-                .bind(&workspace)
-                .execute(&mut *tx)
-                .await
-                .map_err(sql_err)?;
-            tx.commit().await.map_err(sql_err)?;
-            Ok(removed)
+                    .map_err(sql_err)?;
+                tx.commit().await.map_err(sql_err)?;
+                Ok(removed)
+            })
+            .await
         })
     }
 
@@ -511,7 +634,7 @@ impl AccountStore for SqliteAccountStore {
             let rows = sqlx::query(
                 "SELECT c.character_id, c.character_name, c.is_primary, c.linked_at \
                  FROM accounts_characters c JOIN accounts_users u USING (workspace_id) \
-                 WHERE u.discord_user_id = ? ORDER BY c.linked_at, c.character_id",
+                 WHERE u.discord_user_id = $1 ORDER BY c.linked_at, c.character_id",
             )
             .bind(user)
             .fetch_all(self.db.pool())
@@ -529,7 +652,7 @@ impl AccountStore for SqliteAccountStore {
             let id = user.to_db().map_err(id_err)?;
             let row = sqlx::query(
                 "SELECT created_at, consent_at, delivery_state, delivery_code, last_test_at \
-                 FROM accounts_users WHERE discord_user_id = ?",
+                 FROM accounts_users WHERE discord_user_id = $1",
             )
             .bind(id)
             .fetch_optional(self.db.pool())
@@ -561,7 +684,7 @@ impl AccountStore for SqliteAccountStore {
             ensure_user(&mut tx, user, now).await?;
             // Keep the first consent time: later tests do not move it.
             sqlx::query(
-                "UPDATE accounts_users SET consent_at = COALESCE(consent_at, ?) WHERE discord_user_id = ?",
+                "UPDATE accounts_users SET consent_at = COALESCE(consent_at, $1) WHERE discord_user_id = $2",
             )
             .bind(now.as_i64())
             .bind(user)
@@ -584,8 +707,8 @@ impl AccountStore for SqliteAccountStore {
             let mut tx = self.db.begin().await.map_err(store_err)?;
             ensure_user(&mut tx, user, now).await?;
             sqlx::query(
-                "UPDATE accounts_users SET delivery_state = ?, delivery_code = ?, delivery_checked_at = ? \
-                 WHERE discord_user_id = ? AND (delivery_checked_at IS NULL OR delivery_checked_at <= ?)",
+                "UPDATE accounts_users SET delivery_state = $1, delivery_code = $2, delivery_checked_at = $3 \
+                 WHERE discord_user_id = $4 AND (delivery_checked_at IS NULL OR delivery_checked_at <= $5)",
             )
             .bind(state)
             .bind(code)
@@ -636,7 +759,7 @@ impl AccountStore for SqliteAccountStore {
         Box::pin(async move {
             let row = sqlx::query(
                 "SELECT w.created_at, u.discord_user_id FROM accounts_workspaces w \
-                 LEFT JOIN accounts_users u USING (workspace_id) WHERE w.workspace_id = ?",
+                 LEFT JOIN accounts_users u USING (workspace_id) WHERE w.workspace_id = $1",
             )
             .bind(workspace.as_str())
             .fetch_optional(self.db.pool())
@@ -665,7 +788,7 @@ impl AccountStore for SqliteAccountStore {
         Box::pin(async move {
             let rows = sqlx::query(
                 "SELECT character_id, character_name, is_primary, linked_at \
-                 FROM accounts_characters WHERE workspace_id = ? ORDER BY linked_at, character_id",
+                 FROM accounts_characters WHERE workspace_id = $1 ORDER BY linked_at, character_id",
             )
             .bind(workspace.as_str())
             .fetch_all(self.db.pool())
@@ -684,12 +807,12 @@ impl AccountStore for SqliteAccountStore {
         Box::pin(async move {
             let user = user.to_db().map_err(id_err)?;
             let cooldown_ms = i64::try_from(cooldown.as_millis()).unwrap_or(i64::MAX);
-            // `begin` takes the write lock (BEGIN IMMEDIATE), so the read and the write below
-            // cannot interleave with another claim.
+            // `ensure_user` takes the user lock, so the read and the write below cannot
+            // interleave with another claim of the same user.
             let mut tx = self.db.begin().await.map_err(store_err)?;
             ensure_user(&mut tx, user, now).await?;
             let last: Option<i64> = sqlx::query_scalar(
-                "SELECT last_test_at FROM accounts_users WHERE discord_user_id = ?",
+                "SELECT last_test_at FROM accounts_users WHERE discord_user_id = $1 FOR UPDATE",
             )
             .bind(user)
             .fetch_one(&mut *tx)
@@ -705,7 +828,7 @@ impl AccountStore for SqliteAccountStore {
                     });
                 }
             }
-            sqlx::query("UPDATE accounts_users SET last_test_at = ? WHERE discord_user_id = ?")
+            sqlx::query("UPDATE accounts_users SET last_test_at = $1 WHERE discord_user_id = $2")
                 .bind(now.as_i64())
                 .bind(user)
                 .execute(&mut *tx)
@@ -725,21 +848,14 @@ mod tests {
         AccountStore, AccountsStoreError, DeliveryFailureCode, DeliveryState, LinkResult, TestClaim,
     };
     use kernel::{DiscordUserId, EveCharacterId, UnixMillis};
-    use platform_storage::{Database, StorageConfig};
+    use platform_storage::testing::TestDb;
+    use platform_storage::Database;
     use std::time::Duration;
-    use tempfile::TempDir;
 
-    async fn store() -> (SqliteAccountStore, Database, TempDir) {
-        let dir = TempDir::new().unwrap();
-        let db = Database::connect(&StorageConfig {
-            path: dir.path().join("t.db"),
-            max_connections: 4,
-            busy_timeout: Duration::from_secs(5),
-        })
-        .await
-        .unwrap();
-        db.migrate().await.unwrap();
-        (SqliteAccountStore::new(db.clone()), db, dir)
+    async fn store() -> (SqliteAccountStore, Database, TestDb) {
+        let t = TestDb::migrated().await;
+        let db = t.db.clone();
+        (SqliteAccountStore::new(db.clone()), db, t)
     }
 
     fn claim(character: EveCharacterId, name: &str) -> crate::IdentityClaim {
@@ -767,6 +883,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn first_link_creates_user_and_primary_character() {
         let (s, _db, _d) = store().await;
         assert_eq!(
@@ -788,6 +905,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn relinking_same_character_is_idempotent() {
         let (s, _db, _d) = store().await;
         s.link_character(u(1), &claim(c(9001), "Alice"), t(100))
@@ -806,6 +924,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn character_linked_to_another_user_conflicts() {
         let (s, _db, _d) = store().await;
         s.link_character(u(1), &claim(c(9001), "Alice"), t(100))
@@ -822,6 +941,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn second_character_is_not_primary() {
         let (s, _db, _d) = store().await;
         s.link_character(u(1), &claim(c(1), "One"), t(1))
@@ -843,9 +963,10 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn unlink_all_removes_characters_but_keeps_user_consent_and_unrelated_tables() {
         let (s, db, _d) = store().await;
-        sqlx::query("CREATE TABLE scratch_alerts (id INTEGER PRIMARY KEY, owner INTEGER)")
+        sqlx::query("CREATE TABLE scratch_alerts (id BIGSERIAL PRIMARY KEY, owner BIGINT)")
             .execute(db.pool())
             .await
             .unwrap();
@@ -877,6 +998,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn delete_user_removes_characters_and_user_row_only_for_that_user() {
         let (s, _db, _d) = store().await;
         s.link_character(u(1), &claim(c(1), "One"), t(1))
@@ -897,6 +1019,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn delete_user_is_idempotent() {
         let (s, _db, _d) = store().await;
         s.record_consent(u(1), t(1)).await.unwrap();
@@ -906,6 +1029,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn discord_id_above_i64_max_is_rejected_before_sql() {
         let (s, db, _d) = store().await;
         let err = s
@@ -922,6 +1046,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn record_delivery_round_trips_each_state() {
         let (s, _db, _d) = store().await;
         for state in [
@@ -937,6 +1062,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn claim_test_slot_stamps_then_refuses_inside_the_cooldown() {
         let (s, _db, _d) = store().await;
         let cd = Duration::from_secs(60);
@@ -966,6 +1092,7 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn concurrent_claims_admit_exactly_one() {
         let (s, _db, _d) = store().await;
         let s = std::sync::Arc::new(s);
@@ -987,66 +1114,8 @@ mod tests {
         assert_eq!(claimed, 1);
     }
 
-    /// A database at migration 0010 with two pre-workspace users, migrated to the latest.
-    #[tokio::test]
-    async fn migration_0011_gives_each_existing_user_one_workspace_with_their_characters() {
-        let dir = TempDir::new().unwrap();
-        let db = Database::connect(&StorageConfig {
-            path: dir.path().join("t.db"),
-            max_connections: 4,
-            busy_timeout: Duration::from_secs(5),
-        })
-        .await
-        .unwrap();
-        db.migrate_to(10).await.unwrap();
-        for sql in [
-            "INSERT INTO accounts_users (discord_user_id, created_at, consent_at, delivery_state, \
-             delivery_code, delivery_checked_at, last_test_at) \
-             VALUES (1, 100, 150, 'needs_attention', 'blocked', 160, 170)",
-            "INSERT INTO accounts_users (discord_user_id, created_at) VALUES (2, 200)",
-            "INSERT INTO accounts_characters VALUES (11, 1, 'One', 1, 110)",
-            "INSERT INTO accounts_characters VALUES (12, 1, 'Alt', 0, 120)",
-            "INSERT INTO accounts_characters VALUES (21, 2, 'Two', 1, 210)",
-        ] {
-            sqlx::query(sql).execute(db.pool()).await.unwrap();
-        }
-        db.migrate().await.unwrap();
-        let s = SqliteAccountStore::new(db.clone());
-
-        let w1 = s.discord_workspace(u(1)).await.unwrap().unwrap();
-        let w2 = s.discord_workspace(u(2)).await.unwrap().unwrap();
-        assert_ne!(w1, w2);
-        let ws: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM accounts_workspaces")
-            .fetch_one(db.pool())
-            .await
-            .unwrap();
-        assert_eq!(ws, 2);
-        let names = |cs: Vec<LinkedCharacter>| cs.into_iter().map(|c| c.name).collect::<Vec<_>>();
-        assert_eq!(
-            names(s.workspace_characters(&w1).await.unwrap()),
-            ["One", "Alt"]
-        );
-        assert_eq!(names(s.workspace_characters(&w2).await.unwrap()), ["Two"]);
-        // The Discord view is unchanged.
-        assert_eq!(names(s.characters(u(1)).await.unwrap()), ["One", "Alt"]);
-        let user = s.user(u(1)).await.unwrap().unwrap();
-        assert_eq!(user.created_at, t(100));
-        assert_eq!(user.consent_at, Some(t(150)));
-        assert_eq!(
-            user.delivery,
-            DeliveryState::NeedsAttention(DeliveryFailureCode::Blocked)
-        );
-        assert_eq!(user.last_test_at, Some(t(170)));
-        let created: i64 =
-            sqlx::query_scalar("SELECT created_at FROM accounts_workspaces WHERE workspace_id = ?")
-                .bind(w1.as_str())
-                .fetch_one(db.pool())
-                .await
-                .unwrap();
-        assert_eq!(created, 100);
-    }
-
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn concurrent_first_uses_create_one_workspace() {
         let (s, db, _d) = store().await;
         let s = std::sync::Arc::new(s);
@@ -1071,6 +1140,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn delete_user_removes_the_workspace_and_leaves_others() {
         let (s, db, _d) = store().await;
         s.link_character(u(1), &claim(c(1), "One"), t(1))
@@ -1091,7 +1161,7 @@ mod tests {
     }
 
     async fn owner_of(db: &Database, character: u64) -> Option<String> {
-        sqlx::query_scalar("SELECT owner_hash FROM accounts_characters WHERE character_id = ?")
+        sqlx::query_scalar("SELECT owner_hash FROM accounts_characters WHERE character_id = $1")
             .bind(i64::try_from(character).unwrap())
             .fetch_one(db.pool())
             .await
@@ -1099,6 +1169,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn linking_stores_the_owner_and_a_later_login_by_the_same_user_refreshes_it() {
         let (s, db, _d) = store().await;
         s.link_character(u(1), &owned(c(5), "Five", "A"), t(1))
@@ -1117,6 +1188,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn web_sign_in_with_a_new_character_creates_a_workspace_without_discord() {
         let (s, db, _d) = store().await;
         let first = s
@@ -1144,6 +1216,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn web_sign_in_refuses_a_link_that_has_no_stored_owner_and_changes_nothing() {
         let (s, db, _d) = store().await;
         s.link_character(u(1), &claim(c(5), "Five"), t(1))
@@ -1159,6 +1232,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn web_sign_in_needs_an_owner_claim_in_the_token() {
         let (s, db, _d) = store().await;
         let err = s.web_sign_in(&claim(c(5), "Five"), t(1)).await.unwrap_err();
@@ -1171,6 +1245,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn a_sold_character_leaves_the_sellers_workspace_and_the_buyer_starts_empty() {
         let (s, db, _d) = store().await;
         s.link_character(u(1), &owned(c(5), "Sold", "SELLER"), t(1))
@@ -1202,6 +1277,7 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn concurrent_first_sign_ins_of_one_character_create_one_workspace() {
         let (s, db, _d) = store().await;
         let s = std::sync::Arc::new(s);
@@ -1228,6 +1304,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn discord_login_attaches_a_new_discord_user_to_the_web_workspace() {
         let (s, _db, _d) = store().await;
         let web = s
@@ -1256,6 +1333,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn discord_login_never_merges_a_web_workspace_into_existing_discord_data() {
         let (s, _db, _d) = store().await;
         s.link_character(u(9), &owned(c(8), "Other", "X"), t(1))
@@ -1276,6 +1354,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn discord_login_of_a_character_owned_by_another_discord_user_still_conflicts() {
         let (s, _db, _d) = store().await;
         s.link_character(u(1), &owned(c(5), "Five", "A"), t(1))
@@ -1291,6 +1370,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn discord_login_with_a_changed_owner_takes_over_a_sold_character() {
         let (s, db, _d) = store().await;
         s.link_character(u(1), &owned(c(5), "Sold", "SELLER"), t(1))
@@ -1307,15 +1387,202 @@ mod tests {
         assert_eq!(owner_of(&db, 5).await.as_deref(), Some("BUYER"));
     }
 
-    #[tokio::test]
-    async fn migration_0003_applies_after_0002() {
-        let (_s, db, _d) = store().await;
-        let versions: Vec<i64> =
-            sqlx::query_scalar("SELECT version FROM _sqlx_migrations ORDER BY version")
-                .fetch_all(db.pool())
+    async fn count(db: &Database, sql: &'static str) -> i64 {
+        sqlx::query_scalar(sql).fetch_one(db.pool()).await.unwrap()
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    #[ignore = "needs TEST_POSTGRES_URL"]
+    async fn two_users_linking_one_new_character_at_once_leave_it_with_exactly_one() {
+        let (s, db, d) = store().await;
+        let other = SqliteAccountStore::new(d.another().await);
+        let (one, two) = (owned(c(5), "Pilot", "OWNER"), owned(c(5), "Pilot", "OWNER"));
+        let (a, b) = tokio::join!(
+            s.link_character(u(1), &one, t(1)),
+            other.link_character(u(2), &two, t(1)),
+        );
+        // One wins the character; the other is refused as a second owner, never a raw error.
+        let results = [a, b];
+        let linked = results.iter().filter(|r| r.is_ok()).count();
+        let refused = results
+            .iter()
+            .filter(|r| matches!(r, Err(AccountsStoreError::Conflict)))
+            .count();
+        assert_eq!((linked, refused), (1, 1), "{results:?}");
+        assert_eq!(
+            count(&db, "SELECT COUNT(*) FROM accounts_characters").await,
+            1
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    #[ignore = "needs TEST_POSTGRES_URL"]
+    async fn two_first_links_of_one_user_make_exactly_one_primary() {
+        let (s, db, d) = store().await;
+        for round in 0..10u64 {
+            let user = 100 + round;
+            let other = SqliteAccountStore::new(d.another().await);
+            let (first, second) = (
+                owned(c(1_000 + round * 2), "A", "OA"),
+                owned(c(1_001 + round * 2), "B", "OB"),
+            );
+            let (a, b) = tokio::join!(
+                s.link_character(u(user), &first, t(1)),
+                other.link_character(u(user), &second, t(1)),
+            );
+            a.unwrap();
+            b.unwrap();
+            let characters = s.characters(u(user)).await.unwrap();
+            assert_eq!(characters.len(), 2, "round {round}");
+            assert_eq!(
+                characters.iter().filter(|c| c.is_primary).count(),
+                1,
+                "round {round}"
+            );
+        }
+        assert_eq!(
+            count(&db, "SELECT COUNT(*) FROM accounts_workspaces").await,
+            10
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    #[ignore = "needs TEST_POSTGRES_URL"]
+    async fn characters_swapping_owners_at_once_do_not_deadlock() {
+        let (s, db, d) = store().await;
+        s.link_character(u(1), &owned(c(10), "A", "A1"), t(1))
+            .await
+            .unwrap();
+        s.link_character(u(2), &owned(c(20), "B", "B1"), t(1))
+            .await
+            .unwrap();
+        let other = SqliteAccountStore::new(d.another().await);
+        // Each user logs in with the other's character after it was sold to them: the two
+        // transactions move rows between the same two workspaces in opposite directions.
+        let (a, b) = tokio::join!(
+            s.link_character(u(1), &owned(c(20), "B", "B2"), t(2)),
+            other.link_character(u(2), &owned(c(10), "A", "A2"), t(2)),
+        );
+        assert_eq!(a.unwrap(), LinkResult::Linked);
+        assert_eq!(b.unwrap(), LinkResult::Linked);
+        let names = |cs: Vec<LinkedCharacter>| cs.into_iter().map(|c| c.name).collect::<Vec<_>>();
+        assert_eq!(names(s.characters(u(1)).await.unwrap()), ["B"]);
+        assert_eq!(names(s.characters(u(2)).await.unwrap()), ["A"]);
+        assert_eq!(
+            count(
+                &db,
+                "SELECT COUNT(*) FROM accounts_characters WHERE is_primary = 1"
+            )
+            .await,
+            2
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    #[ignore = "needs TEST_POSTGRES_URL"]
+    async fn deleting_an_account_racing_new_links_never_errors_or_orphans_rows() {
+        let (s, db, d) = store().await;
+        let other = SqliteAccountStore::new(d.another().await);
+        for round in 0..15u64 {
+            let user = 200 + round;
+            s.link_character(u(user), &owned(c(2_000 + round * 2), "A", "OA"), t(1))
                 .await
                 .unwrap();
-        // Later migrations (other modules) may follow; 0003 must come right after 0002.
-        assert_eq!(versions[..3], [1, 2, 3]);
+            let extra = owned(c(2_001 + round * 2), "B", "OB");
+            let (deleted, linked) = tokio::join!(
+                s.delete_user(u(user)),
+                other.link_character(u(user), &extra, t(2))
+            );
+            deleted.unwrap();
+            linked.unwrap();
+            // Either order is valid; what is not valid is a character without its workspace.
+            let orphans = count(
+                &db,
+                "SELECT COUNT(*) FROM accounts_characters c
+                 WHERE NOT EXISTS (SELECT 1 FROM accounts_workspaces w WHERE w.workspace_id = c.workspace_id)",
+            )
+            .await;
+            assert_eq!(orphans, 0, "round {round}");
+            let users = count(
+                &db,
+                "SELECT COUNT(*) FROM accounts_users u
+                 WHERE NOT EXISTS (SELECT 1 FROM accounts_workspaces w WHERE w.workspace_id = u.workspace_id)",
+            )
+            .await;
+            assert_eq!(users, 0, "round {round}");
+        }
+    }
+
+    async fn count_workspace(db: &Database, workspace: &str) -> i64 {
+        sqlx::query_scalar("SELECT COUNT(*) FROM accounts_workspaces WHERE workspace_id = $1")
+            .bind(workspace)
+            .fetch_one(db.pool())
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    #[ignore = "needs TEST_POSTGRES_URL"]
+    async fn a_web_sign_in_racing_the_erasure_of_its_workspace_never_leaves_a_workspace_without_its_character(
+    ) {
+        let (s, db, d) = store().await;
+        let other = SqliteAccountStore::new(d.another().await);
+        for round in 0..15u64 {
+            let (user, character) = (300 + round, 3_000 + round);
+            let claim = owned(c(character), "Pilot", "OWNER");
+            s.link_character(u(user), &claim, t(1)).await.unwrap();
+            let (deleted, signed_in) =
+                tokio::join!(s.delete_user(u(user)), other.web_sign_in(&claim, t(2)));
+            deleted.unwrap();
+            let signed_in = signed_in.unwrap();
+            let home: Option<String> = sqlx::query_scalar(
+                "SELECT workspace_id FROM accounts_characters WHERE character_id = $1",
+            )
+            .bind(i64::try_from(character).unwrap())
+            .fetch_optional(db.pool())
+            .await
+            .unwrap();
+            let exists = count_workspace(&db, signed_in.workspace.as_str()).await;
+            match home {
+                // The sign-in came after the erasure and made a new home, or it came before
+                // and the character is still there: the session workspace holds the character.
+                Some(home) => assert_eq!(home, signed_in.workspace.as_str(), "round {round}"),
+                // The sign-in committed first and the erasure then removed that workspace: it
+                // is gone entirely. What must never happen is a workspace that exists
+                // without the character the session was issued for.
+                None => assert_eq!(
+                    exists, 0,
+                    "round {round}: a workspace outlived its character"
+                ),
+            }
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    #[ignore = "needs TEST_POSTGRES_URL"]
+    async fn two_web_users_claiming_one_discord_less_workspace_attach_only_one() {
+        let (s, db, d) = store().await;
+        s.web_sign_in(&owned(c(7), "Web", "OWNER"), t(1))
+            .await
+            .unwrap();
+        let other = SqliteAccountStore::new(d.another().await);
+        let claim = owned(c(7), "Web", "OWNER");
+        let (a, b) = tokio::join!(
+            s.link_character(u(1), &claim, t(2)),
+            other.link_character(u(2), &claim, t(2)),
+        );
+        let results = [a, b];
+        assert_eq!(
+            results.iter().filter(|r| r.is_ok()).count(),
+            1,
+            "{results:?}"
+        );
+        assert!(
+            results
+                .iter()
+                .any(|r| matches!(r, Err(AccountsStoreError::Conflict))),
+            "{results:?}"
+        );
+        assert_eq!(count(&db, "SELECT COUNT(*) FROM accounts_users").await, 1);
     }
 }

@@ -1,4 +1,4 @@
-//! SQLite persistence for contracts. Every query filters on the workspace; another workspace's
+//! PostgreSQL persistence for contracts. Every query filters on the workspace; another workspace's
 //! id answers "not found". Ids and quantities are converted with checked conversions. Nothing
 //! here logs contract data.
 
@@ -6,8 +6,8 @@ use std::collections::HashMap;
 
 use kernel::{EveCharacterId, TypeId, UnixMillis, WorkspaceId};
 use platform_storage::Database;
-use sqlx::sqlite::SqliteRow;
-use sqlx::{Row, SqliteConnection};
+use sqlx::postgres::PgRow;
+use sqlx::{PgConnection, Row};
 
 use crate::{
     deadline, CommitReport, ContractKind, ContractsError, Evidence, EvidenceKind, Imported,
@@ -18,6 +18,9 @@ use crate::{
 /// Imported contracts in a closed or settled state are dropped this long after ESI last listed
 /// them.
 const PRUNE_AFTER_MS: i64 = 60 * 86_400_000;
+
+/// How long a claimed reminder stays reserved for the runner that took it.
+const REMINDER_LEASE_MS: i64 = 10 * 60_000;
 
 fn int(value: u64, what: &'static str) -> Result<i64, ContractsError> {
     i64::try_from(value).map_err(|_| ContractsError::Range(what))
@@ -47,7 +50,7 @@ fn ms(value: Option<UnixMillis>) -> Option<i64> {
     value.map(UnixMillis::as_i64)
 }
 
-fn row_to_obligation(row: &SqliteRow) -> Result<Obligation, ContractsError> {
+fn row_to_obligation(row: &PgRow) -> Result<Obligation, ContractsError> {
     let workspace: String = row.try_get("workspace_id")?;
     let origin: String = row.try_get("origin")?;
     let role: Option<String> = row.try_get("role")?;
@@ -156,7 +159,7 @@ struct Stored {
 }
 
 async fn load_stored(
-    conn: &mut SqliteConnection,
+    conn: &mut PgConnection,
     workspace: &str,
     character: i64,
     contract: i64,
@@ -166,7 +169,7 @@ async fn load_stored(
                 isk_out, collateral, volume_micro_m3, expires_at, accepted_at, completed_at,
                 days_to_complete, deadline_at, items_state, evidence_conflict, vanished
          FROM contracts_obligations
-         WHERE workspace_id = ? AND character_id = ? AND contract_id = ?",
+         WHERE workspace_id = $1 AND character_id = $2 AND contract_id = $3",
     )
     .bind(workspace)
     .bind(character)
@@ -199,18 +202,18 @@ async fn load_stored(
 }
 
 async fn write_items(
-    conn: &mut SqliteConnection,
+    conn: &mut PgConnection,
     obligation_id: &str,
     items: &[NewItem],
 ) -> Result<(), ContractsError> {
-    sqlx::query("DELETE FROM contracts_items WHERE obligation_id = ?")
+    sqlx::query("DELETE FROM contracts_items WHERE obligation_id = $1")
         .bind(obligation_id)
         .execute(&mut *conn)
         .await?;
     for (line, item) in items.iter().enumerate() {
         sqlx::query(
             "INSERT INTO contracts_items (obligation_id, line, type_id, quantity, side, kind)
-             VALUES (?, ?, ?, ?, ?, ?)",
+             VALUES ($1, $2, $3, $4, $5, $6)",
         )
         .bind(obligation_id)
         .bind(i64::try_from(line).map_err(|_| ContractsError::Range("line"))?)
@@ -226,7 +229,7 @@ async fn write_items(
 
 /// Records one piece of evidence. Returns `true` when a stored piece contradicts the sighting.
 async fn record_evidence(
-    conn: &mut SqliteConnection,
+    conn: &mut PgConnection,
     obligation_id: &str,
     kind: EvidenceKind,
     actor_id: u64,
@@ -235,8 +238,9 @@ async fn record_evidence(
 ) -> Result<bool, ContractsError> {
     let actor = int(actor_id, "actor id")?;
     let inserted = sqlx::query(
-        "INSERT OR IGNORE INTO contracts_evidence (obligation_id, kind, actor_id, at, first_seen_at)
-         VALUES (?, ?, ?, ?, ?)",
+        "INSERT INTO contracts_evidence (obligation_id, kind, actor_id, at, first_seen_at)
+         VALUES ($1, $2, $3, $4, $5)
+         ON CONFLICT (obligation_id, kind) DO NOTHING",
     )
     .bind(obligation_id)
     .bind(kind.as_str())
@@ -250,7 +254,7 @@ async fn record_evidence(
         return Ok(false);
     }
     let stored: (i64, i64) = sqlx::query_as(
-        "SELECT actor_id, at FROM contracts_evidence WHERE obligation_id = ? AND kind = ?",
+        "SELECT actor_id, at FROM contracts_evidence WHERE obligation_id = $1 AND kind = $2",
     )
     .bind(obligation_id)
     .bind(kind.as_str())
@@ -260,7 +264,7 @@ async fn record_evidence(
 }
 
 async fn record_all_evidence(
-    conn: &mut SqliteConnection,
+    conn: &mut PgConnection,
     id: &str,
     c: &Imported,
     now: UnixMillis,
@@ -288,7 +292,7 @@ fn derived_deadline(c: &Imported) -> Option<UnixMillis> {
 }
 
 async fn insert_imported(
-    conn: &mut SqliteConnection,
+    conn: &mut PgConnection,
     workspace: &str,
     character: i64,
     c: &Imported,
@@ -301,8 +305,8 @@ async fn insert_imported(
           start_location_id, end_location_id, isk_in, isk_out, collateral, volume_micro_m3,
           issued_at, expires_at, accepted_at, completed_at, days_to_complete, deadline_at,
           items_state, version, author, created_at, updated_at, last_seen_at)
-         VALUES (?, ?, 'esi', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'esi',
-                 ?, ?, ?)",
+         VALUES ($1, $2, 'esi', $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, 1, 'esi',
+                 $22, $23, $24)",
     )
     .bind(&id)
     .bind(workspace)
@@ -333,7 +337,7 @@ async fn insert_imported(
     write_items(conn, &id, &c.items).await?;
     if record_all_evidence(conn, &id, c, now).await? {
         sqlx::query(
-            "UPDATE contracts_obligations SET evidence_conflict = 1 WHERE obligation_id = ?",
+            "UPDATE contracts_obligations SET evidence_conflict = 1 WHERE obligation_id = $1",
         )
         .bind(&id)
         .execute(&mut *conn)
@@ -344,7 +348,7 @@ async fn insert_imported(
 
 /// Applies a sighting to the stored copy. Returns whether anything material changed.
 async fn update_imported(
-    conn: &mut SqliteConnection,
+    conn: &mut PgConnection,
     stored: &Stored,
     c: &Imported,
     now: UnixMillis,
@@ -378,7 +382,7 @@ async fn update_imported(
         || new_conflict != stored.evidence_conflict
         || stored.vanished == 1;
     if !changed {
-        sqlx::query("UPDATE contracts_obligations SET last_seen_at = ? WHERE obligation_id = ?")
+        sqlx::query("UPDATE contracts_obligations SET last_seen_at = $1 WHERE obligation_id = $2")
             .bind(now.as_i64())
             .bind(&stored.obligation_id)
             .execute(&mut *conn)
@@ -389,12 +393,12 @@ async fn update_imported(
         write_items(conn, &stored.obligation_id, &c.items).await?;
     }
     sqlx::query(
-        "UPDATE contracts_obligations SET role = ?, status = ?, title = ?, start_location_id = ?,
-             end_location_id = ?, isk_in = ?, isk_out = ?, collateral = ?, volume_micro_m3 = ?,
-             expires_at = ?, accepted_at = ?, completed_at = ?, days_to_complete = ?,
-             deadline_at = ?, items_state = ?, evidence_conflict = ?, vanished = 0,
-             version = version + 1, updated_at = ?, last_seen_at = ?
-         WHERE obligation_id = ?",
+        "UPDATE contracts_obligations SET role = $1, status = $2, title = $3, start_location_id = $4,
+             end_location_id = $5, isk_in = $6, isk_out = $7, collateral = $8, volume_micro_m3 = $9,
+             expires_at = $10, accepted_at = $11, completed_at = $12, days_to_complete = $13,
+             deadline_at = $14, items_state = $15, evidence_conflict = $16, vanished = 0,
+             version = version + 1, updated_at = $17, last_seen_at = $18
+         WHERE obligation_id = $19",
     )
     .bind(c.role.as_str())
     .bind(c.status.as_str())
@@ -421,14 +425,14 @@ async fn update_imported(
 }
 
 async fn attach_children(
-    conn: &mut SqliteConnection,
+    conn: &mut PgConnection,
     workspace: &str,
     obligations: &mut [Obligation],
 ) -> Result<(), ContractsError> {
     let items: Vec<(String, i64, i64, String, String)> = sqlx::query_as(
         "SELECT i.obligation_id, i.type_id, i.quantity, i.side, i.kind
          FROM contracts_items i JOIN contracts_obligations o ON o.obligation_id = i.obligation_id
-         WHERE o.workspace_id = ? ORDER BY i.obligation_id, i.line",
+         WHERE o.workspace_id = $1 ORDER BY i.obligation_id COLLATE \"C\", i.line",
     )
     .bind(workspace)
     .fetch_all(&mut *conn)
@@ -436,7 +440,7 @@ async fn attach_children(
     let evidence: Vec<(String, String, i64, i64, i64)> = sqlx::query_as(
         "SELECT e.obligation_id, e.kind, e.actor_id, e.at, e.first_seen_at
          FROM contracts_evidence e JOIN contracts_obligations o ON o.obligation_id = e.obligation_id
-         WHERE o.workspace_id = ? ORDER BY e.obligation_id, e.kind",
+         WHERE o.workspace_id = $1 ORDER BY e.obligation_id COLLATE \"C\", e.kind COLLATE \"C\"",
     )
     .bind(workspace)
     .fetch_all(&mut *conn)
@@ -471,6 +475,20 @@ async fn attach_children(
     Ok(())
 }
 
+/// Takes the workspace row so that writers of one workspace run one after the other, whether
+/// they sync, add entries or erase. `FOR NO KEY UPDATE` does not block the foreign-key checks of
+/// inserts into child tables, but it does block a delete of the workspace, so a workspace erased
+/// meanwhile is seen as gone. Returns whether the workspace exists.
+async fn lock_workspace(conn: &mut PgConnection, workspace: &str) -> Result<bool, ContractsError> {
+    let found: Option<i64> = sqlx::query_scalar(
+        "SELECT 1::BIGINT FROM accounts_workspaces WHERE workspace_id = $1 FOR NO KEY UPDATE",
+    )
+    .bind(workspace)
+    .fetch_optional(&mut *conn)
+    .await?;
+    Ok(found.is_some())
+}
+
 #[derive(Clone)]
 pub struct SqliteContractsStore {
     db: Database,
@@ -482,7 +500,7 @@ impl SqliteContractsStore {
         Self { db }
     }
 
-    pub(crate) fn pool(&self) -> &sqlx::SqlitePool {
+    pub(crate) fn pool(&self) -> &sqlx::PgPool {
         self.db.pool()
     }
 
@@ -497,6 +515,11 @@ impl SqliteContractsStore {
         let now = commit.now;
         let mut report = CommitReport::default();
         let mut tx = self.db.begin().await?;
+        // A second sync of the same character waits here and then finds the rows the first one
+        // wrote, so a duplicate sync updates instead of colliding on the unique key.
+        if !lock_workspace(&mut tx, w).await? {
+            return Err(ContractsError::NotFound);
+        }
         for contract in &commit.contracts {
             let contract_id = int(contract.contract_id, "contract id")?;
             match load_stored(&mut tx, w, character, contract_id).await? {
@@ -517,9 +540,9 @@ impl SqliteContractsStore {
         report.vanished = u32::try_from(
             sqlx::query(
                 "UPDATE contracts_obligations
-                 SET vanished = 1, version = version + 1, updated_at = ?
-                 WHERE workspace_id = ? AND character_id = ? AND origin = 'esi' AND vanished = 0
-                   AND status IN ('outstanding', 'in_progress') AND last_seen_at < ?",
+                 SET vanished = 1, version = version + 1, updated_at = $1
+                 WHERE workspace_id = $2 AND character_id = $3 AND origin = 'esi' AND vanished = 0
+                   AND status IN ('outstanding', 'in_progress') AND last_seen_at < $4",
             )
             .bind(now.as_i64())
             .bind(w)
@@ -533,8 +556,8 @@ impl SqliteContractsStore {
         report.pruned = u32::try_from(
             sqlx::query(
                 "DELETE FROM contracts_obligations
-                 WHERE workspace_id = ? AND character_id = ? AND origin = 'esi'
-                   AND status IN ('finished', 'closed') AND last_seen_at < ?",
+                 WHERE workspace_id = $1 AND character_id = $2 AND origin = 'esi'
+                   AND status IN ('finished', 'closed') AND last_seen_at < $3",
             )
             .bind(w)
             .bind(character)
@@ -547,7 +570,7 @@ impl SqliteContractsStore {
         sqlx::query(
             "INSERT INTO contracts_sources
              (workspace_id, character_id, committed_at, observed_at, skipped_invalid, skipped_other)
-             VALUES (?, ?, ?, ?, ?, ?)
+             VALUES ($1, $2, $3, $4, $5, $6)
              ON CONFLICT (workspace_id, character_id) DO UPDATE SET
                  committed_at = excluded.committed_at, observed_at = excluded.observed_at,
                  skipped_invalid = excluded.skipped_invalid,
@@ -578,7 +601,7 @@ impl SqliteContractsStore {
             .map_err(|_| ContractsError::Range("character id"))?;
         let rows: Vec<(i64, String)> = sqlx::query_as(
             "SELECT contract_id, items_state FROM contracts_obligations
-             WHERE workspace_id = ? AND character_id = ? AND origin = 'esi'",
+             WHERE workspace_id = $1 AND character_id = $2 AND origin = 'esi'",
         )
         .bind(w.as_str())
         .bind(character)
@@ -598,8 +621,8 @@ impl SqliteContractsStore {
     pub async fn list(&self, w: &WorkspaceId) -> Result<Vec<Obligation>, ContractsError> {
         let mut tx = self.pool().begin().await?;
         let rows = sqlx::query(obligation_select!(
-            "WHERE o.workspace_id = ?
-             ORDER BY o.deadline_at IS NULL, o.deadline_at, o.updated_at DESC, o.obligation_id"
+            "WHERE o.workspace_id = $1
+             ORDER BY o.deadline_at NULLS LAST, o.updated_at DESC, o.obligation_id COLLATE \"C\""
         ))
         .bind(w.as_str())
         .fetch_all(&mut *tx)
@@ -619,7 +642,7 @@ impl SqliteContractsStore {
     ) -> Result<Option<Obligation>, ContractsError> {
         let mut tx = self.pool().begin().await?;
         let row = sqlx::query(obligation_select!(
-            "WHERE o.workspace_id = ? AND o.obligation_id = ?"
+            "WHERE o.workspace_id = $1 AND o.obligation_id = $2"
         ))
         .bind(w.as_str())
         .bind(id)
@@ -634,7 +657,7 @@ impl SqliteContractsStore {
     pub async fn sources(&self, w: &WorkspaceId) -> Result<Vec<SourceInfo>, ContractsError> {
         let rows: Vec<(i64, i64, Option<i64>, i64, i64)> = sqlx::query_as(
             "SELECT character_id, committed_at, observed_at, skipped_invalid, skipped_other
-             FROM contracts_sources WHERE workspace_id = ? ORDER BY character_id",
+             FROM contracts_sources WHERE workspace_id = $1 ORDER BY character_id",
         )
         .bind(w.as_str())
         .fetch_all(self.pool())
@@ -684,9 +707,12 @@ impl SqliteContractsStore {
             ContractKind::ItemExchange => ItemsState::Known,
         };
         let mut tx = self.db.begin().await?;
+        if !lock_workspace(&mut tx, w.as_str()).await? {
+            return Err(ContractsError::NotFound);
+        }
         let count: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM contracts_obligations
-             WHERE workspace_id = ? AND origin = 'manual'",
+             WHERE workspace_id = $1 AND origin = 'manual'",
         )
         .bind(w.as_str())
         .fetch_one(&mut *tx)
@@ -702,7 +728,7 @@ impl SqliteContractsStore {
              (obligation_id, workspace_id, origin, kind, status, title, start_location_id,
               end_location_id, isk_in, isk_out, collateral, volume_micro_m3, expires_at,
               deadline_at, items_state, version, author, created_at, updated_at)
-             VALUES (?, ?, 'manual', ?, 'outstanding', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)",
+             VALUES ($1, $2, 'manual', $3, 'outstanding', $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 1, $14, $15, $16)",
         )
         .bind(&id)
         .bind(w.as_str())
@@ -742,9 +768,9 @@ impl SqliteContractsStore {
         let open = matches!(status, Status::Outstanding | Status::InProgress);
         let changed = sqlx::query(
             "UPDATE contracts_obligations
-             SET status = ?, deadline_at = CASE WHEN ? THEN expires_at ELSE NULL END,
-                 version = version + 1, updated_at = ?
-             WHERE workspace_id = ? AND obligation_id = ? AND origin = 'manual' AND version = ?",
+             SET status = $1, deadline_at = CASE WHEN $2 THEN expires_at ELSE NULL END,
+                 version = version + 1, updated_at = $3
+             WHERE workspace_id = $4 AND obligation_id = $5 AND origin = 'manual' AND version = $6",
         )
         .bind(status.as_str())
         .bind(open)
@@ -766,7 +792,7 @@ impl SqliteContractsStore {
     ) -> Result<(), ContractsError> {
         let changed = sqlx::query(
             "DELETE FROM contracts_obligations
-             WHERE workspace_id = ? AND obligation_id = ? AND origin = 'manual' AND version = ?",
+             WHERE workspace_id = $1 AND obligation_id = $2 AND origin = 'manual' AND version = $3",
         )
         .bind(w.as_str())
         .bind(id)
@@ -790,7 +816,7 @@ impl SqliteContractsStore {
         let mut tx = self.db.begin().await?;
         let found: Option<(i64, String)> = sqlx::query_as(
             "SELECT version, status FROM contracts_obligations
-             WHERE workspace_id = ? AND obligation_id = ?",
+             WHERE workspace_id = $1 AND obligation_id = $2 FOR UPDATE",
         )
         .bind(w.as_str())
         .bind(id)
@@ -809,7 +835,7 @@ impl SqliteContractsStore {
         sqlx::query(
             "INSERT INTO contracts_reviews
              (obligation_id, acknowledged_version, acknowledged_at, author)
-             VALUES (?, ?, ?, ?)
+             VALUES ($1, $2, $3, $4)
              ON CONFLICT (obligation_id) DO UPDATE SET
                  acknowledged_version = excluded.acknowledged_version,
                  acknowledged_at = excluded.acknowledged_at, author = excluded.author",
@@ -838,8 +864,8 @@ impl SqliteContractsStore {
             return Ok(());
         }
         let exists: Option<i64> = sqlx::query_scalar(
-            "SELECT 1 FROM contracts_obligations
-             WHERE workspace_id = ? AND obligation_id = ? AND origin = 'manual'",
+            "SELECT 1::BIGINT FROM contracts_obligations
+             WHERE workspace_id = $1 AND obligation_id = $2 AND origin = 'manual'",
         )
         .bind(w.as_str())
         .bind(id)
@@ -858,17 +884,19 @@ impl SqliteContractsStore {
     pub async fn enqueue_reminders(&self, now: UnixMillis) -> Result<u64, ContractsError> {
         let mut tx = self.db.begin().await?;
         let created = sqlx::query(
-            "INSERT OR IGNORE INTO contracts_reminders
+            "INSERT INTO contracts_reminders
              (reminder_id, workspace_id, obligation_id, deadline_at, threshold_secs, state,
               created_at)
-             SELECT lower(hex(randomblob(16))), workspace_id, obligation_id, deadline_at,
-                    CASE WHEN deadline_at - ?1 <= 7200000 THEN 7200 ELSE 86400 END,
-                    'pending', ?1
+             SELECT replace(gen_random_uuid()::text, '-', ''), workspace_id, obligation_id,
+                    deadline_at,
+                    CASE WHEN deadline_at - $1 <= 7200000 THEN 7200 ELSE 86400 END,
+                    'pending', $1
              FROM contracts_obligations
              WHERE status IN ('outstanding', 'in_progress') AND vanished = 0
                AND (role IS NULL OR role <> 'assignee')
-               AND deadline_at IS NOT NULL AND deadline_at > ?1
-               AND deadline_at - ?1 <= 86400000",
+               AND deadline_at IS NOT NULL AND deadline_at > $1
+               AND deadline_at - $1 <= 86400000
+             ON CONFLICT (obligation_id, deadline_at, threshold_secs) DO NOTHING",
         )
         .bind(now.as_i64())
         .execute(&mut *tx)
@@ -880,24 +908,47 @@ impl SqliteContractsStore {
         Ok(created)
     }
 
-    /// Reminders waiting to be sent, oldest first.
-    pub async fn pending_reminders(
+    /// Claims up to `limit` pending reminders, oldest first, for the caller to send. A claim is a
+    /// lease: while a reminder is pending, `resolved_at` holds the time the lease ends (it is
+    /// otherwise empty until the reminder closes), so two runners never take the same reminder
+    /// and a runner that dies releases it by timeout. `SKIP LOCKED` lets runners claiming at the
+    /// same moment each take different rows.
+    pub async fn claim_reminders(
         &self,
         limit: u32,
+        now: UnixMillis,
     ) -> Result<Vec<PendingReminder>, ContractsError> {
         type Row = (String, String, i64, i64, String, Option<i64>, String);
+        let mut tx = self.db.begin().await?;
+        let ids: Vec<String> = sqlx::query_scalar(
+            "UPDATE contracts_reminders SET resolved_at = $1 + $2
+             WHERE reminder_id IN (
+                 SELECT reminder_id FROM contracts_reminders
+                 WHERE state = 'pending' AND (resolved_at IS NULL OR resolved_at <= $1)
+                 ORDER BY created_at, reminder_id COLLATE \"C\" LIMIT $3
+                 FOR UPDATE SKIP LOCKED)
+             RETURNING reminder_id",
+        )
+        .bind(now.as_i64())
+        .bind(REMINDER_LEASE_MS)
+        .bind(i64::from(limit))
+        .fetch_all(&mut *tx)
+        .await?;
         let rows: Vec<Row> = sqlx::query_as(
             "SELECT r.reminder_id, r.workspace_id, r.deadline_at, r.threshold_secs, o.title,
                     CASE WHEN o.vanished = 0 AND (o.role IS NULL OR o.role <> 'assignee')
                          THEN o.deadline_at END, o.status
              FROM contracts_reminders r
              JOIN contracts_obligations o ON o.obligation_id = r.obligation_id
-             WHERE r.state = 'pending'
-             ORDER BY r.created_at, r.reminder_id LIMIT ?",
+             WHERE r.reminder_id = ANY($1)
+             ORDER BY r.created_at, r.reminder_id COLLATE \"C\"",
         )
-        .bind(i64::from(limit))
-        .fetch_all(self.pool())
+        .bind(&ids)
+        .fetch_all(&mut *tx)
         .await?;
+        tx.commit()
+            .await
+            .map_err(platform_storage::StorageError::from)?;
         rows.into_iter()
             .map(
                 |(id, workspace, deadline, threshold, title, current, status)| {
@@ -918,6 +969,18 @@ impl SqliteContractsStore {
             .collect()
     }
 
+    /// Gives a claimed reminder back so that the next run takes it. Closed reminders stay closed.
+    pub async fn release_reminder(&self, id: &str) -> Result<(), ContractsError> {
+        sqlx::query(
+            "UPDATE contracts_reminders SET resolved_at = NULL
+             WHERE reminder_id = $1 AND state = 'pending'",
+        )
+        .bind(id)
+        .execute(self.pool())
+        .await?;
+        Ok(())
+    }
+
     /// Closes a pending reminder as sent or skipped. A reminder already closed stays as it was.
     pub async fn resolve_reminder(
         &self,
@@ -926,9 +989,9 @@ impl SqliteContractsStore {
         now: UnixMillis,
     ) -> Result<(), ContractsError> {
         sqlx::query(
-            "UPDATE contracts_reminders SET state = CASE WHEN ? THEN 'sent' ELSE 'skipped' END,
-                 resolved_at = ?
-             WHERE reminder_id = ? AND state = 'pending'",
+            "UPDATE contracts_reminders SET state = CASE WHEN $1 THEN 'sent' ELSE 'skipped' END,
+                 resolved_at = $2
+             WHERE reminder_id = $3 AND state = 'pending'",
         )
         .bind(sent)
         .bind(now.as_i64())
@@ -948,16 +1011,17 @@ impl SqliteContractsStore {
             .to_db()
             .map_err(|_| ContractsError::Range("character id"))?;
         let mut tx = self.db.begin().await?;
+        lock_workspace(&mut tx, w.as_str()).await?;
         let removed = sqlx::query(
             "DELETE FROM contracts_obligations
-             WHERE workspace_id = ? AND character_id = ? AND origin = 'esi'",
+             WHERE workspace_id = $1 AND character_id = $2 AND origin = 'esi'",
         )
         .bind(w.as_str())
         .bind(character)
         .execute(&mut *tx)
         .await?
         .rows_affected();
-        sqlx::query("DELETE FROM contracts_sources WHERE workspace_id = ? AND character_id = ?")
+        sqlx::query("DELETE FROM contracts_sources WHERE workspace_id = $1 AND character_id = $2")
             .bind(w.as_str())
             .bind(character)
             .execute(&mut *tx)
@@ -972,17 +1036,18 @@ impl SqliteContractsStore {
     /// removed from the main tables.
     pub async fn erase_workspace(&self, w: &WorkspaceId) -> Result<u64, ContractsError> {
         let mut tx = self.db.begin().await?;
-        let obligations = sqlx::query("DELETE FROM contracts_obligations WHERE workspace_id = ?")
+        lock_workspace(&mut tx, w.as_str()).await?;
+        let obligations = sqlx::query("DELETE FROM contracts_obligations WHERE workspace_id = $1")
             .bind(w.as_str())
             .execute(&mut *tx)
             .await?
             .rows_affected();
-        let reminders = sqlx::query("DELETE FROM contracts_reminders WHERE workspace_id = ?")
+        let reminders = sqlx::query("DELETE FROM contracts_reminders WHERE workspace_id = $1")
             .bind(w.as_str())
             .execute(&mut *tx)
             .await?
             .rows_affected();
-        let sources = sqlx::query("DELETE FROM contracts_sources WHERE workspace_id = ?")
+        let sources = sqlx::query("DELETE FROM contracts_sources WHERE workspace_id = $1")
             .bind(w.as_str())
             .execute(&mut *tx)
             .await?

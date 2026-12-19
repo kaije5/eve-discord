@@ -1,11 +1,8 @@
-//! A migrated temporary SQLite database and sample data for the contracts tests.
+//! A migrated PostgreSQL test database and sample data for the contracts tests.
 #![allow(dead_code)]
 
-use std::time::Duration;
-
 use kernel::{EveCharacterId, TypeId, UnixMillis, WorkspaceId};
-use platform_storage::{Database, StorageConfig};
-use tempfile::TempDir;
+use platform_storage::Database;
 
 use crate::{
     ContractKind, Imported, ItemKind, ItemsState, NewItem, NewManual, Role, Side, Status,
@@ -22,29 +19,19 @@ pub const DAY: i64 = 86_400_000;
 /// "Now" of most tests: far from zero so deadlines and ages are visible.
 pub const NOW: i64 = 1_000 * DAY;
 
-pub struct TestDb {
-    pub db: Database,
-    _dir: TempDir,
-}
+pub use platform_storage::testing::TestDb;
 
+/// A migrated database on the disposable test server with both sample workspaces.
 pub async fn test_db() -> TestDb {
-    let dir = tempfile::tempdir().unwrap();
-    let db = Database::connect(&StorageConfig {
-        path: dir.path().join("test.db"),
-        max_connections: 4,
-        busy_timeout: Duration::from_secs(5),
-    })
-    .await
-    .unwrap();
-    db.migrate().await.unwrap();
+    let t = TestDb::migrated().await;
     for workspace in [WS, OTHER_WS] {
-        seed_workspace(&db, workspace).await;
+        seed_workspace(&t.db, workspace).await;
     }
-    TestDb { db, _dir: dir }
+    t
 }
 
 pub async fn seed_workspace(db: &Database, workspace: &str) {
-    sqlx::query("INSERT INTO accounts_workspaces (workspace_id, kind, created_at) VALUES (?, 'personal', 0)")
+    sqlx::query("INSERT INTO accounts_workspaces (workspace_id, kind, created_at) VALUES ($1, 'personal', 0)")
         .bind(workspace)
         .execute(db.pool())
         .await
@@ -52,7 +39,7 @@ pub async fn seed_workspace(db: &Database, workspace: &str) {
 }
 
 pub async fn delete_workspace_row(db: &Database, workspace: &str) {
-    sqlx::query("DELETE FROM accounts_workspaces WHERE workspace_id = ?")
+    sqlx::query("DELETE FROM accounts_workspaces WHERE workspace_id = $1")
         .bind(workspace)
         .execute(db.pool())
         .await

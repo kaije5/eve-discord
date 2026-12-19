@@ -542,6 +542,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn the_issuer_receives_the_price_and_pays_the_reward() {
         let rig = rig(vec![esi(1, "item_exchange", "outstanding")]).await;
         rig.api.items_for(
@@ -560,6 +561,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn an_acceptor_pays_the_price_and_gets_the_included_items() {
         let mut contract = esi(1, "item_exchange", "in_progress");
         contract.issuer_id = OTHER;
@@ -580,6 +582,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn an_offer_not_yet_accepted_is_an_assignee_obligation() {
         let mut contract = esi(1, "item_exchange", "outstanding");
         contract.issuer_id = OTHER;
@@ -592,6 +595,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn contracts_that_do_not_concern_the_character_are_left_out_and_counted() {
         let mut corp = esi(1, "item_exchange", "outstanding");
         corp.for_corporation = true;
@@ -622,6 +626,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn a_courier_is_sealed_with_its_volume_and_its_items_are_never_read() {
         let mut courier = esi(8, "courier", "outstanding");
         courier.assignee_id = CHARACTER;
@@ -639,6 +644,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn items_esi_will_not_give_are_hidden_not_guessed() {
         let rig = rig(vec![
             esi(1, "item_exchange", "outstanding"),
@@ -655,6 +661,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn blueprint_copies_and_singletons_keep_their_kind() {
         let rig = rig(vec![esi(1, "item_exchange", "outstanding")]).await;
         let mut bpc = esi_item(1, 999, 1, true);
@@ -678,6 +685,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn items_are_read_once_and_a_backlog_is_spread_over_runs() {
         let contracts: Vec<_> = (1..=30)
             .map(|id| esi(id, "item_exchange", "outstanding"))
@@ -710,6 +718,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn a_committed_sync_publishes_the_markets_of_its_open_exchanges() {
         let rig = rig(vec![esi(2, "item_exchange", "outstanding")]).await;
         rig.api
@@ -747,6 +756,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn refreshing_twice_adds_no_rows_versions_evidence_or_items() {
         let mut accepted = esi(1, "courier", "in_progress");
         accepted.issuer_id = OTHER;
@@ -775,6 +785,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn the_cache_expiry_becomes_the_next_eligible_time() {
         let rig = rig(vec![esi(1, "courier", "outstanding")]).await;
         let report = sync(&rig).await;
@@ -782,6 +793,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn an_expired_outstanding_contract_is_still_outstanding_in_storage() {
         let mut stale = esi(1, "courier", "outstanding");
         stale.date_expired = UnixMillis(NOW - DAY);
@@ -794,6 +806,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn a_failed_list_keeps_the_previous_data() {
         let rig = rig(vec![esi(1, "courier", "outstanding")]).await;
         sync(&rig).await;
@@ -804,6 +817,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn a_failed_item_read_fails_the_run_and_commits_nothing() {
         let rig = rig(vec![esi(1, "item_exchange", "outstanding")]).await;
         rig.api.items_for(1, Err(SyncError::Unauthorized));
@@ -813,6 +827,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn purge_removes_the_characters_imports() {
         let rig = rig(vec![esi(1, "courier", "outstanding")]).await;
         sync(&rig).await;
