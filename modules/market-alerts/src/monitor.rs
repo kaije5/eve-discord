@@ -364,6 +364,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn no_active_alerts_expect_nothing() {
         let m = setup().await;
         m.publish(START, None);
@@ -374,6 +375,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn an_evaluated_alert_is_current_and_repeats_change_nothing() {
         let m = setup().await;
         m.r.service.create(user(1), price_spec()).await.unwrap();
@@ -390,6 +392,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn a_new_snapshot_makes_the_alert_pending_until_evaluated() {
         let m = setup().await;
         m.r.service.create(user(1), price_spec()).await.unwrap();
@@ -412,6 +415,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn a_newer_snapshot_cannot_hide_a_stalled_alert() {
         let m = setup().await;
         m.r.service.create(user(1), price_spec()).await.unwrap();
@@ -431,6 +435,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn one_stalled_alert_is_visible_among_healthy_ones() {
         let m = setup().await;
         let a = m.r.service.create(user(1), price_spec()).await.unwrap();
@@ -440,7 +445,7 @@ mod tests {
         m.evaluate().await;
         assert_eq!(m.evidence().await.current, 2);
         m.sql(
-            "UPDATE market_alerts_alerts SET covered_observed_at = NULL WHERE alert_id = ?",
+            "UPDATE market_alerts_alerts SET covered_observed_at = NULL WHERE alert_id = $1",
             a,
         )
         .await;
@@ -453,6 +458,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn due_work_is_named_so_the_same_work_can_be_followed_across_samples() {
         let m = setup().await;
         m.r.service.create(user(1), price_spec()).await.unwrap();
@@ -482,6 +488,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn different_unfinished_work_has_a_different_identity() {
         let m = setup().await;
         let a = m.r.service.create(user(1), price_spec()).await.unwrap();
@@ -489,13 +496,13 @@ mod tests {
         m.r.view.set_price(PriceSide::Sell, Some(50), START, true);
         m.publish(START, None);
         m.sql(
-            "UPDATE market_alerts_alerts SET covered_observed_at = NULL WHERE alert_id = ?",
+            "UPDATE market_alerts_alerts SET covered_observed_at = NULL WHERE alert_id = $1",
             a,
         )
         .await;
         let one = m.evidence().await;
         m.sql(
-            "UPDATE market_alerts_alerts SET covered_observed_at = 7 WHERE alert_id = ?",
+            "UPDATE market_alerts_alerts SET covered_observed_at = 7 WHERE alert_id = $1",
             a,
         )
         .await;
@@ -507,6 +514,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn a_baseline_only_change_invalidates_average_coverage() {
         let m = setup().await;
         m.r.service.create(user(1), average_spec()).await.unwrap();
@@ -533,6 +541,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn an_average_alert_waits_while_its_market_has_no_baseline() {
         let m = setup().await;
         m.r.service.create(user(1), average_spec()).await.unwrap();
@@ -548,6 +557,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn no_matching_order_is_waiting_not_a_stall() {
         let m = setup().await;
         m.r.service.create(user(1), price_spec()).await.unwrap();
@@ -582,6 +592,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn missing_or_stale_snapshots_are_waiting_and_belong_to_collection() {
         let m = setup().await;
         m.r.service.create(user(1), price_spec()).await.unwrap();
@@ -604,6 +615,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn an_active_alert_without_a_demand_hold_is_overdue_from_its_activation() {
         let m = setup().await;
         let id = m.r.service.create(user(1), price_spec()).await.unwrap();
@@ -623,6 +635,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn paused_completed_and_deleted_alerts_are_not_expected() {
         let m = setup().await;
         let a = m.r.service.create(user(1), price_spec()).await.unwrap();
@@ -636,6 +649,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn resume_requires_a_fresh_evaluation() {
         let m = setup().await;
         let id = m.r.service.create(user(1), price_spec()).await.unwrap();
@@ -656,6 +670,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn rows_without_a_baseline_proof_are_pending_from_the_unproven_floor() {
         let m = setup().await;
         let id = m.r.service.create(user(1), average_spec()).await.unwrap();
@@ -664,7 +679,7 @@ mod tests {
         m.publish(START, Some(START));
         m.evaluate().await;
         m.sql(
-            "UPDATE market_alerts_alerts SET covered_baseline_revision = NULL WHERE alert_id = ?",
+            "UPDATE market_alerts_alerts SET covered_baseline_revision = NULL WHERE alert_id = $1",
             id,
         )
         .await;
@@ -687,10 +702,12 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn the_coverage_query_reads_only_the_active_alert_index() {
         let m = setup().await;
-        let plan: Vec<(i64, i64, i64, String)> = sqlx::query_as(
-            "EXPLAIN QUERY PLAN SELECT region_id, type_id, window_days, covered_observed_at,
+        let plan = crate::testkit::plan(
+            &m.r.t.db,
+            "SELECT region_id, type_id, window_days, covered_observed_at,
                     covered_baseline_revision, covered_inputs_valid, COUNT(*), MIN(updated_at),
                     MAX(last_evaluated_at)
              FROM market_alerts_alerts WHERE status = 'active'
@@ -698,14 +715,11 @@ mod tests {
                       covered_baseline_revision, covered_inputs_valid
              ORDER BY region_id, type_id",
         )
-        .fetch_all(m.r.t.db.pool())
-        .await
-        .unwrap();
-        let text: Vec<_> = plan.iter().map(|r| r.3.as_str()).collect();
+        .await;
         assert!(
-            text.iter()
-                .any(|l| l.contains("USING INDEX ix_market_alerts_alerts_market")),
-            "{text:?}"
+            plan.iter()
+                .any(|l| l.contains("ix_market_alerts_alerts_market")),
+            "{plan:?}"
         );
     }
 }

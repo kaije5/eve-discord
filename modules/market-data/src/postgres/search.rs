@@ -36,9 +36,9 @@ pub(crate) async fn items(
     let (contains, prefix) = patterns(text);
     let rows: Vec<(i64, String)> = sqlx::query_as(
         "SELECT type_id, name FROM market_data_types
-         WHERE marketable = 1 AND name_lower LIKE ?1 ESCAPE '\\'
-         ORDER BY (name_lower LIKE ?2 ESCAPE '\\') DESC, name_lower
-         LIMIT ?3",
+         WHERE marketable = 1 AND name_lower LIKE $1 ESCAPE '\\'
+         ORDER BY (name_lower LIKE $2 ESCAPE '\\') DESC, name_lower COLLATE \"C\"
+         LIMIT $3",
     )
     .bind(contains)
     .bind(prefix)
@@ -64,9 +64,9 @@ pub(crate) async fn regions(
     let (contains, prefix) = patterns(text);
     let rows: Vec<(i64, String)> = sqlx::query_as(
         "SELECT region_id, name FROM market_data_regions
-         WHERE name_lower LIKE ?1 ESCAPE '\\'
-         ORDER BY (name_lower LIKE ?2 ESCAPE '\\') DESC, name_lower
-         LIMIT ?3",
+         WHERE name_lower LIKE $1 ESCAPE '\\'
+         ORDER BY (name_lower LIKE $2 ESCAPE '\\') DESC, name_lower COLLATE \"C\"
+         LIMIT $3",
     )
     .bind(contains)
     .bind(prefix)
@@ -93,9 +93,9 @@ pub(crate) async fn stations(
     let (contains, prefix) = patterns(text);
     let rows: Vec<(i64, String, i64)> = sqlx::query_as(
         "SELECT station_id, name, region_id FROM market_data_stations
-         WHERE name_lower LIKE ?1 ESCAPE '\\' AND (?4 IS NULL OR region_id = ?4)
-         ORDER BY (name_lower LIKE ?2 ESCAPE '\\') DESC, name_lower
-         LIMIT ?3",
+         WHERE name_lower LIKE $1 ESCAPE '\\' AND ($4::bigint IS NULL OR region_id = $4)
+         ORDER BY (name_lower LIKE $2 ESCAPE '\\') DESC, name_lower COLLATE \"C\"
+         LIMIT $3",
     )
     .bind(contains)
     .bind(prefix)
@@ -123,7 +123,7 @@ pub(crate) async fn item_name(
     type_id: TypeId,
 ) -> Result<Option<String>, MarketError> {
     Ok(
-        sqlx::query_scalar("SELECT name FROM market_data_types WHERE type_id = ?")
+        sqlx::query_scalar("SELECT name FROM market_data_types WHERE type_id = $1")
             .bind(i64::from(type_id.get()))
             .fetch_optional(db.pool())
             .await?,
@@ -135,7 +135,7 @@ pub(crate) async fn volume_micro_m3(
     type_id: TypeId,
 ) -> Result<Option<u64>, MarketError> {
     let raw: Option<Option<i64>> =
-        sqlx::query_scalar("SELECT volume_micro_m3 FROM market_data_types WHERE type_id = ?")
+        sqlx::query_scalar("SELECT volume_micro_m3 FROM market_data_types WHERE type_id = $1")
             .bind(i64::from(type_id.get()))
             .fetch_optional(db.pool())
             .await?;
@@ -148,14 +148,14 @@ pub(crate) async fn region_name(
     region: RegionId,
 ) -> Result<Option<String>, MarketError> {
     Ok(
-        sqlx::query_scalar("SELECT name FROM market_data_regions WHERE region_id = ?")
+        sqlx::query_scalar("SELECT name FROM market_data_regions WHERE region_id = $1")
             .bind(i64::from(region.get()))
             .fetch_optional(db.pool())
             .await?,
     )
 }
 
-/// An NPC station by id; `None` for unknown ids, including every id too large for SQLite.
+/// An NPC station by id; `None` for unknown ids, including every id too large for a BIGINT.
 pub(crate) async fn station(
     db: &Database,
     station_id: u64,
@@ -164,7 +164,7 @@ pub(crate) async fn station(
         return Ok(None);
     };
     let row: Option<(String, i64)> =
-        sqlx::query_as("SELECT name, region_id FROM market_data_stations WHERE station_id = ?")
+        sqlx::query_as("SELECT name, region_id FROM market_data_stations WHERE station_id = $1")
             .bind(id)
             .fetch_optional(db.pool())
             .await?;

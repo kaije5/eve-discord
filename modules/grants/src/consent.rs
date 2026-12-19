@@ -391,6 +391,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn start_consent_requests_exactly_the_feature_scopes() {
         let h = harness().await;
         let url = h
@@ -406,6 +407,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn start_consent_for_unregistered_feature_is_rejected() {
         let h = harness().await;
         let err = h
@@ -423,6 +425,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn start_consent_for_foreign_character_is_not_found() {
         let h = harness().await;
         let err = h
@@ -435,6 +438,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn start_consent_for_unconfirmed_owner_is_rejected() {
         let h = harness().await;
         h.characters.set(WS, CHARACTER, None);
@@ -447,6 +451,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn callback_connects_and_stores_only_ciphertext() {
         let h = harness().await;
         let state = begin(&h).await;
@@ -466,6 +471,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn callback_with_wrong_character_stores_nothing() {
         let h = harness().await;
         let state = begin(&h).await;
@@ -480,6 +486,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn callback_with_changed_owner_stores_nothing() {
         let h = harness().await;
         let state = begin(&h).await;
@@ -495,6 +502,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn callback_when_character_left_the_workspace_stores_nothing() {
         let h = harness().await;
         let state = begin(&h).await;
@@ -512,6 +520,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn callback_missing_a_requested_scope_stores_nothing() {
         let h = harness().await;
         let state = begin(&h).await;
@@ -526,6 +535,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn callback_from_other_workspace_session_is_refused_and_burns_state() {
         let h = harness().await;
         let state = begin(&h).await;
@@ -543,6 +553,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn callback_without_session_is_refused() {
         let h = harness().await;
         let state = begin(&h).await;
@@ -552,6 +563,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn replayed_state_is_refused() {
         let h = harness().await;
         let state = begin(&h).await;
@@ -562,6 +574,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn cancel_burns_the_state() {
         let h = harness().await;
         let state = begin(&h).await;
@@ -572,6 +585,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn unknown_state_is_refused() {
         let h = harness().await;
         let err = h
@@ -583,6 +597,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn reconnect_same_character_bumps_generation_and_replaces_ciphertext() {
         let h = harness().await;
         let first = h
@@ -605,6 +620,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn list_never_exposes_tokens() {
         let h = harness().await;
         h.svc

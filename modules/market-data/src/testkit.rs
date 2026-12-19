@@ -2,33 +2,17 @@
 #![allow(dead_code)]
 
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use futures_util::future::BoxFuture;
 use kernel::{ManualClock, PortError, RegionId, TypeId, UnixMillis};
-use platform_storage::{Database, StorageConfig};
-use tempfile::TempDir;
+pub use platform_storage::testing::TestDb;
 
 use crate::catalog::{
     CatalogData, CatalogRegion, CatalogSource, CatalogStation, CatalogType, ReleaseInfo,
 };
 
-pub struct TestDb {
-    pub db: Database,
-    _dir: TempDir,
-}
-
 pub async fn test_db() -> TestDb {
-    let dir = tempfile::tempdir().unwrap();
-    let db = Database::connect(&StorageConfig {
-        path: dir.path().join("test.db"),
-        max_connections: 4,
-        busy_timeout: Duration::from_secs(5),
-    })
-    .await
-    .unwrap();
-    db.migrate().await.unwrap();
-    TestDb { db, _dir: dir }
+    TestDb::migrated().await
 }
 
 pub fn clock() -> Arc<ManualClock> {

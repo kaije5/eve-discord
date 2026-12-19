@@ -42,7 +42,7 @@ fn market(region_id: u32, type_id: u32) -> MarketId {
     }
 }
 
-/// Evaluation runs a few SQLite reads and writes per alert; a market with many alerts still
+/// Evaluation runs a few PostgreSQL reads and writes per alert; a market with many alerts still
 /// finishes well inside this.
 const EVALUATION_TIMEOUT: Duration = Duration::from_secs(60);
 

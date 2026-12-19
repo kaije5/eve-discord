@@ -27,6 +27,10 @@ pub enum AccountsStoreError {
     OwnerMissing,
     #[error("storage failure: {0}")]
     Storage(String),
+    /// A concurrent change rolled the transaction back (deadlock, serialization failure or lock
+    /// timeout). Nothing was written; the whole operation may be run again.
+    #[error("the record was busy: {0}")]
+    Contended(platform_storage::RetryReason),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

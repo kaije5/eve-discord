@@ -10,8 +10,8 @@ use platform_storage::{outbox, schedule, Database};
 
 use crate::domain::{baseline, UnixDay};
 use crate::jobs::FetchMarketHistory;
-use crate::sqlite::collect;
-use crate::sqlite::history::{self, HistoryRow};
+use crate::postgres::collect;
+use crate::postgres::history::{self, HistoryRow};
 use crate::subscriptions::history_key;
 use crate::MarketError;
 
@@ -152,6 +152,7 @@ impl HistoryCollector {
         match outcome {
             HistoryOutcome::NotModified { expires } => {
                 let mut tx = self.db.begin().await?;
+                collect::lock_subscription(&mut tx, job.subscription_id).await?;
                 history::put_state(&mut tx, job.subscription_id, None, expires, now).await?;
                 follow_expiry(&mut tx, &key, expires, now).await?;
                 // The data is unchanged but the window moved with the calendar.
@@ -170,6 +171,7 @@ impl HistoryCollector {
                 expires,
             } => {
                 let mut tx = self.db.begin().await?;
+                collect::lock_subscription(&mut tx, job.subscription_id).await?;
                 history::upsert_days(&mut tx, job.subscription_id, &days).await?;
                 let (today, baselines) = self.recompute(&mut tx, job.subscription_id, now).await?;
                 history::put_state(&mut tx, job.subscription_id, etag.as_deref(), expires, now)
@@ -389,7 +391,7 @@ mod tests {
 
         async fn baseline(&self, window: i64) -> Option<(i64, i64)> {
             sqlx::query_as(
-                "SELECT average, days_used FROM market_data_baselines WHERE window_days = ?",
+                "SELECT average, days_used FROM market_data_baselines WHERE window_days = $1",
             )
             .bind(window)
             .fetch_optional(self.t.db.pool())
@@ -401,6 +403,7 @@ mod tests {
     const OUTBOX: &str = "SELECT COUNT(*) FROM outbox";
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn upserts_days_and_computes_baseline_per_period() {
         let r = rig().await;
         // Day 99 and 98: average 100.00 / 200.00 with equal volume gives 150.00.
@@ -412,6 +415,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn periods_only_cover_their_window() {
         let r = rig().await;
         r.reply(fresh(vec![row(90, 40_000, 10), row(99, 10_000, 10)], None));
@@ -421,6 +425,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn refetch_is_idempotent() {
         let r = rig().await;
         let days = vec![row(98, 20_000, 10), row(99, 10_000, 10)];
@@ -438,6 +443,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn gap_days_are_skipped() {
         let r = rig().await;
         r.reply(fresh(vec![row(93, 10_000, 10), row(99, 20_000, 10)], None));
@@ -446,6 +452,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn baseline_uses_complete_days_only() {
         let r = rig().await;
         // Day 100 is today: excluded.
@@ -458,6 +465,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn no_history_deletes_stale_baseline() {
         let r = rig().await;
         r.reply(fresh(vec![row(99, 10_000, 10)], Some(100 * DAY_MS + 1_000)));
@@ -471,6 +479,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn not_modified_emits_nothing() {
         let r = rig().await;
         r.reply(fresh(vec![row(99, 10_000, 10)], Some(100 * DAY_MS + 1_000)));
@@ -492,6 +501,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn failed_fetch_keeps_old_baseline() {
         let r = rig().await;
         r.reply(fresh(vec![row(99, 10_000, 10)], Some(100 * DAY_MS + 1_000)));
@@ -504,6 +514,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn emits_one_event_per_utc_day() {
         let r = rig().await;
         r.reply(fresh(vec![row(99, 10_000, 10)], Some(100 * DAY_MS + 1_000)));
@@ -519,6 +530,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn early_fire_and_released_subscription_send_no_request() {
         let r = rig().await;
         r.reply(fresh(
@@ -538,6 +550,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn expiry_moves_the_schedule_next_run() {
         let r = rig().await;
         let at = 100 * DAY_MS + 3_600_000;
@@ -553,6 +566,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn not_modified_on_a_later_day_drops_expired_days() {
         let r = rig().await;
         r.reply(fresh(

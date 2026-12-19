@@ -52,15 +52,15 @@ pub(crate) async fn mark_owner_deleted(
     let owner = owner_db(owner)?;
     let mut tx = db.begin().await?;
     sqlx::query(
-        "UPDATE market_alerts_alerts SET status = 'deleted', version = version + 1, updated_at = ?
-         WHERE owner_id = ? AND status <> 'deleted'",
+        "UPDATE market_alerts_alerts SET status = 'deleted', version = version + 1, updated_at = $1
+         WHERE owner_id = $2 AND status <> 'deleted'",
     )
     .bind(now.as_i64())
     .bind(owner)
     .execute(&mut *tx)
     .await?;
     let keys = sqlx::query_scalar(
-        "SELECT demand_key FROM market_alerts_alerts WHERE owner_id = ? ORDER BY alert_id",
+        "SELECT demand_key FROM market_alerts_alerts WHERE owner_id = $1 ORDER BY alert_id",
     )
     .bind(owner)
     .fetch_all(&mut *tx)
@@ -75,14 +75,19 @@ pub(crate) async fn mark_owner_deleted(
 async fn delete_owner(db: &Database, owner: DiscordUserId) -> Result<u64, AlertError> {
     let owner = owner_db(owner)?;
     let mut tx = db.begin().await?;
+    // Lock the owner's alerts, in id order, before any dependent row is deleted.
+    sqlx::query("SELECT alert_id FROM market_alerts_alerts WHERE owner_id = $1 ORDER BY alert_id FOR UPDATE")
+        .bind(owner)
+        .fetch_all(&mut *tx)
+        .await?;
     let mut removed = 0;
     for sql in [
         "DELETE FROM market_alerts_notifications WHERE event_id IN
            (SELECT event_id FROM market_alerts_events WHERE alert_id IN
-              (SELECT alert_id FROM market_alerts_alerts WHERE owner_id = ?))",
+              (SELECT alert_id FROM market_alerts_alerts WHERE owner_id = $1))",
         "DELETE FROM market_alerts_events WHERE alert_id IN
-           (SELECT alert_id FROM market_alerts_alerts WHERE owner_id = ?)",
-        "DELETE FROM market_alerts_alerts WHERE owner_id = ?",
+           (SELECT alert_id FROM market_alerts_alerts WHERE owner_id = $1)",
+        "DELETE FROM market_alerts_alerts WHERE owner_id = $1",
     ] {
         removed += sqlx::query(sql)
             .bind(owner)

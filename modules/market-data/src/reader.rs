@@ -1,4 +1,4 @@
-//! Read side of market data: what `kernel::MarketView` answers from SQLite.
+//! Read side of market data: what `kernel::MarketView` answers from PostgreSQL.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -11,7 +11,7 @@ use kernel::{
 use platform_storage::Database;
 
 use crate::domain::{baseline, freshness, price_in_scope, UnixDay};
-use crate::sqlite::{history, read, subscriptions};
+use crate::postgres::{history, read, subscriptions};
 use crate::{MarketError, StoredSnapshot};
 
 pub struct MarketReader {
@@ -68,12 +68,7 @@ impl MarketReader {
     ) -> Result<Option<StoredSnapshot>, MarketError> {
         // One read transaction, so the header and the prices belong to the same snapshot even
         // when a collection job commits in between.
-        let mut tx = self
-            .db
-            .pool()
-            .begin()
-            .await
-            .map_err(platform_storage::StorageError::from)?;
+        let mut tx = read::begin_read(&self.db).await?;
         match subscriptions::find_id(&mut tx, market).await? {
             Some(id) => read::snapshot(&mut tx, id).await,
             None => Ok(None),
@@ -116,7 +111,7 @@ impl MarketReader {
         // One read transaction, so the days and the revision belong to the same collection commit
         // even when a history job commits in between. Otherwise the old average could be paired
         // with the new revision, and monitoring would report the newest baseline as evaluated.
-        let mut conn = self.db.pool().begin().await?;
+        let mut conn = read::begin_read(&self.db).await?;
         let Some(id) = subscriptions::find_id(&mut conn, market).await? else {
             return Ok(None);
         };
@@ -127,7 +122,7 @@ impl MarketReader {
         // The revision the monitor compares against; the value itself stays derived from history.
         let revision: Option<i64> = sqlx::query_scalar(
             "SELECT computed_at FROM market_data_baselines
-             WHERE subscription_id = ? AND window_days = ?",
+             WHERE subscription_id = $1 AND window_days = $2",
         )
         .bind(id)
         .bind(i64::from(window_days))
@@ -195,7 +190,7 @@ mod tests {
     async fn store_snapshot(t: &TestDb, id: i64, observed_at: i64) {
         sqlx::query(
             "INSERT INTO market_data_snapshots (subscription_id, observed_at, fetched_at, order_count)
-             VALUES (?, ?, ?, 2)",
+             VALUES ($1, $2, $3, 2)",
         )
         .bind(id)
         .bind(observed_at)
@@ -210,7 +205,7 @@ mod tests {
             sqlx::query(
                 "INSERT INTO market_data_snapshot_locations
                  (subscription_id, location_id, best_sell, sell_volume, best_buy, buy_volume)
-                 VALUES (?, ?, ?, 10, ?, 10)",
+                 VALUES ($1, $2, $3, 10, $4, 10)",
             )
             .bind(id)
             .bind(location)
@@ -223,6 +218,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn data_age_covers_only_markets_in_demand() {
         let (t, clock, reader, id) = setup().await;
         let age = reader.data_age().await.unwrap();
@@ -246,6 +242,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn unknown_market_and_missing_snapshot_are_unavailable() {
         let (_t, _c, reader, _id) = setup().await;
         let obs = reader
@@ -266,6 +263,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn price_follows_scope_and_freshness() {
         let (t, clock, reader, id) = setup().await;
         let observed = clock.now().as_i64();
@@ -299,7 +297,7 @@ mod tests {
         for (day, average, volume) in rows {
             sqlx::query(
                 "INSERT INTO market_data_history (subscription_id, day, average, volume, order_count)
-                 VALUES (?, ?, ?, ?, 1)",
+                 VALUES ($1, $2, $3, $4, 1)",
             )
             .bind(id)
             .bind(day)
@@ -312,6 +310,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn baseline_is_computed_for_the_current_utc_day() {
         let (t, clock, reader, id) = setup().await;
         assert_eq!(reader.baseline(market(), 7).await.unwrap(), None);
@@ -329,6 +328,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn snapshot_header_and_prices_come_from_one_read() {
         let (t, _clock, reader, id) = setup().await;
         store_snapshot(&t, id, 1).await;
@@ -337,12 +337,12 @@ mod tests {
             tokio::spawn(async move {
                 for n in 2..200_i64 {
                     let mut tx = db.begin().await.unwrap();
-                    sqlx::query("UPDATE market_data_snapshots SET observed_at = ?")
+                    sqlx::query("UPDATE market_data_snapshots SET observed_at = $1")
                         .bind(n)
                         .execute(&mut *tx)
                         .await
                         .unwrap();
-                    sqlx::query("UPDATE market_data_snapshot_locations SET best_sell = ?")
+                    sqlx::query("UPDATE market_data_snapshot_locations SET best_sell = $1")
                         .bind(n)
                         .execute(&mut *tx)
                         .await
@@ -371,6 +371,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn baseline_value_and_revision_come_from_one_read() {
         let (t, clock, reader, id) = setup().await;
         clock.advance(Duration::from_secs(20 * 86_400));
@@ -378,7 +379,7 @@ mod tests {
         sqlx::query(
             "INSERT INTO market_data_baselines
              (subscription_id, window_days, average, days_used, total_volume, computed_at)
-             VALUES (?, 7, 1, 1, 10, 1)",
+             VALUES ($1, 7, 1, 1, 10, 1)",
         )
         .bind(id)
         .execute(t.db.pool())
@@ -391,12 +392,12 @@ mod tests {
             tokio::spawn(async move {
                 for n in 2..400_i64 {
                     let mut tx = db.begin().await.unwrap();
-                    sqlx::query("UPDATE market_data_history SET average = ?")
+                    sqlx::query("UPDATE market_data_history SET average = $1")
                         .bind(n)
                         .execute(&mut *tx)
                         .await
                         .unwrap();
-                    sqlx::query("UPDATE market_data_baselines SET computed_at = ?")
+                    sqlx::query("UPDATE market_data_baselines SET computed_at = $1")
                         .bind(n)
                         .execute(&mut *tx)
                         .await
@@ -416,5 +417,25 @@ mod tests {
             tokio::task::yield_now().await;
         }
         writer.await.unwrap();
+    }
+
+    #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
+    async fn prices_beyond_f64_precision_round_trip_exactly() {
+        let (t, clock, reader, id) = setup().await;
+        // 2^53 + 1 hundredths cannot be held by an f64 or by a NUMERIC cast through one.
+        let exact = 9_007_199_254_740_993_i64;
+        let observed = clock.now().as_i64();
+        store_snapshot(&t, id, observed).await;
+        sqlx::query("UPDATE market_data_snapshot_locations SET best_sell = $1, best_buy = $1")
+            .bind(exact)
+            .execute(t.db.pool())
+            .await
+            .unwrap();
+        let obs = reader
+            .price(market(), Scope::Region, PriceSide::Sell)
+            .await
+            .unwrap();
+        assert_eq!(obs.price, Some(Isk::from_hundredths(exact)));
     }
 }

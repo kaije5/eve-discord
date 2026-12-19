@@ -54,6 +54,7 @@ async fn web_sign_in(h: &Harness, who: IdentityClaim) -> Result<WebSession, Acco
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn logout_notifies_removal_listeners_for_every_character() {
     let h = harness_with_grants().await;
     link(&h, 1, claim(5, "Five", "A")).await;
@@ -67,6 +68,7 @@ async fn logout_notifies_removal_listeners_for_every_character() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn a_failing_removal_hook_leaves_the_removal_pending_and_logout_can_be_repeated() {
     let h = harness_with_grants().await;
     link(&h, 1, claim(5, "Five", "A")).await;
@@ -88,6 +90,7 @@ async fn a_failing_removal_hook_leaves_the_removal_pending_and_logout_can_be_rep
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn transferred_sign_in_notifies_old_workspace_listener() {
     let h = harness_with_grants().await;
     let first = web_sign_in(&h, claim(5, "Five", "A")).await.unwrap();
@@ -107,6 +110,7 @@ async fn transferred_sign_in_notifies_old_workspace_listener() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn a_failing_hook_does_not_lose_the_transfer_cleanup() {
     let h = harness_with_grants().await;
     let first = web_sign_in(&h, claim(5, "Five", "A")).await.unwrap();
@@ -128,6 +132,7 @@ async fn a_failing_hook_does_not_lose_the_transfer_cleanup() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn pending_removals_can_be_run_at_start_up() {
     let h = harness_with_grants().await;
     web_sign_in(&h, claim(5, "Five", "A")).await.unwrap();
@@ -140,6 +145,7 @@ async fn pending_removals_can_be_run_at_start_up() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn a_character_sold_and_linked_through_discord_notifies_the_old_workspace() {
     let h = harness_with_grants().await;
     link(&h, 1, claim(5, "Five", "A")).await;
@@ -152,6 +158,7 @@ async fn a_character_sold_and_linked_through_discord_notifies_the_old_workspace(
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn delete_account_runs_workspace_erasers_before_and_after_own_rows() {
     let h = harness_with_grants().await;
     link(&h, 1, claim(5, "Five", "A")).await;
@@ -166,6 +173,7 @@ async fn delete_account_runs_workspace_erasers_before_and_after_own_rows() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn delete_account_keeps_the_account_when_a_workspace_eraser_fails() {
     let h = harness_with_grants().await;
     link(&h, 1, claim(5, "Five", "A")).await;
@@ -178,6 +186,7 @@ async fn delete_account_keeps_the_account_when_a_workspace_eraser_fails() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn with_grants_absent_nothing_is_notified_and_nothing_changes() {
     let h = harness().await;
     link(&h, 1, claim(5, "Five", "A")).await;
@@ -191,6 +200,7 @@ async fn with_grants_absent_nothing_is_notified_and_nothing_changes() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn removals_stay_pending_while_grants_are_off() {
     let h = harness().await;
     link(&h, 1, claim(5, "Five", "A")).await;
@@ -201,6 +211,7 @@ async fn removals_stay_pending_while_grants_are_off() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn account_characters_report_the_stored_owner_for_the_workspace_only() {
     use crate::AccountCharacters;
     use kernel::WorkspaceCharacters;
@@ -242,6 +253,7 @@ async fn account_characters_report_the_stored_owner_for_the_workspace_only() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn the_workspace_discord_user_is_answered_only_for_that_workspace() {
     use crate::AccountCharacters;
     use kernel::WorkspaceDiscord;
@@ -255,6 +267,7 @@ async fn the_workspace_discord_user_is_answered_only_for_that_workspace() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn a_character_linked_before_owners_were_kept_has_an_unknown_owner() {
     use crate::AccountCharacters;
     use kernel::WorkspaceCharacters;
@@ -280,6 +293,7 @@ async fn a_character_linked_before_owners_were_kept_has_an_unknown_owner() {
 // Modules that keep per-workspace data of their own (inventory) are told even when grants are off.
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn workspace_modules_are_told_about_removals_without_grants() {
     let h = harness_with_workspace_modules(false).await;
     link(&h, 1, claim(5, "Five", "A")).await;
@@ -294,6 +308,7 @@ async fn workspace_modules_are_told_about_removals_without_grants() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn workspace_modules_are_erased_on_delete_without_grants() {
     let h = harness_with_workspace_modules(false).await;
     link(&h, 1, claim(5, "Five", "A")).await;
@@ -306,6 +321,7 @@ async fn workspace_modules_are_erased_on_delete_without_grants() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn a_failing_workspace_module_hook_leaves_the_removal_pending_with_grants_on() {
     let h = harness_with_workspace_modules(true).await;
     link(&h, 1, claim(5, "Five", "A")).await;
@@ -318,6 +334,7 @@ async fn a_failing_workspace_module_hook_leaves_the_removal_pending_with_grants_
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn a_failing_workspace_module_eraser_keeps_the_account() {
     let h = harness_with_workspace_modules(false).await;
     link(&h, 1, claim(5, "Five", "A")).await;

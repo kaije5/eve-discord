@@ -326,6 +326,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn missing_state_is_400_and_never_calls_identity() {
         let (app, h) = app().await;
         let (status, _, _) = get(&app, "/auth/callback?code=abc").await;
@@ -334,6 +335,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn unknown_state_is_400() {
         let (app, h) = app().await;
         let (status, _, _) = get(&app, "/auth/callback?code=abc&state=unknown").await;
@@ -342,6 +344,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn replayed_callback_second_time_is_400() {
         let (app, h) = app().await;
         let state = state_of(&callback_begin(&h).await);
@@ -352,6 +355,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn missing_code_is_400_and_burns_the_state() {
         let (app, h) = app().await;
         let state = state_of(&callback_begin(&h).await);
@@ -362,6 +366,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn state_longer_than_128_bytes_is_400_without_touching_the_store() {
         let (app, h) = app().await;
         let long = "a".repeat(129);
@@ -375,6 +380,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn access_denied_from_eve_is_400_and_consumes_state() {
         let (app, h) = app().await;
         let state = state_of(&callback_begin(&h).await);
@@ -392,6 +398,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn success_links_and_shows_name_escaped() {
         let (app, h) = app().await;
         h.identity.set(Ok(crate::IdentityClaim {
@@ -419,6 +426,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn identity_failures_map_to_status_and_hide_details() {
         let cases = [
             (
@@ -453,6 +461,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn security_headers_present_on_every_response() {
         let (app, h) = app().await;
         let state = state_of(&callback_begin(&h).await);
@@ -477,6 +486,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn response_never_contains_code_state_or_secret() {
         let (app, h) = app().await;
         let state = state_of(&callback_begin(&h).await);
@@ -500,6 +510,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn callback_path_follows_the_configured_path() {
         let h = harness().await;
         let app = callback_router(h.svc.clone(), "/custom/return", None);

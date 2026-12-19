@@ -1,5 +1,5 @@
 //! P02 acceptance: consent, sync, refresh rotation, disconnect, a replayed job and account
-//! deletion, over real SQLite and Redis (`REDIS_URL`), the real accounts and grants services and
+//! deletion, over real PostgreSQL (`TEST_POSTGRES_URL`) and Redis (`REDIS_URL`), the real accounts and grants services and
 //! the real job runner. The EVE SSO wire format is covered with signed tokens in
 //! `platform-eve/tests/sso_grant.rs`; here a scripted `TokenSource` stands in for EVE, and a
 //! counting source stands in for a feature module (the production registry is empty until P03).
@@ -23,9 +23,9 @@ use kernel::{
 };
 use platform_eve::{GrantTokens, VerifiedIdentity};
 use platform_jobs::{JobsConfig, Keys, RedisPool};
-use platform_storage::{Database, StorageConfig};
+use platform_storage::testing::TestDb;
+use platform_storage::Database;
 use secrecy::{ExposeSecret, SecretString};
-use tempfile::TempDir;
 use url::Url;
 use uuid::Uuid;
 
@@ -228,7 +228,6 @@ fn jobs_config(namespace: &str) -> JobsConfig {
 struct Rig {
     clock: Arc<ManualClock>,
     db: Database,
-    db_path: std::path::PathBuf,
     redis: RedisPool,
     keys: Keys,
     eve: Arc<ScriptedEve>,
@@ -238,21 +237,13 @@ struct Rig {
     runner: Arc<SyncRunner>,
     accounts: accounts::AccountsService,
     store: Arc<accounts::SqliteAccountStore>,
-    _dir: TempDir,
+    _test_db: TestDb,
 }
 
 impl Rig {
     async fn start() -> Self {
-        let dir = TempDir::new().unwrap();
-        let db_path = dir.path().join("g.db");
-        let db = Database::connect(&StorageConfig {
-            path: db_path.clone(),
-            max_connections: 4,
-            busy_timeout: Duration::from_secs(5),
-        })
-        .await
-        .unwrap();
-        db.migrate().await.unwrap();
+        let test_db = TestDb::migrated().await;
+        let db = test_db.db.clone();
         let cfg = jobs_config(&format!("test-{}", Uuid::new_v4()));
         let redis = RedisPool::connect(&cfg).await.unwrap();
         let keys = Keys::new(&cfg.key_namespace).unwrap();
@@ -343,7 +334,6 @@ impl Rig {
         Self {
             clock,
             db,
-            db_path,
             redis,
             keys,
             eve,
@@ -353,7 +343,7 @@ impl Rig {
             runner,
             accounts,
             store: account_store,
-            _dir: dir,
+            _test_db: test_db,
         }
     }
 
@@ -434,16 +424,32 @@ fn job(id: &GrantId, generation: u64) -> GrantSyncJob {
     }
 }
 
-/// Every byte of the database files, to prove no token is stored in the clear.
-fn database_bytes(path: &std::path::Path) -> Vec<u8> {
+/// Every row of every table rendered as text, plus the stored ciphertext in raw form, to prove
+/// no token is stored in the clear.
+async fn database_bytes(db: &Database) -> Vec<u8> {
+    let tables: Vec<String> = sqlx::query_scalar(
+        "SELECT table_name::TEXT FROM information_schema.tables WHERE table_schema = 'public'",
+    )
+    .fetch_all(db.pool())
+    .await
+    .unwrap();
     let mut all = Vec::new();
-    for suffix in ["", "-wal"] {
-        let mut name = path.as_os_str().to_owned();
-        name.push(suffix);
-        if let Ok(bytes) = std::fs::read(std::path::PathBuf::from(name)) {
-            all.extend(bytes);
-        }
+    for table in tables {
+        // The names come from the catalog, not from input.
+        let dump: Option<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+            "SELECT string_agg(t::TEXT, ' ') FROM \"{table}\" t"
+        )))
+        .fetch_one(db.pool())
+        .await
+        .unwrap();
+        all.extend(dump.unwrap_or_default().into_bytes());
     }
+    // `t::TEXT` shows a binary column as hex; look at the raw bytes as well.
+    let raw: Vec<Vec<u8>> = sqlx::query_scalar("SELECT refresh_ciphertext FROM grants_grants")
+        .fetch_all(db.pool())
+        .await
+        .unwrap();
+    all.extend(raw.into_iter().flatten());
     all
 }
 
@@ -454,6 +460,7 @@ fn contains(haystack: &[u8], needle: &str) -> bool {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL and REDIS_URL"]
 async fn consent_sync_rotation_disconnect_replay_and_account_deletion() {
     let rig = Rig::start().await;
     let ws = rig.link(1).await;
@@ -469,7 +476,7 @@ async fn consent_sync_rotation_disconnect_replay_and_account_deletion() {
     assert_eq!(views[0].scopes, vec![SCOPE.to_owned()]);
     assert_eq!(views[0].status, GrantStatus::Active);
     // The refresh token is encrypted at rest. (Access tokens are never written at all.)
-    let bytes = database_bytes(&rig.db_path);
+    let bytes = database_bytes(&rig.db).await;
     assert!(!contains(&bytes, "refresh-token-1"));
     assert!(!contains(&bytes, "access-token-1"));
 
@@ -498,7 +505,7 @@ async fn consent_sync_rotation_disconnect_replay_and_account_deletion() {
         ]
     );
 
-    // Redis loses everything: the grant and its ciphertext live in SQLite and survive.
+    // Redis loses everything: the grant and its ciphertext live in PostgreSQL and survive.
     redis_cleanup::remove_namespace(&rig.redis, &rig.keys).await;
     assert_eq!(rig.grants.list(&ws).await.unwrap().len(), 1);
     rig.clock.advance(Duration::from_secs(1300));
@@ -518,7 +525,7 @@ async fn consent_sync_rotation_disconnect_replay_and_account_deletion() {
         &["refresh-token-3".to_owned()]
     );
     assert_eq!(rig.source.purges.load(Ordering::SeqCst), 1);
-    let bytes = database_bytes(&rig.db_path);
+    let bytes = database_bytes(&rig.db).await;
     assert!(!contains(&bytes, "refresh-token-3"));
 
     // A job queued before the disconnect finds nothing to do and never reaches EVE or the source.

@@ -76,6 +76,7 @@ async fn browser(h: &Harness, character: u64, owner: &str) -> (String, Workspace
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn grant_state_is_routed_to_grants_and_not_to_login() {
     let h = harness_with_grants().await;
     let app = app(&h).await;
@@ -99,6 +100,7 @@ async fn grant_state_is_routed_to_grants_and_not_to_login() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn login_state_never_reaches_grants() {
     let h = harness_with_grants().await;
     let app = app(&h).await;
@@ -120,6 +122,7 @@ async fn login_state_never_reaches_grants() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn grant_callback_without_session_is_refused() {
     let h = harness_with_grants().await;
     let app = app(&h).await;
@@ -142,6 +145,7 @@ async fn grant_callback_without_session_is_refused() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn a_session_cookie_that_is_not_live_counts_as_signed_out() {
     let h = harness_with_grants().await;
     let app = app(&h).await;
@@ -156,6 +160,7 @@ async fn a_session_cookie_that_is_not_live_counts_as_signed_out() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn grant_callback_cancelled_burns_state() {
     let h = harness_with_grants().await;
     let app = app(&h).await;
@@ -176,6 +181,7 @@ async fn grant_callback_cancelled_burns_state() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn grant_callback_without_a_code_burns_state_too() {
     let h = harness_with_grants().await;
     let app = app(&h).await;
@@ -186,6 +192,7 @@ async fn grant_callback_without_a_code_burns_state_too() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn grant_callback_other_workspace_session_is_refused() {
     let h = harness_with_grants().await;
     let app = app(&h).await;
@@ -206,6 +213,7 @@ async fn grant_callback_other_workspace_session_is_refused() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn an_expired_grant_link_and_an_unavailable_service_are_told_apart() {
     let h = harness_with_grants().await;
     let app = app(&h).await;
@@ -230,6 +238,7 @@ async fn an_expired_grant_link_and_an_unavailable_service_are_told_apart() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn with_grants_absent_a_grant_looking_state_is_an_unknown_login_state() {
     let h = harness().await;
     let app = app(&h).await;
@@ -245,6 +254,7 @@ async fn with_grants_absent_a_grant_looking_state_is_an_unknown_login_state() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn without_web_sign_in_a_grant_state_is_refused_and_burned() {
     let h = harness_with_grants().await;
     let app = callback_router(h.svc.clone(), CALLBACK, None);

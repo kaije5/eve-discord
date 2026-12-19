@@ -352,6 +352,7 @@ async fn call(
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn trips_need_a_session_and_do_not_exist_when_the_module_is_off() {
     let (app, _h, fake, ..) = trips_app().await;
     assert_eq!(
@@ -368,6 +369,7 @@ async fn trips_need_a_session_and_do_not_exist_when_the_module_is_off() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn the_trip_json_carries_every_unit_and_hides_nothing_as_zero() {
     let (app, _h, fake, cookie, _csrf, w) = trips_app().await;
     let res = get(&app, &format!("/api/v1/trips/{TRIP}"), Some(&cookie)).await;
@@ -416,6 +418,7 @@ async fn the_trip_json_carries_every_unit_and_hides_nothing_as_zero() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn the_list_and_suggestions_are_plain_reads() {
     let (app, _h, _fake, cookie, ..) = trips_app().await;
     let list = get(&app, "/api/v1/trips", Some(&cookie)).await.json();
@@ -434,6 +437,7 @@ async fn the_list_and_suggestions_are_plain_reads() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn a_change_needs_the_origin_the_anti_forgery_token_and_a_session() {
     let (app, _h, fake, cookie, csrf, _w) = trips_app().await;
     let body = r#"{"name":"A","origin":"B","destination":"C"}"#;
@@ -466,6 +470,7 @@ async fn a_change_needs_the_origin_the_anti_forgery_token_and_a_session() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn every_change_passes_the_parsed_values_to_the_console() {
     let (app, _h, fake, cookie, csrf, _w) = trips_app().await;
     let t = format!("/api/v1/trips/{TRIP}");
@@ -512,6 +517,7 @@ async fn every_change_passes_the_parsed_values_to_the_console() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn malformed_requests_and_ids_never_reach_the_console() {
     let (app, _h, fake, cookie, csrf, _w) = trips_app().await;
     let t = format!("/api/v1/trips/{TRIP}");
@@ -589,6 +595,7 @@ async fn malformed_requests_and_ids_never_reach_the_console() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn trip_failures_map_to_stable_codes_without_internals() {
     let (app, _h, fake, cookie, csrf, _w) = trips_app().await;
     let uri = format!("/api/v1/trips/{TRIP}/allocate");

@@ -1,4 +1,4 @@
-//! SQLite persistence for private market delivery and its outbox.
+//! PostgreSQL persistence for private market delivery and its outbox.
 use crate::{store, AlertError, AlertEvent, AlertId, Delivery, SendNotification, StoredAlert};
 use kernel::{DiscordUserId, Isk, Job, JobEnvelope, UnixMillis};
 use platform_storage::{outbox, Connection, Database, StorageError};
@@ -27,7 +27,7 @@ pub(crate) async fn queue(
     now: UnixMillis,
 ) -> Result<(), AlertError> {
     sqlx::query(
-        "INSERT INTO market_alerts_notifications(event_id,state,updated_at) VALUES (?,'pending',?)",
+        "INSERT INTO market_alerts_notifications(event_id,state,updated_at) VALUES ($1,'pending',$2)",
     )
     .bind(event_id)
     .bind(now.0)
@@ -41,11 +41,39 @@ pub(crate) async fn queue(
     .await
 }
 
+/// Like [`queue`], but a crossing that already has a notification row is left alone, so two
+/// backfills that read the same events cannot fail each other or send twice.
+async fn queue_if_absent(
+    conn: &mut Connection,
+    event_id: i64,
+    correlation: Uuid,
+    now: UnixMillis,
+) -> Result<(), AlertError> {
+    let inserted = sqlx::query(
+        "INSERT INTO market_alerts_notifications(event_id,state,updated_at) VALUES ($1,'pending',$2)
+         ON CONFLICT (event_id) DO NOTHING",
+    )
+    .bind(event_id)
+    .bind(now.0)
+    .execute(&mut *conn)
+    .await?
+    .rows_affected();
+    if inserted == 0 {
+        return Ok(());
+    }
+    SendNotification {
+        event_id,
+        attempt: 1,
+    }
+    .enqueue(conn, correlation, now, now)
+    .await
+}
+
 /// Import eligible Phase 5 events in bounded transactions. Never backfill suppressed crossings.
 pub async fn backfill(db: &Database, now: UnixMillis) -> Result<(), AlertError> {
     sqlx::query(
         "UPDATE market_alerts_notifications SET state='failed',last_error='unconfirmed'
-        WHERE state='sending' AND updated_at<=?",
+        WHERE state='sending' AND updated_at<=$1",
     )
     .bind(now.0.saturating_sub(crate::delivery::WORKER_TIMEOUT_MS))
     .execute(db.pool())
@@ -64,14 +92,14 @@ pub async fn backfill(db: &Database, now: UnixMillis) -> Result<(), AlertError> 
             if matches!(status.as_str(), "paused" | "deleted") {
                 sqlx::query(
                     "INSERT INTO market_alerts_notifications (event_id, state, updated_at)
-                     VALUES (?, 'cancelled', ?)",
+                     VALUES ($1, 'cancelled', $2) ON CONFLICT (event_id) DO NOTHING",
                 )
                 .bind(id)
                 .bind(now.0)
                 .execute(&mut *tx)
                 .await?;
             } else {
-                queue(&mut tx, *id, Uuid::new_v4(), now).await?;
+                queue_if_absent(&mut tx, *id, Uuid::new_v4(), now).await?;
             }
         }
         tx.commit().await.map_err(StorageError::from)?;
@@ -122,7 +150,7 @@ impl Crossing {
 pub(crate) async fn finish_block(db: &Database, id: i64) -> Result<(), AlertError> {
     sqlx::query(
         "UPDATE market_alerts_notifications SET state='failed'
-         WHERE event_id=? AND state='blocking'",
+         WHERE event_id=$1 AND state='blocking'",
     )
     .bind(id)
     .execute(db.pool())
@@ -141,11 +169,11 @@ pub(crate) async fn load(
     let row: Option<Crossing> = sqlx::query_as(
         "SELECT e.alert_id,e.owner_id,e.price,e.baseline,e.deviation,e.observed_at,e.created_at,
             n.state,n.last_error,n.updated_at FROM market_alerts_notifications n JOIN market_alerts_events e USING(event_id)
-            WHERE n.event_id=? AND e.delivery='pending' AND e.outcome='triggered'
-            AND (n.state='blocking' OR (n.state='pending' AND n.attempts+1=? AND COALESCE(n.next_attempt_at,0)<=?))",
+            WHERE n.event_id=$1 AND e.delivery='pending' AND e.outcome='triggered'
+            AND (n.state='blocking' OR (n.state='pending' AND n.attempts+1=$2 AND COALESCE(n.next_attempt_at,0)<=$3))",
     )
     .bind(id)
-    .bind(job.attempt)
+    .bind(i64::from(job.attempt))
     .bind(now.0)
     .fetch_optional(&mut *conn)
     .await?;
@@ -154,7 +182,7 @@ pub(crate) async fn load(
         // Discord refused or accepted the message, or send an unconfirmed DM again.
         sqlx::query(
             "UPDATE market_alerts_notifications SET state='failed',last_error='unconfirmed'
-                WHERE event_id=? AND state='sending' AND updated_at<=?",
+                WHERE event_id=$1 AND state='sending' AND updated_at<=$2",
         )
         .bind(id)
         .bind(now.0.saturating_sub(crate::delivery::WORKER_TIMEOUT_MS))
@@ -179,14 +207,14 @@ pub(crate) async fn claim(
 ) -> Result<bool, AlertError> {
     let id = job.event_id;
     let claimed = sqlx::query(
-        "UPDATE market_alerts_notifications SET state=?,attempts=attempts+?,
-            updated_at=?,next_attempt_at=NULL WHERE event_id=? AND state='pending' AND attempts+1=?",
+        "UPDATE market_alerts_notifications SET state=$1,attempts=attempts+$2,
+            updated_at=$3,next_attempt_at=NULL WHERE event_id=$4 AND state='pending' AND attempts+1=$5",
     )
     .bind(state)
-    .bind(state == "sending")
+    .bind(i64::from(state == "sending"))
     .bind(now.0)
     .bind(id)
-    .bind(job.attempt)
+    .bind(i64::from(job.attempt))
     .execute(db.pool())
     .await?;
 
@@ -204,8 +232,8 @@ pub(crate) async fn finish(
 ) -> Result<Option<String>, AlertError> {
     let mut tx = db.begin().await?;
     let outcome: Option<String> = sqlx::query_scalar(
-        "UPDATE market_alerts_notifications SET state=CASE WHEN ?='pending' AND pause_enabled=0 THEN 'cancelled' ELSE ? END,
-            last_error=?,updated_at=?,next_attempt_at=? WHERE event_id=? AND attempts=? AND state='sending' RETURNING state",
+        "UPDATE market_alerts_notifications SET state=CASE WHEN $1='pending' AND pause_enabled=0 THEN 'cancelled' ELSE $2 END,
+            last_error=$3,updated_at=$4,next_attempt_at=$5 WHERE event_id=$6 AND attempts=$7 AND state='sending' RETURNING state",
     )
     .bind(state)
     .bind(state)
@@ -213,14 +241,14 @@ pub(crate) async fn finish(
     .bind(started.0)
     .bind(due.map(|t| t.0))
     .bind(job.event_id)
-    .bind(job.attempt)
+    .bind(i64::from(job.attempt))
     .fetch_optional(&mut *tx)
     .await?;
     let Some(outcome) = outcome else {
         // The owner's account was deleted while the message was in flight (ADR 0025): there is
         // nothing left to record. Any other mismatch stays an error, so a result is never lost.
         let exists: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM market_alerts_notifications WHERE event_id = ?)",
+            "SELECT EXISTS (SELECT 1 FROM market_alerts_notifications WHERE event_id = $1)",
         )
         .bind(job.event_id)
         .fetch_one(&mut *tx)
@@ -253,7 +281,7 @@ pub(crate) async fn sent_alert(
     sqlx::query_scalar(
         "SELECT e.alert_id FROM market_alerts_events e
             JOIN market_alerts_notifications n USING(event_id) JOIN market_alerts_alerts a USING(alert_id)
-            WHERE e.event_id=? AND e.owner_id=? AND a.owner_id=e.owner_id AND a.status!='deleted' AND n.state='sent'",
+            WHERE e.event_id=$1 AND e.owner_id=$2 AND a.owner_id=e.owner_id AND a.status!='deleted' AND n.state='sent'",
     )
     .bind(event)
     .bind(owner)
@@ -271,9 +299,9 @@ pub(crate) async fn validate_pause(
     let valid: bool = sqlx::query_scalar(
         "SELECT EXISTS(
              SELECT 1 FROM market_alerts_notifications n JOIN market_alerts_events e USING(event_id)
-             WHERE n.event_id=? AND e.alert_id=? AND n.state='sent' AND n.pause_enabled=1
+             WHERE n.event_id=$1 AND e.alert_id=$2 AND n.state='sent' AND n.pause_enabled=1
              AND n.event_id=(SELECT MAX(event_id) FROM market_alerts_events
-                             WHERE alert_id=? AND outcome='triggered'))",
+                             WHERE alert_id=$3 AND outcome='triggered'))",
     )
     .bind(event)
     .bind(id.0)
@@ -293,7 +321,7 @@ pub(crate) async fn cancel(tx: &mut Connection, id: AlertId) -> Result<(), Alert
     sqlx::query(
         "UPDATE market_alerts_notifications SET pause_enabled=0,
                 state=CASE WHEN state='pending' THEN 'cancelled' ELSE state END
-                WHERE event_id IN (SELECT event_id FROM market_alerts_events WHERE alert_id=?)",
+                WHERE event_id IN (SELECT event_id FROM market_alerts_events WHERE alert_id=$1)",
     )
     .bind(id.0)
     .execute(tx)
