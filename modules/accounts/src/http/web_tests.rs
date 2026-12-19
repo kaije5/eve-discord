@@ -97,6 +97,7 @@ async fn start_from(app: &Router, peer: &str, forwarded: &[&str]) -> StatusCode 
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn sign_in_starts_are_limited_per_peer_address() {
     let (app, _h) = limited_app(2, settings()).await;
     assert_eq!(
@@ -118,6 +119,7 @@ async fn sign_in_starts_are_limited_per_peer_address() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn a_forwarded_header_is_not_believed_unless_the_peer_is_a_trusted_proxy() {
     let (app, _h) = limited_app(1, settings()).await;
     assert_eq!(
@@ -145,6 +147,7 @@ async fn a_forwarded_header_is_not_believed_unless_the_peer_is_a_trusted_proxy()
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn behind_a_trusted_proxy_each_client_has_its_own_budget() {
     let trusted =
         settings().with_trusted_proxies(["10.0.0.1".parse().unwrap()].into_iter().collect());
@@ -173,6 +176,7 @@ async fn behind_a_trusted_proxy_each_client_has_its_own_budget() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn a_request_without_a_known_peer_is_only_limited_globally() {
     let (app, _h) = limited_app(1, settings()).await;
     for _ in 0..3 {
@@ -236,6 +240,7 @@ fn assert_private(res: &Response) {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn sign_in_start_sends_the_browser_to_eve_and_binds_it_with_a_login_cookie() {
     let (app, h) = web_app().await;
     let res = get(&app, "/api/v1/session/login", None).await;
@@ -263,6 +268,7 @@ async fn sign_in_start_sends_the_browser_to_eve_and_binds_it_with_a_login_cookie
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn the_web_routes_do_not_exist_unless_web_is_enabled() {
     let h = harness().await;
     let app = callback_router(h.svc.clone(), CALLBACK, None);
@@ -273,6 +279,7 @@ async fn the_web_routes_do_not_exist_unless_web_is_enabled() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn the_callback_opens_a_session_cookie_and_redirects_to_the_app() {
     let (app, h) = web_app().await;
     h.identity.set(Ok(claim(5, "Five", "A")));
@@ -309,6 +316,7 @@ async fn the_callback_opens_a_session_cookie_and_redirects_to_the_app() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn a_hostile_return_target_lands_on_the_app_home() {
     let (app, h) = web_app().await;
     for (index, ret) in ["https://evil.test/", "//evil.test", "/app/../api/v1/me"]
@@ -329,6 +337,7 @@ async fn a_hostile_return_target_lands_on_the_app_home() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn a_callback_from_a_browser_without_the_login_cookie_signs_nobody_in() {
     let (app, h) = web_app().await;
     h.identity.set(Ok(claim(5, "Five", "A")));
@@ -342,6 +351,7 @@ async fn a_callback_from_a_browser_without_the_login_cookie_signs_nobody_in() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn another_browsers_login_cookie_does_not_complete_the_sign_in() {
     let (app, h) = web_app().await;
     h.identity.set(Ok(claim(5, "Five", "A")));
@@ -361,6 +371,7 @@ async fn another_browsers_login_cookie_does_not_complete_the_sign_in() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn a_cancelled_web_sign_in_burns_its_state() {
     let (app, h) = web_app().await;
     let (state, login) = start(&app, "").await;
@@ -377,6 +388,7 @@ async fn a_cancelled_web_sign_in_burns_its_state() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn discord_login_still_links_when_web_is_enabled_and_a_stale_login_cookie_is_sent() {
     let (app, h) = web_app().await;
     h.identity.set(Ok(claim(77, "Linked", "A")));
@@ -407,6 +419,7 @@ async fn discord_login_still_links_when_web_is_enabled_and_a_stale_login_cookie_
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn me_needs_a_session() {
     let (app, _h) = web_app().await;
     for cookie in [
@@ -425,6 +438,7 @@ async fn me_needs_a_session() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn me_shows_only_the_signed_in_workspace() {
     let (app, h) = web_app().await;
     let first = sign_in(&app, &h, claim(5, "Same Name", "A")).await;
@@ -454,6 +468,7 @@ async fn me_shows_only_the_signed_in_workspace() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn me_reports_a_connected_discord_account_without_its_id() {
     let (app, h) = web_app().await;
     let cookie = sign_in(&app, &h, claim(5, "Five", "A")).await;
@@ -471,6 +486,7 @@ async fn me_reports_a_connected_discord_account_without_its_id() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn an_expired_session_is_refused_and_its_cookie_cleared() {
     let (app, h) = web_app().await;
     let cookie = sign_in(&app, &h, claim(5, "Five", "A")).await;
@@ -482,6 +498,7 @@ async fn an_expired_session_is_refused_and_its_cookie_cleared() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn a_failing_session_store_is_unavailable_not_signed_out() {
     let (app, h) = web_app().await;
     let cookie = sign_in(&app, &h, claim(5, "Five", "A")).await;
@@ -499,6 +516,7 @@ async fn a_failing_session_store_is_unavailable_not_signed_out() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn the_session_cookie_is_found_among_several_cookies() {
     let (app, h) = web_app().await;
     let cookie = sign_in(&app, &h, claim(5, "Five", "A")).await;
@@ -528,6 +546,7 @@ fn logout(origin: Option<&str>, csrf: Option<&str>, cookie: Option<&str>) -> Req
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn logout_needs_the_right_origin_and_the_csrf_token_and_changes_nothing_otherwise() {
     let (app, h) = web_app().await;
     let cookie = sign_in(&app, &h, claim(5, "Five", "A")).await;
@@ -561,6 +580,7 @@ async fn logout_needs_the_right_origin_and_the_csrf_token_and_changes_nothing_ot
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn logout_without_a_session_cookie_is_unauthenticated() {
     let (app, _h) = web_app().await;
     let res = send(&app, logout(Some(ORIGIN), Some(&"0".repeat(64)), None)).await;
@@ -568,6 +588,7 @@ async fn logout_without_a_session_cookie_is_unauthenticated() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn logout_ends_the_session_clears_the_cookie_and_keeps_the_character() {
     let (app, h) = web_app().await;
     let cookie = sign_in(&app, &h, claim(5, "Five", "A")).await;
@@ -592,6 +613,7 @@ async fn logout_ends_the_session_clears_the_cookie_and_keeps_the_character() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn logout_by_get_is_not_allowed() {
     let (app, h) = web_app().await;
     let cookie = sign_in(&app, &h, claim(5, "Five", "A")).await;
@@ -602,6 +624,7 @@ async fn logout_by_get_is_not_allowed() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn unknown_api_paths_are_json_404s_and_never_html() {
     let (app, _h) = web_app().await;
     for uri in [
@@ -618,6 +641,7 @@ async fn unknown_api_paths_are_json_404s_and_never_html() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn too_many_sign_in_starts_are_answered_with_a_page_not_a_redirect() {
     let (app, _h) = web_app().await;
     for _ in 0..60 {
@@ -629,6 +653,7 @@ async fn too_many_sign_in_starts_are_answered_with_a_page_not_a_redirect() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn over_plain_http_for_development_the_cookies_drop_secure_and_the_host_prefix() {
     let h = harness().await;
     let app = callback_router(
@@ -672,6 +697,7 @@ async fn over_plain_http_for_development_the_cookies_drop_secure_and_the_host_pr
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn dashboard_needs_a_session_and_is_never_cached() {
     let (app, h) = web_app().await;
     let res = get(&app, "/api/v1/dashboard", None).await;
@@ -685,6 +711,7 @@ async fn dashboard_needs_a_session_and_is_never_cached() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn dashboard_of_a_web_only_workspace_has_no_discord_data() {
     let (app, h) = web_app().await;
     let cookie = sign_in(&app, &h, claim(5, "Five", "A")).await;
@@ -693,6 +720,7 @@ async fn dashboard_of_a_web_only_workspace_has_no_discord_data() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn dashboard_shows_consent_delivery_and_alerts_without_the_discord_id() {
     let (app, h) = web_app().await;
     let cookie = sign_in(&app, &h, claim(5, "Five", "A")).await;
@@ -745,6 +773,7 @@ async fn dashboard_shows_consent_delivery_and_alerts_without_the_discord_id() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn one_account_never_sees_the_dashboard_data_of_another() {
     let (app, h) = web_app().await;
     let first = sign_in(&app, &h, claim(5, "Five", "A")).await;
@@ -769,6 +798,7 @@ async fn one_account_never_sees_the_dashboard_data_of_another() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn dashboard_after_sign_out_or_redis_loss_asks_for_a_new_sign_in() {
     let (app, h) = web_app().await;
     let cookie = sign_in(&app, &h, claim(5, "Five", "A")).await;
@@ -779,6 +809,7 @@ async fn dashboard_after_sign_out_or_redis_loss_asks_for_a_new_sign_in() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn dashboard_during_a_session_store_outage_is_unavailable() {
     let (app, h) = web_app().await;
     let cookie = sign_in(&app, &h, claim(5, "Five", "A")).await;
@@ -790,6 +821,7 @@ async fn dashboard_during_a_session_store_outage_is_unavailable() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn deleting_the_account_ends_its_browser_sessions() {
     let (app, h) = web_app().await;
     let cookie = sign_in(&app, &h, claim(5, "Five", "A")).await;
@@ -813,6 +845,7 @@ async fn deleting_the_account_ends_its_browser_sessions() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn losing_every_session_forces_a_new_sign_in_but_loses_no_data() {
     let (app, h) = web_app().await;
     let cookie = sign_in(&app, &h, claim(5, "Five", "A")).await;
@@ -920,6 +953,7 @@ mod grants_api {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn list_requires_session() {
         let (app, _h) = grants_app().await;
         let res = get(&app, "/api/v1/grants", None).await;
@@ -929,6 +963,7 @@ mod grants_api {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn list_shows_only_own_grants_and_the_offers() {
         let (app, h) = grants_app().await;
         let (cookie_a, ..) = member(&app, &h, 5, "A", GRANT_A).await;
@@ -956,6 +991,7 @@ mod grants_api {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn list_contains_no_token_or_ciphertext_text() {
         let (app, h) = grants_app().await;
         let (cookie, ..) = member(&app, &h, 5, "A", GRANT_A).await;
@@ -969,6 +1005,7 @@ mod grants_api {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn post_requires_origin_and_csrf() {
         let (app, h) = grants_app().await;
         let (cookie, csrf, _) = member(&app, &h, 5, "A", GRANT_A).await;
@@ -1017,6 +1054,7 @@ mod grants_api {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn post_without_a_session_is_401() {
         let (app, _h) = grants_app().await;
         let res = send(
@@ -1050,6 +1088,7 @@ mod grants_api {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn post_unknown_feature_is_400() {
         let (app, h) = grants_app().await;
         let (cookie, csrf, _) = member(&app, &h, 5, "A", GRANT_A).await;
@@ -1067,6 +1106,7 @@ mod grants_api {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn post_other_users_character_is_404() {
         let (app, h) = grants_app().await;
         let (cookie_a, csrf_a, _) = member(&app, &h, 5, "A", GRANT_A).await;
@@ -1078,6 +1118,7 @@ mod grants_api {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn post_with_a_malformed_body_is_400_and_never_reaches_grants() {
         let (app, h) = grants_app().await;
         let (cookie, csrf, _) = member(&app, &h, 5, "A", GRANT_A).await;
@@ -1113,6 +1154,7 @@ mod grants_api {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn delete_requires_origin_and_csrf() {
         let (app, h) = grants_app().await;
         let (cookie, csrf, _) = member(&app, &h, 5, "A", GRANT_A).await;
@@ -1132,6 +1174,7 @@ mod grants_api {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn delete_other_workspace_grant_is_404_and_unchanged() {
         let (app, h) = grants_app().await;
         let (cookie_a, csrf_a, _) = member(&app, &h, 5, "A", GRANT_A).await;
@@ -1155,6 +1198,7 @@ mod grants_api {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn delete_removes_grant_and_204() {
         let (app, h) = grants_app().await;
         let (cookie, csrf, workspace) = member(&app, &h, 5, "A", GRANT_A).await;
@@ -1182,6 +1226,7 @@ mod grants_api {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn routes_are_404_when_grants_off() {
         let (app, h) = web_app().await;
         let cookie = sign_in(&app, &h, claim(5, "Five", "A")).await;
@@ -1325,6 +1370,7 @@ mod stock_api {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn stock_requires_a_session() {
         let (app, _h) = stock_app().await;
         let res = get(&app, "/api/v1/stock", None).await;
@@ -1334,6 +1380,7 @@ mod stock_api {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn overview_is_json_with_ids_as_strings() {
         let (app, h) = stock_app().await;
         let (cookie, _, workspace) = member(&app, &h, 5, "A").await;
@@ -1374,6 +1421,7 @@ mod stock_api {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn a_workspace_sees_only_its_own_stock() {
         let (app, h) = stock_app().await;
         let (cookie_a, _, wa) = member(&app, &h, 5, "A").await;
@@ -1386,6 +1434,7 @@ mod stock_api {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn changes_need_origin_and_csrf_and_do_nothing_otherwise() {
         let (app, h) = stock_app().await;
         let (cookie, csrf, _) = member(&app, &h, 5, "A").await;
@@ -1428,6 +1477,7 @@ mod stock_api {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn manual_entries_are_added_updated_and_deleted() {
         let (app, h) = stock_app().await;
         let (cookie, csrf, workspace) = member(&app, &h, 5, "A").await;
@@ -1487,6 +1537,7 @@ mod stock_api {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn console_errors_map_to_stable_statuses() {
         let (app, h) = stock_app().await;
         let (cookie, csrf, _) = member(&app, &h, 5, "A").await;
@@ -1529,6 +1580,7 @@ mod stock_api {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn malformed_requests_are_400_and_never_reach_the_console() {
         let (app, h) = stock_app().await;
         let (cookie, csrf, _) = member(&app, &h, 5, "A").await;
@@ -1588,6 +1640,7 @@ mod stock_api {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn aliases_and_floors_round_trip() {
         let (app, h) = stock_app().await;
         let (cookie, csrf, _) = member(&app, &h, 5, "A").await;
@@ -1628,6 +1681,7 @@ mod stock_api {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn without_inventory_there_are_no_stock_routes() {
         let h = harness().await;
         let app = callback_router(h.svc.clone(), CALLBACK, Some(settings()));

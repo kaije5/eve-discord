@@ -19,7 +19,7 @@ use kernel::{
     ActiveAlertCount, DeliveryFailure, DirectMessage, DiscordUserId, EveCharacterId,
     NotificationSink, OneTimeStore, PortError, SessionRecord, SessionStore, WorkspaceId,
 };
-use platform_storage::{Database, StorageConfig};
+use platform_storage::testing::TestDb;
 use tower::ServiceExt;
 use wiremock::MockServer;
 
@@ -99,22 +99,16 @@ impl ActiveAlertCount for NoAlerts {
 }
 
 #[tokio::test]
-async fn login_end_to_end_with_mock_eve_and_real_sqlite() {
+#[ignore = "needs TEST_POSTGRES_URL"]
+async fn login_end_to_end_with_mock_eve_and_real_postgres() {
     let server = MockServer::start().await;
     eve::mount_metadata(&server, eve::metadata_json(&server.uri())).await;
     let key = eve::TestKey::new("k1");
     eve::mount_jwks(&server, &[&key]).await;
     eve::mount_token(&server, &key.sign(&eve::valid_claims(&server))).await;
 
-    let dir = tempfile::TempDir::new().unwrap();
-    let db = Database::connect(&StorageConfig {
-        path: dir.path().join("e2e.db"),
-        max_connections: 4,
-        busy_timeout: Duration::from_secs(5),
-    })
-    .await
-    .unwrap();
-    db.migrate().await.unwrap();
+    let test_db = TestDb::migrated().await;
+    let db = test_db.db.clone();
     let store = Arc::new(SqliteAccountStore::new(db));
 
     let (sso, clock) = eve::client(&server, &[]).await;
@@ -167,6 +161,7 @@ async fn login_end_to_end_with_mock_eve_and_real_sqlite() {
 /// A browser signs in with the real SSO client against a mock EVE: the token's `owner` claim
 /// reaches the database, and signing in again with the same owner opens the same workspace.
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn web_sign_in_end_to_end_records_the_owner_claim_from_the_token() {
     let server = MockServer::start().await;
     eve::mount_metadata(&server, eve::metadata_json(&server.uri())).await;
@@ -174,15 +169,8 @@ async fn web_sign_in_end_to_end_records_the_owner_claim_from_the_token() {
     eve::mount_jwks(&server, &[&key]).await;
     eve::mount_token(&server, &key.sign(&eve::valid_claims(&server))).await;
 
-    let dir = tempfile::TempDir::new().unwrap();
-    let db = Database::connect(&StorageConfig {
-        path: dir.path().join("e2e.db"),
-        max_connections: 4,
-        busy_timeout: Duration::from_secs(5),
-    })
-    .await
-    .unwrap();
-    db.migrate().await.unwrap();
+    let test_db = TestDb::migrated().await;
+    let db = test_db.db.clone();
     let (sso, clock) = eve::client(&server, &[]).await;
     let service = AccountsService::new(
         Arc::new(SqliteAccountStore::new(db.clone())),
@@ -230,7 +218,7 @@ async fn web_sign_in_end_to_end_records_the_owner_claim_from_the_token() {
     }
     assert_eq!(workspaces[0], workspaces[1]);
     let owner: Option<String> =
-        sqlx::query_scalar("SELECT owner_hash FROM accounts_characters WHERE character_id = ?")
+        sqlx::query_scalar("SELECT owner_hash FROM accounts_characters WHERE character_id = $1")
             .bind(2_112_625_428_i64)
             .fetch_one(db.pool())
             .await

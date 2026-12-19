@@ -253,6 +253,7 @@ fn change(
 const COURIER: &str = r#"{"kind":"courier","title":"hand-off","start_location_id":"60003760","end_location_id":"60008494","isk_in":"1000000.50","isk_out":"0","collateral":"50000000","volume_m3":"5000.5","expires_at_unix_ms":"1800000000000","items":[]}"#;
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn the_routes_do_not_exist_until_the_module_is_on() {
     let h = harness().await;
     let settings =
@@ -264,6 +265,7 @@ async fn the_routes_do_not_exist_until_the_module_is_on() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn reading_needs_a_session_and_is_private() {
     let (app, h, fake) = rig().await;
     assert_eq!(
@@ -282,6 +284,7 @@ async fn reading_needs_a_session_and_is_private() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn a_workspace_reads_only_its_own_obligations_with_ids_and_money_as_text() {
     let (app, h, fake) = rig().await;
     let (cookie_a, _, a) = browser(&h, 5, "A").await;
@@ -306,6 +309,7 @@ async fn a_workspace_reads_only_its_own_obligations_with_ids_and_money_as_text()
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn changes_need_origin_session_and_token_and_do_nothing_otherwise() {
     let (app, h, fake) = rig().await;
     let (cookie, csrf, _) = browser(&h, 5, "A").await;
@@ -338,6 +342,7 @@ async fn changes_need_origin_session_and_token_and_do_nothing_otherwise() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn manual_entries_are_added_changed_acknowledged_and_deleted() {
     let (app, h, fake) = rig().await;
     let (cookie, csrf, workspace) = browser(&h, 5, "A").await;
@@ -414,6 +419,7 @@ async fn manual_entries_are_added_changed_acknowledged_and_deleted() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn module_failures_become_fixed_replies() {
     let (app, h, fake) = rig().await;
     let (cookie, csrf, _) = browser(&h, 5, "A").await;
@@ -444,6 +450,7 @@ async fn module_failures_become_fixed_replies() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn malformed_requests_never_reach_the_module() {
     let (app, h, fake) = rig().await;
     let (cookie, csrf, _) = browser(&h, 5, "A").await;

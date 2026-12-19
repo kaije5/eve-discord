@@ -65,6 +65,7 @@ async fn invalid(w: &World, request: ManualRequest) -> ObligationError {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn a_manual_courier_is_stored_sealed_with_its_volume() {
     let w = world().await;
     let view = w
@@ -87,6 +88,7 @@ async fn a_manual_courier_is_stored_sealed_with_its_volume() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn bad_manual_input_is_refused_with_a_safe_message() {
     let w = world().await;
     type Change = Box<dyn Fn(&mut ManualRequest)>;
@@ -156,6 +158,7 @@ async fn bad_manual_input_is_refused_with_a_safe_message() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn the_number_of_manual_entries_is_limited() {
     let w = world().await;
     for _ in 0..199 {
@@ -183,6 +186,7 @@ async fn the_number_of_manual_entries_is_limited() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn items_given_use_asks_and_items_received_use_bids() {
     let w = world().await;
     w.depth
@@ -216,6 +220,7 @@ async fn items_given_use_asks_and_items_received_use_bids() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn missing_quotes_leave_the_estimate_empty_not_zero() {
     let w = world().await;
     w.depth
@@ -247,6 +252,7 @@ fn imported_acceptor_exchange() -> Imported {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn the_same_goods_are_valued_the_other_way_for_the_other_party() {
     let w = world().await;
     w.depth
@@ -284,6 +290,7 @@ async fn the_same_goods_are_valued_the_other_way_for_the_other_party() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn partial_depth_is_labelled_and_never_completed() {
     let w = world().await;
     w.depth
@@ -318,6 +325,7 @@ async fn partial_depth_is_labelled_and_never_completed() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn split_stacks_share_the_same_market_depth() {
     let w = world().await;
     w.depth
@@ -351,6 +359,7 @@ async fn split_stacks_share_the_same_market_depth() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn hidden_items_and_sealed_couriers_are_never_appraised() {
     let w = world().await;
     let mut hidden = exchange(1);
@@ -383,6 +392,7 @@ async fn hidden_items_and_sealed_couriers_are_never_appraised() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn an_outstanding_contract_past_its_expiry_is_expired_and_not_appraised() {
     let w = world().await;
     let mut late = exchange(1);
@@ -412,6 +422,7 @@ async fn an_outstanding_contract_past_its_expiry_is_expired_and_not_appraised() 
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn only_accepted_couriers_and_open_manual_ones_commit_volume() {
     let w = world().await;
     let mut accepted = courier(1);
@@ -446,6 +457,7 @@ async fn reconciliation(w: &World) -> &'static str {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn a_settled_contract_waits_for_an_asset_refresh_that_postdates_it() {
     let w = world().await;
     let mut done = imported_acceptor_exchange();
@@ -471,6 +483,7 @@ async fn a_settled_contract_waits_for_an_asset_refresh_that_postdates_it() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn acknowledging_needs_the_version_the_player_saw_and_changes_no_stock() {
     let w = world().await;
     let mut done = imported_acceptor_exchange();
@@ -532,6 +545,7 @@ async fn acknowledging_needs_the_version_the_player_saw_and_changes_no_stock() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn manual_status_changes_are_guarded_by_version_and_workspace() {
     let w = world().await;
     let view = w
@@ -584,6 +598,7 @@ async fn manual_status_changes_are_guarded_by_version_and_workspace() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn imported_obligations_cannot_be_edited_or_deleted_by_hand() {
     let w = world().await;
     w.store
@@ -612,6 +627,7 @@ async fn imported_obligations_cannot_be_edited_or_deleted_by_hand() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn requested_items_show_what_stock_could_hand_over() {
     let w = world().await;
     w.stock
@@ -642,6 +658,7 @@ async fn requested_items_show_what_stock_could_hand_over() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn open_item_exchanges_hold_their_markets_and_closing_releases_them() {
     let w = world().await;
     let view = w
@@ -681,6 +698,7 @@ async fn open_item_exchanges_hold_their_markets_and_closing_releases_them() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn deleting_the_workspace_data_releases_the_holds() {
     let w = world().await;
     w.service
@@ -707,6 +725,7 @@ async fn deleting_the_workspace_data_releases_the_holds() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn another_workspace_sees_none_of_it() {
     let w = world().await;
     w.service
@@ -722,6 +741,7 @@ async fn another_workspace_sees_none_of_it() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn demand_repair_retries_publication_and_releases_expired_or_deleted_exchanges() {
     use std::sync::{atomic::Ordering, Arc};
     let w = world().await;

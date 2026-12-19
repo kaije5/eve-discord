@@ -93,3 +93,33 @@ Migration `0010` indexes execution history by idempotency key, status and descen
 
 ## Monitoring tables (migration 0017)
 `monitoring_state`, `monitoring_buckets`, `monitoring_bucket_series` and `monitoring_incidents` hold work-verification history ([observability](../operations/observability.md#sampling-history-and-incidents-phase-9-job-94)). Aggregates only: statuses, fixed reason codes and counts, UTC millisecond timestamps, 15-minute buckets. They carry no user, workspace, character or alert reference. One open incident per component and reason is enforced by a partial unique index. Buckets and resolved incidents are pruned after seven days by `RunRetention`.
+
+## Concurrency rules of accounts, grants and contracts (PostgreSQL)
+
+SQLite's single write lock made every transaction of these modules exclusive. PostgreSQL does not,
+so each read-modify-write names what it locks. The lock order is: user, then character, then
+workspace row, then the grant row, then the purge counter.
+
+- **Accounts.** A transaction-scoped advisory lock per Discord user (`accounts:user:<id>`) covers the
+  first use that creates the user and workspace rows, where no row exists to lock; one per EVE
+  character (`accounts:character:<id>`) covers a first link or a sale. The workspace row is locked
+  `FOR NO KEY UPDATE` before the primary character is chosen and before a character moves; erasing
+  an account takes it `FOR UPDATE`, so a writer that waited finds the workspace gone and starts over.
+  `link_character`, `web_sign_in`, `unlink_all` and `delete_user` run through `retry_transaction`:
+  two sales that move characters between the same two workspaces in opposite directions can deadlock,
+  and the loser reruns. `AccountsStoreError::Contended` is that outcome after the attempts ran out.
+- **Grants.** The grant row is locked `FOR UPDATE` before a disconnect reads it, and
+  `upsert_connected` locks the existing row before it touches the purge counter, so a disconnect and a
+  reconnect cannot deadlock. `record_sync` locks the grant row `FOR SHARE` at the expected generation: a
+  disconnect or reconnect waits for the write, and a write that lost the race answers `false` instead of
+  failing on the foreign key.
+- **Contracts.** Syncs, manual adds, purges and erasure lock the workspace row `FOR NO KEY UPDATE`, so a
+  duplicate sync of one character finds the first one's rows, the manual-entry limit holds, and a
+  workspace erased meanwhile answers `NotFound`. `acknowledge` locks the obligation row. A reminder
+  runner claims rows with `FOR UPDATE SKIP LOCKED` and leases them for ten minutes. While a reminder is
+  `pending`, `contracts_reminders.resolved_at` holds the lease end (it is empty otherwise until the
+  reminder closes); no schema change was needed. A transient failure releases the claim at once.
+
+Sequences and ids: a workspace id is a version 4 UUID (122 random bits, not a credential), reminder ids
+likewise.
+

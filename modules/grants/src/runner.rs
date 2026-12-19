@@ -449,7 +449,7 @@ mod tests {
     async fn schedule(h: &Harness, id: &GrantId) -> Vec<(String, String, i64, i64, i64)> {
         sqlx::query_as(
             "SELECT job_type, payload, next_run_at, enabled, interval_ms FROM scheduled_jobs \
-             WHERE schedule_key = ?",
+             WHERE schedule_key = $1",
         )
         .bind(format!("grants-sync:{id}:assets"))
         .fetch_all(h.db.pool())
@@ -458,6 +458,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn connect_schedules_one_job_per_source() {
         let h = harness().await;
         let id = connect(&h).await;
@@ -479,6 +480,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn job_with_stale_generation_does_nothing() {
         let h = harness().await;
         let id = connect(&h).await;
@@ -489,6 +491,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn job_for_deleted_grant_succeeds_without_calls() {
         let h = harness().await;
         let id = connect(&h).await;
@@ -499,6 +502,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn successful_run_commits_and_records_last_complete() {
         let h = harness().await;
         let id = connect(&h).await;
@@ -512,6 +516,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn failed_run_keeps_last_complete_and_marks_stale() {
         let h = harness().await;
         let id = connect(&h).await;
@@ -528,6 +533,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn rate_limit_defers_with_retry_after_and_never_sleeps() {
         let h = harness().await;
         let id = connect(&h).await;
@@ -546,6 +552,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn unauthorized_marks_reauth_required_and_stops_schedule() {
         let h = harness().await;
         let id = connect(&h).await;
@@ -563,6 +570,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn permanent_failure_is_recorded_and_not_retried() {
         let h = harness().await;
         let id = connect(&h).await;
@@ -573,6 +581,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn generation_bumped_during_run_skips_commit_and_purges_nothing() {
         let h = harness().await;
         let id = connect(&h).await;
@@ -594,6 +603,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn deletion_during_sync_leaves_no_data() {
         let h = harness().await;
         let id = connect(&h).await;
@@ -614,6 +624,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn replaying_the_same_job_twice_commits_once() {
         let h = harness().await;
         let id = connect(&h).await;
@@ -624,6 +635,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn the_next_scheduled_run_is_not_mistaken_for_a_replay() {
         let h = harness().await;
         let id = connect(&h).await;
@@ -634,6 +646,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn disabled_feature_job_is_a_no_op() {
         let h = harness().await;
         let id = connect(&h).await;
@@ -646,6 +659,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn needs_reauth_grant_job_is_a_no_op() {
         let h = harness().await;
         let id = connect(&h).await;
@@ -658,6 +672,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn a_longer_cache_expiry_postpones_the_next_run() {
         let h = harness().await;
         let id = connect(&h).await;
@@ -687,6 +702,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn the_module_registers_the_sync_handler_with_two_workers() {
         let h = harness().await;
         let module = GrantsModule::new(h.runner.clone());

@@ -68,6 +68,10 @@ jobs:
       - run: cargo test --workspace --all-features
       # Database tests are #[ignore]d so a plain run never claims coverage it did not make.
       - run: cargo test -p platform-storage --all-features -- --include-ignored
+      # Accounts, grants and contracts hold the PostgreSQL race tests; the companion e2e tests
+      # run them over real Redis too.
+      - run: cargo test -p accounts -p grants -p contracts --all-features -- --include-ignored
+      - run: cargo test -p companion --all-features --test grants_e2e --test contracts_e2e -- --include-ignored
       # Market database tests need the same server; the end-to-end test also needs REDIS_URL.
       - run: cargo test -p market-data -p market-alerts --all-features -- --include-ignored
 

@@ -28,4 +28,4 @@ url.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true
-tempfile.workspace = true
+platform-storage = { path = "../../crates/platform-storage", features = ["testing"] }
