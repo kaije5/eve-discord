@@ -134,8 +134,12 @@ impl SubscriptionService {
                 "item cannot be traded on the market".into(),
             ));
         }
+        // Lock order: creation (shared), the holder key, the holder row, then subscription rows
+        // by ascending id.
+        store::lock_creation(tx, false).await?;
+        store::lock_holder(tx, holder).await?;
         let id = store::ensure(tx, market, now).await?;
-        // Lock order: the holder row, then subscription rows by ascending id. The recount below
+        // The holder row, then subscription rows by ascending id. The recount below
         // is only correct while no other writer of these holders runs.
         let before = store::holder_subscription(tx, holder).await?;
         let moved_from = before.filter(|old| *old != id);
@@ -171,6 +175,7 @@ impl SubscriptionService {
     pub async fn release(&self, holder: &str) -> Result<(), MarketError> {
         retrying(&self.db, || async {
             let mut tx = self.db.begin().await?;
+            store::lock_holder(&mut tx, holder).await?;
             if let Some(subscription) = store::delete_holder(&mut tx, holder).await? {
                 self.after_loss(&mut tx, subscription).await?;
             }
@@ -194,6 +199,7 @@ impl SubscriptionService {
             let mut tx = self.db.begin().await?;
             for holder in store::holders_with_prefix(&mut tx, prefix).await? {
                 if !holds.iter().any(|(wanted, _)| *wanted == holder) {
+                    store::lock_holder(&mut tx, &holder).await?;
                     if let Some(subscription) = store::delete_holder(&mut tx, &holder).await? {
                         self.after_loss(&mut tx, subscription).await?;
                     }
@@ -209,6 +215,7 @@ impl SubscriptionService {
                 match self.hold_in(&mut tx, holder, *market, now).await {
                     Ok(_) => {}
                     Err(MarketError::Validation(_)) => {
+                        store::lock_holder(&mut tx, holder).await?;
                         if let Some(old) = store::delete_holder(&mut tx, holder).await? {
                             self.after_loss(&mut tx, old).await?;
                         }
@@ -231,6 +238,8 @@ impl SubscriptionService {
         let now = self.clock.now();
         retrying(&self.db, || async {
             let mut tx = self.db.begin().await?;
+
+            store::lock_creation(&mut tx, true).await?;
             let mut report = ReconcileReport::default();
             let mut wanted: Vec<String> = Vec::new();
             for (id, market, demand) in store::all(&mut tx).await? {
@@ -731,5 +740,102 @@ mod tests {
         .unwrap();
         assert!(rows.iter().all(|(demand, holders)| demand == holders));
         assert_eq!(rows.iter().map(|r| r.0).sum::<i64>(), 2);
+    }
+
+    async fn with_second_type(t: &TestDb) {
+        let mut data = catalog("R2");
+        data.types.push(crate::catalog::CatalogType {
+            type_id: TypeId::new(35),
+            name: "Pyerite".into(),
+            market_group_id: Some(1857),
+            published: true,
+            volume_micro_m3: Some(1_000),
+        });
+        CatalogImporter::new(t.db.clone(), FakeSource::new(data), clock())
+            .import()
+            .await
+            .unwrap();
+    }
+
+    /// Demand equals the holder count everywhere, and schedules exist exactly for markets in demand.
+    async fn assert_consistent(t: &TestDb) {
+        let rows: Vec<(i64, i64, i64)> = sqlx::query_as(
+            "SELECT s.type_id, s.demand, (SELECT COUNT(*) FROM market_data_demand_holders h
+                                          WHERE h.subscription_id = s.id)
+             FROM market_data_subscriptions s ORDER BY s.id",
+        )
+        .fetch_all(t.db.pool())
+        .await
+        .unwrap();
+        let keys = schedule_keys(t).await;
+        for (type_id, demand, holders) in rows {
+            assert_eq!(demand, holders, "demand of type {type_id}");
+            let scheduled = keys
+                .iter()
+                .filter(|k| k.ends_with(&format!(":{type_id}")))
+                .count();
+            assert_eq!(
+                scheduled,
+                if holders > 0 { 2 } else { 0 },
+                "schedules of type {type_id}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
+    async fn a_new_holder_held_in_two_markets_at_once_leaves_one_demand() {
+        let (t, _c, s) = setup().await;
+        with_second_type(&t).await;
+        let s = Arc::new(s);
+        for round in 0..15 {
+            let holder = format!("fresh:{round}");
+            let (a, b) = (s.clone(), s.clone());
+            let (h1, h2) = (holder.clone(), holder);
+            let x = tokio::spawn(async move { a.hold(&h1, market(34)).await.unwrap() });
+            let y = tokio::spawn(async move { b.hold(&h2, market(35)).await.unwrap() });
+            x.await.unwrap();
+            y.await.unwrap();
+        }
+        assert_consistent(&t).await;
+    }
+
+    #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
+    async fn reconcile_never_removes_the_schedules_of_a_market_held_meanwhile() {
+        let (t, _c, s) = setup().await;
+        with_second_type(&t).await;
+        let s = Arc::new(s);
+        for round in 0..15 {
+            let (a, b) = (s.clone(), s.clone());
+            let ty = if round % 2 == 0 { 34 } else { 35 };
+            let r = tokio::spawn(async move { a.reconcile().await.unwrap() });
+            let h =
+                tokio::spawn(
+                    async move { b.hold(&format!("late:{round}"), market(ty)).await.unwrap() },
+                );
+            r.await.unwrap();
+            h.await.unwrap();
+            assert_consistent(&t).await;
+        }
+    }
+
+    #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
+    async fn reconcile_waits_for_a_hold_that_is_still_creating_a_subscription() {
+        let (t, clock, s) = setup().await;
+        let s = Arc::new(s);
+        let mut tx = t.db.begin().await.unwrap();
+        s.hold_in(&mut tx, "late", market(34), clock.now())
+            .await
+            .unwrap();
+        let r = s.clone();
+        let mut reconcile = tokio::spawn(async move { r.reconcile().await.unwrap() });
+        let early = tokio::time::timeout(Duration::from_millis(300), &mut reconcile).await;
+        assert!(early.is_err(), "reconcile must wait for the open hold");
+        tx.commit().await.unwrap();
+        reconcile.await.unwrap();
+        assert_consistent(&t).await;
+        assert_eq!(demand(&t).await, 1);
     }
 }

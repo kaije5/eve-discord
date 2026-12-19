@@ -74,6 +74,32 @@ pub(crate) async fn lock(conn: &mut Connection, ids: &[i64]) -> Result<(), Marke
     Ok(())
 }
 
+/// Serialises every writer of one holder key, including when its row does not exist yet (a row
+/// lock cannot lock a missing row). Take it before reading the holder's current subscription.
+pub(crate) async fn lock_holder(conn: &mut Connection, holder: &str) -> Result<(), MarketError> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('market-data:holder:' || $1, 0))")
+        .bind(holder)
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
+}
+
+/// Orders subscription creation against `reconcile`: a hold takes this lock shared, a reconcile
+/// takes it exclusive, so a reconcile never runs while a new subscription can still appear and
+/// commit between its reads.
+pub(crate) async fn lock_creation(
+    conn: &mut Connection,
+    exclusive: bool,
+) -> Result<(), MarketError> {
+    let sql = if exclusive {
+        "SELECT pg_advisory_xact_lock(hashtextextended('market-data:subscriptions', 0))"
+    } else {
+        "SELECT pg_advisory_xact_lock_shared(hashtextextended('market-data:subscriptions', 0))"
+    };
+    sqlx::query(sql).execute(&mut *conn).await?;
+    Ok(())
+}
+
 /// The subscription `holder` holds now, locking the holder row so a concurrent move of the same
 /// holder waits.
 pub(crate) async fn holder_subscription(
