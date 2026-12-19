@@ -1,5 +1,5 @@
 //! Shared market subscriptions and the schedules they drive (ADR 0008, ADR 0017, ADR 0021).
-//! Demand is the number of named holders; collection runs while it is above zero. Everything is in SQLite,
+//! Demand is the number of named holders; collection runs while it is above zero. Everything is in PostgreSQL,
 //! so Redis loss changes nothing and `reconcile` rebuilds schedules at startup.
 
 use std::sync::Arc;
@@ -10,8 +10,9 @@ use kernel::{Clock, MarketDemand, MarketId, PortError, Queue, UnixMillis};
 use platform_storage::schedule::{self, ScheduleSpec};
 use platform_storage::Database;
 
+use crate::error::retrying;
 use crate::jobs::{FetchMarketHistory, FetchMarketOrders};
-use crate::sqlite::subscriptions as store;
+use crate::postgres::subscriptions as store;
 use crate::MarketError;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -106,11 +107,15 @@ impl SubscriptionService {
         market: MarketId,
     ) -> Result<SubscriptionId, MarketError> {
         let now = self.clock.now();
-        let mut tx = self.db.begin().await?;
-        let id = self.hold_in(&mut tx, holder, market, now).await?;
-        tx.commit()
-            .await
-            .map_err(platform_storage::StorageError::from)?;
+        let id = retrying(&self.db, || async {
+            let mut tx = self.db.begin().await?;
+            let id = self.hold_in(&mut tx, holder, market, now).await?;
+            tx.commit()
+                .await
+                .map_err(platform_storage::StorageError::from)?;
+            Ok(id)
+        })
+        .await?;
         Ok(SubscriptionId(id))
     }
 
@@ -130,7 +135,12 @@ impl SubscriptionService {
             ));
         }
         let id = store::ensure(tx, market, now).await?;
-        let before = store::put_holder(tx, holder, id, now).await?;
+        // Lock order: the holder row, then subscription rows by ascending id. The recount below
+        // is only correct while no other writer of these holders runs.
+        let before = store::holder_subscription(tx, holder).await?;
+        let moved_from = before.filter(|old| *old != id);
+        store::lock(tx, &[id, moved_from.unwrap_or(id)]).await?;
+        store::put_holder(tx, holder, id, now).await?;
         store::recount(tx, id).await?;
         for spec in self.specs(id, market, now)? {
             schedule::insert_if_absent_in(tx, &spec, now).await?;
@@ -148,6 +158,7 @@ impl SubscriptionService {
         tx: &mut platform_storage::Connection,
         subscription: i64,
     ) -> Result<(), MarketError> {
+        store::lock(tx, &[subscription]).await?;
         if store::recount(tx, subscription).await? == 0 {
             let market = store::market_of(tx, subscription).await?;
             schedule::remove_in_tx(tx, &orders_key(market)).await?;
@@ -158,14 +169,17 @@ impl SubscriptionService {
 
     /// `holder` holds nothing any more. Releasing an unknown holder changes nothing.
     pub async fn release(&self, holder: &str) -> Result<(), MarketError> {
-        let mut tx = self.db.begin().await?;
-        if let Some(subscription) = store::delete_holder(&mut tx, holder).await? {
-            self.after_loss(&mut tx, subscription).await?;
-        }
-        tx.commit()
-            .await
-            .map_err(platform_storage::StorageError::from)?;
-        Ok(())
+        retrying(&self.db, || async {
+            let mut tx = self.db.begin().await?;
+            if let Some(subscription) = store::delete_holder(&mut tx, holder).await? {
+                self.after_loss(&mut tx, subscription).await?;
+            }
+            tx.commit()
+                .await
+                .map_err(platform_storage::StorageError::from)?;
+            Ok(())
+        })
+        .await
     }
 
     /// Makes the holders starting with `prefix` exactly `holds`, in one transaction. A hold whose
@@ -176,71 +190,77 @@ impl SubscriptionService {
         holds: &[(String, MarketId)],
     ) -> Result<Vec<String>, MarketError> {
         let now = self.clock.now();
-        let mut tx = self.db.begin().await?;
-        for holder in store::holders_with_prefix(&mut tx, prefix).await? {
-            if !holds.iter().any(|(wanted, _)| *wanted == holder) {
-                if let Some(subscription) = store::delete_holder(&mut tx, &holder).await? {
-                    self.after_loss(&mut tx, subscription).await?;
-                }
-            }
-        }
-        let mut skipped = Vec::new();
-        for (holder, market) in holds {
-            if !holder.starts_with(prefix) {
-                return Err(MarketError::Validation(
-                    "holder key outside the replaced prefix".into(),
-                ));
-            }
-            match self.hold_in(&mut tx, holder, *market, now).await {
-                Ok(_) => {}
-                Err(MarketError::Validation(_)) => {
-                    if let Some(old) = store::delete_holder(&mut tx, holder).await? {
-                        self.after_loss(&mut tx, old).await?;
+        retrying(&self.db, || async {
+            let mut tx = self.db.begin().await?;
+            for holder in store::holders_with_prefix(&mut tx, prefix).await? {
+                if !holds.iter().any(|(wanted, _)| *wanted == holder) {
+                    if let Some(subscription) = store::delete_holder(&mut tx, &holder).await? {
+                        self.after_loss(&mut tx, subscription).await?;
                     }
-                    skipped.push(holder.clone());
                 }
-                Err(other) => return Err(other),
             }
-        }
-        tx.commit()
-            .await
-            .map_err(platform_storage::StorageError::from)?;
-        Ok(skipped)
+            let mut skipped = Vec::new();
+            for (holder, market) in holds {
+                if !holder.starts_with(prefix) {
+                    return Err(MarketError::Validation(
+                        "holder key outside the replaced prefix".into(),
+                    ));
+                }
+                match self.hold_in(&mut tx, holder, *market, now).await {
+                    Ok(_) => {}
+                    Err(MarketError::Validation(_)) => {
+                        if let Some(old) = store::delete_holder(&mut tx, holder).await? {
+                            self.after_loss(&mut tx, old).await?;
+                        }
+                        skipped.push(holder.clone());
+                    }
+                    Err(other) => return Err(other),
+                }
+            }
+            tx.commit()
+                .await
+                .map_err(platform_storage::StorageError::from)?;
+            Ok(skipped)
+        })
+        .await
     }
 
     /// Makes the schedules match the subscriptions: missing ones are created (existing ones keep
     /// their next run time but take the configured interval), schedules without demand are removed.
     pub async fn reconcile(&self) -> Result<ReconcileReport, MarketError> {
         let now = self.clock.now();
-        let mut tx = self.db.begin().await?;
-        let mut report = ReconcileReport::default();
-        let mut wanted: Vec<String> = Vec::new();
-        for (id, market, demand) in store::all(&mut tx).await? {
-            if demand > 0 {
-                for spec in self.specs(id, market, now)? {
-                    wanted.push(spec.schedule_key.clone());
-                    if schedule::insert_if_absent_in(&mut tx, &spec, now).await? {
-                        report.created += 1;
-                    } else {
-                        // A changed refresh setting applies to existing markets too.
-                        schedule::set_interval_in(&mut tx, &spec.schedule_key, spec.interval)
-                            .await?;
+        retrying(&self.db, || async {
+            let mut tx = self.db.begin().await?;
+            let mut report = ReconcileReport::default();
+            let mut wanted: Vec<String> = Vec::new();
+            for (id, market, demand) in store::all(&mut tx).await? {
+                if demand > 0 {
+                    for spec in self.specs(id, market, now)? {
+                        wanted.push(spec.schedule_key.clone());
+                        if schedule::insert_if_absent_in(&mut tx, &spec, now).await? {
+                            report.created += 1;
+                        } else {
+                            // A changed refresh setting applies to existing markets too.
+                            schedule::set_interval_in(&mut tx, &spec.schedule_key, spec.interval)
+                                .await?;
+                        }
                     }
                 }
             }
-        }
-        for prefix in [ORDERS_PREFIX, HISTORY_PREFIX] {
-            for key in schedule::keys_with_prefix_in(&mut tx, prefix).await? {
-                if !wanted.contains(&key) {
-                    schedule::remove_in_tx(&mut tx, &key).await?;
-                    report.removed += 1;
+            for prefix in [ORDERS_PREFIX, HISTORY_PREFIX] {
+                for key in schedule::keys_with_prefix_in(&mut tx, prefix).await? {
+                    if !wanted.contains(&key) {
+                        schedule::remove_in_tx(&mut tx, &key).await?;
+                        report.removed += 1;
+                    }
                 }
             }
-        }
-        tx.commit()
-            .await
-            .map_err(platform_storage::StorageError::from)?;
-        Ok(report)
+            tx.commit()
+                .await
+                .map_err(platform_storage::StorageError::from)?;
+            Ok(report)
+        })
+        .await
     }
 }
 
@@ -324,6 +344,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn two_holders_share_one_subscription_and_one_schedule_pair() {
         let (t, _c, s) = setup().await;
         let a = s.hold("a:1", market(34)).await.unwrap();
@@ -340,6 +361,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn holding_and_releasing_are_idempotent() {
         let (t, _c, s) = setup().await;
         s.release("a:1").await.unwrap();
@@ -353,6 +375,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn schedule_payload_names_the_market() {
         let (t, _c, s) = setup().await;
         let id = s.hold("a:1", market(34)).await.unwrap();
@@ -367,6 +390,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn thousand_holders_remove_schedules_only_when_the_last_leaves() {
         let (t, _c, s) = setup().await;
         for n in 0..1000 {
@@ -384,6 +408,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn moving_a_hold_releases_the_old_market() {
         let (t, _c, s) = setup().await;
         s.hold("a:1", market(34)).await.unwrap();
@@ -398,6 +423,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn unknown_region_unknown_type_and_non_marketable_are_validation_errors() {
         let (t, _c, s) = setup().await;
         let nowhere = MarketId {
@@ -419,6 +445,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn replace_holds_sets_exactly_the_prefix_and_keeps_other_holders() {
         let (t, _c, s) = setup().await;
         s.hold("a:bad", market(34)).await.unwrap();
@@ -472,6 +499,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn prefix_is_literal_not_a_pattern() {
         let (t, _c, s) = setup().await;
         s.hold("a_b:1", market(34)).await.unwrap();
@@ -480,6 +508,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn reconcile_recreates_missing_schedules_and_keeps_existing_timers() {
         let (t, clock, s) = setup().await;
         s.hold("a:1", market(34)).await.unwrap();
@@ -512,6 +541,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn reconcile_removes_schedules_without_demand() {
         let (t, _c, s) = setup().await;
         s.hold("a:1", market(34)).await.unwrap();
@@ -533,11 +563,14 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn hold_is_atomic() {
         let (t, _c, s) = setup().await;
-        sqlx::query(
-            "CREATE TRIGGER refuse_schedule BEFORE INSERT ON scheduled_jobs
-             BEGIN SELECT RAISE(ABORT, 'refused'); END",
+        sqlx::raw_sql(
+            "CREATE FUNCTION refuse_schedule() RETURNS trigger LANGUAGE plpgsql AS $$
+             BEGIN RAISE EXCEPTION 'refused'; END $$;
+             CREATE TRIGGER refuse_schedule BEFORE INSERT ON scheduled_jobs
+             FOR EACH ROW EXECUTE FUNCTION refuse_schedule();",
         )
         .execute(t.db.pool())
         .await
@@ -558,6 +591,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn demand_port_holds_like_the_service() {
         let (t, _c, s) = setup().await;
         let port = DemandPort(Arc::new(s));
@@ -571,6 +605,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn reconcile_applies_a_changed_interval_without_moving_the_next_run() {
         let (t, clock, _s) = setup().await;
         let first = SubscriptionService::new(
@@ -603,5 +638,98 @@ mod tests {
         .await
         .unwrap();
         assert_eq!((interval, next), (600_000, 4242));
+    }
+
+    #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
+    async fn simultaneous_holds_of_one_market_keep_an_exact_demand() {
+        let (t, _c, s) = setup().await;
+        let s = Arc::new(s);
+        let tasks: Vec<_> = (0..24)
+            .map(|n| {
+                let s = s.clone();
+                tokio::spawn(async move { s.hold(&format!("a:{n}"), market(34)).await.unwrap() })
+            })
+            .collect();
+        for task in tasks {
+            task.await.unwrap();
+        }
+        assert_eq!(demand(&t).await, 24, "no hold lost its increment");
+        let holders: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM market_data_demand_holders")
+            .fetch_one(t.db.pool())
+            .await
+            .unwrap();
+        assert_eq!(holders, 24);
+        assert_eq!(schedule_keys(&t).await.len(), 2);
+    }
+
+    #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
+    async fn simultaneous_holds_and_releases_end_with_demand_equal_to_holders() {
+        let (t, _c, s) = setup().await;
+        let s = Arc::new(s);
+        for n in 0..8 {
+            s.hold(&format!("old:{n}"), market(34)).await.unwrap();
+        }
+        let mut tasks = Vec::new();
+        for n in 0..8 {
+            let (a, b) = (s.clone(), s.clone());
+            tasks.push(tokio::spawn(async move {
+                a.release(&format!("old:{n}")).await.unwrap();
+            }));
+            tasks.push(tokio::spawn(async move {
+                b.hold(&format!("new:{n}"), market(34)).await.unwrap();
+            }));
+        }
+        for task in tasks {
+            task.await.unwrap();
+        }
+        assert_eq!(demand(&t).await, 8);
+        assert_eq!(schedule_keys(&t).await.len(), 2);
+    }
+
+    #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
+    async fn holders_moving_in_opposite_directions_do_not_deadlock_or_miscount() {
+        let (t, _c, s) = setup().await;
+        let mut data = catalog("R2");
+        data.types.push(crate::catalog::CatalogType {
+            type_id: TypeId::new(35),
+            name: "Pyerite".into(),
+            market_group_id: Some(1857),
+            published: true,
+            volume_micro_m3: Some(1_000),
+        });
+        CatalogImporter::new(t.db.clone(), FakeSource::new(data), clock())
+            .import()
+            .await
+            .unwrap();
+        let s = Arc::new(s);
+        s.hold("x", market(34)).await.unwrap();
+        s.hold("y", market(35)).await.unwrap();
+        let mut tasks = Vec::new();
+        for round in 0..10 {
+            let (a, b) = (s.clone(), s.clone());
+            let (first, second) = if round % 2 == 0 { (35, 34) } else { (34, 35) };
+            tasks.push(tokio::spawn(async move {
+                a.hold("x", market(first)).await.unwrap();
+            }));
+            tasks.push(tokio::spawn(async move {
+                b.hold("y", market(second)).await.unwrap();
+            }));
+        }
+        for task in tasks {
+            task.await.unwrap();
+        }
+        let rows: Vec<(i64, i64)> = sqlx::query_as(
+            "SELECT s.demand, (SELECT COUNT(*) FROM market_data_demand_holders h
+                               WHERE h.subscription_id = s.id)
+             FROM market_data_subscriptions s ORDER BY s.id",
+        )
+        .fetch_all(t.db.pool())
+        .await
+        .unwrap();
+        assert!(rows.iter().all(|(demand, holders)| demand == holders));
+        assert_eq!(rows.iter().map(|r| r.0).sum::<i64>(), 2);
     }
 }

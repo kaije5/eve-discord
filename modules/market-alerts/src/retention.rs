@@ -44,11 +44,11 @@ pub async fn prune(
            SELECT e.event_id FROM market_alerts_events e \
            JOIN market_alerts_alerts a ON a.alert_id = e.alert_id \
            LEFT JOIN market_alerts_notifications n ON n.event_id = e.event_id \
-           WHERE e.created_at < ? \
+           WHERE e.created_at < $1 \
              AND COALESCE(n.state, e.delivery) NOT IN ('pending', 'sending', 'blocking') \
              AND (a.status = 'deleted' OR e.event_id <> \
                   (SELECT MAX(x.event_id) FROM market_alerts_events x WHERE x.alert_id = e.alert_id)) \
-           ORDER BY e.event_id LIMIT ?)",
+           ORDER BY e.event_id LIMIT $2)",
     )
     .bind(cutoff.as_i64())
     .bind(i64::from(budget))
@@ -59,9 +59,9 @@ pub async fn prune(
     let alerts = sqlx::query(
         "DELETE FROM market_alerts_alerts WHERE alert_id IN ( \
            SELECT a.alert_id FROM market_alerts_alerts a \
-           WHERE a.status = 'deleted' AND a.updated_at < ? \
+           WHERE a.status = 'deleted' AND a.updated_at < $1 \
              AND NOT EXISTS (SELECT 1 FROM market_alerts_events e WHERE e.alert_id = a.alert_id) \
-           ORDER BY a.alert_id LIMIT ?)",
+           ORDER BY a.alert_id LIMIT $2)",
     )
     .bind(cutoff.as_i64())
     .bind(i64::from(budget))
@@ -84,8 +84,8 @@ mod tests {
         sqlx::query(
             "INSERT INTO market_alerts_alerts (alert_id, demand_key, owner_id, region_id, type_id, \
              scope, side, kind, direction, price_threshold, repeat, cooldown_ms, status, created_at, \
-             updated_at) VALUES (?, ?, 1, 10000002, 34, 'region', 'sell', 'price', 'above', 100, 1, \
-             0, ?, 0, ?)",
+             updated_at) VALUES ($1, $2, 1, 10000002, 34, 'region', 'sell', 'price', 'above', 100, 1, \
+             0, $3, 0, $4)",
         )
         .bind(id)
         .bind(format!("k{id}"))
@@ -107,7 +107,7 @@ mod tests {
     ) {
         sqlx::query(
             "INSERT INTO market_alerts_events (event_id, event_key, alert_id, owner_id, outcome, \
-             price, observed_at, delivery, created_at) VALUES (?, ?, ?, 1, 'triggered', 1, 0, ?, ?)",
+             price, observed_at, delivery, created_at) VALUES ($1, $2, $3, 1, 'triggered', 1, 0, $4, $5)",
         )
         .bind(id)
         .bind(format!("e{id}"))
@@ -119,7 +119,7 @@ mod tests {
         .unwrap();
         if let Some(state) = state {
             sqlx::query(
-                "INSERT INTO market_alerts_notifications (event_id, state, updated_at) VALUES (?, ?, 0)",
+                "INSERT INTO market_alerts_notifications (event_id, state, updated_at) VALUES ($1, $2, 0)",
             )
             .bind(id)
             .bind(state)
@@ -139,6 +139,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn removes_finished_history_and_protects_unfinished_delivery() {
         let t = test_db().await;
         alert(&t.db, 1, "active", 0).await;
@@ -178,6 +179,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn keeps_the_newest_crossing_of_a_live_alert_even_when_old() {
         let t = test_db().await;
         alert(&t.db, 1, "active", 0).await;
@@ -191,6 +193,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn deleted_alerts_go_after_their_history_and_only_when_old_enough() {
         let t = test_db().await;
         alert(&t.db, 1, "deleted", CUTOFF - 1).await; // history gone, old: removed
@@ -212,6 +215,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn work_is_bounded_and_protected_rows_do_not_starve_the_rest() {
         let t = test_db().await;
         alert(&t.db, 1, "deleted", 0).await;

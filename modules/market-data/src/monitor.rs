@@ -37,21 +37,23 @@ type DemandRow = (i64, i64, i64, i64, Option<i64>, Option<i64>);
 impl MarketMonitor {
     async fn read_demanded(&self) -> Result<Vec<DemandedMarket>, MarketError> {
         // One row per held market; the holders table is the truth for demand (ADR 0021).
+        // One transaction, so the markets and their baselines come from the same state.
+        let mut tx = crate::postgres::read::begin_read(&self.db).await?;
         let rows: Vec<DemandRow> = sqlx::query_as(
             "SELECT s.id, s.region_id, s.type_id, MIN(h.created_at), sn.observed_at, sn.fetched_at
              FROM market_data_demand_holders h
              JOIN market_data_subscriptions s ON s.id = h.subscription_id
              LEFT JOIN market_data_snapshots sn ON sn.subscription_id = s.id
-             GROUP BY s.id ORDER BY s.id",
+             GROUP BY s.id, sn.observed_at, sn.fetched_at ORDER BY s.id",
         )
-        .fetch_all(self.db.pool())
+        .fetch_all(&mut *tx)
         .await
         .map_err(platform_storage::StorageError::from)?;
         let baselines: Vec<(i64, i64, i64)> = sqlx::query_as(
             "SELECT subscription_id, window_days, computed_at FROM market_data_baselines
              WHERE subscription_id IN (SELECT subscription_id FROM market_data_demand_holders)",
         )
-        .fetch_all(self.db.pool())
+        .fetch_all(&mut *tx)
         .await
         .map_err(platform_storage::StorageError::from)?;
         let mut windows: HashMap<i64, BTreeMap<u32, UnixMillis>> = HashMap::new();
@@ -85,7 +87,7 @@ impl MarketMonitor {
             "SELECT s.region_id, s.type_id, COUNT(*)
              FROM market_data_demand_holders h
              JOIN market_data_subscriptions s ON s.id = h.subscription_id
-             WHERE substr(h.holder, 1, length(?1)) = ?1
+             WHERE starts_with(h.holder, $1)
              GROUP BY s.id ORDER BY s.id",
         )
         .bind(prefix)
@@ -244,7 +246,7 @@ mod tests {
         async fn snapshot(&self, id: i64, observed_at: i64, fetched_at: i64) {
             sqlx::query(
                 "INSERT INTO market_data_snapshots
-                 (subscription_id, observed_at, fetched_at, order_count) VALUES (?, ?, ?, 1)",
+                 (subscription_id, observed_at, fetched_at, order_count) VALUES ($1, $2, $3, 1)",
             )
             .bind(id)
             .bind(observed_at)
@@ -258,7 +260,7 @@ mod tests {
             sqlx::query(
                 "INSERT INTO market_data_baselines
                  (subscription_id, window_days, average, days_used, total_volume, computed_at)
-                 VALUES (?, ?, 100, 3, 10, ?)",
+                 VALUES ($1, $2, 100, 3, 10, $3)",
             )
             .bind(id)
             .bind(window)
@@ -274,6 +276,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn demanded_lists_only_markets_with_holders() {
         let r = rig().await;
         assert!(r.monitor.demanded().await.unwrap().is_empty());
@@ -306,6 +309,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn holder_counts_group_by_market_and_prefix() {
         let r = rig().await;
         r.service.hold("market-alerts:a", market(34)).await.unwrap();
@@ -326,6 +330,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn no_demand_is_expected_zero_not_missing() {
         let r = rig().await;
         let e = r.evidence().await;
@@ -336,6 +341,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn a_shared_market_counts_once_and_a_fresh_snapshot_is_current() {
         let r = rig().await;
         let id = r.service.hold("a", market(34)).await.unwrap().0;
@@ -349,6 +355,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn missing_snapshot_ages_from_demand_start() {
         let r = rig().await;
         let started = r.now();
@@ -365,6 +372,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn a_snapshot_past_two_refresh_intervals_is_stale_and_ages_from_last_success() {
         let r = rig().await;
         let id = r.service.hold("a", market(34)).await.unwrap().0;
@@ -378,7 +386,7 @@ mod tests {
         assert_eq!(e.oldest_due_since, Some(UnixMillis(now - 601_000)));
 
         // Exactly two intervals is still current.
-        sqlx::query("UPDATE market_data_snapshots SET fetched_at = ?")
+        sqlx::query("UPDATE market_data_snapshots SET fetched_at = $1")
             .bind(now - 600_000)
             .execute(r.t.db.pool())
             .await
@@ -387,6 +395,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn a_conditional_refresh_keeps_the_market_current() {
         // A 304 moves `fetched_at` only; the old `observed_at` must not make it stale.
         let r = rig().await;
@@ -402,7 +411,7 @@ mod tests {
     async fn raw_demand(r: &Rig, type_id: i64, holder: &str, since: i64) -> i64 {
         let id: i64 = sqlx::query_scalar(
             "INSERT INTO market_data_subscriptions (region_id, type_id, demand, created_at)
-             VALUES (?, ?, 1, ?) RETURNING id",
+             VALUES ($1, $2, 1, $3) RETURNING id",
         )
         .bind(i64::from(FORGE))
         .bind(type_id)
@@ -412,7 +421,7 @@ mod tests {
         .unwrap();
         sqlx::query(
             "INSERT INTO market_data_demand_holders (holder, subscription_id, created_at)
-             VALUES (?, ?, ?)",
+             VALUES ($1, $2, $3)",
         )
         .bind(holder)
         .bind(id)
@@ -424,6 +433,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn one_stalled_market_is_visible_among_healthy_ones() {
         let r = rig().await;
         let now = r.now();
@@ -444,6 +454,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn reader_reports_the_stored_baseline_revision() {
         let r = rig().await;
         let id = r.service.hold("a", market(34)).await.unwrap().0;
@@ -452,7 +463,7 @@ mod tests {
         let today = r.now().div_euclid(86_400_000);
         sqlx::query(
             "INSERT INTO market_data_history (subscription_id, day, average, volume, order_count)
-             VALUES (?, ?, 100, 10, 1)",
+             VALUES ($1, $2, 100, 10, 1)",
         )
         .bind(id)
         .bind(today - 1)

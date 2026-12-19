@@ -1,4 +1,4 @@
-//! End to end: mocked ESI, real SQLite and Redis, the real scheduler, dispatcher and supervisor.
+//! End to end: mocked ESI, real PostgreSQL and Redis, the real scheduler, dispatcher and supervisor.
 //! A subscribed market gets a snapshot, an alerts event and a baseline; releasing it stops all
 //! requests. Needs `REDIS_URL` (see `docs/development/testing.md`).
 #![allow(clippy::unwrap_used, clippy::expect_used)]
@@ -19,7 +19,8 @@ use platform_eve::{EsiClient, EsiConfig};
 use platform_jobs::{
     Dispatcher, FixedJitter, JobsConfig, Keys, RedisPool, Registry, Scheduler, Streams, Supervisor,
 };
-use platform_storage::{Database, StorageConfig};
+use platform_storage::testing::TestDb;
+use platform_storage::Database;
 use secrecy::SecretString;
 use tokio_util::sync::CancellationToken;
 use url::Url;
@@ -141,6 +142,7 @@ async fn scalar(db: &Database, sql: &'static str) -> i64 {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn subscribed_market_is_collected_and_release_stops_all_requests() {
     let server = MockServer::start().await;
     Mock::given(method("GET"))
@@ -167,15 +169,8 @@ async fn subscribed_market_is_collected_and_release_stops_all_requests() {
         .mount(&server)
         .await;
 
-    let dir = tempfile::tempdir().unwrap();
-    let db = Database::connect(&StorageConfig {
-        path: dir.path().join("e2e.db"),
-        max_connections: 4,
-        busy_timeout: Duration::from_secs(5),
-    })
-    .await
-    .unwrap();
-    db.migrate().await.unwrap();
+    let test_db = TestDb::migrated().await;
+    let db = test_db.db.clone();
     let cfg = jobs_config();
     let keys = Keys::new(&cfg.key_namespace).unwrap();
     let redis = RedisPool::connect(&cfg).await.unwrap();

@@ -7,24 +7,26 @@ pub(crate) async fn region_exists(
     conn: &mut Connection,
     region: RegionId,
 ) -> Result<bool, MarketError> {
-    let found: Option<i64> =
-        sqlx::query_scalar("SELECT 1 FROM market_data_regions WHERE region_id = ?")
-            .bind(i64::from(region.get()))
-            .fetch_optional(&mut *conn)
-            .await?;
-    Ok(found.is_some())
+    Ok(
+        sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM market_data_regions WHERE region_id = $1)",
+        )
+        .bind(i64::from(region.get()))
+        .fetch_one(&mut *conn)
+        .await?,
+    )
 }
 
 pub(crate) async fn type_marketable(
     conn: &mut Connection,
     type_id: TypeId,
 ) -> Result<bool, MarketError> {
-    let found: Option<i64> =
-        sqlx::query_scalar("SELECT 1 FROM market_data_types WHERE type_id = ? AND marketable = 1")
-            .bind(i64::from(type_id.get()))
-            .fetch_optional(&mut *conn)
-            .await?;
-    Ok(found.is_some())
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM market_data_types WHERE type_id = $1 AND marketable = 1)",
+    )
+    .bind(i64::from(type_id.get()))
+    .fetch_one(&mut *conn)
+    .await?)
 }
 
 /// Creates the subscription if needed and returns its id.
@@ -38,8 +40,8 @@ pub(crate) async fn ensure(
         i64::from(market.type_id.get()),
     );
     sqlx::query(
-        "INSERT OR IGNORE INTO market_data_subscriptions (region_id, type_id, demand, created_at)
-         VALUES (?, ?, 0, ?)",
+        "INSERT INTO market_data_subscriptions (region_id, type_id, demand, created_at)
+         VALUES ($1, $2, 0, $3) ON CONFLICT (region_id, type_id) DO NOTHING",
     )
     .bind(region)
     .bind(type_id)
@@ -47,7 +49,7 @@ pub(crate) async fn ensure(
     .execute(&mut *conn)
     .await?;
     let id: i64 = sqlx::query_scalar(
-        "SELECT id FROM market_data_subscriptions WHERE region_id = ? AND type_id = ?",
+        "SELECT id FROM market_data_subscriptions WHERE region_id = $1 AND type_id = $2",
     )
     .bind(region)
     .bind(type_id)
@@ -56,22 +58,46 @@ pub(crate) async fn ensure(
     Ok(id)
 }
 
-/// Points `holder` at `subscription`. Returns the subscription it held before, if any.
+/// Locks the subscription rows in ascending id order. Every writer of `demand` or of the
+/// schedules of a subscription takes this lock before it counts holders, so two concurrent
+/// holds or releases cannot both store a stale count. One statement per row keeps the order.
+pub(crate) async fn lock(conn: &mut Connection, ids: &[i64]) -> Result<(), MarketError> {
+    let mut ids = ids.to_vec();
+    ids.sort_unstable();
+    ids.dedup();
+    for id in ids {
+        sqlx::query("SELECT id FROM market_data_subscriptions WHERE id = $1 FOR UPDATE")
+            .bind(id)
+            .fetch_optional(&mut *conn)
+            .await?;
+    }
+    Ok(())
+}
+
+/// The subscription `holder` holds now, locking the holder row so a concurrent move of the same
+/// holder waits.
+pub(crate) async fn holder_subscription(
+    conn: &mut Connection,
+    holder: &str,
+) -> Result<Option<i64>, MarketError> {
+    Ok(sqlx::query_scalar(
+        "SELECT subscription_id FROM market_data_demand_holders WHERE holder = $1 FOR UPDATE",
+    )
+    .bind(holder)
+    .fetch_optional(&mut *conn)
+    .await?)
+}
+
+/// Points `holder` at `subscription`. The caller holds the row locks.
 pub(crate) async fn put_holder(
     conn: &mut Connection,
     holder: &str,
     subscription: i64,
     now: UnixMillis,
-) -> Result<Option<i64>, MarketError> {
-    let before: Option<i64> = sqlx::query_scalar(
-        "SELECT subscription_id FROM market_data_demand_holders WHERE holder = ?",
-    )
-    .bind(holder)
-    .fetch_optional(&mut *conn)
-    .await?;
+) -> Result<(), MarketError> {
     sqlx::query(
         "INSERT INTO market_data_demand_holders (holder, subscription_id, created_at)
-         VALUES (?, ?, ?)
+         VALUES ($1, $2, $3)
          ON CONFLICT (holder) DO UPDATE SET subscription_id = excluded.subscription_id",
     )
     .bind(holder)
@@ -79,7 +105,7 @@ pub(crate) async fn put_holder(
     .bind(now.as_i64())
     .execute(&mut *conn)
     .await?;
-    Ok(before)
+    Ok(())
 }
 
 /// Removes `holder`. Returns the subscription it held, if any.
@@ -88,7 +114,7 @@ pub(crate) async fn delete_holder(
     holder: &str,
 ) -> Result<Option<i64>, MarketError> {
     Ok(sqlx::query_scalar(
-        "DELETE FROM market_data_demand_holders WHERE holder = ? RETURNING subscription_id",
+        "DELETE FROM market_data_demand_holders WHERE holder = $1 RETURNING subscription_id",
     )
     .bind(holder)
     .fetch_optional(&mut *conn)
@@ -101,8 +127,8 @@ pub(crate) async fn holders_with_prefix(
     prefix: &str,
 ) -> Result<Vec<String>, MarketError> {
     Ok(sqlx::query_scalar(
-        "SELECT holder FROM market_data_demand_holders WHERE substr(holder, 1, length(?1)) = ?1
-         ORDER BY holder",
+        "SELECT holder FROM market_data_demand_holders WHERE starts_with(holder, $1)
+         ORDER BY holder COLLATE \"C\"",
     )
     .bind(prefix)
     .fetch_all(&mut *conn)
@@ -113,8 +139,8 @@ pub(crate) async fn holders_with_prefix(
 pub(crate) async fn recount(conn: &mut Connection, subscription: i64) -> Result<i64, MarketError> {
     Ok(sqlx::query_scalar(
         "UPDATE market_data_subscriptions SET demand =
-             (SELECT COUNT(*) FROM market_data_demand_holders WHERE subscription_id = ?1)
-         WHERE id = ?1 RETURNING demand",
+             (SELECT COUNT(*) FROM market_data_demand_holders WHERE subscription_id = $1)
+         WHERE id = $1 RETURNING demand",
     )
     .bind(subscription)
     .fetch_one(&mut *conn)
@@ -127,7 +153,7 @@ pub(crate) async fn market_of(
     subscription: i64,
 ) -> Result<MarketId, MarketError> {
     let (region, type_id): (i64, i64) =
-        sqlx::query_as("SELECT region_id, type_id FROM market_data_subscriptions WHERE id = ?")
+        sqlx::query_as("SELECT region_id, type_id FROM market_data_subscriptions WHERE id = $1")
             .bind(subscription)
             .fetch_one(&mut *conn)
             .await?;
@@ -142,10 +168,11 @@ fn to_market(region: i64, type_id: i64) -> Result<MarketId, MarketError> {
     })
 }
 
-/// Every subscription as `(id, market, demand)`.
+/// Every subscription as `(id, market, demand)`, locked until the transaction ends so that a
+/// concurrent hold cannot change demand or schedules while they are reconciled.
 pub(crate) async fn all(conn: &mut Connection) -> Result<Vec<(i64, MarketId, i64)>, MarketError> {
     let rows: Vec<(i64, i64, i64, i64)> = sqlx::query_as(
-        "SELECT id, region_id, type_id, demand FROM market_data_subscriptions ORDER BY id",
+        "SELECT id, region_id, type_id, demand FROM market_data_subscriptions ORDER BY id FOR UPDATE",
     )
     .fetch_all(&mut *conn)
     .await?;
@@ -159,7 +186,7 @@ pub(crate) async fn find_id(
     market: MarketId,
 ) -> Result<Option<i64>, MarketError> {
     Ok(sqlx::query_scalar(
-        "SELECT id FROM market_data_subscriptions WHERE region_id = ? AND type_id = ?",
+        "SELECT id FROM market_data_subscriptions WHERE region_id = $1 AND type_id = $2",
     )
     .bind(i64::from(market.region.get()))
     .bind(i64::from(market.type_id.get()))

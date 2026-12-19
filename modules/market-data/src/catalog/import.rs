@@ -3,7 +3,7 @@ use kernel::{Clock, PortError, RegionId, TypeId};
 use platform_storage::Database;
 use std::sync::Arc;
 
-use crate::sqlite::catalog as store;
+use crate::postgres::catalog as store;
 use crate::MarketError;
 
 /// Identifies a published SDE release. `fingerprint` changes only when table data changes.
@@ -108,6 +108,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn imports_catalog_and_marks_marketable() {
         let t = test_db().await;
         let source = FakeSource::new(catalog("R1"));
@@ -130,6 +131,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn import_stores_volume_and_missing_is_null() {
         let t = test_db().await;
         let importer = CatalogImporter::new(t.db.clone(), FakeSource::new(catalog("R1")), clock());
@@ -144,38 +146,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn migration_forces_a_reimport_so_volumes_get_filled() {
-        let t = test_db().await;
-        // A database as it was before the volume column: release recorded, no volumes.
-        let dir = tempfile::tempdir().unwrap();
-        let old = Database::connect(&platform_storage::StorageConfig {
-            path: dir.path().join("old.db"),
-            max_connections: 2,
-            busy_timeout: std::time::Duration::from_secs(5),
-        })
-        .await
-        .unwrap();
-        old.migrate_to(17).await.unwrap();
-        sqlx::query(
-            "INSERT INTO market_data_sde_release (id, release_id, fingerprint, imported_at)
-             VALUES (1, 'R1', 'fp-R1', 1)",
-        )
-        .execute(old.pool())
-        .await
-        .unwrap();
-        old.migrate().await.unwrap();
-        let left: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM market_data_sde_release")
-            .fetch_one(old.pool())
-            .await
-            .unwrap();
-        assert_eq!(
-            left, 0,
-            "the next import must not see an unchanged fingerprint"
-        );
-        drop(t);
-    }
-
-    #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn same_fingerprint_is_noop_without_download() {
         let t = test_db().await;
         let source = FakeSource::new(catalog("R1"));
@@ -186,6 +157,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn failed_import_rolls_back_and_keeps_old_catalog() {
         let t = test_db().await;
         let source = FakeSource::new(catalog("R1"));
@@ -208,6 +180,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn reimport_replaces_rows() {
         let t = test_db().await;
         let source = FakeSource::new(catalog("R1"));

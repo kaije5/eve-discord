@@ -190,6 +190,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn sync_job_is_registered_with_static_data_queue() {
         let t = test_db().await;
         let importer = Arc::new(CatalogImporter::new(

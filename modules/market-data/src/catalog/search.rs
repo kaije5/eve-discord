@@ -6,7 +6,7 @@ use kernel::{
 };
 use platform_storage::Database;
 
-use crate::sqlite::search;
+use crate::postgres::search;
 
 pub struct CatalogSearch {
     db: Database,
@@ -100,6 +100,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn volume_port_returns_stored_volume_and_none_otherwise() {
         let (_t, s) = seeded().await;
         // Stored with a volume.
@@ -114,6 +115,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn prefix_matches_come_first() {
         let (_t, s) = seeded().await;
         let hits = s.items("trit", 10).await.unwrap();
@@ -121,6 +123,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn non_marketable_types_are_hidden() {
         let (_t, s) = seeded().await;
         assert!(s.items("corpse", 10).await.unwrap().is_empty());
@@ -132,6 +135,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn regions_and_stations_resolve_by_id() {
         let (_t, s) = seeded().await;
         assert_eq!(
@@ -150,6 +154,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn like_wildcards_are_literal() {
         let (_t, s) = seeded().await;
         assert_eq!(
@@ -162,6 +167,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn input_is_bounded() {
         let (_t, s) = seeded().await;
         let long = "a".repeat(10_000);
@@ -172,6 +178,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn unicode_and_empty_input() {
         let (_t, s) = seeded().await;
         assert_eq!(
@@ -183,6 +190,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn limit_is_clamped_to_25() {
         let t = test_db().await;
         let mut data = catalog("R1");
@@ -198,6 +206,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn regions_and_station_filter_by_region() {
         let (_t, s) = seeded().await;
         let regions = s.regions("the", 5).await.unwrap();
@@ -211,5 +220,44 @@ mod tests {
             .unwrap()
             .is_empty());
         assert_eq!(s.stations("jita", None, 5).await.unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
+    async fn matching_ignores_case_in_ascii_and_unicode() {
+        let (_t, s) = seeded().await;
+        assert_eq!(names(&s.items("TRIT", 10).await.unwrap())[0], "Tritanium");
+        assert_eq!(
+            names(&s.items("tRiTaNiUm", 1).await.unwrap()),
+            ["Tritanium"]
+        );
+        assert_eq!(
+            names(&s.items("ÜNÏCODE", 10).await.unwrap()),
+            ["Ünïcode Ore"]
+        );
+        let regions = s.regions("THE FORGE", 10).await.unwrap();
+        assert_eq!(regions.len(), 1);
+    }
+
+    #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
+    async fn equal_matches_sort_by_bytes_not_by_the_database_collation() {
+        let t = test_db().await;
+        let mut data = catalog("R1");
+        data.types.extend([
+            ty(200, "Zulu Ore", Some(1)),
+            ty(201, "Éclair Ore", Some(1)),
+            ty(202, "Alpha Ore", Some(1)),
+        ]);
+        CatalogImporter::new(t.db.clone(), FakeSource::new(data), clock())
+            .import()
+            .await
+            .unwrap();
+        let hits = CatalogSearch::new(t.db.clone())
+            .items("ore", 10)
+            .await
+            .unwrap();
+        // Every name contains "ore" but none starts with it: byte order puts "é" after "z".
+        assert_eq!(names(&hits), ["Alpha Ore", "Zulu Ore", "Éclair Ore"]);
     }
 }

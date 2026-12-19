@@ -75,5 +75,8 @@ Consent and "needs attention" come from the accounts module through `kernel::Not
 ## Market demand ([ADR 0021](../adr/0021-idempotent-market-demand-holders.md))
 Each alert holds its market under the holder `market-alerts:<demand_key>` while `active`. Creation holds first (which also rejects unknown regions and non-marketable items) and inserts second; a failed insert releases the hold. Every status change commits, then syncs the hold until the committed status is stable. At every start `DemandSync::reconcile` makes the module's holders match active alerts with valid markets, which repairs a crash between the two commits. Other modules' holders are untouched.
 
+## PostgreSQL concurrency ([ADR 0033](../adr/0033-postgresql-and-checked-sql.md))
+The per-user limit counts rows that may not exist yet, so creation first takes a transaction advisory lock keyed by the owner, then counts and inserts in a later statement. Pause, resume and delete lock the alert row (`FOR UPDATE`) first, then validate and update; an evaluation updates the same row before it writes a crossing, so the two run one after the other and an evaluation that loses sees the new status. Evaluation keeps its compare-and-set on `version` and the unique event key. Notification backfill inserts with `ON CONFLICT DO NOTHING` and enqueues only rows it inserted, so overlapping backfills neither fail nor send twice. Erasure locks the owner's alerts in id order before it deletes dependent rows. Counts and `MIN`/`MAX` aggregates read as `BIGINT`; nothing sums money in SQL.
+
 ## Commands
 See [Discord integration](../integrations/discord.md).

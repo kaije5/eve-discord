@@ -32,7 +32,7 @@ pub(crate) async fn replace(
         sqlx::query(
             "INSERT INTO market_data_types
                  (type_id, name, name_lower, market_group_id, marketable, volume_micro_m3)
-             VALUES (?, ?, ?, ?, ?, ?)",
+             VALUES ($1, $2, $3, $4, $5, $6)",
         )
         .bind(i64::from(t.type_id.get()))
         .bind(&t.name)
@@ -52,7 +52,7 @@ pub(crate) async fn replace(
     }
     for r in &data.regions {
         sqlx::query(
-            "INSERT INTO market_data_regions (region_id, name, name_lower) VALUES (?, ?, ?)",
+            "INSERT INTO market_data_regions (region_id, name, name_lower) VALUES ($1, $2, $3)",
         )
         .bind(i64::from(r.region_id.get()))
         .bind(&r.name)
@@ -65,7 +65,7 @@ pub(crate) async fn replace(
             .map_err(|_| MarketError::Validation("station id too large".into()))?;
         sqlx::query(
             "INSERT INTO market_data_stations (station_id, name, name_lower, region_id)
-             VALUES (?, ?, ?, ?)",
+             VALUES ($1, $2, $3, $4)",
         )
         .bind(id)
         .bind(&s.name)
@@ -76,7 +76,7 @@ pub(crate) async fn replace(
     }
     sqlx::query(
         "INSERT INTO market_data_sde_release (id, release_id, fingerprint, imported_at)
-         VALUES (1, ?, ?, ?)
+         VALUES (1, $1, $2, $3)
          ON CONFLICT (id) DO UPDATE SET release_id = excluded.release_id,
              fingerprint = excluded.fingerprint, imported_at = excluded.imported_at",
     )

@@ -61,46 +61,51 @@ pub async fn prune(
     let first_kept_day = UnixDay::containing(now)
         .0
         .saturating_sub(i32::try_from(keep_days).unwrap_or(i32::MAX));
-    let mut tx = db.begin().await.map_err(MarketError::from)?;
-    let ids: Vec<i64> = sqlx::query_scalar(
-        "SELECT s.id FROM market_data_subscriptions s \
+    crate::error::retrying(db, || async {
+        let mut tx = db.begin().await.map_err(MarketError::from)?;
+        let ids: Vec<i64> = sqlx::query_scalar(
+            "SELECT s.id FROM market_data_subscriptions s \
          JOIN market_data_snapshots sn ON sn.subscription_id = s.id \
-         WHERE s.demand = 0 AND sn.fetched_at < ? ORDER BY s.id LIMIT ?",
-    )
-    .bind(snapshot_cutoff)
-    .bind(i64::from(budget))
-    .fetch_all(&mut *tx)
-    .await
-    .map_err(platform_storage::StorageError::from)?;
-    let mut report = PruneReport::default();
-    for id in &ids {
-        sqlx::query("DELETE FROM market_data_snapshot_locations WHERE subscription_id = ?")
-            .bind(id)
-            .execute(&mut *tx)
-            .await
-            .map_err(platform_storage::StorageError::from)?;
-        report.snapshots +=
-            sqlx::query("DELETE FROM market_data_snapshots WHERE subscription_id = ?")
+         WHERE s.demand = 0 AND sn.fetched_at < $1 ORDER BY s.id LIMIT $2 \
+         FOR UPDATE OF s SKIP LOCKED",
+        )
+        .bind(snapshot_cutoff)
+        .bind(i64::from(budget))
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(platform_storage::StorageError::from)?;
+        let mut report = PruneReport::default();
+        for id in &ids {
+            sqlx::query("DELETE FROM market_data_snapshot_locations WHERE subscription_id = $1")
                 .bind(id)
                 .execute(&mut *tx)
                 .await
-                .map_err(platform_storage::StorageError::from)?
-                .rows_affected();
-    }
-    report.history_rows = sqlx::query(
-        "DELETE FROM market_data_history WHERE rowid IN \
-         (SELECT rowid FROM market_data_history WHERE day < ? ORDER BY rowid LIMIT ?)",
-    )
-    .bind(i64::from(first_kept_day))
-    .bind(i64::from(budget))
-    .execute(&mut *tx)
-    .await
-    .map_err(platform_storage::StorageError::from)?
-    .rows_affected();
-    tx.commit()
+                .map_err(platform_storage::StorageError::from)?;
+            report.snapshots +=
+                sqlx::query("DELETE FROM market_data_snapshots WHERE subscription_id = $1")
+                    .bind(id)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(platform_storage::StorageError::from)?
+                    .rows_affected();
+        }
+        report.history_rows = sqlx::query(
+            "DELETE FROM market_data_history WHERE (subscription_id, day) IN \
+         (SELECT subscription_id, day FROM market_data_history WHERE day < $1 \
+          ORDER BY subscription_id, day LIMIT $2)",
+        )
+        .bind(i64::from(first_kept_day))
+        .bind(i64::from(budget))
+        .execute(&mut *tx)
         .await
-        .map_err(platform_storage::StorageError::from)?;
-    Ok(report)
+        .map_err(platform_storage::StorageError::from)?
+        .rows_affected();
+        tx.commit()
+            .await
+            .map_err(platform_storage::StorageError::from)?;
+        Ok(report)
+    })
+    .await
 }
 
 #[cfg(test)]
@@ -118,7 +123,7 @@ mod tests {
     async fn subscription(db: &Database, id: i64, demand: i64, fetched_days_ago: Option<i64>) {
         sqlx::query(
             "INSERT INTO market_data_subscriptions (id, region_id, type_id, demand, created_at) \
-             VALUES (?, 10000002, ?, ?, 0)",
+             VALUES ($1, 10000002, $2, $3, 0)",
         )
         .bind(id)
         .bind(id)
@@ -130,7 +135,7 @@ mod tests {
             let at = NOW - days * MS_PER_DAY;
             sqlx::query(
                 "INSERT INTO market_data_snapshots (subscription_id, observed_at, fetched_at, \
-                 etag, order_count) VALUES (?, ?, ?, 'e', 1)",
+                 etag, order_count) VALUES ($1, $2, $3, 'e', 1)",
             )
             .bind(id)
             .bind(at)
@@ -140,7 +145,7 @@ mod tests {
             .unwrap();
             sqlx::query(
                 "INSERT INTO market_data_snapshot_locations (subscription_id, location_id, \
-                 sell_volume, buy_volume) VALUES (?, 1, 1, 1)",
+                 sell_volume, buy_volume) VALUES ($1, 1, 1, 1)",
             )
             .bind(id)
             .execute(db.pool())
@@ -157,6 +162,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn removes_only_unused_snapshots_older_than_the_cutoff_with_their_locations() {
         let t = test_db().await;
         subscription(&t.db, 1, 0, Some(31)).await; // unused, expired
@@ -174,6 +180,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn history_cutoff_is_in_utc_days_and_never_below_the_baseline_window() {
         let t = test_db().await;
         subscription(&t.db, 1, 1, None).await;
@@ -182,7 +189,7 @@ mod tests {
         for day in [today - 366, today - 365, today - 1] {
             sqlx::query(
                 "INSERT INTO market_data_history (subscription_id, day, average, volume, order_count) \
-                 VALUES (1, ?, 1, 1, 1)",
+                 VALUES (1, $1, 1, 1, 1)",
             )
             .bind(day)
             .execute(t.db.pool())
@@ -204,6 +211,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn baselines_and_history_validators_survive_pruning() {
         let t = test_db().await;
         subscription(&t.db, 1, 1, None).await;
@@ -227,6 +235,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn work_is_bounded_by_the_budget_and_unprotected_rows_are_not_starved() {
         let t = test_db().await;
         // Wanted markets come first by id and must not hide the expired ones behind them.
