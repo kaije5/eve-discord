@@ -59,6 +59,7 @@ async fn trip(h: &Harness) -> kernel::TripView {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn suggestions_list_free_stock_that_fits_and_leave_out_what_the_trip_already_plans() {
     let h = harness().await;
     let t = trip(&h).await;
@@ -88,6 +89,7 @@ async fn suggestions_list_free_stock_that_fits_and_leave_out_what_the_trip_alrea
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn suggestions_of_another_workspaces_trip_are_not_found() {
     let h = harness().await;
     let t = trip(&h).await;
@@ -98,6 +100,7 @@ async fn suggestions_of_another_workspaces_trip_are_not_found() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn a_discord_user_sees_only_the_open_trips_of_their_own_workspace() {
     let h = harness().await;
     let t = trip(&h).await;
@@ -158,6 +161,7 @@ async fn a_discord_user_sees_only_the_open_trips_of_their_own_workspace() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn the_console_port_runs_the_same_confirmations() {
     let h = harness().await;
     let t = trip(&h).await;
@@ -176,6 +180,7 @@ async fn the_console_port_runs_the_same_confirmations() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn suggestions_do_not_deduct_stock_already_reserved_by_the_trip() {
     let h = harness().await;
     let t = trip(&h).await;

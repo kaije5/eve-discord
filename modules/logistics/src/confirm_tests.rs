@@ -93,6 +93,7 @@ fn consumed(h: &Harness) -> usize {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn collecting_an_outbound_line_consumes_its_reservation_once() {
     let h = harness().await;
     let t = allocated(&h).await;
@@ -120,6 +121,7 @@ async fn collecting_an_outbound_line_consumes_its_reservation_once() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn an_outbound_line_is_collected_all_at_once_and_only_when_allocated() {
     let h = harness().await;
     let t = allocated(&h).await;
@@ -161,6 +163,7 @@ async fn an_outbound_line_is_collected_all_at_once_and_only_when_allocated() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn departure_needs_a_fresh_exit_on_a_wormhole_route_but_delivery_never_does() {
     let h = harness().await;
     let t = allocated(&h).await;
@@ -216,6 +219,7 @@ async fn departure_needs_a_fresh_exit_on_a_wormhole_route_but_delivery_never_doe
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn a_duplicate_delivery_click_counts_once() {
     let h = harness().await;
     let t = allocated(&h).await;
@@ -248,6 +252,7 @@ async fn a_duplicate_delivery_click_counts_once() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn a_late_retry_with_an_old_expectation_is_a_conflict() {
     let h = harness().await;
     let t = allocated(&h).await;
@@ -278,6 +283,7 @@ async fn a_late_retry_with_an_old_expectation_is_a_conflict() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn a_partial_return_delivery_leaves_the_balance_open() {
     let h = harness().await;
     let t = allocated(&h).await;
@@ -305,6 +311,7 @@ async fn a_partial_return_delivery_leaves_the_balance_open() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn nothing_can_be_delivered_that_was_not_collected() {
     let h = harness().await;
     let t = allocated(&h).await;
@@ -324,6 +331,7 @@ async fn nothing_can_be_delivered_that_was_not_collected() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn web_and_discord_confirmations_share_one_state() {
     let h = harness().await;
     let t = allocated(&h).await;
@@ -364,6 +372,7 @@ async fn web_and_discord_confirmations_share_one_state() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn two_confirmations_at_once_have_one_effect() {
     let h = harness().await;
     let t = allocated(&h).await;
@@ -393,6 +402,7 @@ async fn two_confirmations_at_once_have_one_effect() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn another_workspace_cannot_confirm_a_line() {
     let h = harness().await;
     let t = allocated(&h).await;
@@ -412,6 +422,7 @@ async fn another_workspace_cannot_confirm_a_line() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn cancelling_after_pickup_releases_the_rest_and_keeps_the_collected_goods_in_custody() {
     let h = harness().await;
     let t = allocated(&h).await;
@@ -449,6 +460,7 @@ async fn cancelling_after_pickup_releases_the_rest_and_keeps_the_collected_goods
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn a_cancelled_trip_stays_open_until_every_collected_unit_is_resolved() {
     let h = harness().await;
     let t = allocated(&h).await;
@@ -525,6 +537,7 @@ async fn a_cancelled_trip_stays_open_until_every_collected_unit_is_resolved() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn cancel_is_guarded_and_collecting_delivering_and_cancelling_survive_a_dispatch_pause() {
     let h = harness().await;
     let t = allocated(&h).await;

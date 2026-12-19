@@ -6,9 +6,9 @@ use kernel::{
     AssetObservations, ErrorCategory, EveCharacterId, PortError, UnixMillis, WorkspaceId,
 };
 
-use crate::SqliteInventoryStore;
+use crate::InventoryStore;
 
-impl AssetObservations for SqliteInventoryStore {
+impl AssetObservations for InventoryStore {
     fn latest<'a>(
         &'a self,
         w: &'a WorkspaceId,
@@ -48,9 +48,10 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn the_latest_observation_is_esi_time_else_commit_time_and_never_another_workspace() {
         let t = test_db().await;
-        let store = SqliteInventoryStore::new(t.db.clone());
+        let store = InventoryStore::new(t.db.clone());
         assert_eq!(store.latest(&ws(WS), character()).await.unwrap(), None);
         store
             .commit_snapshot(&commit(Some(900), 1_000))

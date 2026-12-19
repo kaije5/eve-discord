@@ -12,9 +12,7 @@ use kernel::{
 use platform_eve::{AssetLocationType, EsiClient, EsiError};
 use secrecy::SecretString;
 
-use crate::{
-    group, resolve, AssetRow, LocationKind, SnapshotCommit, SqliteInventoryStore, StockGroup,
-};
+use crate::{group, resolve, AssetRow, InventoryStore, LocationKind, SnapshotCommit, StockGroup};
 
 pub const ASSETS_FEATURE: &str = "assets";
 pub const ASSETS_SCOPE: &str = "esi-assets.read_assets.v1";
@@ -126,17 +124,13 @@ struct StagedAssets {
 /// The grants runner's view of inventory: registered once, run per grant.
 pub struct AssetsSource {
     api: Arc<dyn AssetsApi>,
-    store: SqliteInventoryStore,
+    store: InventoryStore,
     clock: Arc<dyn Clock>,
 }
 
 impl AssetsSource {
     #[must_use]
-    pub fn new(
-        api: Arc<dyn AssetsApi>,
-        store: SqliteInventoryStore,
-        clock: Arc<dyn Clock>,
-    ) -> Self {
+    pub fn new(api: Arc<dyn AssetsApi>, store: InventoryStore, clock: Arc<dyn Clock>) -> Self {
         Self { api, store, clock }
     }
 
@@ -238,7 +232,7 @@ mod tests {
 
     use super::*;
     use crate::testkit::{character, test_db, ws, CHARACTER, JITA, WS};
-    use crate::{AssetRow, LocationKind, SqliteInventoryStore};
+    use crate::{AssetRow, InventoryStore, LocationKind};
 
     const LM: &str = "Tue, 15 Dec 2026 14:34:22 GMT";
 
@@ -300,9 +294,9 @@ mod tests {
 
     async fn source_with(
         result: Result<FetchedAssets, SyncError>,
-    ) -> (crate::testkit::TestDb, SqliteInventoryStore, AssetsSource) {
+    ) -> (crate::testkit::TestDb, InventoryStore, AssetsSource) {
         let t = test_db().await;
-        let store = SqliteInventoryStore::new(t.db.clone());
+        let store = InventoryStore::new(t.db.clone());
         let api = Arc::new(FakeApi {
             result: Mutex::new(Some(result)),
         });
@@ -320,6 +314,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn run_stages_and_commit_publishes_groups() {
         let rows = vec![
             asset(1, JITA, LocationKind::Station, "Hangar", 10),
@@ -349,6 +344,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn expired_cache_header_means_no_hint() {
         let mut f = fetched(vec![asset(1, JITA, LocationKind::Station, "Hangar", 1)]);
         f.expires = Some(UnixMillis(5));
@@ -362,6 +358,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn purge_removes_the_snapshots() {
         let (_t, store, source) = source_with(Ok(fetched(vec![asset(
             1,
@@ -413,6 +410,7 @@ mod tests {
     const ROW: &str = r#"{"item_id":1,"type_id":34,"quantity":5,"location_id":60003760,"location_type":"station","location_flag":"Hangar","is_singleton":false}"#;
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn partial_sync_keeps_previous_complete_snapshot() {
         let server = MockServer::start().await;
         page(1, 2, &format!("[{ROW}]")).mount(&server).await;
@@ -422,7 +420,7 @@ mod tests {
             .mount(&server)
             .await;
         let t = test_db().await;
-        let store = SqliteInventoryStore::new(t.db.clone());
+        let store = InventoryStore::new(t.db.clone());
         // A previous complete snapshot exists.
         store
             .commit_snapshot(&crate::SnapshotCommit {
@@ -447,6 +445,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn esi_errors_map_to_sync_errors() {
         for (status, retry, want) in [
             (403u16, None, SyncError::Unauthorized),
@@ -470,7 +469,7 @@ mod tests {
             let t = test_db().await;
             let source = AssetsSource::new(
                 esi(&server),
-                SqliteInventoryStore::new(t.db.clone()),
+                InventoryStore::new(t.db.clone()),
                 Arc::new(ManualClock::new(UnixMillis(1_000_000))),
             );
             assert_eq!(source.run(&run_for(1)).await.unwrap_err(), want);
@@ -478,11 +477,12 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn esi_rows_are_mapped_with_their_location_kind() {
         let server = MockServer::start().await;
         page(1, 1, &format!("[{ROW}]")).mount(&server).await;
         let t = test_db().await;
-        let store = SqliteInventoryStore::new(t.db.clone());
+        let store = InventoryStore::new(t.db.clone());
         let source = AssetsSource::new(
             esi(&server),
             store.clone(),

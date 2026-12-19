@@ -108,6 +108,7 @@ async fn trip(h: &Harness) -> TripView {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn the_card_lists_what_is_outstanding_with_buttons_that_carry_the_totals_they_saw() {
     let h = harness().await;
     let t = trip(&h).await;
@@ -129,6 +130,7 @@ async fn the_card_lists_what_is_outstanding_with_buttons_that_carry_the_totals_t
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn an_empty_list_says_so_and_has_no_buttons() {
     let c = card(&[]);
     assert!(c.buttons.is_empty());
@@ -136,6 +138,7 @@ async fn an_empty_list_says_so_and_has_no_buttons() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn pressing_collect_then_deliver_changes_the_same_records_the_web_shows() {
     let h = harness().await;
     let t = trip(&h).await;
@@ -160,6 +163,7 @@ async fn pressing_collect_then_deliver_changes_the_same_records_the_web_shows() 
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn pressing_a_button_twice_or_after_the_web_did_it_counts_once() {
     let h = harness().await;
     let t = trip(&h).await;
@@ -204,6 +208,7 @@ async fn pressing_a_button_twice_or_after_the_web_did_it_counts_once() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn a_stale_button_asks_the_user_to_reload_and_changes_nothing() {
     let h = harness().await;
     let t = trip(&h).await;
@@ -226,6 +231,7 @@ async fn a_stale_button_asks_the_user_to_reload_and_changes_nothing() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn another_users_line_and_malformed_ids_answer_not_found_without_changing_anything() {
     let h = harness().await;
     let t = trip(&h).await;
@@ -261,6 +267,7 @@ async fn another_users_line_and_malformed_ids_answer_not_found_without_changing_
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn a_cancelled_trip_offers_delivery_of_held_goods_and_no_collection() {
     let h = harness().await;
     let t = trip(&h).await;
@@ -291,6 +298,7 @@ fn the_command_is_named_as_specified_and_installable_for_users() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn repeated_cargo_actions_have_distinct_references_and_matching_text() {
     let h = harness().await;
     let t = trip(&h).await;

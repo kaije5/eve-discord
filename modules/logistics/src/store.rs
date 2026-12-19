@@ -1,4 +1,4 @@
-//! SQLite persistence for trips. Every query filters on the workspace. Quantities and ids are
+//! PostgreSQL persistence for trips. Every query filters on the workspace. Quantities and ids are
 //! converted with checked conversions. Nothing here logs cargo, places or exit text.
 
 use kernel::{
@@ -6,8 +6,8 @@ use kernel::{
     TypeId, UnixMillis, WorkspaceId,
 };
 use platform_storage::Database;
-use sqlx::sqlite::SqliteRow;
-use sqlx::{Row, SqliteConnection};
+use sqlx::postgres::PgRow;
+use sqlx::{PgConnection, Row};
 
 pub(crate) fn storage(error: impl std::fmt::Display) -> TripError {
     // The text can name tables, never cargo; the caller only learns "unavailable".
@@ -117,7 +117,7 @@ fn channel_parse(text: &str) -> Result<Channel, TripError> {
     }
 }
 
-fn trip_from(r: &SqliteRow) -> Result<TripRow, TripError> {
+fn trip_from(r: &PgRow) -> Result<TripRow, TripError> {
     let exit = match (
         r.try_get::<Option<String>, _>("exit_label")
             .map_err(storage)?,
@@ -162,7 +162,7 @@ const TRIP_COLUMNS: &str = "trip_id, name, origin_label, destination_label, out_
     out_wormholes, in_gate_jumps, in_wormholes, exit_label, exit_kind, exit_reported_at,
     cancelled_at, version, updated_at";
 
-fn line_from(r: &SqliteRow) -> Result<LineRow, TripError> {
+fn line_from(r: &PgRow) -> Result<LineRow, TripError> {
     let leg = match r.try_get::<String, _>("leg").map_err(storage)?.as_str() {
         "outbound" => Leg::Outbound,
         "return" => Leg::Return,
@@ -232,8 +232,18 @@ impl TripStore {
     }
 }
 
+/// A read-only transaction that sees one database state, for views built from several reads.
+pub(crate) async fn read_tx(db: &Database) -> Result<platform_storage::Tx<'static>, TripError> {
+    let mut tx = db.begin().await.map_err(storage)?;
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        .execute(&mut *tx)
+        .await
+        .map_err(storage)?;
+    Ok(tx)
+}
+
 pub(crate) async fn insert_trip(
-    conn: &mut SqliteConnection,
+    conn: &mut PgConnection,
     w: &WorkspaceId,
     id: &str,
     name: &str,
@@ -245,7 +255,7 @@ pub(crate) async fn insert_trip(
         "INSERT INTO logistics_trips
              (trip_id, workspace_id, name, origin_label, destination_label, version, created_at,
               updated_at)
-         VALUES (?, ?, ?, ?, ?, 1, ?, ?)",
+         VALUES ($1, $2, $3, $4, $5, 1, $6, $7)",
     )
     .bind(id)
     .bind(w.as_str())
@@ -261,11 +271,11 @@ pub(crate) async fn insert_trip(
 }
 
 pub(crate) async fn count_open_trips(
-    conn: &mut SqliteConnection,
+    conn: &mut PgConnection,
     w: &WorkspaceId,
 ) -> Result<u64, TripError> {
     let n: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM logistics_trips t WHERE t.workspace_id = ? AND (
+        "SELECT COUNT(*) FROM logistics_trips t WHERE t.workspace_id = $1 AND (
             EXISTS (SELECT 1 FROM logistics_lines l WHERE l.trip_id = t.trip_id
                     AND l.collected > l.delivered + l.returned + l.lost)
             OR (t.cancelled_at IS NULL AND (
@@ -283,12 +293,34 @@ pub(crate) async fn count_open_trips(
 }
 
 pub(crate) async fn trip_row(
-    conn: &mut SqliteConnection,
+    conn: &mut PgConnection,
     w: &WorkspaceId,
     id: &str,
 ) -> Result<TripRow, TripError> {
+    fetch_trip(conn, w, id, false).await
+}
+
+/// The trip with its row locked (`FOR UPDATE`) until the transaction ends. Every change to a
+/// trip or to anything it owns takes this lock first, so two requests for one trip run one after
+/// the other and the second reads what the first committed. The trip is the stable owner of its
+/// holds, lines and events, and it exists before any of them does.
+pub(crate) async fn trip_row_locked(
+    conn: &mut PgConnection,
+    w: &WorkspaceId,
+    id: &str,
+) -> Result<TripRow, TripError> {
+    fetch_trip(conn, w, id, true).await
+}
+
+async fn fetch_trip(
+    conn: &mut PgConnection,
+    w: &WorkspaceId,
+    id: &str,
+    lock: bool,
+) -> Result<TripRow, TripError> {
     let sql = format!(
-        "SELECT {TRIP_COLUMNS} FROM logistics_trips WHERE trip_id = ? AND workspace_id = ?"
+        "SELECT {TRIP_COLUMNS} FROM logistics_trips WHERE trip_id = $1 AND workspace_id = $2{}",
+        if lock { " FOR UPDATE" } else { "" }
     );
     let row = sqlx::query(sqlx::AssertSqlSafe(sql))
         .bind(id)
@@ -303,11 +335,11 @@ pub(crate) async fn trip_row(
 }
 
 pub(crate) async fn trip_rows(
-    conn: &mut SqliteConnection,
+    conn: &mut PgConnection,
     w: &WorkspaceId,
 ) -> Result<Vec<TripRow>, TripError> {
     let sql = format!(
-        "SELECT {TRIP_COLUMNS} FROM logistics_trips WHERE workspace_id = ?
+        "SELECT {TRIP_COLUMNS} FROM logistics_trips WHERE workspace_id = $1
          ORDER BY updated_at DESC, trip_id"
     );
     let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
@@ -319,16 +351,16 @@ pub(crate) async fn trip_rows(
 }
 
 /// The guard of every structural change: the trip must be the caller's, at `version`, and not
-/// cancelled. Bumps the version and the update time. Run it first in the transaction that makes
+/// cancelled. Locks the trip row, then bumps the version and the update time. Run it first in the transaction that makes
 /// the change, so the guard and the change commit together.
 pub(crate) async fn bump(
-    conn: &mut SqliteConnection,
+    conn: &mut PgConnection,
     w: &WorkspaceId,
     id: &str,
     version: u64,
     now: UnixMillis,
 ) -> Result<TripRow, TripError> {
-    let current = trip_row(conn, w, id).await?;
+    let current = trip_row_locked(conn, w, id).await?;
     if current.version != version {
         return Err(TripError::Conflict);
     }
@@ -341,14 +373,14 @@ pub(crate) async fn bump(
 
 /// Bumps the version without a guard, for confirmations that are guarded by the line instead.
 pub(crate) async fn touch(
-    conn: &mut SqliteConnection,
+    conn: &mut PgConnection,
     w: &WorkspaceId,
     id: &str,
     now: UnixMillis,
 ) -> Result<(), TripError> {
     sqlx::query(
-        "UPDATE logistics_trips SET version = version + 1, updated_at = ?
-         WHERE trip_id = ? AND workspace_id = ?",
+        "UPDATE logistics_trips SET version = version + 1, updated_at = $1
+         WHERE trip_id = $2 AND workspace_id = $3",
     )
     .bind(now.as_i64())
     .bind(id)
@@ -360,7 +392,7 @@ pub(crate) async fn touch(
 }
 
 pub(crate) async fn update_header(
-    conn: &mut SqliteConnection,
+    conn: &mut PgConnection,
     w: &WorkspaceId,
     id: &str,
     edit: &kernel::TripEdit,
@@ -370,9 +402,9 @@ pub(crate) async fn update_header(
 ) -> Result<(), TripError> {
     let n = |v: Option<u32>| v.map(i64::from);
     sqlx::query(
-        "UPDATE logistics_trips SET name = ?, origin_label = ?, destination_label = ?,
-             out_gate_jumps = ?, out_wormholes = ?, in_gate_jumps = ?, in_wormholes = ?
-         WHERE trip_id = ? AND workspace_id = ?",
+        "UPDATE logistics_trips SET name = $1, origin_label = $2, destination_label = $3,
+             out_gate_jumps = $4, out_wormholes = $5, in_gate_jumps = $6, in_wormholes = $7
+         WHERE trip_id = $8 AND workspace_id = $9",
     )
     .bind(name)
     .bind(origin)
@@ -390,7 +422,7 @@ pub(crate) async fn update_header(
 }
 
 pub(crate) async fn set_exit(
-    conn: &mut SqliteConnection,
+    conn: &mut PgConnection,
     w: &WorkspaceId,
     id: &str,
     label: &str,
@@ -398,8 +430,8 @@ pub(crate) async fn set_exit(
     now: UnixMillis,
 ) -> Result<(), TripError> {
     sqlx::query(
-        "UPDATE logistics_trips SET exit_label = ?, exit_kind = ?, exit_reported_at = ?
-         WHERE trip_id = ? AND workspace_id = ?",
+        "UPDATE logistics_trips SET exit_label = $1, exit_kind = $2, exit_reported_at = $3
+         WHERE trip_id = $4 AND workspace_id = $5",
     )
     .bind(label)
     .bind(match kind {
@@ -416,7 +448,7 @@ pub(crate) async fn set_exit(
 }
 
 pub(crate) async fn insert_hold(
-    conn: &mut SqliteConnection,
+    conn: &mut PgConnection,
     w: &WorkspaceId,
     trip: &str,
     id: &str,
@@ -426,7 +458,7 @@ pub(crate) async fn insert_hold(
 ) -> Result<(), TripError> {
     sqlx::query(
         "INSERT INTO logistics_holds (hold_id, trip_id, workspace_id, name, capacity_micro_m3, specialised)
-         VALUES (?, ?, ?, ?, ?, ?)",
+         VALUES ($1, $2, $3, $4, $5, $6)",
     )
     .bind(id)
     .bind(trip)
@@ -438,7 +470,7 @@ pub(crate) async fn insert_hold(
     .await
     .map_err(storage)?;
     for t in accepted.unwrap_or_default() {
-        sqlx::query("INSERT OR IGNORE INTO logistics_hold_types (hold_id, type_id) VALUES (?, ?)")
+        sqlx::query("INSERT INTO logistics_hold_types (hold_id, type_id) VALUES ($1, $2) ON CONFLICT DO NOTHING")
             .bind(id)
             .bind(i64::from(t.get()))
             .execute(&mut *conn)
@@ -450,13 +482,13 @@ pub(crate) async fn insert_hold(
 
 /// Deletes a hold of the trip; `false` when it is not there.
 pub(crate) async fn delete_hold(
-    conn: &mut SqliteConnection,
+    conn: &mut PgConnection,
     w: &WorkspaceId,
     trip: &str,
     id: &str,
 ) -> Result<bool, TripError> {
     let done = sqlx::query(
-        "DELETE FROM logistics_holds WHERE hold_id = ? AND trip_id = ? AND workspace_id = ?",
+        "DELETE FROM logistics_holds WHERE hold_id = $1 AND trip_id = $2 AND workspace_id = $3",
     )
     .bind(id)
     .bind(trip)
@@ -467,8 +499,8 @@ pub(crate) async fn delete_hold(
     Ok(done.rows_affected() == 1)
 }
 
-pub(crate) async fn count_holds(conn: &mut SqliteConnection, trip: &str) -> Result<u64, TripError> {
-    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM logistics_holds WHERE trip_id = ?")
+pub(crate) async fn count_holds(conn: &mut PgConnection, trip: &str) -> Result<u64, TripError> {
+    let n: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM logistics_holds WHERE trip_id = $1")
         .bind(trip)
         .fetch_one(&mut *conn)
         .await
@@ -477,13 +509,13 @@ pub(crate) async fn count_holds(conn: &mut SqliteConnection, trip: &str) -> Resu
 }
 
 pub(crate) async fn holds(
-    conn: &mut SqliteConnection,
+    conn: &mut PgConnection,
     w: &WorkspaceId,
     trip: &str,
 ) -> Result<Vec<HoldRow>, TripError> {
     let rows = sqlx::query(
         "SELECT hold_id, name, capacity_micro_m3, specialised FROM logistics_holds
-         WHERE trip_id = ? AND workspace_id = ? ORDER BY rowid",
+         WHERE trip_id = $1 AND workspace_id = $2 ORDER BY hold_id COLLATE \"C\"",
     )
     .bind(trip)
     .bind(w.as_str())
@@ -496,7 +528,7 @@ pub(crate) async fn holds(
         let specialised: i64 = r.try_get("specialised").map_err(storage)?;
         let accepted = if specialised == 1 {
             let types: Vec<i64> = sqlx::query_scalar(
-                "SELECT type_id FROM logistics_hold_types WHERE hold_id = ? ORDER BY type_id",
+                "SELECT type_id FROM logistics_hold_types WHERE hold_id = $1 ORDER BY type_id",
             )
             .bind(&id)
             .fetch_all(&mut *conn)
@@ -522,13 +554,13 @@ pub(crate) async fn holds(
 }
 
 pub(crate) async fn lines(
-    conn: &mut SqliteConnection,
+    conn: &mut PgConnection,
     w: &WorkspaceId,
     trip: &str,
 ) -> Result<Vec<LineRow>, TripError> {
     let sql = format!(
-        "SELECT {LINE_COLUMNS} FROM logistics_lines WHERE trip_id = ? AND workspace_id = ?
-         ORDER BY created_at, rowid"
+        "SELECT {LINE_COLUMNS} FROM logistics_lines WHERE trip_id = $1 AND workspace_id = $2
+         ORDER BY created_at, line_id COLLATE \"C\""
     );
     let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
         .bind(trip)
@@ -540,10 +572,10 @@ pub(crate) async fn lines(
 }
 
 pub(crate) async fn all_lines(
-    conn: &mut SqliteConnection,
+    conn: &mut PgConnection,
     w: &WorkspaceId,
 ) -> Result<Vec<LineRow>, TripError> {
-    let sql = format!("SELECT {LINE_COLUMNS} FROM logistics_lines WHERE workspace_id = ?");
+    let sql = format!("SELECT {LINE_COLUMNS} FROM logistics_lines WHERE workspace_id = $1");
     let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
         .bind(w.as_str())
         .fetch_all(&mut *conn)
@@ -553,13 +585,13 @@ pub(crate) async fn all_lines(
 }
 
 pub(crate) async fn events(
-    conn: &mut SqliteConnection,
+    conn: &mut PgConnection,
     w: &WorkspaceId,
     trip: &str,
 ) -> Result<Vec<EventRow>, TripError> {
     let rows = sqlx::query(
         "SELECT at, kind, type_id, quantity, total_after, channel FROM logistics_events
-         WHERE trip_id = ? AND workspace_id = ? ORDER BY event_id",
+         WHERE trip_id = $1 AND workspace_id = $2 ORDER BY event_id",
     )
     .bind(trip)
     .bind(w.as_str())
@@ -584,14 +616,14 @@ pub(crate) async fn events(
 }
 
 pub(crate) async fn line_row(
-    conn: &mut SqliteConnection,
+    conn: &mut PgConnection,
     w: &WorkspaceId,
     trip: &str,
     line: &str,
 ) -> Result<LineRow, TripError> {
     let sql = format!(
         "SELECT {LINE_COLUMNS} FROM logistics_lines
-         WHERE line_id = ? AND trip_id = ? AND workspace_id = ?"
+         WHERE line_id = $1 AND trip_id = $2 AND workspace_id = $3"
     );
     let row = sqlx::query(sqlx::AssertSqlSafe(sql))
         .bind(line)
@@ -609,12 +641,12 @@ pub(crate) async fn line_row(
 /// A line by its id alone, for the Discord and web confirmations that carry no trip id. The
 /// workspace filter is what authorizes it.
 pub(crate) async fn line_of_workspace(
-    conn: &mut SqliteConnection,
+    conn: &mut PgConnection,
     w: &WorkspaceId,
     line: &str,
 ) -> Result<LineRow, TripError> {
     let sql = format!(
-        "SELECT {LINE_COLUMNS} FROM logistics_lines WHERE line_id = ? AND workspace_id = ?"
+        "SELECT {LINE_COLUMNS} FROM logistics_lines WHERE line_id = $1 AND workspace_id = $2"
     );
     let row = sqlx::query(sqlx::AssertSqlSafe(sql))
         .bind(line)
@@ -642,7 +674,7 @@ pub(crate) struct NewLineRow<'a> {
 }
 
 pub(crate) async fn insert_line(
-    conn: &mut SqliteConnection,
+    conn: &mut PgConnection,
     w: &WorkspaceId,
     line: &NewLineRow<'_>,
     now: UnixMillis,
@@ -669,7 +701,7 @@ pub(crate) async fn insert_line(
              (line_id, trip_id, workspace_id, leg, hold_id, type_id, quantity,
               unit_volume_micro_m3, source_kind, source_character_id, source_location_id,
               requirement_ref, value_limit_hundredths, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)",
     )
     .bind(line.id)
     .bind(line.trip_id)
@@ -696,11 +728,11 @@ pub(crate) async fn insert_line(
 }
 
 pub(crate) async fn delete_line(
-    conn: &mut SqliteConnection,
+    conn: &mut PgConnection,
     w: &WorkspaceId,
     line: &str,
 ) -> Result<(), TripError> {
-    sqlx::query("DELETE FROM logistics_lines WHERE line_id = ? AND workspace_id = ?")
+    sqlx::query("DELETE FROM logistics_lines WHERE line_id = $1 AND workspace_id = $2")
         .bind(line)
         .bind(w.as_str())
         .execute(&mut *conn)
@@ -713,7 +745,7 @@ pub(crate) async fn delete_line(
 /// is refused by the unique index, so the history cannot hold a step twice.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn insert_event(
-    conn: &mut SqliteConnection,
+    conn: &mut PgConnection,
     w: &WorkspaceId,
     trip: &str,
     line: &str,
@@ -727,7 +759,7 @@ pub(crate) async fn insert_event(
     sqlx::query(
         "INSERT INTO logistics_events
              (workspace_id, trip_id, line_id, kind, type_id, quantity, total_after, channel, at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
     )
     .bind(w.as_str())
     .bind(trip)
@@ -747,7 +779,7 @@ pub(crate) async fn insert_event(
 /// Saves the reservation of a line that has none yet. `false` when the line already had one or
 /// was collected meanwhile.
 pub(crate) async fn set_reservation(
-    conn: &mut SqliteConnection,
+    conn: &mut PgConnection,
     w: &WorkspaceId,
     line: &str,
     reservation: &str,
@@ -755,8 +787,8 @@ pub(crate) async fn set_reservation(
     now: UnixMillis,
 ) -> Result<bool, TripError> {
     let done = sqlx::query(
-        "UPDATE logistics_lines SET reservation_id = ?, revision = ?, updated_at = ?
-         WHERE line_id = ? AND workspace_id = ? AND reservation_id IS NULL AND collected = 0",
+        "UPDATE logistics_lines SET reservation_id = $1, revision = $2, updated_at = $3
+         WHERE line_id = $4 AND workspace_id = $5 AND reservation_id IS NULL AND collected = 0",
     )
     .bind(reservation)
     .bind(int(revision)?)
@@ -801,7 +833,7 @@ impl Counter {
 /// Moves one running total from `expected` to `target`. `false` when the line was not at
 /// `expected` (another confirmation got there first).
 pub(crate) async fn set_counter(
-    conn: &mut SqliteConnection,
+    conn: &mut PgConnection,
     w: &WorkspaceId,
     line: &str,
     counter: Counter,
@@ -812,20 +844,20 @@ pub(crate) async fn set_counter(
     // Fixed statements, one per column: nothing is built from input.
     let sql = match counter {
         Counter::Collected => {
-            "UPDATE logistics_lines SET collected = ?, updated_at = ?
-             WHERE line_id = ? AND workspace_id = ? AND collected = ?"
+            "UPDATE logistics_lines SET collected = $1, updated_at = $2
+             WHERE line_id = $3 AND workspace_id = $4 AND collected = $5"
         }
         Counter::Delivered => {
-            "UPDATE logistics_lines SET delivered = ?, updated_at = ?
-             WHERE line_id = ? AND workspace_id = ? AND delivered = ?"
+            "UPDATE logistics_lines SET delivered = $1, updated_at = $2
+             WHERE line_id = $3 AND workspace_id = $4 AND delivered = $5"
         }
         Counter::Returned => {
-            "UPDATE logistics_lines SET returned = ?, updated_at = ?
-             WHERE line_id = ? AND workspace_id = ? AND returned = ?"
+            "UPDATE logistics_lines SET returned = $1, updated_at = $2
+             WHERE line_id = $3 AND workspace_id = $4 AND returned = $5"
         }
         Counter::Lost => {
-            "UPDATE logistics_lines SET lost = ?, updated_at = ?
-             WHERE line_id = ? AND workspace_id = ? AND lost = ?"
+            "UPDATE logistics_lines SET lost = $1, updated_at = $2
+             WHERE line_id = $3 AND workspace_id = $4 AND lost = $5"
         }
     };
     let done = sqlx::query(sql)
@@ -841,13 +873,13 @@ pub(crate) async fn set_counter(
 }
 
 pub(crate) async fn mark_cancelled(
-    conn: &mut SqliteConnection,
+    conn: &mut PgConnection,
     w: &WorkspaceId,
     trip: &str,
     now: UnixMillis,
 ) -> Result<(), TripError> {
     sqlx::query(
-        "UPDATE logistics_trips SET cancelled_at = ? WHERE trip_id = ? AND workspace_id = ?",
+        "UPDATE logistics_trips SET cancelled_at = $1 WHERE trip_id = $2 AND workspace_id = $3",
     )
     .bind(now.as_i64())
     .bind(trip)
@@ -859,12 +891,12 @@ pub(crate) async fn mark_cancelled(
 }
 
 pub(crate) async fn clear_reservation(
-    conn: &mut SqliteConnection,
+    conn: &mut PgConnection,
     w: &WorkspaceId,
     line: &str,
 ) -> Result<(), TripError> {
     sqlx::query(
-        "UPDATE logistics_lines SET reservation_id = NULL WHERE workspace_id = ? AND line_id = ?",
+        "UPDATE logistics_lines SET reservation_id = NULL WHERE workspace_id = $1 AND line_id = $2",
     )
     .bind(w.as_str())
     .bind(line)
@@ -875,14 +907,14 @@ pub(crate) async fn clear_reservation(
 }
 
 pub(crate) async fn advance_revision(
-    conn: &mut SqliteConnection,
+    conn: &mut PgConnection,
     w: &WorkspaceId,
     line: &str,
     revision: u64,
 ) -> Result<(), TripError> {
     sqlx::query(
-        "UPDATE logistics_lines SET revision = MAX(revision, ?)
-         WHERE workspace_id = ? AND line_id = ? AND reservation_id IS NULL",
+        "UPDATE logistics_lines SET revision = GREATEST(revision, $1)
+         WHERE workspace_id = $2 AND line_id = $3 AND reservation_id IS NULL",
     )
     .bind(int(revision)?)
     .bind(w.as_str())
