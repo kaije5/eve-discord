@@ -141,6 +141,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: bash scripts/check-docs.sh
+      - run: bash scripts/test-backup-script.sh
 
   audit:
     runs-on: ubuntu-latest
