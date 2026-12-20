@@ -53,6 +53,119 @@ struct Draft {
     eligible_change: Option<i64>,
 }
 
+/// Builds the per-(source, location, type) draft rows from current/previous snapshots, manual
+/// stock, and active availability records.
+fn build_drafts(
+    all: &crate::store::AllGroups,
+    manual: &[crate::ManualEntry],
+    availability: &[(GroupKey, kernel::Availability)],
+) -> BTreeMap<GroupKey, Draft> {
+    let mut drafts: BTreeMap<GroupKey, Draft> = BTreeMap::new();
+    let has_previous: HashMap<EveCharacterId, bool> =
+        all.snapshots.iter().map(|(c, _, p)| (*c, *p)).collect();
+    for (character, group) in &all.current {
+        let key = GroupKey {
+            source: StockSource::Character(*character),
+            location_id: group.root_location_id,
+            type_id: group.type_id,
+        };
+        let change = has_previous
+            .get(character)
+            .copied()
+            .unwrap_or(false)
+            .then(|| signed(group.eligible));
+        drafts.insert(
+            key,
+            Draft {
+                class: class_of(group.root_kind),
+                group: group.clone(),
+                eligible_change: change,
+            },
+        );
+    }
+    for (character, before) in &all.previous {
+        let key = GroupKey {
+            source: StockSource::Character(*character),
+            location_id: before.root_location_id,
+            type_id: before.type_id,
+        };
+        match drafts.get_mut(&key) {
+            Some(draft) => {
+                draft.eligible_change = draft
+                    .eligible_change
+                    .map(|c| c.saturating_sub(signed(before.eligible)));
+            }
+            None => {
+                // Gone since the previous snapshot: listed at zero only when usable stock
+                // actually dropped. A disappeared non-eligible or unresolved group has no
+                // eligible change to show; any reservation on it is still added below.
+                if before.eligible == 0 {
+                    continue;
+                }
+                let mut gone = before.clone();
+                gone.eligible = 0;
+                gone.assembled = 0;
+                gone.fitted = 0;
+                gone.hold = 0;
+                gone.non_transferable = 0;
+                gone.unresolved = 0;
+                drafts.insert(
+                    key,
+                    Draft {
+                        class: class_of(before.root_kind),
+                        group: gone,
+                        eligible_change: Some(-signed(before.eligible)),
+                    },
+                );
+            }
+        }
+    }
+    for entry in manual {
+        let key = GroupKey {
+            source: StockSource::Manual,
+            location_id: entry.location_id,
+            type_id: entry.type_id,
+        };
+        drafts.insert(
+            key,
+            Draft {
+                class: LocationClass::Other,
+                group: StockGroup {
+                    root_location_id: entry.location_id,
+                    root_kind: RootKind::Other,
+                    type_id: entry.type_id,
+                    eligible: entry.quantity,
+                    assembled: 0,
+                    fitted: 0,
+                    hold: 0,
+                    non_transferable: 0,
+                    unresolved: 0,
+                },
+                eligible_change: None,
+            },
+        );
+    }
+    // A reservation on a group that no longer exists still has to be visible.
+    for (key, _) in availability {
+        drafts.entry(*key).or_insert_with(|| Draft {
+            class: LocationClass::Other,
+            group: StockGroup {
+                root_location_id: key.location_id,
+                root_kind: RootKind::Other,
+                type_id: key.type_id,
+                eligible: 0,
+                assembled: 0,
+                fitted: 0,
+                hold: 0,
+                non_transferable: 0,
+                unresolved: 0,
+            },
+            eligible_change: None,
+        });
+    }
+    drafts
+}
+
 pub struct StockService {
     store: InventoryStore,
     catalog: Arc<dyn CatalogLookup>,
@@ -214,104 +327,7 @@ impl StockConsole for StockService {
             };
 
             // Draft rows keyed by (source, location, type).
-            let mut drafts: BTreeMap<GroupKey, Draft> = BTreeMap::new();
-            let has_previous: HashMap<EveCharacterId, bool> =
-                all.snapshots.iter().map(|(c, _, p)| (*c, *p)).collect();
-            for (character, group) in &all.current {
-                let key = GroupKey {
-                    source: StockSource::Character(*character),
-                    location_id: group.root_location_id,
-                    type_id: group.type_id,
-                };
-                let change = has_previous
-                    .get(character)
-                    .copied()
-                    .unwrap_or(false)
-                    .then(|| signed(group.eligible));
-                drafts.insert(
-                    key,
-                    Draft {
-                        class: class_of(group.root_kind),
-                        group: group.clone(),
-                        eligible_change: change,
-                    },
-                );
-            }
-            for (character, before) in &all.previous {
-                let key = GroupKey {
-                    source: StockSource::Character(*character),
-                    location_id: before.root_location_id,
-                    type_id: before.type_id,
-                };
-                match drafts.get_mut(&key) {
-                    Some(draft) => {
-                        draft.eligible_change = draft
-                            .eligible_change
-                            .map(|c| c.saturating_sub(signed(before.eligible)));
-                    }
-                    None => {
-                        // Gone since the previous snapshot: listed at zero.
-                        let mut gone = before.clone();
-                        gone.eligible = 0;
-                        gone.assembled = 0;
-                        gone.fitted = 0;
-                        gone.hold = 0;
-                        gone.non_transferable = 0;
-                        gone.unresolved = 0;
-                        drafts.insert(
-                            key,
-                            Draft {
-                                class: class_of(before.root_kind),
-                                group: gone,
-                                eligible_change: Some(-signed(before.eligible)),
-                            },
-                        );
-                    }
-                }
-            }
-            for entry in &manual {
-                let key = GroupKey {
-                    source: StockSource::Manual,
-                    location_id: entry.location_id,
-                    type_id: entry.type_id,
-                };
-                drafts.insert(
-                    key,
-                    Draft {
-                        class: LocationClass::Other,
-                        group: StockGroup {
-                            root_location_id: entry.location_id,
-                            root_kind: RootKind::Other,
-                            type_id: entry.type_id,
-                            eligible: entry.quantity,
-                            assembled: 0,
-                            fitted: 0,
-                            hold: 0,
-                            non_transferable: 0,
-                            unresolved: 0,
-                        },
-                        eligible_change: None,
-                    },
-                );
-            }
-            // A reservation on a group that no longer exists still has to be visible.
-            for (key, _) in &availability {
-                drafts.entry(*key).or_insert_with(|| Draft {
-                    class: LocationClass::Other,
-                    group: StockGroup {
-                        root_location_id: key.location_id,
-                        root_kind: RootKind::Other,
-                        type_id: key.type_id,
-                        eligible: 0,
-                        assembled: 0,
-                        fitted: 0,
-                        hold: 0,
-                        non_transferable: 0,
-                        unresolved: 0,
-                    },
-                    eligible_change: None,
-                });
-            }
+            let drafts = build_drafts(&all, &manual, &availability);
             let numbers: HashMap<GroupKey, kernel::Availability> =
                 availability.into_iter().collect();
 
@@ -697,9 +713,99 @@ mod tests {
         let o = r.console.overview(&ws(WS)).await.unwrap();
         assert_eq!(line(&o.lines, C(), JITA, 34).eligible_change, Some(-20));
         assert_eq!(line(&o.lines, C(), STRUCTURE, 34).eligible_change, Some(4));
-        // Gone since the previous snapshot: still listed, at zero.
+        // Gone since the previous snapshot with usable stock: still listed, at zero.
         let gone = line(&o.lines, C(), JITA, 35);
         assert_eq!((gone.eligible, gone.eligible_change), (0, Some(-9)));
+    }
+
+    #[test]
+    fn build_drafts_omits_gone_groups_with_zero_eligible_stock() {
+        let ch = character();
+        let unresolved_gone = StockGroup {
+            root_location_id: STRUCTURE,
+            root_kind: RootKind::Missing,
+            type_id: TypeId::new(35),
+            eligible: 0,
+            assembled: 0,
+            fitted: 0,
+            hold: 0,
+            non_transferable: 0,
+            unresolved: 12,
+        };
+        let all = crate::store::AllGroups {
+            current: vec![(ch, group(JITA, 34, 80))],
+            previous: vec![
+                (ch, group(JITA, 34, 100)),
+                (ch, group(JITA, 36, 5)),
+                (ch, unresolved_gone),
+            ],
+            snapshots: vec![(
+                ch,
+                crate::SnapshotMeta {
+                    committed_at: kernel::UnixMillis(2_000),
+                    observed_at: Some(kernel::UnixMillis(2_000)),
+                    skipped_invalid: 0,
+                },
+                true,
+            )],
+        };
+        let drafts = build_drafts(&all, &[], &[]);
+        // Current row keeps its eligible change.
+        assert_eq!(
+            drafts
+                .get(&GroupKey {
+                    source: C(),
+                    location_id: JITA,
+                    type_id: TypeId::new(34),
+                })
+                .unwrap()
+                .eligible_change,
+            Some(-20)
+        );
+        // Gone row with prior eligible stock is kept at zero with negative change.
+        assert_eq!(
+            drafts
+                .get(&GroupKey {
+                    source: C(),
+                    location_id: JITA,
+                    type_id: TypeId::new(36),
+                })
+                .unwrap()
+                .eligible_change,
+            Some(-5)
+        );
+        // Gone row with zero prior eligible stock is omitted instead of emitting 0/0/0/0.
+        assert!(!drafts.contains_key(&GroupKey {
+            source: C(),
+            location_id: STRUCTURE,
+            type_id: TypeId::new(35),
+        }));
+    }
+
+    #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
+    async fn gone_groups_without_eligible_stock_are_omitted() {
+        let r = rig().await;
+        let unresolved_only = StockGroup {
+            root_location_id: STRUCTURE,
+            root_kind: RootKind::Missing,
+            type_id: TypeId::new(35),
+            eligible: 0,
+            assembled: 0,
+            fitted: 0,
+            hold: 0,
+            non_transferable: 0,
+            unresolved: 12,
+        };
+        sync(&r.store, vec![group(JITA, 34, 100), unresolved_only], 1_000).await;
+        sync(&r.store, vec![group(JITA, 34, 100)], 2_000).await;
+        let o = r.console.overview(&ws(WS)).await.unwrap();
+        assert!(
+            !o.lines
+                .iter()
+                .any(|l| l.location_id == STRUCTURE && l.type_id == TypeId::new(35)),
+            "disappeared unresolved-only group should not leave an all-zero ghost row"
+        );
     }
 
     #[tokio::test]

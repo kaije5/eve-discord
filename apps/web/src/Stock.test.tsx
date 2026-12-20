@@ -134,6 +134,48 @@ describe("StockPanel", () => {
     expect(screen.getByText(/main pilot: assets read 2025-12-06/i)).toBeInTheDocument();
   });
 
+  it("avoids duplicate unresolved badges, stray zeros, and labels solar systems", async () => {
+    script([
+      {
+        status: 200,
+        body: stock({
+          lines: [
+            line({
+              location_id: "1030000000001",
+              location_class: "missing",
+              location_label: "Capy",
+              has_alias: true,
+              eligible: 0,
+              available: 0,
+              unresolved: 64,
+            }),
+            line({
+              location_id: "31001743",
+              location_class: "solar_system",
+              location_label: null,
+              type_id: 32880,
+              type_name: "Venture",
+              eligible: 0,
+              available: 0,
+              non_transferable: 1,
+            }),
+          ],
+        }),
+      },
+    ]);
+    panel();
+    const table = await screen.findByRole("table", { name: /stock by place and item/i });
+    const rows = within(table).getAllByRole("row").slice(1);
+    const [capyRow, spaceRow] = rows;
+    if (!capyRow || !spaceRow) throw new Error("expected two stock rows");
+    const capyCells = within(capyRow).getAllByRole("cell");
+    expect(capyCells[2]).toHaveTextContent(/^Capy$/);
+    expect(capyCells[6]).toHaveTextContent(/^64 unresolved$/);
+    const spaceCells = within(spaceRow).getAllByRole("cell");
+    expect(spaceCells[2]).toHaveTextContent(/^System 31001743$/);
+    expect(spaceCells[6]).toHaveTextContent(/^1$/);
+  });
+
   it("says whose stock each row is, so equal item and place rows can be told apart", async () => {
     const two: Me = { ...me, characters: [...me.characters, { id: "2", name: "Alt Pilot", primary: false }] };
     script([

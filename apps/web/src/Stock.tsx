@@ -41,6 +41,7 @@ const itemName = (line: { type_name: string | null; type_id: number }) =>
 function placeName(line: StockLine): string {
   if (line.location_label) return line.location_label;
   if (line.location_class === "missing") return `Unknown place ${line.location_id}`;
+  if (line.location_class === "solar_system") return `System ${line.location_id}`;
   return `Place ${line.location_id}`;
 }
 
@@ -167,7 +168,9 @@ export function StockPanel({ me, onExpired }: { me: Me; onExpired: () => void })
               cell: (l) => (
                 <>
                   {placeName(l)}
-                  {l.location_class === "missing" && <> <StatusChip tone="caution">Unresolved</StatusChip></>}
+                  {l.location_class === "missing" && l.unresolved === 0 && (
+                    <> <StatusChip tone="caution">Unresolved</StatusChip></>
+                  )}
                 </>
               ),
             },
@@ -201,14 +204,16 @@ export function StockPanel({ me, onExpired }: { me: Me; onExpired: () => void })
             {
               header: "Not counted",
               numeric: true,
-              cell: (l) => (
-                <>
-                  {number.format(excluded(l))}
-                  {l.unresolved > 0 && (
-                    <> <StatusChip tone="caution">{`${number.format(l.unresolved)} unresolved`}</StatusChip></>
-                  )}
-                </>
-              ),
+              cell: (l) => {
+                const count = excluded(l);
+                if (l.unresolved === 0) return number.format(count);
+                return (
+                  <>
+                    {count > 0 && <>{number.format(count)} </>}
+                    <StatusChip tone="caution">{`${number.format(l.unresolved)} unresolved`}</StatusChip>
+                  </>
+                );
+              },
             },
           ]}
         />

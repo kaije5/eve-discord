@@ -117,7 +117,7 @@ const STRUCTURE_HANGAR_FLAG: &str = "Hangar";
 
 /// Where a flag puts a unit, ignoring what it sits inside.
 fn flag_category(flag: &str) -> Category {
-    const FITTED: [&str; 7] = [
+    const FITTED: [&str; 8] = [
         "HiSlot",
         "MedSlot",
         "LoSlot",
@@ -125,21 +125,36 @@ fn flag_category(flag: &str) -> Category {
         "SubSystemSlot",
         "ServiceSlot",
         "FighterTube",
+        "StructureFuel",
     ];
-    const HOLDS: [&str; 5] = [
+    const HOLDS: [&str; 14] = [
         "Cargo",
         "DroneBay",
         "FleetHangar",
         "ShipHangar",
         "FrigateEscapeBay",
+        "SubSystemBay",
+        "QuafeBay",
+        "CorpseBay",
+        "BoosterBay",
+        "MobileDepotHold",
+        "ColonyResourcesHold",
+        "MoonMaterialBay",
+        "InfrastructureHangar",
+        "ExpeditionHold",
     ];
-    const BLOCKED: [&str; 6] = [
+    const BLOCKED: [&str; 11] = [
+        "AutoFit",
         "Deliveries",
         "AssetSafety",
         "Impounded",
         "Implant",
         "Skill",
         "Wardrobe",
+        "CorpDeliveries",
+        "CapsuleerDeliveries",
+        "HiddenModifiers",
+        "StructureDeedBay",
     ];
     match flag {
         "Hangar" | "Unlocked" | "Locked" => Category::Eligible,
@@ -170,21 +185,33 @@ pub fn resolve(rows: &[AssetRow]) -> Vec<ResolvedAsset> {
     resolve_counted(rows).0
 }
 
-/// How many rows a sync resolved through the structure rule and how many stayed orphaned.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+/// How many rows a sync resolved through the structure rule and how many stayed unresolved.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ResolveStats {
     pub structure_roots: usize,
     pub missing_parent: usize,
+    pub unknown_flag: usize,
+    /// Top-item `location_flag` counts for chains that stopped at a missing parent.
+    pub missing_parent_flags: BTreeMap<String, usize>,
+    /// Unrecognized `location_flag` counts that caused `UnknownFlag`.
+    pub unknown_flags: BTreeMap<String, usize>,
 }
 
-/// Like [`resolve`], and counts the rows whose chain ended at a missing parent.
+struct WalkOutcome<'a> {
+    asset: ResolvedAsset,
+    by_rule: bool,
+    missing_parent_flag: Option<&'a str>,
+    unknown_flag: Option<&'a str>,
+}
+
+/// Like [`resolve`], and counts the rows whose chain ended at a missing parent or unknown flag.
 #[must_use]
 pub fn resolve_counted(rows: &[AssetRow]) -> (Vec<ResolvedAsset>, ResolveStats) {
     let mut index: HashMap<u64, usize> = HashMap::with_capacity(rows.len());
     for (i, row) in rows.iter().enumerate() {
         index.entry(row.item_id).or_insert(i);
     }
-    let walks: Vec<(ResolvedAsset, bool)> = rows
+    let walks: Vec<WalkOutcome<'_>> = rows
         .iter()
         .map(|row| resolve_one(rows, &index, row))
         .collect();
@@ -192,44 +219,60 @@ pub fn resolve_counted(rows: &[AssetRow]) -> (Vec<ResolvedAsset>, ResolveStats) 
     // unresolved and so never available.
     let structures: std::collections::HashSet<u64> = walks
         .iter()
-        .filter(|(_, by_rule)| *by_rule)
-        .map(|(asset, _)| asset.root_location_id)
+        .filter(|w| w.by_rule)
+        .map(|w| w.asset.root_location_id)
         .collect();
-    let by_rule_count = walks.iter().filter(|(_, by_rule)| *by_rule).count();
-    let mut resolved: Vec<ResolvedAsset> = walks.into_iter().map(|(asset, _)| asset).collect();
-    for asset in &mut resolved {
-        if matches!(
-            asset.category,
-            Category::Unresolved(UnresolvedReason::MissingParent)
-        ) && structures.contains(&asset.root_location_id)
-        {
-            asset.root_kind = RootKind::Other;
+    let mut stats = ResolveStats::default();
+    let mut resolved = Vec::with_capacity(walks.len());
+    for mut walk in walks {
+        if walk.by_rule {
+            stats.structure_roots += 1;
         }
+        if matches!(
+            walk.asset.category,
+            Category::Unresolved(UnresolvedReason::MissingParent)
+        ) {
+            stats.missing_parent += 1;
+            if let Some(flag) = walk.missing_parent_flag {
+                *stats
+                    .missing_parent_flags
+                    .entry(flag.to_owned())
+                    .or_insert(0) += 1;
+            }
+            if structures.contains(&walk.asset.root_location_id) {
+                walk.asset.root_kind = RootKind::Other;
+            }
+        } else if matches!(
+            walk.asset.category,
+            Category::Unresolved(UnresolvedReason::UnknownFlag)
+        ) {
+            stats.unknown_flag += 1;
+            if let Some(flag) = walk.unknown_flag {
+                *stats.unknown_flags.entry(flag.to_owned()).or_insert(0) += 1;
+            }
+        }
+        resolved.push(walk.asset);
     }
-    let stats = ResolveStats {
-        structure_roots: by_rule_count,
-        missing_parent: resolved
-            .iter()
-            .filter(|a| a.category == Category::Unresolved(UnresolvedReason::MissingParent))
-            .count(),
-    };
     (resolved, stats)
 }
 
-/// Resolves one row. The flag says whether the walk took the structure rule (a missing parent
-/// accepted because its last item sits in a `Hangar`).
-fn resolve_one(
-    rows: &[AssetRow],
+/// Resolves one row. Tracks whether the walk took the structure rule (a missing parent
+/// accepted because its last item sits in a `Hangar`) and any flag that left it unresolved.
+fn resolve_one<'a>(
+    rows: &'a [AssetRow],
     index: &HashMap<u64, usize>,
-    start: &AssetRow,
-) -> (ResolvedAsset, bool) {
+    start: &'a AssetRow,
+) -> WalkOutcome<'a> {
     let mut category = flag_category(&start.flag);
+    let mut unknown_flag = (category == Category::Unresolved(UnresolvedReason::UnknownFlag))
+        .then_some(start.flag.as_str());
     if category == Category::Eligible && start.singleton {
         category = Category::Assembled;
     }
     let mut seen = vec![start.item_id];
     let mut current = start;
     let mut by_rule = false;
+    let mut missing_parent_flag = None;
     let outcome = loop {
         if current.location_kind != LocationKind::Item {
             let kind = match current.location_kind {
@@ -253,6 +296,7 @@ fn resolve_one(
                 by_rule = true;
                 break Ok((current.location_id, RootKind::Other));
             }
+            missing_parent_flag = Some(current.flag.as_str());
             break Err((current.location_id, UnresolvedReason::MissingParent));
         };
         let parent = &rows[parent];
@@ -260,6 +304,9 @@ fn resolve_one(
         let inherited = flag_category(&parent.flag);
         if restriction(inherited) > restriction(category) {
             category = inherited;
+            if inherited == Category::Unresolved(UnresolvedReason::UnknownFlag) {
+                unknown_flag = Some(parent.flag.as_str());
+            }
         }
         current = parent;
     };
@@ -281,7 +328,12 @@ fn resolve_one(
             category: Category::Unresolved(reason),
         },
     };
-    (asset, by_rule)
+    WalkOutcome {
+        asset,
+        by_rule,
+        missing_parent_flag,
+        unknown_flag,
+    }
 }
 
 /// Sums resolved assets per root location and type, in a stable order.
@@ -491,6 +543,47 @@ mod tests {
     }
 
     #[test]
+    fn ship_in_space_with_autofit_and_its_fittings_are_not_unresolved() {
+        const WORMHOLE: u64 = 31_001_743;
+        let mut ship = row(1, WORMHOLE, LocationKind::SolarSystem, "AutoFit", 1);
+        ship.singleton = true;
+        let gun = row(2, 1, LocationKind::Item, "HiSlot0", 2);
+        let rig = row(3, 1, LocationKind::Item, "RigSlot0", 1);
+        let ore = row(4, 1, LocationKind::Item, "Cargo", 50);
+        let can_item = row(5, 1, LocationKind::Item, "Unlocked", 10);
+        let (resolved, stats) = resolve_counted(&[ship, gun, rig, ore, can_item]);
+        for item in &resolved {
+            assert_eq!(item.root_location_id, WORMHOLE);
+            assert_eq!(item.root_kind, RootKind::SolarSystem);
+            assert_eq!(item.category, Category::NonTransferable);
+        }
+        assert_eq!(stats.unknown_flag, 0);
+        assert!(stats.unknown_flags.is_empty());
+    }
+
+    #[test]
+    fn counted_resolution_reports_missing_parent_and_unknown_flags() {
+        let rows = [
+            row(1, MISSING_STRUCTURE, LocationKind::Item, "Hangar", 3),
+            row(2, MISSING_STRUCTURE, LocationKind::Item, "Deliveries", 4),
+            row(3, JITA, LocationKind::Station, "BrandNewFlag", 5),
+        ];
+        let (resolved, stats) = resolve_counted(&rows);
+        assert_eq!(resolved, resolve(&rows));
+        assert_eq!(stats.structure_roots, 1);
+        assert_eq!(stats.missing_parent, 1);
+        assert_eq!(stats.unknown_flag, 1);
+        assert_eq!(
+            stats.missing_parent_flags,
+            BTreeMap::from([("Deliveries".to_owned(), 1)])
+        );
+        assert_eq!(
+            stats.unknown_flags,
+            BTreeMap::from([("BrandNewFlag".to_owned(), 1)])
+        );
+    }
+
+    #[test]
     fn counted_resolution_reports_both_outcomes() {
         let rows = [
             row(1, MISSING_STRUCTURE, LocationKind::Item, "Hangar", 3),
@@ -503,7 +596,10 @@ mod tests {
             stats,
             ResolveStats {
                 structure_roots: 1,
-                missing_parent: 1
+                missing_parent: 1,
+                unknown_flag: 0,
+                missing_parent_flags: BTreeMap::from([("Cargo".to_owned(), 1)]),
+                unknown_flags: BTreeMap::new(),
             }
         );
     }
