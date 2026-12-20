@@ -3,7 +3,7 @@ import { api, me, noHorizontalScroll, stock } from "./helpers";
 
 test("stock: figures, words for shortfall and unresolved, and a screen-width table", async ({ page }) => {
   await api(page, 200, me, undefined, stock);
-  await page.goto("/app/");
+  await page.goto("/app/logistics/stock");
   const table = page.getByRole("table", { name: "Stock by place and item" });
   await expect(table.locator("tbody tr")).toHaveCount(2);
   await expect(table).toContainText("Short by 500");
@@ -19,7 +19,7 @@ test("stock: a manual entry is validated in the browser, then sent with the toke
     sent = { token: route.request().headers()["x-csrf-token"], body: route.request().postData() ?? "" };
     return route.fulfill({ status: 200, contentType: "application/json", body: "{}" });
   });
-  await page.goto("/app/");
+  await page.goto("/app/logistics/stock");
   const form = page.getByRole("form", { name: "Add manual stock" });
   await form.getByLabel("Place id").fill("60003760");
   await form.getByLabel("Item type id").fill("34");
@@ -35,7 +35,7 @@ test("stock: a manual entry is validated in the browser, then sent with the toke
 
 test("stock: the form is reachable and usable by keyboard", async ({ page }) => {
   await api(page, 200, me, undefined, stock);
-  await page.goto("/app/");
+  await page.goto("/app/logistics/stock");
   const place = page.getByRole("form", { name: "Add manual stock" }).getByLabel("Place id");
   await place.focus();
   await page.keyboard.type("60003760");

@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useState, type FormEvent, type RefObject } from "react";
 import { Button, DataTable, Notice, StatusChip } from "./components";
+import { EnsureQueryClient } from "./queryClient";
 import {
   addManual,
   clearAlias,
@@ -13,9 +15,8 @@ import {
   type Stock,
   type StockChange,
   type StockLine,
+  type StockResult,
 } from "./api";
-
-type Load = "loading" | "off" | "unavailable" | { kind: "ok"; stock: Stock };
 
 /** The server accepts quantities up to the largest signed 32-bit integer. */
 const MAX_QUANTITY = 2_147_483_647;
@@ -59,31 +60,54 @@ function change(value: number | null) {
   );
 }
 
-/** The stock section. It renders nothing when the server has inventory switched off. */
-export function StockPanel({ me, onExpired }: { me: Me; onExpired: () => void }) {
-  const [load, setLoad] = useState<Load>("loading");
-  const [problem, setProblem] = useState<string | null>(null);
+/**
+ * The stock view. When rendered as a dedicated page (`asPage`), renders an `<h1>` and explains
+ * when the inventory module is turned off; as an embedded panel, returns `null` when off.
+ */
+export function StockPanel(props: {
+  me: Me;
+  onExpired: () => void;
+  asPage?: boolean;
+  headingRef?: RefObject<HTMLHeadingElement | null>;
+  activeCharacterId?: string | null;
+}) {
+  return (
+    <EnsureQueryClient>
+      <StockPanelInner {...props} />
+    </EnsureQueryClient>
+  );
+}
 
-  const reload = useCallback(async () => {
-    const result = await fetchStock();
-    if (result.kind === "ok") setLoad({ kind: "ok", stock: result.stock });
-    else if (result.kind === "signed-out") onExpired();
-    else setLoad(result.kind);
-  }, [onExpired]);
+function StockPanelInner({
+  me,
+  onExpired,
+  asPage = false,
+  headingRef,
+  activeCharacterId,
+}: {
+  me: Me;
+  onExpired: () => void;
+  asPage?: boolean;
+  headingRef?: RefObject<HTMLHeadingElement | null>;
+  activeCharacterId?: string | null;
+}) {
+  const queryClient = useQueryClient();
+  const moduleOff = me.modules?.inventory === false;
+  const query = useQuery<StockResult>({
+    queryKey: ["stock", me.workspace.id],
+    queryFn: fetchStock,
+    enabled: !moduleOff,
+  });
+  const [problem, setProblem] = useState<string | null>(null);
+  const [onlySelected, setOnlySelected] = useState(false);
 
   useEffect(() => {
-    // The panel unmounts on sign-out, so an answer that arrives later is dropped here.
-    let live = true;
-    void fetchStock().then((result) => {
-      if (!live) return;
-      if (result.kind === "ok") setLoad({ kind: "ok", stock: result.stock });
-      else if (result.kind === "signed-out") onExpired();
-      else setLoad(result.kind);
-    });
-    return () => {
-      live = false;
-    };
-  }, [onExpired]);
+    if (query.data?.kind === "signed-out") onExpired();
+  }, [query.data, onExpired]);
+
+  const reload = useCallback(async () => {
+    await queryClient.invalidateQueries({ queryKey: ["stock", me.workspace.id] });
+  }, [queryClient, me.workspace.id]);
 
   /** Runs a change, then shows what the server now holds. Returns whether it worked. */
   const run = async (change: Promise<StockChange>): Promise<boolean> => {
@@ -102,24 +126,60 @@ export function StockPanel({ me, onExpired }: { me: Me; onExpired: () => void })
     return false;
   };
 
-  if (load === "loading") {
+  const Heading = asPage ? "h1" : "h2";
+
+  if (moduleOff || query.data?.kind === "off") {
+    if (!asPage) return null;
     return (
+      <section aria-labelledby="stock-heading" className="page stock">
+        <Heading id="stock-heading" ref={headingRef} tabIndex={asPage ? -1 : undefined}>
+          Stock
+        </Heading>
+        <Notice role="status" tone="caution">
+          Stock is turned off on this server.
+        </Notice>
+      </section>
+    );
+  }
+  if (query.isPending) {
+    return asPage ? (
+      <div className="page">
+        <p className="muted" role="status">
+          Loading stock…
+        </p>
+      </div>
+    ) : (
       <p className="muted" role="status">
         Loading stock…
       </p>
     );
   }
-  if (load === "off") return null;
-  if (load === "unavailable") {
-    return (
+  const result = query.data;
+  if (!result || result.kind === "signed-out") return null;
+  if (result.kind === "unavailable") {
+    return asPage ? (
+      <section aria-labelledby="stock-heading" className="page stock">
+        <Heading id="stock-heading" ref={headingRef} tabIndex={-1}>
+          Stock
+        </Heading>
+        <Notice role="alert" tone="caution">
+          Stock is unavailable right now. Reload the page to try again.
+        </Notice>
+      </section>
+    ) : (
       <Notice role="alert" tone="caution">
         Stock is unavailable right now. Reload the page to try again.
       </Notice>
     );
   }
-  const { stock } = load;
+  const { stock } = result;
   const csrf = me.csrf_token;
   const nameOf = (id: string) => me.characters.find((c) => c.id === id)?.name ?? `Character ${id}`;
+  const selectedName = activeCharacterId ? nameOf(activeCharacterId) : null;
+  const visibleLines =
+    onlySelected && activeCharacterId
+      ? stock.lines.filter((l) => l.character_id === activeCharacterId || l.source === "manual")
+      : stock.lines;
   const namable = [
     ...new Map(
       stock.lines
@@ -133,29 +193,57 @@ export function StockPanel({ me, onExpired }: { me: Me; onExpired: () => void })
   const showReserved = stock.reservations_enabled || stock.lines.some((l) => l.reserved > 0 || l.deficit > 0);
 
   return (
-    <section aria-labelledby="stock-heading" className="stock">
-      <h2 id="stock-heading">Stock</h2>
+    <section aria-labelledby="stock-heading" className={asPage ? "page stock" : "stock"}>
+      <Heading id="stock-heading" ref={headingRef} tabIndex={asPage ? -1 : undefined}>
+        Stock
+      </Heading>
       {problem && (
         <Notice role="alert" tone="problem">
           {problem}
         </Notice>
       )}
       <Freshness stock={stock} nameOf={nameOf} />
+      {asPage && selectedName && me.characters.length > 1 && stock.lines.length > 0 && (
+        <div className="filter-bar" role="group" aria-label="Character filter">
+          <Button
+            variant={!onlySelected ? "primary" : "secondary"}
+            aria-pressed={!onlySelected}
+            onClick={() => setOnlySelected(false)}
+          >
+            All characters
+          </Button>
+          <Button
+            variant={onlySelected ? "primary" : "secondary"}
+            aria-pressed={onlySelected}
+            onClick={() => setOnlySelected(true)}
+          >
+            {selectedName} + manual
+          </Button>
+        </div>
+      )}
       {stock.lines.length === 0 ? (
         <p className="muted">
-          No stock yet. Connect asset access under EVE permissions to read your hangars, or add a
+          No stock yet. Connect asset access under EVE permissions in Settings to read your hangars, or add a
           manual entry below.
         </p>
       ) : (
         <DataTable
           caption="Stock by place and item"
           scrollable
-          rows={stock.lines}
+          searchable={asPage}
+          searchPlaceholder="Filter items, places, or characters…"
+          pageSize={asPage ? 25 : undefined}
+          rows={visibleLines}
           rowKey={(l) => `${l.source}:${l.character_id ?? ""}:${l.location_id}:${l.type_id}`}
           columns={[
-            { header: "Item", cell: (l) => itemName(l) },
+            {
+              header: "Item",
+              sortValue: (l) => itemName(l),
+              cell: (l) => itemName(l),
+            },
             {
               header: "Whose",
+              sortValue: (l) => (l.source === "manual" || l.character_id === null ? "Manual" : nameOf(l.character_id)),
               cell: (l) =>
                 l.source === "manual" || l.character_id === null ? (
                   <StatusChip>Manual</StatusChip>
@@ -165,6 +253,7 @@ export function StockPanel({ me, onExpired }: { me: Me; onExpired: () => void })
             },
             {
               header: "Place",
+              sortValue: (l) => placeName(l),
               cell: (l) => (
                 <>
                   {placeName(l)}
@@ -177,6 +266,7 @@ export function StockPanel({ me, onExpired }: { me: Me; onExpired: () => void })
             {
               header: "In stock",
               numeric: true,
+              sortValue: (l) => l.eligible,
               cell: (l) => (
                 <>
                   {number.format(l.eligible)}
@@ -184,12 +274,18 @@ export function StockPanel({ me, onExpired }: { me: Me; onExpired: () => void })
                 </>
               ),
             },
-            { header: "Available", numeric: true, cell: (l) => number.format(l.available) },
+            {
+              header: "Available",
+              numeric: true,
+              sortValue: (l) => l.available,
+              cell: (l) => number.format(l.available),
+            },
             ...(showReserved
               ? [
                   {
                     header: "Reserved",
                     numeric: true,
+                    sortValue: (l: StockLine) => l.reserved,
                     cell: (l: StockLine) => (
                       <>
                         {number.format(l.reserved)}
@@ -204,6 +300,7 @@ export function StockPanel({ me, onExpired }: { me: Me; onExpired: () => void })
             {
               header: "Not counted",
               numeric: true,
+              sortValue: (l) => excluded(l) + l.unresolved,
               cell: (l) => {
                 const count = excluded(l);
                 if (l.unresolved === 0) return number.format(count);

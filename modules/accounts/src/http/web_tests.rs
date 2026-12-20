@@ -454,6 +454,15 @@ async fn me_shows_only_the_signed_in_workspace() {
     assert_eq!(two["characters"][0]["id"], "6");
     assert_eq!(one["characters"][0]["primary"], true);
     assert_eq!(one["discord_connected"], false);
+    assert_eq!(
+        one["modules"],
+        serde_json::json!({
+            "grants": false,
+            "inventory": false,
+            "contracts": false,
+            "logistics": false,
+        })
+    );
     assert_eq!(one["csrf_token"].as_str().unwrap().len(), 64);
     assert_ne!(one["csrf_token"], two["csrf_token"]);
     let text = one.to_string();

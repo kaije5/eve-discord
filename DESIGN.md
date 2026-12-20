@@ -74,9 +74,9 @@ components:
     height: "36px"
   table-row-touch:
     height: "44px"
-  nav-rail:
+  topbar:
     backgroundColor: "{colors.platform-panel}"
-    width: "240px"
+    height: "60px"
 ---
 
 <!-- SEED: established with the user before implementation; re-run /impeccable document once there's code to capture the actual tokens and components. -->
@@ -158,8 +158,8 @@ Nothing smaller than 13px.
 
 Standard Operate shell; the world never supplies the layout.
 
-- **Desktop (≥ 1024px):** 240px left navigation rail on Platform Panel with module entries (Overview, Inventory, Contracts, Trips, Alerts as they ship), content area to the right. Content is full width up to 80rem (1280px) with a 24px gutter; prose blocks cap at 70ch.
-- **Tablet and phone (< 1024px):** top bar with the product name and a menu button; navigation opens as a sheet. No horizontal page scroll down to 320px.
+- **Desktop (≥ 768px):** sticky top menubar on Platform Panel (`60px` min-height, 1px Hairline bottom rule) with the product brand, menus containing dropdown submenus (`Logistics` → `Stock`, `Obligations`, `Trips`), a `Settings` link, and an active character indicator on the right. Content is full width up to 80rem (1280px) with a 24px gutter; prose blocks cap at 70ch.
+- **Phone (< 768px):** top bar with the product brand and a `Menu` button; navigation opens as a drawer listing the same grouped submenus and `Settings`. No horizontal page scroll down to 320px.
 - **Line diagram:** horizontal across the content width on desktop; vertical (stops stacked top to bottom, line on the left) below 640px. On a phone one trip leg is shown at a time.
 - **Tables:** on narrow screens, low-priority columns drop first; a row never scrolls horizontally inside the page unless it is a wide data table with a visible scroll affordance.
 - **Rhythm:** 4px grid, steps 4 · 8 · 12 · 16 · 24 · 32 · 48px. More space above a heading than below it (32px above a title, 12px below). Gutters 16px on phones, 24px from 640px.

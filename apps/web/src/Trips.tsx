@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useState, type FormEvent, type RefObject } from "react";
 import { Button, DataTable, Notice, StatusChip } from "./components";
+import { EnsureQueryClient } from "./queryClient";
 import {
   addHold,
   addLine,
@@ -20,10 +22,8 @@ import {
   type TripEvent,
   type TripLine,
   type TripPhase,
-  type TripSummary,
+  type TripsResult,
 } from "./api";
-
-type Load = "loading" | "off" | "unavailable" | { kind: "ok"; trips: TripSummary[] };
 
 const MAX_TEXT = 80;
 /** The server accepts quantities up to the largest signed 32-bit integer. */
@@ -96,35 +96,61 @@ function words(change: TripChange): string | null {
   }
 }
 
-/** The trips section. It renders nothing when the server has logistics switched off. */
-export function TripsPanel({ me, onExpired }: { me: Me; onExpired: () => void }) {
-  const [load, setLoad] = useState<Load>("loading");
+/**
+ * The trips view. When rendered as a dedicated page (`asPage`), renders an `<h1>` and explains
+ * when the logistics module is turned off; as an embedded panel, returns `null` when off.
+ */
+export function TripsPanel(props: {
+  me: Me;
+  onExpired: () => void;
+  asPage?: boolean;
+  headingRef?: RefObject<HTMLHeadingElement | null>;
+}) {
+  return (
+    <EnsureQueryClient>
+      <TripsPanelInner {...props} />
+    </EnsureQueryClient>
+  );
+}
+
+function TripsPanelInner({
+  me,
+  onExpired,
+  asPage = false,
+  headingRef,
+}: {
+  me: Me;
+  onExpired: () => void;
+  asPage?: boolean;
+  headingRef?: RefObject<HTMLHeadingElement | null>;
+}) {
+  const queryClient = useQueryClient();
+  const moduleOff = me.modules?.logistics === false;
+  const query = useQuery<TripsResult>({
+    queryKey: ["trips", me.workspace.id],
+    queryFn: async () => {
+      const next = await fetchTrips();
+      if (next.kind === "unavailable") {
+        // A refresh that fails must not hide trips already on screen.
+        const prev = queryClient.getQueryData<TripsResult>(["trips", me.workspace.id]);
+        if (prev?.kind === "ok") return prev;
+      }
+      return next;
+    },
+    enabled: !moduleOff,
+  });
   const [trip, setTrip] = useState<Trip | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const csrf = me.csrf_token;
 
-  const reloadList = useCallback(async () => {
-    const result = await fetchTrips();
-    if (result.kind === "ok") setLoad({ kind: "ok", trips: result.trips });
-    else if (result.kind === "signed-out") onExpired();
-    // A refresh that fails must not hide trips already on screen.
-    else setLoad((current) => (typeof current === "object" ? current : result.kind));
-  }, [onExpired]);
-
   useEffect(() => {
-    // The panel unmounts on sign-out, so an answer that arrives later is dropped here.
-    let live = true;
-    void fetchTrips().then((result) => {
-      if (!live) return;
-      if (result.kind === "ok") setLoad({ kind: "ok", trips: result.trips });
-      else if (result.kind === "signed-out") onExpired();
-      else setLoad(result.kind);
-    });
-    return () => {
-      live = false;
-    };
-  }, [onExpired]);
+    if (query.data?.kind === "signed-out") onExpired();
+  }, [query.data, onExpired]);
+
+  const reloadList = useCallback(async () => {
+    await queryClient.invalidateQueries({ queryKey: ["trips", me.workspace.id] });
+  }, [queryClient, me.workspace.id]);
 
   const open = useCallback(
     async (id: string) => {
@@ -164,16 +190,47 @@ export function TripsPanel({ me, onExpired }: { me: Me; onExpired: () => void })
     }
   };
 
-  if (load === "loading") {
+  const Heading = asPage ? "h1" : "h2";
+
+  if (moduleOff || query.data?.kind === "off") {
+    if (!asPage) return null;
     return (
+      <section aria-labelledby="trips-heading" className="page trips">
+        <Heading id="trips-heading" ref={headingRef} tabIndex={-1}>
+          Trips
+        </Heading>
+        <Notice role="status" tone="caution">
+          Trips are turned off on this server.
+        </Notice>
+      </section>
+    );
+  }
+  if (query.isPending) {
+    return asPage ? (
+      <div className="page">
+        <p className="muted" role="status">
+          Loading trips…
+        </p>
+      </div>
+    ) : (
       <p className="muted" role="status">
         Loading trips…
       </p>
     );
   }
-  if (load === "off") return null;
-  if (load === "unavailable") {
-    return (
+  const result = query.data;
+  if (!result || result.kind === "signed-out") return null;
+  if (result.kind === "unavailable") {
+    return asPage ? (
+      <section aria-labelledby="trips-heading" className="page trips">
+        <Heading id="trips-heading" ref={headingRef} tabIndex={-1}>
+          Trips
+        </Heading>
+        <Notice role="alert" tone="caution">
+          Trips are unavailable right now. Reload the page to try again.
+        </Notice>
+      </section>
+    ) : (
       <Notice role="alert" tone="caution">
         Trips are unavailable right now. Reload the page to try again.
       </Notice>
@@ -181,8 +238,10 @@ export function TripsPanel({ me, onExpired }: { me: Me; onExpired: () => void })
   }
 
   return (
-    <section aria-labelledby="trips-heading" className="trips">
-      <h2 id="trips-heading">Trips</h2>
+    <section aria-labelledby="trips-heading" className={asPage ? "page trips" : "trips"}>
+      <Heading id="trips-heading" ref={headingRef} tabIndex={asPage ? -1 : undefined}>
+        Trips
+      </Heading>
       {problem && (
         <Notice role="alert" tone="problem">
           {problem}
@@ -203,13 +262,13 @@ export function TripsPanel({ me, onExpired }: { me: Me; onExpired: () => void })
         />
       ) : (
         <>
-          {load.trips.length === 0 ? (
+          {result.trips.length === 0 ? (
             <p className="muted">
               No trips yet. A trip plans what to take out, what to bring back and who holds it on the way.
             </p>
           ) : (
             <ul className="stock-list">
-              {load.trips.map((t) => (
+              {result.trips.map((t) => (
                 <li key={t.id}>
                   <Button aria-label={`${t.name}, ${PHASE[t.phase]?.word ?? t.phase}`} onClick={() => void open(t.id)}>
                     {t.name}
@@ -328,15 +387,16 @@ function TripDetail(props: { trip: Trip; characters: Me["characters"]; csrf: str
           rows={outbound}
           rowKey={(l) => l.id}
           columns={[
-            { header: "Item", cell: (l) => itemName(l) },
-            { header: "Quantity", numeric: true, cell: (l) => number.format(l.quantity) },
-            { header: "Hold", cell: (l) => holdName(l.hold_id) },
+            { header: "Item", sortValue: (l) => itemName(l), cell: (l) => itemName(l) },
+            { header: "Quantity", numeric: true, sortValue: (l) => l.quantity, cell: (l) => number.format(l.quantity) },
+            { header: "Hold", sortValue: (l) => holdName(l.hold_id), cell: (l) => holdName(l.hold_id) },
             {
               header: "Place",
+              sortValue: (l) => (l.source ? `${l.source.kind === "manual" ? "Manual " : ""}place ${l.source.location_id}` : "-"),
               cell: (l) => (l.source ? `${l.source.kind === "manual" ? "Manual " : ""}place ${l.source.location_id}` : "-"),
             },
-            { header: "Collected", numeric: true, cell: (l) => number.format(l.collected) },
-            { header: "Delivered", numeric: true, cell: (l) => number.format(l.delivered) },
+            { header: "Collected", numeric: true, sortValue: (l) => l.collected, cell: (l) => number.format(l.collected) },
+            { header: "Delivered", numeric: true, sortValue: (l) => l.delivered, cell: (l) => number.format(l.delivered) },
             {
               header: "Next step",
               cell: (l) => <LineActions line={l} csrf={csrf} busy={busy} run={run} trip={trip} canPlan={canPlan} />,
@@ -367,18 +427,22 @@ function TripDetail(props: { trip: Trip; characters: Me["characters"]; csrf: str
           rows={trip.history.map((e, i) => ({ e, i }))}
           rowKey={({ i }) => String(i)}
           columns={[
-            { header: "When", cell: ({ e }) => stamp(e.at_unix_ms) },
-            { header: "Step", cell: ({ e }) => EVENT_WORD[e.kind] },
+            { header: "When", sortValue: ({ e }) => Number(e.at_unix_ms), cell: ({ e }) => stamp(e.at_unix_ms) },
+            { header: "Step", sortValue: ({ e }) => EVENT_WORD[e.kind], cell: ({ e }) => EVENT_WORD[e.kind] },
             {
               header: "Item",
+              sortValue: ({ e }) => {
+                const line = trip.lines.find((l) => l.type_id === e.type_id);
+                return line ? itemName(line) : `Type ${e.type_id}`;
+              },
               cell: ({ e }) => {
                 const line = trip.lines.find((l) => l.type_id === e.type_id);
                 return line ? itemName(line) : `Type ${e.type_id}`;
               },
             },
-            { header: "Units", numeric: true, cell: ({ e }) => number.format(e.quantity) },
-            { header: "Total after", numeric: true, cell: ({ e }) => number.format(e.total_after) },
-            { header: "Via", cell: ({ e }) => (e.channel === "discord" ? "Discord" : "Web") },
+            { header: "Units", numeric: true, sortValue: ({ e }) => e.quantity, cell: ({ e }) => number.format(e.quantity) },
+            { header: "Total after", numeric: true, sortValue: ({ e }) => e.total_after, cell: ({ e }) => number.format(e.total_after) },
+            { header: "Via", sortValue: ({ e }) => (e.channel === "discord" ? "Discord" : "Web"), cell: ({ e }) => (e.channel === "discord" ? "Discord" : "Web") },
           ]}
         />
       )}

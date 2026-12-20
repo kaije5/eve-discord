@@ -8,6 +8,10 @@ Authoritative source for how the web app in `apps/web` is built: structure, stat
 - Build-only Node. The Rust app (`apps/companion/src/web_assets.rs`) serves the built files under `/app/`; there is no Node server, no SSR and no second runtime.
 - The app talks only to its own origin: `/api/v1/*` and `/auth/*`. No third-party scripts, fonts, analytics or CDNs.
 - New runtime dependencies need a reason recorded in the change (what it replaces, bundle cost, licence). Prefer the platform and React over a library. No UI kit or CSS framework: components follow DESIGN.md.
+- Approved TanStack runtime modules (all MIT-licensed, pinned in `apps/web/package.json`):
+  - `@tanstack/react-table`: powers `DataTable` with accessible sorting (`aria-sort`), global filtering, and pagination across Settings, Stock, Obligations, and Trips.
+  - `@tanstack/react-query`: manages `/api/v1/*` server-state caching, deduplication, invalidation after mutations, and sign-out cancellation across routes.
+  - `@tanstack/react-router`: provides type-safe client-side routing under `/app` (`/settings`, `/logistics/stock`, `/logistics/obligations`, `/logistics/trips`) with memory history for unit tests.
 
 ## Content security policy
 
@@ -39,7 +43,7 @@ P05 adds `Trips.tsx` beside `Stock.tsx`, again a panel and not a feature folder.
 
 - A feature folder mirrors a backend module. Features may import `components/` and `api.ts`, never another feature, matching the module rule in `AGENTS.md`.
 - Components are function components with typed props. No class components, no default exports.
-- Routing stays path-based under `/app/` with `history.pushState` until navigation needs more; adding a router library needs a reason recorded in the change.
+- Routing is path-based under `/app/` using `@tanstack/react-router` (`basepath: "/app"`): `/` and `/settings` render Settings (character selection, Discord status, EVE permissions, sign-out); `/logistics/stock`, `/logistics/obligations`, and `/logistics/trips` render dedicated Logistics sub-pages accessible from the top menubar (`Logistics` submenu). Each Logistics page displays a clear notice when its backend module is switched off, and skips fetching when `/api/v1/me` reports that module as disabled.
 
 ## State and data
 

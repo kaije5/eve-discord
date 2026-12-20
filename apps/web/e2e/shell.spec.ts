@@ -19,8 +19,10 @@ test("signed out: sign-in link, keyboard reachable, fits the screen", async ({ p
 test("signed in: characters, Discord state, long names stay inside the screen", async ({ page }) => {
   await api(page, 200, me);
   await page.goto("/app/");
-  await expect(page.getByRole("heading", { name: "Your workspace" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
   await expect(page.getByRole("table", { name: "Characters" }).locator("tbody tr")).toHaveCount(2);
+  await page.getByRole("button", { name: "Select Alt Pilot" }).click();
+  await expect(page.getByRole("button", { name: /Select Main Pilot/ })).toBeVisible();
   await expect(page.getByText("Discord is connected.")).toBeVisible();
   await expect(page.getByText("Notifications are on since 2025-12-06.")).toBeVisible();
   await expect(page.getByText(/you blocked the app or closed direct messages/)).toBeVisible();
@@ -69,7 +71,7 @@ test("an unavailable service shows a retry that recovers", async ({ page }) => {
   await expect(page.getByRole("alert")).toContainText("temporarily unavailable");
   await noHorizontalScroll(page);
   await page.getByRole("button", { name: "Try again" }).click();
-  await expect(page.getByRole("heading", { name: "Your workspace" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
 });
 
 test("reloading a direct path inside the app shows the shell, not an error", async ({ page }) => {
@@ -135,6 +137,22 @@ for (const size of [
 test("the permissions panel is absent when the server has grants off", async ({ page }) => {
   await api(page, 200, me);
   await page.goto("/app/");
-  await expect(page.getByRole("heading", { name: "Your workspace" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
   await expect(page.getByRole("region", { name: "EVE permissions" })).toHaveCount(0);
+});
+
+test("top menubar navigates Logistics -> Stock", async ({ page }, info) => {
+  await api(page, 200, me);
+  await page.goto("/app/settings");
+  await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
+  if (info.project.name === "mobile") {
+    await page.getByRole("button", { name: "Menu" }).click();
+    await page.getByRole("link", { name: "Stock" }).click();
+  } else {
+    await page.getByRole("button", { name: "Logistics" }).click();
+    await page.getByRole("link", { name: /Stock/ }).click();
+  }
+  await expect(page).toHaveURL(/\/app\/logistics\/stock$/);
+  await expect(page.getByRole("heading", { name: "Stock" })).toBeVisible();
+  await noHorizontalScroll(page);
 });

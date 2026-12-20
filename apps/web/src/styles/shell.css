@@ -2,7 +2,7 @@
   position: absolute;
   left: -999px;
   top: 0;
-  z-index: 30;
+  z-index: 40;
   padding: var(--space-3) var(--space-4);
   background: var(--color-signal-blue);
   color: var(--color-ground);
@@ -12,18 +12,46 @@
   left: 0;
 }
 
-/* Below 1024px: top bar plus a navigation sheet. */
-.topbar {
+.shell {
+  min-height: 100vh;
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  min-height: 56px;
-  padding: var(--space-2) var(--gutter);
+  flex-direction: column;
+}
+
+/* Top menubar: flat Platform Panel with a 1px Hairline bottom rule (DESIGN.md). */
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
   background: var(--color-panel);
   border-bottom: 1px solid var(--color-hairline);
 }
+.topbar__inner {
+  width: 100%;
+  max-width: var(--content-max);
+  margin: 0 auto;
+  min-height: 60px;
+  padding: var(--space-2) var(--gutter);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+.topbar__right {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
 
+.brand-link {
+  color: var(--color-text);
+  text-decoration: none;
+  flex: none;
+}
+.brand-link:hover {
+  color: var(--color-text);
+}
 .brand {
   display: inline-flex;
   align-items: center;
@@ -39,39 +67,243 @@
   border-radius: var(--radius-icon);
 }
 
-.rail {
+/* Desktop horizontal menubar with dropdown submenus. */
+.menubar {
   display: none;
-  background: var(--color-panel);
-  border-bottom: 1px solid var(--color-hairline);
-  padding: var(--space-2) var(--gutter) var(--space-4);
+  flex: 1 1 auto;
 }
-.rail--open {
-  display: block;
-}
-.rail .brand {
-  display: none;
-}
-
-.rail__list {
+.menubar__list {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
   list-style: none;
   margin: 0;
   padding: 0;
 }
-.rail__link {
-  display: flex;
+.menubar__item {
+  position: relative;
+}
+.menubar__trigger,
+.menubar__link {
+  display: inline-flex;
   align-items: center;
+  gap: var(--space-2);
   min-height: var(--control-height);
   padding: 0 var(--space-3);
-  border-left: 4px solid transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  font-weight: 500;
+  text-decoration: none;
+  cursor: pointer;
+}
+.menubar__trigger:hover,
+.menubar__link:hover {
+  background: var(--color-ground);
+  color: var(--color-text);
+}
+.menubar__trigger[aria-expanded="true"] {
+  background: var(--color-ground);
+  border-color: var(--color-control-edge);
+}
+.menubar__trigger--active,
+.menubar__link--active {
+  color: var(--color-signal-blue);
+  font-weight: 600;
+}
+.menubar__chevron {
+  flex: none;
+  color: var(--color-text-muted);
+  transition: transform 140ms ease-out;
+}
+.menubar__chevron--open {
+  transform: rotate(180deg);
+  color: var(--color-signal-blue);
+}
+
+/* Dropdown submenu panel: flat Platform Panel, 1px Control Edge border, no shadows. */
+.submenu {
+  position: absolute;
+  top: calc(100% + var(--space-2));
+  left: 0;
+  z-index: 30;
+  min-width: 17rem;
+  padding: var(--space-2);
+  background: var(--color-panel);
+  border: 1px solid var(--color-control-edge);
+  border-radius: var(--radius-control);
+}
+.submenu__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.submenu__link {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
   color: var(--color-text);
   text-decoration: none;
 }
-.rail__link:hover {
+.submenu__link:hover {
   background: var(--color-ground);
+  color: var(--color-text);
 }
-.rail__link[aria-current="page"] {
-  border-left-color: var(--color-signal-blue);
+.submenu__link--active {
+  background: var(--color-ground);
+  border-color: var(--color-hairline);
+}
+.submenu__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.submenu__title {
   font-weight: 600;
+  line-height: 1.3;
+}
+.submenu__link--active .submenu__title {
+  color: var(--color-signal-blue);
+}
+.submenu__desc {
+  font-size: 0.8125rem;
+  line-height: 1.35;
+  color: var(--color-text-muted);
+}
+
+/* Transit-line stop dots used in submenus and active pilot badge. */
+.route-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  margin-top: 5px;
+  border-radius: 50%;
+  border: 2.5px solid var(--color-signal-blue);
+  background: transparent;
+}
+.route-dot--blue {
+  border-color: var(--color-signal-blue);
+}
+.route-dot--green {
+  border-color: var(--color-line-green);
+}
+.route-dot--yellow {
+  border-color: var(--color-line-yellow);
+}
+.route-dot--red {
+  border-color: var(--color-line-red);
+}
+.route-dot--filled.route-dot--blue {
+  background: var(--color-signal-blue);
+}
+.route-dot--filled.route-dot--green {
+  background: var(--color-line-green);
+}
+.route-dot--filled.route-dot--yellow {
+  background: var(--color-line-yellow);
+}
+.route-dot--filled.route-dot--red {
+  background: var(--color-line-red);
+}
+
+/* Active character indicator on the right side of the topbar. */
+.pilot-pill {
+  display: none;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 15rem;
+  min-height: 36px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--radius-pill);
+  background: var(--color-ground);
+  color: var(--color-text);
+  font-size: 0.875rem;
+  text-decoration: none;
+}
+.pilot-pill:hover {
+  border-color: var(--color-control-edge);
+  color: var(--color-text);
+}
+.pilot-pill .route-dot {
+  margin-top: 0;
+}
+.pilot-pill__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Mobile navigation drawer below 768px. */
+.mobile-nav {
+  background: var(--color-panel);
+  border-top: 1px solid var(--color-hairline);
+  padding: var(--space-3) var(--gutter) var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.mobile-nav__group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.mobile-nav__heading {
+  margin: 0;
+  padding: 0 var(--space-2);
+  color: var(--color-text-muted);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.mobile-nav__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.mobile-nav__link {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--control-height);
+  padding: 0 var(--space-3);
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  color: var(--color-text);
+  text-decoration: none;
+}
+.mobile-nav__link .route-dot {
+  margin-top: 0;
+}
+.mobile-nav__link:hover {
+  background: var(--color-ground);
+  color: var(--color-text);
+}
+.mobile-nav__link--active {
+  background: var(--color-ground);
+  border-color: var(--color-hairline);
+  color: var(--color-signal-blue);
+  font-weight: 600;
+}
+.mobile-nav__pilot {
+  margin: var(--space-2) 0 0;
+  padding: var(--space-3) var(--space-2) 0;
+  border-top: 1px solid var(--color-hairline);
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
 }
 
 .page {
@@ -84,31 +316,22 @@
   max-width: 40rem;
 }
 
-@media (min-width: 1024px) {
-  .shell--with-rail {
-    display: grid;
-    grid-template-columns: var(--rail-width) minmax(0, 1fr);
-    min-height: 100vh;
+@media (min-width: 768px) {
+  .menubar {
+    display: flex;
+    align-items: center;
   }
-  .shell--with-rail .topbar {
-    display: none;
-  }
-  .rail {
-    display: block;
-    grid-column: 1;
-    grid-row: 1 / span 2;
-    padding: var(--space-6) var(--space-4);
-    border-bottom: 0;
-    border-right: 1px solid var(--color-hairline);
-  }
-  .rail .brand {
+  .pilot-pill {
     display: inline-flex;
-    margin-bottom: var(--space-6);
   }
-  .shell--with-rail main {
-    grid-column: 2;
-  }
-  .menu-button {
+  .topbar .menu-button,
+  .mobile-nav {
     display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .menubar__chevron {
+    transition: none;
   }
 }

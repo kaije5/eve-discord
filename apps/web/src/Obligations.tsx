@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect, useState, type FormEvent, type RefObject } from "react";
 import { Button, DataTable, Notice, StatusChip } from "./components";
+import { EnsureQueryClient } from "./queryClient";
 import {
   acknowledgeObligation,
   addManualObligation,
@@ -11,11 +13,9 @@ import {
   type LineStatus,
   type Me,
   type Obligation,
-  type Obligations,
+  type ObligationsResult,
   type StockChange,
 } from "./api";
-
-type Load = "loading" | "off" | "unavailable" | { kind: "ok"; data: Obligations };
 
 const number = new Intl.NumberFormat("en-US");
 const MAX_TITLE = 80;
@@ -251,31 +251,50 @@ function Review(props: { o: Obligation; run: (change: Promise<StockChange>) => P
   );
 }
 
-/** The contracts section. It renders nothing when the server has the module switched off. */
-export function ObligationsPanel({ me, onExpired }: { me: Me; onExpired: () => void }) {
-  const [load, setLoad] = useState<Load>("loading");
+/**
+ * The contracts and obligations view. When rendered as a dedicated page (`asPage`), renders an
+ * `<h1>` and explains when the contracts module is turned off; as an embedded panel, returns `null`.
+ */
+export function ObligationsPanel(props: {
+  me: Me;
+  onExpired: () => void;
+  asPage?: boolean;
+  headingRef?: RefObject<HTMLHeadingElement | null>;
+}) {
+  return (
+    <EnsureQueryClient>
+      <ObligationsPanelInner {...props} />
+    </EnsureQueryClient>
+  );
+}
+
+function ObligationsPanelInner({
+  me,
+  onExpired,
+  asPage = false,
+  headingRef,
+}: {
+  me: Me;
+  onExpired: () => void;
+  asPage?: boolean;
+  headingRef?: RefObject<HTMLHeadingElement | null>;
+}) {
+  const queryClient = useQueryClient();
+  const moduleOff = me.modules?.contracts === false;
+  const query = useQuery<ObligationsResult>({
+    queryKey: ["obligations", me.workspace.id],
+    queryFn: fetchObligations,
+    enabled: !moduleOff,
+  });
   const [problem, setProblem] = useState<string | null>(null);
 
-  const reload = useCallback(async () => {
-    const result = await fetchObligations();
-    if (result.kind === "ok") setLoad({ kind: "ok", data: result.obligations });
-    else if (result.kind === "signed-out") onExpired();
-    else setLoad(result.kind);
-  }, [onExpired]);
-
   useEffect(() => {
-    // The panel unmounts on sign-out, so an answer that arrives later is dropped here.
-    let live = true;
-    void fetchObligations().then((result) => {
-      if (!live) return;
-      if (result.kind === "ok") setLoad({ kind: "ok", data: result.obligations });
-      else if (result.kind === "signed-out") onExpired();
-      else setLoad(result.kind);
-    });
-    return () => {
-      live = false;
-    };
-  }, [onExpired]);
+    if (query.data?.kind === "signed-out") onExpired();
+  }, [query.data, onExpired]);
+
+  const reload = useCallback(async () => {
+    await queryClient.invalidateQueries({ queryKey: ["obligations", me.workspace.id] });
+  }, [queryClient, me.workspace.id]);
 
   /** Runs a change, then shows what the server now holds. Returns whether it worked. */
   const run = async (change: Promise<StockChange>): Promise<boolean> => {
@@ -294,28 +313,61 @@ export function ObligationsPanel({ me, onExpired }: { me: Me; onExpired: () => v
     return false;
   };
 
-  if (load === "loading") {
+  const Heading = asPage ? "h1" : "h2";
+
+  if (moduleOff || query.data?.kind === "off") {
+    if (!asPage) return null;
     return (
+      <section aria-labelledby="obligations-heading" className="page obligations">
+        <Heading id="obligations-heading" ref={headingRef} tabIndex={-1}>
+          Contracts and obligations
+        </Heading>
+        <Notice role="status" tone="caution">
+          Contracts and obligations are turned off on this server.
+        </Notice>
+      </section>
+    );
+  }
+  if (query.isPending) {
+    return asPage ? (
+      <div className="page">
+        <p className="muted" role="status">
+          Loading contracts…
+        </p>
+      </div>
+    ) : (
       <p className="muted" role="status">
         Loading contracts…
       </p>
     );
   }
-  if (load === "off") return null;
-  if (load === "unavailable") {
-    return (
+  const result = query.data;
+  if (!result || result.kind === "signed-out") return null;
+  if (result.kind === "unavailable") {
+    return asPage ? (
+      <section aria-labelledby="obligations-heading" className="page obligations">
+        <Heading id="obligations-heading" ref={headingRef} tabIndex={-1}>
+          Contracts and obligations
+        </Heading>
+        <Notice role="alert" tone="caution">
+          Contracts are unavailable right now. Reload the page to try again.
+        </Notice>
+      </section>
+    ) : (
       <Notice role="alert" tone="caution">
         Contracts are unavailable right now. Reload the page to try again.
       </Notice>
     );
   }
-  const { data } = load;
+  const data = result.obligations;
   const csrf = me.csrf_token;
   const nameOf = (id: string) => me.characters.find((c) => c.id === id)?.name ?? `Character ${id}`;
 
   return (
-    <section aria-labelledby="obligations-heading" className="obligations">
-      <h2 id="obligations-heading">Contracts and obligations</h2>
+    <section aria-labelledby="obligations-heading" className={asPage ? "page obligations" : "obligations"}>
+      <Heading id="obligations-heading" ref={headingRef} tabIndex={asPage ? -1 : undefined}>
+        Contracts and obligations
+      </Heading>
       <p className="muted">
         This page shows what you owe and are owed and reminds you of deadlines. Nothing is transferred for you: you move
         items and ISK yourself in EVE, and prices here are estimates from collected market orders.
@@ -336,7 +388,7 @@ export function ObligationsPanel({ me, onExpired }: { me: Me; onExpired: () => v
         </Notice>
       )}
       {data.sources.length === 0 ? (
-        data.imports_enabled && <p className="muted">Contracts have not been read yet. Connect contract access under EVE permissions.</p>
+        data.imports_enabled && <p className="muted">Contracts have not been read yet. Connect contract access under EVE permissions in Settings.</p>
       ) : (
         <ul className="stock-fresh">
           {data.sources.map((s) => (
@@ -361,16 +413,20 @@ export function ObligationsPanel({ me, onExpired }: { me: Me; onExpired: () => v
       <p>{`Courier volume you have taken on: ${formatVolume(data.committed_volume_micro_m3)}.`}</p>
 
       {data.obligations.length === 0 ? (
-        <p className="muted">No obligations yet. Add one below, or connect contract access under EVE permissions.</p>
+        <p className="muted">No obligations yet. Add one below, or connect contract access under EVE permissions in Settings.</p>
       ) : (
         <DataTable
           caption="Obligations"
           scrollable
+          searchable={asPage}
+          searchPlaceholder="Filter contracts, places, or states…"
+          pageSize={asPage ? 25 : undefined}
           rows={data.obligations}
           rowKey={(o) => o.id}
           columns={[
             {
               header: "Contract",
+              sortValue: (o) => o.title,
               cell: (o) => (
                 <>
                   <strong>{o.title}</strong>
@@ -389,6 +445,7 @@ export function ObligationsPanel({ me, onExpired }: { me: Me; onExpired: () => v
             },
             {
               header: "State",
+              sortValue: (o) => PHASE[o.phase].word,
               cell: (o) => (
                 <>
                   <StatusChip tone={PHASE[o.phase].tone}>{PHASE[o.phase].word}</StatusChip>
@@ -397,10 +454,18 @@ export function ObligationsPanel({ me, onExpired }: { me: Me; onExpired: () => v
                 </>
               ),
             },
-            { header: "Due", cell: (o) => stamp(o.deadline_at_unix_ms) ?? "No deadline" },
+            {
+              header: "Due",
+              sortValue: (o) => (o.deadline_at_unix_ms ? Number(o.deadline_at_unix_ms) : Number.MAX_SAFE_INTEGER),
+              cell: (o) => stamp(o.deadline_at_unix_ms) ?? "No deadline",
+            },
             { header: "ISK and volume", cell: (o) => <Money o={o} /> },
             { header: "Goods", cell: (o) => <Goods o={o} /> },
-            { header: "Review", cell: (o) => <Review o={o} run={run} csrf={csrf} /> },
+            {
+              header: "Review",
+              sortValue: (o) => REVIEW_WORDS[o.reconciliation],
+              cell: (o) => <Review o={o} run={run} csrf={csrf} />,
+            },
             {
               header: "Actions",
               cell: (o) =>
