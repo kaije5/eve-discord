@@ -184,22 +184,19 @@ pub fn resolve_counted(rows: &[AssetRow]) -> (Vec<ResolvedAsset>, ResolveStats) 
     for (i, row) in rows.iter().enumerate() {
         index.entry(row.item_id).or_insert(i);
     }
-    let mut resolved: Vec<ResolvedAsset> = rows
+    let walks: Vec<(ResolvedAsset, bool)> = rows
         .iter()
         .map(|row| resolve_one(rows, &index, row))
         .collect();
     // An id accepted as a structure is one place: orphans under it join its group, still
     // unresolved and so never available.
-    let structures: std::collections::HashSet<u64> = rows
+    let structures: std::collections::HashSet<u64> = walks
         .iter()
-        .zip(&resolved)
-        .filter(|(row, asset)| {
-            asset.root_kind == RootKind::Other
-                && row.location_kind == LocationKind::Item
-                && !index.contains_key(&asset.root_location_id)
-        })
-        .map(|(_, asset)| asset.root_location_id)
+        .filter(|(_, by_rule)| *by_rule)
+        .map(|(asset, _)| asset.root_location_id)
         .collect();
+    let by_rule_count = walks.iter().filter(|(_, by_rule)| *by_rule).count();
+    let mut resolved: Vec<ResolvedAsset> = walks.into_iter().map(|(asset, _)| asset).collect();
     for asset in &mut resolved {
         if matches!(
             asset.category,
@@ -209,30 +206,30 @@ pub fn resolve_counted(rows: &[AssetRow]) -> (Vec<ResolvedAsset>, ResolveStats) 
             asset.root_kind = RootKind::Other;
         }
     }
-    let mut stats = ResolveStats::default();
-    for (row, asset) in rows.iter().zip(&resolved) {
-        match asset.category {
-            Category::Unresolved(UnresolvedReason::MissingParent) => stats.missing_parent += 1,
-            Category::Unresolved(_) => {}
-            _ if asset.root_kind == RootKind::Other
-                && row.location_kind == LocationKind::Item
-                && !index.contains_key(&asset.root_location_id) =>
-            {
-                stats.structure_roots += 1;
-            }
-            _ => {}
-        }
-    }
+    let stats = ResolveStats {
+        structure_roots: by_rule_count,
+        missing_parent: resolved
+            .iter()
+            .filter(|a| a.category == Category::Unresolved(UnresolvedReason::MissingParent))
+            .count(),
+    };
     (resolved, stats)
 }
 
-fn resolve_one(rows: &[AssetRow], index: &HashMap<u64, usize>, start: &AssetRow) -> ResolvedAsset {
+/// Resolves one row. The flag says whether the walk took the structure rule (a missing parent
+/// accepted because its last item sits in a `Hangar`).
+fn resolve_one(
+    rows: &[AssetRow],
+    index: &HashMap<u64, usize>,
+    start: &AssetRow,
+) -> (ResolvedAsset, bool) {
     let mut category = flag_category(&start.flag);
     if category == Category::Eligible && start.singleton {
         category = Category::Assembled;
     }
     let mut seen = vec![start.item_id];
     let mut current = start;
+    let mut by_rule = false;
     let outcome = loop {
         if current.location_kind != LocationKind::Item {
             let kind = match current.location_kind {
@@ -253,6 +250,7 @@ fn resolve_one(rows: &[AssetRow], index: &HashMap<u64, usize>, start: &AssetRow)
             // list. Only a row the game says sits in a hangar proves the missing parent is a
             // place; any other flag leaves the chain unresolved. See ADR 0030.
             if current.flag == STRUCTURE_HANGAR_FLAG {
+                by_rule = true;
                 break Ok((current.location_id, RootKind::Other));
             }
             break Err((current.location_id, UnresolvedReason::MissingParent));
@@ -265,7 +263,7 @@ fn resolve_one(rows: &[AssetRow], index: &HashMap<u64, usize>, start: &AssetRow)
         }
         current = parent;
     };
-    match outcome {
+    let asset = match outcome {
         Ok((root_location_id, root_kind)) => ResolvedAsset {
             item_id: start.item_id,
             type_id: start.type_id,
@@ -282,7 +280,8 @@ fn resolve_one(rows: &[AssetRow], index: &HashMap<u64, usize>, start: &AssetRow)
             root_kind: RootKind::Missing,
             category: Category::Unresolved(reason),
         },
-    }
+    };
+    (asset, by_rule)
 }
 
 /// Sums resolved assets per root location and type, in a stable order.
@@ -473,6 +472,16 @@ mod tests {
         assert_eq!(groups.len(), 1);
         assert_eq!(groups[0].root_kind, RootKind::Other);
         assert_eq!((groups[0].eligible, groups[0].unresolved), (3, 4));
+    }
+
+    #[test]
+    fn explicit_other_roots_are_not_counted_as_structure_rule_hits() {
+        let mut can = row(1, STRUCTURE, LocationKind::Other, "Hangar", 1);
+        can.singleton = true;
+        let ore = row(2, 1, LocationKind::Item, "Unlocked", 5);
+        let (resolved, stats) = resolve_counted(&[can, ore]);
+        assert_eq!(by_item(&resolved, 2).root_kind, RootKind::Other);
+        assert_eq!(stats, ResolveStats::default());
     }
 
     #[test]
