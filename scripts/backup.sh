@@ -1,32 +1,49 @@
 #!/usr/bin/env bash
-# Takes a consistent online backup of the SQLite database of a running compose deployment and
-# copies it to a host directory. The application keeps running; the backup is a single
-# `VACUUM INTO` snapshot that includes everything committed to the WAL, verified before it is
-# published (see docs/operations/backup-restore.md).
+# Takes a consistent online backup of the PostgreSQL database of a running compose deployment and
+# writes it to a private host directory. The application keeps running: `pg_dump` reads one
+# transaction snapshot, so the file is consistent as of one instant, and it is checked before it
+# is published (see docs/operations/backup-restore.md).
 #
 #   bash scripts/backup.sh [HOST_DIR]      # default HOST_DIR=./backups
 #
-# Environment: COMPOSE (default "docker compose"), COMPOSE_PROJECT_NAME / -p as usual,
-# COMPANION_ENV_FILE (default .env). The result is mode 0600. Copy it off the host yourself.
+# Environment: COMPOSE (default "docker compose"; add `--env-file FILE` when the deployment uses
+# one other than .env). The database is the one the application is configured for: the name is
+# read from the rendered Compose configuration, so a `COMPANION_DB_NAME` set in .env or exported
+# in the shell (as after a restore switch) is honoured and the superseded database is never dumped.
+# The directory is created 0700 and the dump and its checksum 0600, because a dump holds user data
+# and the encrypted grants. Copy it to a protected place off this host yourself; the grant
+# encryption key is NOT in it and must be kept separately. Nothing here rotates or deletes backups.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 COMPOSE=${COMPOSE:-docker compose}
+# The application URL is the one thing that names the active database. The rendered configuration
+# holds secrets, so it is only filtered here, never printed.
+DB=$($COMPOSE config 2>/dev/null | sed -n "s#^ *EVE_COMPANION__DATABASE__URL: *[\"']\{0,1\}postgres://[^/]*/\([A-Za-z0-9_]*\)[\"']\{0,1\}\$#\1#p" | head -1) || true
+[[ "$DB" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] \
+  || { echo "backup: cannot tell which database the application uses; does '$COMPOSE config' render (POSTGRES_PASSWORD set, right --env-file)?" >&2; exit 1; }
 DEST_DIR=${1:-./backups}
 STAMP=$(date -u +%Y%m%dT%H%M%SZ)
-NAME="companion-$STAMP.db"
+NAME="companion-$STAMP.dump"
 
 umask 077
 mkdir -p "$DEST_DIR"
+chmod 700 "$DEST_DIR"
+partial="$DEST_DIR/$NAME.partial"
+trap 'rm -f -- "$partial"' ERR
 
-# Inside the data volume first (atomic publish, verified), then streamed out.
-$COMPOSE run --rm --no-deps -T --entrypoint sh companion -c \
-  "mkdir -p /app/data/backups && companion db backup /app/data/companion.db /app/data/backups/$NAME"
-$COMPOSE run --rm --no-deps -T --entrypoint cat companion "/app/data/backups/$NAME" >"$DEST_DIR/$NAME.partial"
-mv "$DEST_DIR/$NAME.partial" "$DEST_DIR/$NAME"
-echo "backup: $DEST_DIR/$NAME"
+# Custom format: compressed, selectable and restorable in parallel. No owner or ACL entries, so a
+# restore does not depend on the role names of this server.
+$COMPOSE exec -T postgres pg_dump -U eve_companion -d "$DB" --format=custom --no-owner --no-acl >"$partial"
 
-# Keep the last KEEP backups inside the volume (default 7); host copies are yours to rotate.
-KEEP=${KEEP:-7}
-$COMPOSE run --rm --no-deps -T --entrypoint sh companion -c \
-  "ls -1t /app/data/backups/companion-*.db 2>/dev/null | tail -n +$((KEEP + 1)) | xargs -r rm -f --"
+# A dump that cannot be listed is not a backup. The table of contents must hold table data and
+# the migration history.
+toc=$($COMPOSE exec -T postgres pg_restore --list <"$partial")
+# A here-string, not a pipe: with pipefail, `grep -q` closing the pipe early would fail the check.
+grep -q 'TABLE DATA public _sqlx_migrations' <<<"$toc" \
+  || { echo "backup: the dump has no migration history; not publishing it" >&2; exit 1; }
+
+mv "$partial" "$DEST_DIR/$NAME"
+(cd "$DEST_DIR" && sha256sum "$NAME" >"$NAME.sha256")
+trap - ERR
+echo "backup: $DEST_DIR/$NAME ($(wc -c <"$DEST_DIR/$NAME") bytes, sha256 in $NAME.sha256)"

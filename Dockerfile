@@ -20,6 +20,9 @@ COPY modules ./modules
 COPY tools ./tools
 COPY vendor ./vendor
 COPY migrations ./migrations
+# The SQL checks run in CI against a migrated database (crates/platform-storage/tests/checked_sql.rs)
+# and no query macro needs a live database here, so the image builds offline from the lockfile.
+ENV SQLX_OFFLINE=true
 RUN cargo build --release --locked -p companion
 
 FROM debian:bookworm-slim AS runtime
@@ -29,9 +32,7 @@ FROM debian:bookworm-slim AS runtime
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
-    && useradd --system --uid 10001 --home-dir /app --shell /usr/sbin/nologin app \
-    && mkdir -p /app/data \
-    && chown app:app /app/data
+    && useradd --system --uid 10001 --home-dir /app --shell /usr/sbin/nologin app
 WORKDIR /app
 COPY --from=builder /src/target/release/companion /usr/local/bin/companion
 # Read at start only when EVE_COMPANION__WEB__ENABLED=true (default directory: web).

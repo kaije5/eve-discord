@@ -35,6 +35,21 @@ market-alerts 100 unit and 4 domain tests passed; without `TEST_POSTGRES_URL` th
 reported as ignored. See [market data](architecture/market-data.md#postgresql-concurrency-adr-0033)
 and [alert engine](architecture/alert-engine.md#postgresql-concurrency-adr-0033) for the locking rules.
 
+Assignment 6 (operations and integration) is done on `feat/postgresql-a6-ops`; the cutover is not.
+Compose runs a private PostgreSQL 17 service on an internal network, `scripts/backup.sh` and
+`scripts/restore.sh` use `pg_dump` and restore into a new database with verification, the
+operational docs describe PostgreSQL, and CI runs every database and Redis test
+(`scripts/test-integration.sh`) and the schema check. The remaining companion tests (`runtime`,
+`alerts_e2e`, `operations_e2e`, `stock_e2e`, `alert_count`, `retention`, `load`) moved to
+disposable PostgreSQL. All SQL literals are prepared against the migrated schema by
+`crates/platform-storage/tests/checked_sql.rs`; this replaces the `query!` macros and offline
+`.sqlx` metadata of ADR 0033 (see its amendment), and the 22 run-time-built statements are
+inventoried with the test that runs each. Against disposable PostgreSQL 17 and Redis 7.4:
+`scripts/test-integration.sh` passed 1,510 tests with none failing (5 ignored: the live ESI and SSO
+tests, which the script leaves out); fmt, strict Clippy, `scripts/check-docs.sh`, `scripts/check-release.sh`
+and the Compose smoke test passed. Not measured or done: target-size load on PostgreSQL, backup
+and restore time on production data, the importer at production size, a drill with real credentials.
+
 ## Release validation (2026-12-18)
 
 Validated main `9d845a7` with Rust and Cargo 1.99.1. Earlier phase notes describe the checks available at the time.

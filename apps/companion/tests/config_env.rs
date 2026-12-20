@@ -31,6 +31,10 @@ fn set_valid_environment() {
             "EVE_COMPANION__REDIS__URL",
             "redis://127.0.0.1:6379".to_owned(),
         ),
+        (
+            "EVE_COMPANION__DATABASE__URL",
+            "postgres://eve:fixture@127.0.0.1:5432/eve_companion".to_owned(),
+        ),
     ];
     for (key, value) in pairs {
         std::env::set_var(key, value);

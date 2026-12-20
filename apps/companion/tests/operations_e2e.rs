@@ -1,5 +1,5 @@
 //! Operational end-to-end scenarios (Phase 7): shared collection for several owners, a partial
-//! collection, Redis loss after a commit and an application restart. Real SQLite and Redis, the
+//! collection, Redis loss after a commit and an application restart. Real PostgreSQL and Redis, the
 //! real scheduler, dispatcher and supervisor, mocked ESI, a recording Discord sink. Needs
 //! `REDIS_URL`. The delivery fault matrix (429, transient, exhausted, 50278, 50007, unknown
 //! outcomes) is covered at module level in `market-alerts` (`notification_*` tests).
@@ -42,7 +42,8 @@ use platform_eve::{EsiClient, EsiConfig};
 use platform_jobs::{
     Dispatcher, FixedJitter, JobsConfig, Keys, RedisPool, Registry, Scheduler, Streams, Supervisor,
 };
-use platform_storage::{Database, StorageConfig};
+use platform_storage::testing::TestDb;
+use platform_storage::Database;
 use secrecy::SecretString;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
@@ -278,7 +279,7 @@ struct Workers {
 /// The full stack over one database; Redis can be replaced to simulate a restart or a loss.
 struct Rig {
     db: Database,
-    _dir: tempfile::TempDir,
+    _test_db: TestDb,
     server: MockServer,
     clock: Arc<ManualClock>,
     inbox: Arc<Inbox>,
@@ -293,15 +294,8 @@ struct Rig {
 
 impl Rig {
     async fn start(server: MockServer) -> Rig {
-        let dir = tempfile::tempdir().unwrap();
-        let db = Database::connect(&StorageConfig {
-            path: dir.path().join("ops.db"),
-            max_connections: 2,
-            busy_timeout: Duration::from_secs(5),
-        })
-        .await
-        .unwrap();
-        db.migrate().await.unwrap();
+        let test_db = TestDb::migrated().await;
+        let db = test_db.db.clone();
         let clock = Arc::new(ManualClock::new(UnixMillis(NOW)));
         CatalogImporter::new(db.clone(), Arc::new(FixedCatalog), clock.clone())
             .import()
@@ -364,7 +358,7 @@ impl Rig {
         );
         let mut rig = Rig {
             db,
-            _dir: dir,
+            _test_db: test_db,
             server,
             clock,
             inbox: Arc::new(Inbox::default()),
@@ -507,6 +501,7 @@ fn price_alert(threshold_hundredths: i64) -> AlertSpec {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL and REDIS_URL"]
 async fn two_owners_share_one_market_one_collection_and_each_gets_their_own_message() {
     let server = MockServer::start().await;
     mount_market(&server).await;
@@ -561,6 +556,7 @@ async fn two_owners_share_one_market_one_collection_and_each_gets_their_own_mess
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL and REDIS_URL"]
 async fn a_partial_collection_leaves_no_snapshot_and_a_later_complete_one_is_used() {
     let server = MockServer::start().await;
     // Page 1 of 2 is fine, page 2 fails: the collection must not publish half a market.
@@ -631,6 +627,7 @@ async fn a_partial_collection_leaves_no_snapshot_and_a_later_complete_one_is_use
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL and REDIS_URL"]
 async fn losing_redis_after_the_commit_neither_loses_nor_repeats_work() {
     let server = MockServer::start().await;
     mount_market(&server).await;
@@ -678,7 +675,8 @@ async fn losing_redis_after_the_commit_neither_loses_nor_repeats_work() {
 }
 
 #[tokio::test]
-async fn a_restart_resumes_the_schedules_it_finds_in_sqlite() {
+#[ignore = "needs TEST_POSTGRES_URL and REDIS_URL"]
+async fn a_restart_resumes_the_schedules_it_finds_in_the_database() {
     let server = MockServer::start().await;
     mount_market(&server).await;
     let mut rig = Rig::start(server).await;
@@ -789,6 +787,7 @@ async fn owned(db: &Database, sql: &'static str, owner: i64) -> i64 {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL and REDIS_URL"]
 async fn account_deletion_removes_user_data_and_stops_collection() {
     use accounts::AccountStore;
     let server = MockServer::start().await;
@@ -829,11 +828,11 @@ async fn account_deletion_removes_user_data_and_stops_collection() {
     // 1 character + 1 user, and 2 alerts, 2 crossings and 2 notification records.
     assert_eq!(removed, 8);
     for sql in [
-        "SELECT COUNT(*) FROM accounts_users WHERE discord_user_id = ?",
+        "SELECT COUNT(*) FROM accounts_users WHERE discord_user_id = $1",
         "SELECT COUNT(*) FROM accounts_characters c JOIN accounts_users u USING (workspace_id) \
-         WHERE u.discord_user_id = ?",
-        "SELECT COUNT(*) FROM market_alerts_alerts WHERE owner_id = ?",
-        "SELECT COUNT(*) FROM market_alerts_events WHERE owner_id = ?",
+         WHERE u.discord_user_id = $1",
+        "SELECT COUNT(*) FROM market_alerts_alerts WHERE owner_id = $1",
+        "SELECT COUNT(*) FROM market_alerts_events WHERE owner_id = $1",
     ] {
         assert_eq!(owned(&rig.db, sql, 1).await, 0, "{sql}");
         assert_eq!(owned(&rig.db, sql, 2).await, 1, "{sql}");
@@ -991,6 +990,7 @@ async fn wait_for_snapshot(rig: &Rig) {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL and REDIS_URL"]
 async fn drill_a_quiet_healthy_market_stays_healthy_and_opens_no_incident() {
     let server = MockServer::start().await;
     mount_market(&server).await;
@@ -1027,7 +1027,7 @@ async fn drill_a_quiet_healthy_market_stays_healthy_and_opens_no_incident() {
         "a quiet market is not an incident"
     );
     assert_eq!(rig.inbox.count(), 0);
-    // Sampling reads SQLite only: every upstream request was a shared collection.
+    // Sampling reads the database only: every upstream request was a shared collection.
     let orders = requests_to(&rig.server, "/orders").await;
     let history = requests_to(&rig.server, "/history").await;
     assert_eq!(
@@ -1064,6 +1064,7 @@ fn open_keys(incidents: &[platform_storage::monitoring::Incident]) -> Vec<(i64, 
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL and REDIS_URL"]
 async fn drill_halted_evaluation_with_green_readiness_is_one_incident_across_restart_and_recovery()
 {
     let server = MockServer::start().await;
@@ -1173,6 +1174,7 @@ async fn drill_halted_evaluation_with_green_readiness_is_one_incident_across_res
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL and REDIS_URL"]
 async fn drill_delayed_delivery_is_one_stuck_delivery_incident_until_the_send_returns() {
     let server = MockServer::start().await;
     mount_market(&server).await;
@@ -1254,6 +1256,7 @@ async fn drill_delayed_delivery_is_one_stuck_delivery_incident_until_the_send_re
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL and REDIS_URL"]
 async fn drill_a_stopped_sampler_is_visible_and_never_resolves_or_duplicates_an_incident() {
     let server = MockServer::start().await;
     mount_market(&server).await;

@@ -14,6 +14,8 @@ use companion::runtime;
 use futures_util::future::BoxFuture;
 use kernel::{DeliveryFailure, DirectMessage, DiscordUserId, NotificationSink};
 use platform_discord::DiscordError;
+use platform_storage::testing::TestDb;
+use secrecy::ExposeSecret;
 use tempfile::TempDir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
@@ -23,30 +25,35 @@ fn redis_url() -> String {
     std::env::var("REDIS_URL").expect("REDIS_URL must be set; see docs/development/testing.md")
 }
 
-fn config(redis: &str, db_path: &str) -> AppConfig {
-    config_with_redirect(redis, db_path, "http://localhost:10000/auth/callback")
+/// Connection URL of a disposable database that the runtime migrates itself.
+fn url(db: &TestDb) -> String {
+    db.url().expose_secret().to_owned()
 }
 
-fn config_with_redirect(redis: &str, db_path: &str, redirect: &str) -> AppConfig {
-    config_full(redis, db_path, redirect, None)
+fn config(redis: &str, db_url: &str) -> AppConfig {
+    config_with_redirect(redis, db_url, "http://localhost:10000/auth/callback")
+}
+
+fn config_with_redirect(redis: &str, db_url: &str, redirect: &str) -> AppConfig {
+    config_full(redis, db_url, redirect, None)
 }
 
 /// `web` is the assets directory of the built shell; `Some` also turns the web API on.
-fn config_full(redis: &str, db_path: &str, redirect: &str, web: Option<&str>) -> AppConfig {
-    config_grants(redis, db_path, redirect, web, false)
+fn config_full(redis: &str, db_url: &str, redirect: &str, web: Option<&str>) -> AppConfig {
+    config_grants(redis, db_url, redirect, web, false)
 }
 
 /// Like [`config_grants`] with inventory (stock) switched on or off.
 fn config_inventory(
     redis: &str,
-    db_path: &str,
+    db_url: &str,
     web: &str,
     grants: bool,
     inventory: bool,
 ) -> AppConfig {
     let mut pairs: Vec<(String, String)> = config_pairs(
         redis,
-        db_path,
+        db_url,
         "http://localhost:10000/auth/callback",
         Some(web),
         grants,
@@ -60,17 +67,17 @@ fn config_inventory(
 
 fn config_grants(
     redis: &str,
-    db_path: &str,
+    db_url: &str,
     redirect: &str,
     web: Option<&str>,
     grants: bool,
 ) -> AppConfig {
-    AppConfig::from_pairs(config_pairs(redis, db_path, redirect, web, grants)).unwrap()
+    AppConfig::from_pairs(config_pairs(redis, db_url, redirect, web, grants)).unwrap()
 }
 
 fn config_pairs(
     redis: &str,
-    db_path: &str,
+    db_url: &str,
     redirect: &str,
     web: Option<&str>,
     grants: bool,
@@ -95,7 +102,7 @@ fn config_pairs(
             "REDIS__KEY_NAMESPACE",
             format!("test-{}", uuid::Uuid::new_v4()),
         ),
-        ("DATABASE__URL", db_path.to_owned()),
+        ("DATABASE__URL", db_url.to_owned()),
     ]
     .into_iter()
     .map(|(k, v)| (format!("{p}{k}"), v))
@@ -114,17 +121,22 @@ async fn healthz(addr: std::net::SocketAddr) -> String {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL and REDIS_URL"]
 async fn start_runs_migrations_and_serves_healthz() {
-    let dir = TempDir::new().unwrap();
-    let db = dir.path().join("data/companion.db");
-    let cfg = config(&redis_url(), db.to_str().unwrap());
+    let dir = TestDb::empty().await;
+    let cfg = config(&redis_url(), &url(&dir));
     let shutdown = CancellationToken::new();
     let running = runtime::start_with(&cfg, shutdown.clone(), idle().0)
         .await
         .unwrap();
     let response = healthz(running.http_addr()).await;
     assert!(response.starts_with("HTTP/1.1 200"), "{response}");
-    assert!(db.exists());
+    // The runtime applied the migrations itself: the readiness check compares the history.
+    let migrated = platform_storage::Database::connect(&runtime::storage_config(&cfg))
+        .await
+        .unwrap();
+    migrated.ping().await.unwrap();
+    migrated.close().await;
     shutdown.cancel();
     tokio::time::timeout(Duration::from_secs(10), running.wait())
         .await
@@ -133,10 +145,10 @@ async fn start_runs_migrations_and_serves_healthz() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL and REDIS_URL"]
 async fn start_fails_naming_redis_when_unreachable() {
-    let dir = TempDir::new().unwrap();
-    let db = dir.path().join("c.db");
-    let cfg = config("redis://:hunter2secret@127.0.0.1:1", db.to_str().unwrap());
+    let dir = TestDb::empty().await;
+    let cfg = config("redis://:hunter2secret@127.0.0.1:1", &url(&dir));
     let err = runtime::start_with(&cfg, CancellationToken::new(), idle().0)
         .await
         .err()
@@ -150,9 +162,10 @@ async fn start_fails_naming_redis_when_unreachable() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL and REDIS_URL"]
 async fn shutdown_cancels_all_services_and_returns() {
-    let dir = TempDir::new().unwrap();
-    let cfg = config(&redis_url(), dir.path().join("c.db").to_str().unwrap());
+    let dir = TestDb::empty().await;
+    let cfg = config(&redis_url(), &url(&dir));
     let shutdown = CancellationToken::new();
     let running = runtime::start_with(&cfg, shutdown.clone(), idle().0)
         .await
@@ -165,13 +178,19 @@ async fn shutdown_cancels_all_services_and_returns() {
 }
 
 #[tokio::test]
-async fn unwritable_database_path_fails_with_storage_error() {
-    let cfg = config(&redis_url(), "/proc/forbidden/companion.db");
+#[ignore = "needs TEST_POSTGRES_URL and REDIS_URL"]
+async fn an_unreachable_database_fails_with_a_storage_error_that_hides_the_password() {
+    let cfg = config(
+        &redis_url(),
+        "postgres://eve:hunter2secret@127.0.0.1:1/eve_companion",
+    );
     let err = runtime::start_with(&cfg, CancellationToken::new(), idle().0)
         .await
         .err()
         .expect("must fail");
-    assert!(err.to_string().to_lowercase().contains("storage"), "{err}");
+    let text = err.to_string();
+    assert!(text.to_lowercase().contains("storage"), "{text}");
+    assert!(!text.contains("hunter2secret"), "{text}");
 }
 
 // ---- a fake Discord, so no test reaches the network ----
@@ -278,11 +297,12 @@ async fn get(addr: std::net::SocketAddr, path: &str) -> String {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL and REDIS_URL"]
 async fn callback_route_is_served_on_the_configured_path() {
-    let dir = TempDir::new().unwrap();
+    let dir = TestDb::empty().await;
     let cfg = config_with_redirect(
         &redis_url(),
-        dir.path().join("c.db").to_str().unwrap(),
+        &url(&dir),
         "http://localhost:10000/custom/return",
     );
     let shutdown = CancellationToken::new();
@@ -308,9 +328,10 @@ async fn callback_route_is_served_on_the_configured_path() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL and REDIS_URL"]
 async fn start_fails_fast_when_discord_login_fails_naming_discord() {
-    let dir = TempDir::new().unwrap();
-    let cfg = config(&redis_url(), dir.path().join("c.db").to_str().unwrap());
+    let dir = TestDb::empty().await;
+    let cfg = config(&redis_url(), &url(&dir));
     let err = runtime::start_with(&cfg, CancellationToken::new(), gateway(Mode::FailConnect).0)
         .await
         .err()
@@ -321,9 +342,10 @@ async fn start_fails_fast_when_discord_login_fails_naming_discord() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL and REDIS_URL"]
 async fn discord_failure_stops_the_other_services_and_names_discord() {
-    let dir = TempDir::new().unwrap();
-    let cfg = config(&redis_url(), dir.path().join("c.db").to_str().unwrap());
+    let dir = TestDb::empty().await;
+    let cfg = config(&redis_url(), &url(&dir));
     let running = runtime::start_with(&cfg, CancellationToken::new(), gateway(Mode::FailRun).0)
         .await
         .unwrap();
@@ -335,9 +357,10 @@ async fn discord_failure_stops_the_other_services_and_names_discord() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL and REDIS_URL"]
 async fn shutdown_stops_the_discord_service() {
-    let dir = TempDir::new().unwrap();
-    let cfg = config(&redis_url(), dir.path().join("c.db").to_str().unwrap());
+    let dir = TestDb::empty().await;
+    let cfg = config(&redis_url(), &url(&dir));
     let (gw, stopped) = gateway(Mode::Idle);
     let shutdown = CancellationToken::new();
     let running = runtime::start_with(&cfg, shutdown.clone(), gw)
@@ -365,10 +388,10 @@ async fn get_path(addr: std::net::SocketAddr, path: &str) -> String {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL and REDIS_URL"]
 async fn readyz_and_metrics_expose_the_full_inventory() {
-    let dir = TempDir::new().unwrap();
-    let db = dir.path().join("c.db");
-    let cfg = config(&redis_url(), db.to_str().unwrap());
+    let dir = TestDb::empty().await;
+    let cfg = config(&redis_url(), &url(&dir));
     let shutdown = CancellationToken::new();
     let running = runtime::start_with(&cfg, shutdown.clone(), idle().0)
         .await
@@ -392,7 +415,8 @@ async fn readyz_and_metrics_expose_the_full_inventory() {
         "notifications_sent_total",
         "notifications_failed_total",
         "outbox_pending",
-        "sqlite_write_duration_seconds_bucket",
+        "db_acquire_duration_seconds_bucket",
+        "db_pool_connections",
         "monitoring_sample_age_seconds",
         "monitoring_status",
         "monitoring_open_incidents",
@@ -422,14 +446,10 @@ async fn readyz_and_metrics_expose_the_full_inventory() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL and REDIS_URL"]
 async fn callback_path_colliding_with_an_operational_route_fails_start() {
-    let dir = TempDir::new().unwrap();
-    let db = dir.path().join("c.db");
-    let cfg = config_with_redirect(
-        &redis_url(),
-        db.to_str().unwrap(),
-        "http://localhost:10000/metrics",
-    );
+    let dir = TestDb::empty().await;
+    let cfg = config_with_redirect(&redis_url(), &url(&dir), "http://localhost:10000/metrics");
     let err = runtime::start_with(&cfg, CancellationToken::new(), idle().0)
         .await
         .err()
@@ -438,6 +458,7 @@ async fn callback_path_colliding_with_an_operational_route_fails_start() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL and REDIS_URL"]
 async fn the_web_api_exists_only_when_web_is_enabled_and_never_disturbs_the_operational_routes() {
     let site = TempDir::new().unwrap();
     std::fs::write(
@@ -446,10 +467,10 @@ async fn the_web_api_exists_only_when_web_is_enabled_and_never_disturbs_the_oper
     )
     .unwrap();
     for web in [false, true] {
-        let dir = TempDir::new().unwrap();
+        let dir = TestDb::empty().await;
         let cfg = config_full(
             &redis_url(),
-            dir.path().join("c.db").to_str().unwrap(),
+            &url(&dir),
             "http://localhost:10000/auth/callback",
             web.then(|| site.path().to_str().unwrap()),
         );
@@ -518,15 +539,13 @@ async fn get_with_header(addr: std::net::SocketAddr, path: &str, header: Option<
 
 /// Starts the real server with web on, two sign-in starts allowed per address and a minute, and
 /// the given trusted proxies.
-async fn start_limited(
-    proxies: &[&str],
-) -> (runtime::Running, CancellationToken, TempDir, TempDir) {
+async fn start_limited(proxies: &[&str]) -> (runtime::Running, CancellationToken, TempDir, TestDb) {
     let site = TempDir::new().unwrap();
     std::fs::write(site.path().join("index.html"), "<title>x</title>").unwrap();
-    let dir = TempDir::new().unwrap();
+    let dir = TestDb::empty().await;
     let mut cfg = config_full(
         &redis_url(),
-        dir.path().join("c.db").to_str().unwrap(),
+        &url(&dir),
         "http://localhost:10000/auth/callback",
         Some(site.path().to_str().unwrap()),
     );
@@ -536,10 +555,28 @@ async fn start_limited(
     let running = runtime::start_with(&cfg, shutdown.clone(), idle().0)
         .await
         .unwrap();
+    wait_out_the_minute_boundary().await;
     (running, shutdown, site, dir)
 }
 
+/// The sign-in budget counts in wall-clock minutes. A burst that straddles a minute boundary sees
+/// two fresh windows and is not refused, so a test of the limit starts only when the whole burst
+/// fits before the next boundary. Costs at most ten seconds, and only in the last seconds of a
+/// minute.
+async fn wait_out_the_minute_boundary() {
+    let into_minute_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis()
+        % 60_000;
+    if into_minute_ms > 50_000 {
+        let wait = u64::try_from(60_000 - into_minute_ms).unwrap() + 200;
+        tokio::time::sleep(Duration::from_millis(wait)).await;
+    }
+}
+
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL and REDIS_URL"]
 async fn sign_in_starts_are_limited_per_connection_address_and_a_forged_header_changes_nothing() {
     let (running, shutdown, _site, _dir) = start_limited(&[]).await;
     let addr = running.http_addr();
@@ -559,6 +596,7 @@ async fn sign_in_starts_are_limited_per_connection_address_and_a_forged_header_c
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL and REDIS_URL"]
 async fn behind_a_configured_proxy_clients_have_separate_sign_in_budgets() {
     let (running, shutdown, _site, _dir) = start_limited(&["127.0.0.1"]).await;
     let addr = running.http_addr();
@@ -587,10 +625,10 @@ async fn behind_a_configured_proxy_clients_have_separate_sign_in_budgets() {
 async fn grants_probe(grants: bool) -> (String, String, String) {
     let site = TempDir::new().unwrap();
     std::fs::write(site.path().join("index.html"), "<title>x</title>").unwrap();
-    let dir = TempDir::new().unwrap();
+    let dir = TestDb::empty().await;
     let cfg = config_grants(
         &redis_url(),
-        dir.path().join("c.db").to_str().unwrap(),
+        &url(&dir),
         "http://localhost:10000/auth/callback",
         Some(site.path().to_str().unwrap()),
         grants,
@@ -612,6 +650,7 @@ async fn grants_probe(grants: bool) -> (String, String, String) {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL and REDIS_URL"]
 async fn grants_off_registers_no_routes_metrics_or_callback_routing() {
     let (api, callback, metrics) = grants_probe(false).await;
     assert!(api.starts_with("HTTP/1.1 404"), "{api}");
@@ -621,6 +660,7 @@ async fn grants_off_registers_no_routes_metrics_or_callback_routing() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL and REDIS_URL"]
 async fn grants_on_serves_the_api_behind_a_session_and_exposes_metrics() {
     let (api, callback, metrics) = grants_probe(true).await;
     assert!(api.starts_with("HTTP/1.1 401"), "{api}");
@@ -636,10 +676,10 @@ async fn grants_on_serves_the_api_behind_a_session_and_exposes_metrics() {
 async fn stock_probe(grants: bool, inventory: bool) -> String {
     let site = TempDir::new().unwrap();
     std::fs::write(site.path().join("index.html"), "<title>x</title>").unwrap();
-    let dir = TempDir::new().unwrap();
+    let dir = TestDb::empty().await;
     let cfg = config_inventory(
         &redis_url(),
-        dir.path().join("c.db").to_str().unwrap(),
+        &url(&dir),
         site.path().to_str().unwrap(),
         grants,
         inventory,
@@ -658,12 +698,14 @@ async fn stock_probe(grants: bool, inventory: bool) -> String {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL and REDIS_URL"]
 async fn inventory_off_registers_no_stock_routes() {
     let stock = stock_probe(false, false).await;
     assert!(stock.starts_with("HTTP/1.1 404"), "{stock}");
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL and REDIS_URL"]
 async fn inventory_on_serves_stock_behind_a_session_with_or_without_grants() {
     for grants in [false, true] {
         let stock = stock_probe(grants, true).await;
@@ -675,12 +717,13 @@ async fn inventory_on_serves_stock_behind_a_session_with_or_without_grants() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL and REDIS_URL"]
 async fn web_enabled_without_a_built_shell_stops_start_up_with_a_clear_error() {
-    let dir = TempDir::new().unwrap();
+    let dir = TestDb::empty().await;
     let empty = TempDir::new().unwrap();
     let cfg = config_full(
         &redis_url(),
-        dir.path().join("c.db").to_str().unwrap(),
+        &url(&dir),
         "http://localhost:10000/auth/callback",
         Some(empty.path().to_str().unwrap()),
     );
@@ -693,14 +736,15 @@ async fn web_enabled_without_a_built_shell_stops_start_up_with_a_clear_error() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL and REDIS_URL"]
 async fn discord_is_offered_the_dashboard_link_only_when_web_is_enabled() {
     let site = TempDir::new().unwrap();
     std::fs::write(site.path().join("index.html"), "<title>x</title>").unwrap();
     for web in [false, true] {
-        let dir = TempDir::new().unwrap();
+        let dir = TestDb::empty().await;
         let cfg = config_full(
             &redis_url(),
-            dir.path().join("c.db").to_str().unwrap(),
+            &url(&dir),
             "http://localhost:10000/auth/callback",
             web.then(|| site.path().to_str().unwrap()),
         );
@@ -766,12 +810,12 @@ impl RedisProxy {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL and REDIS_URL"]
 async fn redis_outage_makes_readyz_fail_but_metrics_and_healthz_stay_responsive() {
     let target = redis_url().trim_start_matches("redis://").to_owned();
     let proxy = RedisProxy::start(target).await;
-    let dir = TempDir::new().unwrap();
-    let db = dir.path().join("c.db");
-    let cfg = config(&format!("redis://{}", proxy.addr), db.to_str().unwrap());
+    let dir = TestDb::empty().await;
+    let cfg = config(&format!("redis://{}", proxy.addr), &url(&dir));
     let shutdown = CancellationToken::new();
     let running = runtime::start_with(&cfg, shutdown.clone(), idle().0)
         .await
@@ -818,10 +862,10 @@ async fn redis_outage_makes_readyz_fail_but_metrics_and_healthz_stay_responsive(
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL and REDIS_URL"]
 async fn start_schedules_retention_every_ten_minutes() {
-    let dir = TempDir::new().unwrap();
-    let db_path = dir.path().join("c.db");
-    let cfg = config(&redis_url(), db_path.to_str().unwrap());
+    let dir = TestDb::empty().await;
+    let cfg = config(&redis_url(), &url(&dir));
     let shutdown = CancellationToken::new();
     let running = runtime::start_with(&cfg, shutdown.clone(), idle().0)
         .await
@@ -841,10 +885,10 @@ async fn start_schedules_retention_every_ten_minutes() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL and REDIS_URL"]
 async fn start_schedules_the_monitoring_sample_every_minute() {
-    let dir = TempDir::new().unwrap();
-    let db_path = dir.path().join("c.db");
-    let cfg = config(&redis_url(), db_path.to_str().unwrap());
+    let dir = TestDb::empty().await;
+    let cfg = config(&redis_url(), &url(&dir));
     let shutdown = CancellationToken::new();
     let running = runtime::start_with(&cfg, shutdown.clone(), idle().0)
         .await
@@ -864,10 +908,10 @@ async fn start_schedules_the_monitoring_sample_every_minute() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL and REDIS_URL"]
 async fn the_scheduled_sampler_records_a_sample() {
-    let dir = TempDir::new().unwrap();
-    let db_path = dir.path().join("c.db");
-    let cfg = config(&redis_url(), db_path.to_str().unwrap());
+    let dir = TestDb::empty().await;
+    let cfg = config(&redis_url(), &url(&dir));
     let shutdown = CancellationToken::new();
     let running = runtime::start_with(&cfg, shutdown.clone(), idle().0)
         .await
@@ -919,9 +963,10 @@ async fn get_as(addr: std::net::SocketAddr, path: &str, role: Option<&str>) -> S
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL and REDIS_URL"]
 async fn the_monitoring_api_is_absent_without_an_administrator_authorizer() {
-    let dir = TempDir::new().unwrap();
-    let cfg = config(&redis_url(), dir.path().join("c.db").to_str().unwrap());
+    let dir = TestDb::empty().await;
+    let cfg = config(&redis_url(), &url(&dir));
     let shutdown = CancellationToken::new();
     let running = runtime::start_with(&cfg, shutdown.clone(), idle().0)
         .await
@@ -940,6 +985,7 @@ async fn the_monitoring_api_is_absent_without_an_administrator_authorizer() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL and REDIS_URL"]
 async fn the_monitoring_api_is_mounted_only_behind_an_injected_authorizer_and_beside_the_web_api() {
     let site = TempDir::new().unwrap();
     std::fs::write(
@@ -948,10 +994,10 @@ async fn the_monitoring_api_is_mounted_only_behind_an_injected_authorizer_and_be
     )
     .unwrap();
     for web in [false, true] {
-        let dir = TempDir::new().unwrap();
+        let dir = TestDb::empty().await;
         let cfg = config_full(
             &redis_url(),
-            dir.path().join("c.db").to_str().unwrap(),
+            &url(&dir),
             "http://localhost:10000/auth/callback",
             web.then(|| site.path().to_str().unwrap()),
         );
@@ -993,18 +1039,15 @@ async fn the_monitoring_api_is_mounted_only_behind_an_injected_authorizer_and_be
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL and REDIS_URL"]
 async fn the_eve_callback_cannot_sit_on_the_monitoring_prefix() {
     for redirect in [
         "http://localhost:10000/api/v1/monitoring",
         "http://localhost:10000/api/v1/monitoring/overview",
     ] {
         for admin in [false, true] {
-            let dir = TempDir::new().unwrap();
-            let cfg = config_with_redirect(
-                &redis_url(),
-                dir.path().join("c.db").to_str().unwrap(),
-                redirect,
-            );
+            let dir = TestDb::empty().await;
+            let cfg = config_with_redirect(&redis_url(), &url(&dir), redirect);
             let admin: Option<Arc<dyn companion::monitoring_api::AdminAuthorizer>> =
                 admin.then(|| Arc::new(TestAdmin) as _);
             let result =
@@ -1016,9 +1059,10 @@ async fn the_eve_callback_cannot_sit_on_the_monitoring_prefix() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL and REDIS_URL"]
 async fn production_refuses_an_injected_administrator_authorizer() {
     let p = "EVE_COMPANION__";
-    let dir = TempDir::new().unwrap();
+    let dir = TestDb::empty().await;
     let pairs = [
         ("APP__ENVIRONMENT", "production".to_owned()),
         ("APP__BIND_ADDR", "127.0.0.1:0".to_owned()),
@@ -1044,10 +1088,7 @@ async fn production_refuses_an_injected_administrator_authorizer() {
             "REDIS__KEY_NAMESPACE",
             format!("test-{}", uuid::Uuid::new_v4()),
         ),
-        (
-            "DATABASE__URL",
-            dir.path().join("c.db").to_str().unwrap().to_owned(),
-        ),
+        ("DATABASE__URL", url(&dir)),
     ]
     .into_iter()
     .map(|(k, v)| (format!("{p}{k}"), v));

@@ -2,7 +2,7 @@
 
 Authoritative source for test layers and how to run them.
 
-Status: unit, SQLite, Redis and failure-injection tests implemented in Phase 2; mocked-API and Discord end-to-end layers arrive with their phases.
+Status: unit, PostgreSQL, Redis and failure-injection tests; mocked-API and Discord end-to-end layers. The suite moved from SQLite to PostgreSQL in the PostgreSQL milestone ([ADR 0033](../adr/0033-postgresql-and-checked-sql.md)).
 
 ## Approach
 Test-driven: write a failing test, watch it fail for the expected reason, write the minimum code, watch it pass, refactor. Never mark a test as passing that was not run. No real-time sleeps beyond short bounded waits; time-dependent logic takes an injected clock (Phase 2).
@@ -20,6 +20,25 @@ Test-driven: write a failing test, watch it fail for the expected reason, write 
 | Docs | `scripts/check-docs.sh` | `bash scripts/check-docs.sh` |
 
 The CI `test` job disables debug information and incremental compilation to limit disk usage during the full workspace test run.
+
+## Running everything
+Database and Redis tests are `#[ignore]`d so that a plain `cargo test` never claims coverage it did not make. One script runs all of them, plus the schema check below it, against disposable services (it never starts or stops anything itself):
+```
+podman run -d --name eve-test-pg -e POSTGRES_PASSWORD=test -p 127.0.0.1:55432:5432 postgres:17 \
+  postgres -c max_connections=300 -c fsync=off -c shared_preload_libraries=pg_stat_statements \
+  -c pg_stat_statements.max=200000 -c pg_stat_statements.track_utility=off
+podman run -d --name eve-test-redis -p 127.0.0.1:56379:6379 redis:7.4
+export TEST_POSTGRES_URL=postgres://postgres:test@127.0.0.1:55432/postgres REDIS_URL=redis://127.0.0.1:56379
+bash scripts/test-integration.sh
+```
+It runs `cargo test --workspace --all-features -- --include-ignored` (without `platform-eve`, whose `--ignored` tests are live network calls, and without the Discord token check and the two load measurements) with `--no-fail-fast`. Many tests run at once and each opens its own pools, hence `max_connections=300`; with the default of 100 an occasional test fails with "timed out waiting for a database connection". The CI `test` job starts the same server, runs `scripts/check-postgres-schema.sh` on an empty database and then this script. Without `TEST_POSTGRES_URL` or `REDIS_URL` a test that needs it fails; it never skips.
+
+The script clears the server's `pg_stat_statements` before the run and checks it after: every statement built at run time must appear among the statements the server executed (see Checked SQL). The statistics hold one entry per test database and survive dropping it, so `pg_stat_statements.max` must be large; the check fails when the server evicted any entry (`dealloc` above 0), because then a missing statement would prove nothing.
+
+The transfer tool's tests (`tools/sqlite-to-postgres`) are part of the same run and are removed with the tool after the rollback window.
+
+## Checked SQL
+`cargo test -p platform-storage --test checked_sql -- --include-ignored` prepares every SQL literal of the production code against a freshly migrated database and compares the result with `sql/checked-queries.json`; a second test fails when a statement built at run time is not listed together with the integration test that runs it. Each listed statement also names the statement text the server must have executed; `scripts/test-integration.sh` checks that against `pg_stat_statements` after the whole suite, so a covering test that stops calling its function, or is compiled out, fails the run instead of leaving the statement unchecked. Details, limits and how to regenerate the manifest are in the [ADR 0033 amendment](../adr/0033-postgresql-and-checked-sql.md#amendment-how-the-sql-is-checked-assignment-6). The builds need no database (`SQLX_OFFLINE=true`).
 
 ## Redis for integration tests
 Tests that touch the database need a disposable PostgreSQL server, never production. `platform_storage::testing::TestDb` (feature `testing`, dev-dependencies only) reads `TEST_POSTGRES_URL`, creates a private database per test, applies the migrations, and drops it when the value goes out of scope, so tests run in parallel without shared rows or sequences. `TestDb::migrated()` and `TestDb::empty()` build one; `t.db` is the `Database`, `t.another().await` opens a second pool for a second claimant or process, `t.url()` and `t.config()` reach the same database. A test that needs it and finds the variable unset **panics**; it never passes silently. Storage tests are `#[ignore]`d so a plain `cargo test` does not claim a run it did not make; run them explicitly:
@@ -61,11 +80,13 @@ All of these run in `cargo test --workspace --all-features` (they need `REDIS_UR
 - `apps/companion/tests/operations_e2e.rs`: two owners share one market (one orders request, one history request, one message each); a partial collection (a failing second page) leaves no snapshot and a later complete one is used; Redis loss after a commit and after a send neither loses nor repeats work; a restart resumes the schedules. The delivery fault matrix (429, transient, exhausted, `50278`, `50007`, unknown outcome) is covered by the `notification_*` tests in `modules/market-alerts/src/tests.rs`.
 - `apps/companion/tests/operations_e2e.rs`, tests named `drill_` (Phase 9 job 9.6): the real monitoring evidence providers and sampler over the same stack, with an injected clock. Quiet healthy market (twelve samples, no incident, no upstream request made by sampling); halted evaluation with `/readyz` conditions green (one incident per reason, the carried age never decreases across a newer snapshot, same incidents after a restart, resolution when the consumer returns); delayed delivery (a send that never returns, one `delivery_stuck_sending` incident, one message when it returns); stopped sampler (stale sample reads `unknown`, incidents neither resolved nor duplicated, the pause appears as a history gap). What each drill proves and how to respond is in the [monitoring runbook](../operations/monitoring-runbook.md#drills). A mutation check was run once: with the continuity limit set to zero the halted-evaluation drill fails on the age assertion (`ages [61, 122, 183, 244, 305, 0, 61, 122]`).
 - `apps/companion/tests/retention.rs`, `crates/platform-storage/tests/retention.rs` and the module `retention` unit tests: what each retention step removes and keeps.
-- `crates/platform-storage/tests/backup.rs` and `apps/companion/tests/dbtool.rs`: backup, verify and restore, including refusal paths (existing target, sidecar files, damaged file, newer schema).
+- `crates/platform-storage/tests/backup.rs` and `apps/companion/tests/dbtool.rs`: backup, verify and restore of **SQLite files**, the migration source, including refusal paths. They go with the SQLite tools after the rollback window. PostgreSQL backup and restore are exercised by `scripts/compose-smoke.sh`.
 - `apps/companion/tests/runtime.rs`: `/readyz`, `/metrics`, the retention schedule and dependency outages.
 - `scripts/compose-smoke.sh` (needs docker or podman with a compose provider, and several minutes for the image build; CI runs it in the `compose-smoke` job): an isolated Compose project with fake credentials. It reports `BLOCKED` for the checks that need a real Discord login (`/healthz`, `/readyz`, `/metrics` over HTTP, graceful stop). Run it with `SMOKE_ENV_FILE=<real env file>` to run them. The script has never been run with real credentials.
 
 ## Capacity and recovery measurements
+**These figures were measured on SQLite and describe the old engine.** PostgreSQL has not been measured at the target size (1,000 users, 10,000 alerts, 1,000 markets); ADR 0033 assumes no throughput gain. A smoke-size run on PostgreSQL 17 (podman, same machine, release build, 50 users, 250 alerts, 20 markets, every alert crossing at once) delivered about 14.5 notifications per second, made 13,349 pool acquisitions that waited 5.6 s in total, and left a 17 MB database; the sampler alone took 5.3 ms per sample over 20,000 samples with 5.7 MiB of resident growth and 1.5 MB of monitoring history. One run on a laptop, not a capacity promise. Run the target-size command below on the production-class host before relying on any number, and record the result here. The load test no longer times backup and restore (they are `pg_dump` and `pg_restore` now; the restore script prints its own time).
+
 `apps/companion/tests/load.rs` is ignored by default. It seeds users and alerts through `AlertService`, then runs collection, evaluation and delivery through the real scheduler, dispatcher and supervisor with real SQLite and Redis, a mocked ESI (one page per market, instant answers) and a recording Discord sink (instant answers). Time is a `ManualClock` advanced 30 s per round, so ESI refresh intervals are simulated. Every alert crosses on the first evaluation: the worst-case burst. Run:
 ```
 LOAD_USERS=1000 LOAD_ALERTS_PER_USER=10 LOAD_MARKETS=1000 \

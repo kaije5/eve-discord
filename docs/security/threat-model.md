@@ -14,7 +14,7 @@ EVE client secret and Discord bot token (secrets); the link between a Discord ac
 | EVE SSO and JWKS | Authenticates characters; every token is validated, nothing in a response is trusted unchecked. |
 | Public callback URL (Tailscale Funnel) | Untrusted internet. Only the callback path is published. |
 | Redis | Trusted store for short-lived state; holds no credentials; rebuildable. |
-| SQLite | Source of truth; holds no credentials. |
+| PostgreSQL | Source of truth. Holds no plaintext credentials; grant tokens are stored only encrypted, and the key is kept outside the database and its backups. Reachable only on an internal Compose network, with a password that exists once (`POSTGRES_PASSWORD`). Backups are private files (0700 directory, 0600 files) that still hold personal data. |
 
 ## Threats
 | Threat | Mitigation | Proving test |

@@ -29,8 +29,19 @@ async fn database() -> (TestDb, Database) {
     (t, db)
 }
 
+/// Runs `sql`, numbering each `?` as a PostgreSQL `$n` placeholder bound to `binds` in order.
 async fn exec(db: &Database, sql: &str, binds: &[i64]) {
-    let mut q = sqlx::query(sqlx::AssertSqlSafe(sql.to_owned()));
+    let mut numbered = String::with_capacity(sql.len() + 8);
+    let mut next = 0;
+    for ch in sql.chars() {
+        if ch == '?' {
+            next += 1;
+            numbered.push_str(&format!("${next}"));
+        } else {
+            numbered.push(ch);
+        }
+    }
+    let mut q = sqlx::query(sqlx::AssertSqlSafe(numbered));
     for b in binds {
         q = q.bind(*b);
     }
@@ -115,7 +126,7 @@ async fn seed(db: &Database) {
         exec(
             db,
             "INSERT INTO market_alerts_events (event_id, event_key, alert_id, owner_id, outcome, \
-             price, observed_at, delivery, created_at) VALUES (?, 'ev' || ?, 1, 1, 'triggered', 1, 0, \
+             price, observed_at, delivery, created_at) VALUES (?, 'ev' || ?::bigint::text, 1, 1, 'triggered', 1, 0, \
              'pending', ?)",
             &[id, id, at],
         )

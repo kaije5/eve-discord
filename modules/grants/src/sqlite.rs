@@ -588,8 +588,22 @@ impl SqliteGrantStore {
                 crate::runner::sync_schedule(&new.grant_id, source, generation, *interval, new.now);
             schedule::upsert_in(&mut tx, &spec, new.now).await?;
         }
+        // Read the committed state in this transaction. A read after the commit could find the
+        // grant already gone, because a disconnect may remove it the moment the row lock is
+        // released: a reconnect that succeeded would then report `NotFound`.
+        let row = sqlx::query("SELECT * FROM grants_grants WHERE grant_id = $1")
+            .bind(new.grant_id.as_str())
+            .fetch_one(&mut *tx)
+            .await?;
+        let features: Vec<String> = sqlx::query_scalar(
+            "SELECT feature FROM grants_features WHERE grant_id = $1 ORDER BY feature COLLATE \"C\"",
+        )
+        .bind(new.grant_id.as_str())
+        .fetch_all(&mut *tx)
+        .await?;
+        let record = record_from(&row, features)?;
         tx.commit().await?;
-        self.get(&new.grant_id).await?.ok_or(StorageError::NotFound)
+        Ok(record)
     }
 
     /// Records one sync attempt, only while the grant still has `generation`. `false` means the

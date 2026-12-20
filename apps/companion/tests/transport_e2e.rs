@@ -11,9 +11,9 @@ use std::time::Duration;
 
 use futures_util::future::BoxFuture;
 use kernel::{
-    CatalogLookup, Channel, DiscordUserId, DiscordWorkspaces, EventKind, GroupKey, HoldSpec, ItemHit, Leg,
-    ManualClock, NewLine, NewTrip, PortError, RegionHit, RegionId, StationHit, StockConsole as _,
-    StockSource, TripError, TripPhase, TypeId, TypeVolumes, UnixMillis, Volume,
+    CatalogLookup, Channel, DiscordUserId, DiscordWorkspaces, EventKind, GroupKey, HoldSpec,
+    ItemHit, Leg, ManualClock, NewLine, NewTrip, PortError, RegionHit, RegionId, StationHit,
+    StockConsole as _, StockSource, TripError, TripPhase, TypeId, TypeVolumes, UnixMillis, Volume,
     WorkspaceDataEraser as _, WorkspaceId,
 };
 use logistics::{TripActions, TripEraser, TripService, TripSettings, TripStore};
@@ -387,7 +387,10 @@ async fn another(r: &Rig) -> (Arc<inventory::StockService>, Arc<TripService>, Tr
 }
 
 async fn count(r: &Rig, sql: &'static str) -> i64 {
-    sqlx::query_scalar(sql).fetch_one(r.db.pool()).await.unwrap()
+    sqlx::query_scalar(sql)
+        .fetch_one(r.db.pool())
+        .await
+        .unwrap()
 }
 
 async fn reserved_units(r: &Rig) -> i64 {
@@ -571,13 +574,12 @@ async fn duplicate_web_and_discord_collections_count_once_and_consume_once() {
     let r = rig(true).await;
     let t = allocated(&r).await;
     let out = line(&t, Leg::Outbound);
-    let reservation: String = sqlx::query_scalar(
-        "SELECT reservation_id FROM logistics_lines WHERE line_id = $1",
-    )
-    .bind(&out.id)
-    .fetch_one(r.db.pool())
-    .await
-    .unwrap();
+    let reservation: String =
+        sqlx::query_scalar("SELECT reservation_id FROM logistics_lines WHERE line_id = $1")
+            .bind(&out.id)
+            .fetch_one(r.db.pool())
+            .await
+            .unwrap();
 
     let barrier = Arc::new(Barrier::new(8));
     let mut tasks = Vec::new();
@@ -741,7 +743,10 @@ async fn cancelling_while_collecting_never_consumes_stock_without_custody() {
             (50, "consumed") => {}
             // The cancel won: nothing was taken and the stock is free again.
             (0, "released") => {
-                assert!(collected.is_err(), "collect cannot succeed after the cancel");
+                assert!(
+                    collected.is_err(),
+                    "collect cannot succeed after the cancel"
+                );
             }
             other => panic!(
                 "inconsistent end state {other:?} (collect {collected:?}, cancel {cancelled:?})"
@@ -843,9 +848,8 @@ async fn account_erasure_racing_trip_writes_leaves_no_rows_behind() {
             // The order account deletion uses: each module erases its rows, then the owner row.
             let trips = TripEraser::new(TripStore::new(eraser_db.clone()));
             trips.erase_workspace(&w).await.unwrap();
-            let stock = inventory::InventoryEraser::new(inventory::InventoryStore::new(
-                eraser_db.clone(),
-            ));
+            let stock =
+                inventory::InventoryEraser::new(inventory::InventoryStore::new(eraser_db.clone()));
             stock.erase_workspace(&w).await.unwrap();
             sqlx::query("DELETE FROM accounts_workspaces WHERE workspace_id = $1")
                 .bind(w.as_str())
@@ -877,12 +881,11 @@ async fn account_erasure_racing_trip_writes_leaves_no_rows_behind() {
             "inventory_manual_stock",
             "inventory_reservations",
         ] {
-            let n: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-                "SELECT COUNT(*) FROM {table}"
-            )))
-            .fetch_one(r.db.pool())
-            .await
-            .unwrap();
+            let n: i64 =
+                sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT COUNT(*) FROM {table}")))
+                    .fetch_one(r.db.pool())
+                    .await
+                    .unwrap();
             assert_eq!(n, 0, "{table} kept rows of the erased workspace");
         }
     }
