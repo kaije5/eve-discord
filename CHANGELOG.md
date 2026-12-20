@@ -3,6 +3,7 @@
 Stable release pending the [live checklist](docs/operations/release.md).
 
 - PostgreSQL replaces SQLite as the source of truth ([ADR 0033](docs/adr/0033-postgresql-and-checked-sql.md)). Compose runs a private PostgreSQL 17 service (`POSTGRES_PASSWORD` in `.env`; the old `EVE_COMPANION__DATABASE__PATH` is refused), `scripts/backup.sh` and `scripts/restore.sh` use `pg_dump` and restore into a new database with verification, and CI runs every database and Redis test and checks all SQL against the migrated schema. The SQLite tools remain for the migration only. Production was cut over on 2026-12-20 with `v0.1.0-rc.2` ([project status](docs/project-status.md#postgresql-cutover-2026-12-20)).
+- Stock under a corporation structure that ESI reports as a missing item is no longer unresolved: an item in a `Hangar` under a missing parent id roots at that id (a place that takes a private alias); every other missing-parent case stays unresolved. The next asset sync recomputes the stock and logs how many assets this rule resolved ([ADR 0030 amendment](docs/adr/0030-inventory-and-reservations.md#amendment-structures-reported-as-items)).
 - Version tags publish the smoke-tested Linux amd64 image to GitHub Container Registry for digest-pinned Compose deployments.
 
 - Phase 0 research and approved MVP design.

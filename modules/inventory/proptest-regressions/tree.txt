@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 2a05d5387ea017e35277d44e6ff130ccd990c71fc59de84ec4e0e1aa91f3c55f # shrinks to rows = [AssetRow { item_id: 1, type_id: TypeId(34), quantity: 1, location_id: 8, location_kind: Item, flag: "Cargo", singleton: false }, AssetRow { item_id: 2, type_id: TypeId(34), quantity: 1, location_id: 8, location_kind: Item, flag: "Hangar", singleton: false }]
