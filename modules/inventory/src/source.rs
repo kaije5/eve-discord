@@ -12,7 +12,9 @@ use kernel::{
 use platform_eve::{AssetLocationType, EsiClient, EsiError};
 use secrecy::SecretString;
 
-use crate::{group, resolve, AssetRow, InventoryStore, LocationKind, SnapshotCommit, StockGroup};
+use crate::{
+    group, resolve_counted, AssetRow, InventoryStore, LocationKind, SnapshotCommit, StockGroup,
+};
 
 pub const ASSETS_FEATURE: &str = "assets";
 pub const ASSETS_SCOPE: &str = "esi-assets.read_assets.v1";
@@ -158,7 +160,14 @@ impl SyncSource for AssetsSource {
                 .api
                 .character_assets(run.character, &run.access.token)
                 .await?;
-            let groups = group(&resolve(&fetched.rows));
+            let (resolved, stats) = resolve_counted(&fetched.rows);
+            tracing::info!(
+                assets = fetched.rows.len(),
+                structure_roots = stats.structure_roots,
+                missing_parent = stats.missing_parent,
+                "asset chains resolved"
+            );
+            let groups = group(&resolved);
             Ok(StagedSync(Box::new(StagedAssets {
                 groups,
                 observed_at: fetched.observed_at,

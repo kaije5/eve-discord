@@ -744,6 +744,72 @@ mod tests {
 
     #[tokio::test]
     #[ignore = "needs TEST_POSTGRES_URL"]
+    async fn stock_in_an_unlisted_structure_is_available_at_its_alias_and_reserved_once() {
+        use crate::{group as group_rows, resolve, AssetRow, LocationKind};
+        // A corporation structure is not in the character's own list: its hangar content points
+        // at an item id that no row has, and a stack in a ship's cargo does the same.
+        let missing = 1_048_286_371_646_u64;
+        let asset = |item_id, location_id, flag: &str, quantity| AssetRow {
+            item_id,
+            type_id: TypeId::new(34),
+            quantity,
+            location_id,
+            location_kind: LocationKind::Item,
+            flag: flag.to_owned(),
+            singleton: false,
+        };
+        let rows = [
+            asset(1, missing, "Hangar", 100),
+            asset(2, missing, "Cargo", 7),
+        ];
+        let r = rig().await;
+        sync(&r.store, group_rows(&resolve(&rows)), 1_000).await;
+        r.console
+            .set_alias(&ws(WS), missing, "Muncher")
+            .await
+            .unwrap();
+        let o = r.console.overview(&ws(WS)).await.unwrap();
+        let at = line(&o.lines, C(), missing, 34);
+        assert_eq!(at.location_label.as_deref(), Some("Muncher"));
+        assert_eq!(at.location_class, LocationClass::Other);
+        // The cargo stack is unresolved under the same place and never available.
+        assert_eq!((at.eligible, at.unresolved, at.available), (100, 7, 100));
+
+        let key = GroupKey {
+            source: C(),
+            location_id: missing,
+            type_id: TypeId::new(34),
+        };
+        let request = |idem: &str, quantity| ReserveRequest {
+            idempotency_key: idem.into(),
+            owner_ref: "trip".into(),
+            group: key,
+            quantity,
+        };
+        r.reservations
+            .reserve(&ws(WS), request("first", 100))
+            .await
+            .unwrap();
+        // Nothing is left.
+        assert_eq!(
+            r.reservations
+                .reserve(&ws(WS), request("second", 1))
+                .await
+                .unwrap_err(),
+            kernel::ReservationError::Insufficient { available: 0 }
+        );
+        // The same request replays instead of reserving twice.
+        r.reservations
+            .reserve(&ws(WS), request("first", 100))
+            .await
+            .unwrap();
+        let o = r.console.overview(&ws(WS)).await.unwrap();
+        let at = line(&o.lines, C(), missing, 34);
+        assert_eq!((at.reserved, at.available), (100, 0));
+    }
+
+    #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn manual_stock_is_its_own_source_with_validation() {
         let r = rig().await;
         sync(&r.store, vec![group(JITA, 34, 100)], 1_000).await;

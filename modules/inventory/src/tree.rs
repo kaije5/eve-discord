@@ -2,8 +2,11 @@
 //!
 //! ESI reports where each item is, not what it is inside of: a container or ship is another
 //! row, and `location_id` of its contents points at it. Resolution walks that chain to the first
-//! location that is not an item. A chain that leaves the snapshot, loops or runs too deep is
-//! `Unresolved`: its quantity stays visible but is never eligible.
+//! location that is not an item. A chain that loops or runs too deep is `Unresolved`: its
+//! quantity stays visible but is never eligible. A chain that leaves the snapshot is the same,
+//! except when its last item sits in a `Hangar`: ESI reports the items of a corporation structure
+//! as children of the structure's item id, which is not in the character's list, so that id is
+//! taken as the root place (`RootKind::Other`).
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -109,6 +112,9 @@ impl StockGroup {
     }
 }
 
+/// The only flag that lets a missing parent stand as a structure root.
+const STRUCTURE_HANGAR_FLAG: &str = "Hangar";
+
 /// Where a flag puts a unit, ignoring what it sits inside.
 fn flag_category(flag: &str) -> Category {
     const FITTED: [&str; 7] = [
@@ -161,13 +167,63 @@ fn restriction(category: Category) -> u8 {
 /// followed for at most [`MAX_DEPTH`] hops and a repeated item ends it as a cycle.
 #[must_use]
 pub fn resolve(rows: &[AssetRow]) -> Vec<ResolvedAsset> {
+    resolve_counted(rows).0
+}
+
+/// How many rows a sync resolved through the structure rule and how many stayed orphaned.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ResolveStats {
+    pub structure_roots: usize,
+    pub missing_parent: usize,
+}
+
+/// Like [`resolve`], and counts the rows whose chain ended at a missing parent.
+#[must_use]
+pub fn resolve_counted(rows: &[AssetRow]) -> (Vec<ResolvedAsset>, ResolveStats) {
     let mut index: HashMap<u64, usize> = HashMap::with_capacity(rows.len());
     for (i, row) in rows.iter().enumerate() {
         index.entry(row.item_id).or_insert(i);
     }
-    rows.iter()
+    let mut resolved: Vec<ResolvedAsset> = rows
+        .iter()
         .map(|row| resolve_one(rows, &index, row))
-        .collect()
+        .collect();
+    // An id accepted as a structure is one place: orphans under it join its group, still
+    // unresolved and so never available.
+    let structures: std::collections::HashSet<u64> = rows
+        .iter()
+        .zip(&resolved)
+        .filter(|(row, asset)| {
+            asset.root_kind == RootKind::Other
+                && row.location_kind == LocationKind::Item
+                && !index.contains_key(&asset.root_location_id)
+        })
+        .map(|(_, asset)| asset.root_location_id)
+        .collect();
+    for asset in &mut resolved {
+        if matches!(
+            asset.category,
+            Category::Unresolved(UnresolvedReason::MissingParent)
+        ) && structures.contains(&asset.root_location_id)
+        {
+            asset.root_kind = RootKind::Other;
+        }
+    }
+    let mut stats = ResolveStats::default();
+    for (row, asset) in rows.iter().zip(&resolved) {
+        match asset.category {
+            Category::Unresolved(UnresolvedReason::MissingParent) => stats.missing_parent += 1,
+            Category::Unresolved(_) => {}
+            _ if asset.root_kind == RootKind::Other
+                && row.location_kind == LocationKind::Item
+                && !index.contains_key(&asset.root_location_id) =>
+            {
+                stats.structure_roots += 1;
+            }
+            _ => {}
+        }
+    }
+    (resolved, stats)
 }
 
 fn resolve_one(rows: &[AssetRow], index: &HashMap<u64, usize>, start: &AssetRow) -> ResolvedAsset {
@@ -193,6 +249,12 @@ fn resolve_one(rows: &[AssetRow], index: &HashMap<u64, usize>, start: &AssetRow)
             break Err((current.location_id, UnresolvedReason::TooDeep));
         }
         let Some(&parent) = index.get(&current.location_id) else {
+            // A corporation structure arrives as an item that is not in the character's own
+            // list. Only a row the game says sits in a hangar proves the missing parent is a
+            // place; any other flag leaves the chain unresolved. See ADR 0030.
+            if current.flag == STRUCTURE_HANGAR_FLAG {
+                break Ok((current.location_id, RootKind::Other));
+            }
             break Err((current.location_id, UnresolvedReason::MissingParent));
         };
         let parent = &rows[parent];
@@ -318,6 +380,123 @@ mod tests {
         assert_eq!(resolved[0].quantity, 40);
         assert_eq!(resolved[0].root_kind, RootKind::Missing);
         assert_eq!(resolved[0].root_location_id, 999);
+    }
+
+    const MISSING_STRUCTURE: u64 = 1_048_286_371_646;
+
+    #[test]
+    fn hangar_item_under_a_missing_parent_roots_at_that_structure() {
+        let stack = row(2, MISSING_STRUCTURE, LocationKind::Item, "Hangar", 40);
+        let resolved = resolve(&[stack]);
+        assert_eq!(resolved[0].root_location_id, MISSING_STRUCTURE);
+        assert_eq!(resolved[0].root_kind, RootKind::Other);
+        assert_eq!(resolved[0].category, Category::Eligible);
+        assert_eq!(resolved[0].quantity, 40);
+    }
+
+    #[test]
+    fn singleton_hangar_item_under_a_missing_parent_is_assembled() {
+        let mut ship = row(2, MISSING_STRUCTURE, LocationKind::Item, "Hangar", 1);
+        ship.singleton = true;
+        let resolved = resolve(&[ship]);
+        assert_eq!(resolved[0].root_kind, RootKind::Other);
+        assert_eq!(resolved[0].root_location_id, MISSING_STRUCTURE);
+        assert_eq!(resolved[0].category, Category::Assembled);
+    }
+
+    #[test]
+    fn container_contents_in_a_missing_parent_hangar_share_its_root() {
+        let mut can = row(1, MISSING_STRUCTURE, LocationKind::Item, "Hangar", 1);
+        can.singleton = true;
+        let ore = row(2, 1, LocationKind::Item, "Unlocked", 500);
+        let resolved = resolve(&[can, ore]);
+        let ore = by_item(&resolved, 2);
+        assert_eq!(ore.root_location_id, MISSING_STRUCTURE);
+        assert_eq!(ore.root_kind, RootKind::Other);
+        assert_eq!(ore.category, Category::Eligible);
+    }
+
+    #[test]
+    fn contents_of_a_hull_in_a_missing_parent_hangar_keep_their_restriction() {
+        let mut ship = row(1, MISSING_STRUCTURE, LocationKind::Item, "Hangar", 1);
+        ship.singleton = true;
+        let ore = row(2, 1, LocationKind::Item, "Cargo", 9);
+        let resolved = resolve(&[ship, ore]);
+        assert_eq!(by_item(&resolved, 2).category, Category::Hold);
+        assert_eq!(by_item(&resolved, 2).root_kind, RootKind::Other);
+    }
+
+    #[test]
+    fn other_flags_under_a_missing_parent_stay_unresolved() {
+        for flag in [
+            "Cargo",
+            "DroneBay",
+            "HiSlot0",
+            "Deliveries",
+            "AssetSafety",
+            "Unlocked",
+            "Locked",
+            "SomethingNew",
+        ] {
+            let stack = row(2, MISSING_STRUCTURE, LocationKind::Item, flag, 5);
+            let resolved = resolve(&[stack]);
+            assert_eq!(
+                resolved[0].category,
+                Category::Unresolved(UnresolvedReason::MissingParent),
+                "flag {flag}"
+            );
+            assert_eq!(resolved[0].root_kind, RootKind::Missing, "flag {flag}");
+            assert_eq!(resolved[0].root_location_id, MISSING_STRUCTURE);
+        }
+    }
+
+    #[test]
+    fn content_of_a_container_whose_own_parent_is_missing_stays_unresolved() {
+        // The container's flag is Unlocked, so nothing says the missing parent is a hangar.
+        let can = row(1, MISSING_STRUCTURE, LocationKind::Item, "Unlocked", 1);
+        let ore = row(2, 1, LocationKind::Item, "Hangar", 5);
+        let resolved = resolve(&[can, ore]);
+        assert_eq!(
+            by_item(&resolved, 2).category,
+            Category::Unresolved(UnresolvedReason::MissingParent)
+        );
+    }
+
+    #[test]
+    fn unresolved_rows_join_the_group_of_a_structure_accepted_at_the_same_id() {
+        // One id must not be two places: the stock page keys lines by location and type.
+        let rows = [
+            row(1, MISSING_STRUCTURE, LocationKind::Item, "Hangar", 3),
+            row(2, MISSING_STRUCTURE, LocationKind::Item, "Cargo", 4),
+        ];
+        let groups = group(&resolve(&rows));
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].root_kind, RootKind::Other);
+        assert_eq!((groups[0].eligible, groups[0].unresolved), (3, 4));
+    }
+
+    #[test]
+    fn an_orphan_alone_keeps_the_missing_root_kind() {
+        let rows = [row(2, MISSING_STRUCTURE, LocationKind::Item, "Cargo", 4)];
+        assert_eq!(resolve(&rows)[0].root_kind, RootKind::Missing);
+    }
+
+    #[test]
+    fn counted_resolution_reports_both_outcomes() {
+        let rows = [
+            row(1, MISSING_STRUCTURE, LocationKind::Item, "Hangar", 3),
+            row(2, MISSING_STRUCTURE, LocationKind::Item, "Cargo", 4),
+            row(3, JITA, LocationKind::Station, "Hangar", 5),
+        ];
+        let (resolved, stats) = resolve_counted(&rows);
+        assert_eq!(resolved, resolve(&rows));
+        assert_eq!(
+            stats,
+            ResolveStats {
+                structure_roots: 1,
+                missing_parent: 1
+            }
+        );
     }
 
     #[test]
@@ -448,6 +627,35 @@ mod tests {
     }
 
     proptest! {
+        #[test]
+        fn only_a_hangar_last_hop_is_ever_trusted_under_a_missing_parent(rows in arb_rows()) {
+            let ids: std::collections::HashSet<u64> = rows.iter().map(|r| r.item_id).collect();
+            let resolved = resolve(&rows);
+            for (row, res) in rows.iter().zip(&resolved) {
+                if res.root_kind == RootKind::Other
+                    && res.root_location_id != JITA
+                    && !matches!(res.category, Category::Unresolved(_))
+                {
+                    // Rooted at an id outside the snapshot: the chain must end in a Hangar item.
+                    prop_assert!(!ids.contains(&res.root_location_id));
+                    let mut cur = row;
+                    let mut hops = 0;
+                    while ids.contains(&cur.location_id) && hops <= MAX_DEPTH {
+                        cur = rows.iter().find(|r| r.item_id == cur.location_id).unwrap();
+                        hops += 1;
+                    }
+                    prop_assert_eq!(cur.location_id, res.root_location_id);
+                    prop_assert_eq!(cur.flag.as_str(), "Hangar");
+                }
+                if matches!(res.category, Category::Eligible | Category::Assembled)
+                    && !ids.contains(&row.location_id)
+                    && row.location_kind == LocationKind::Item
+                {
+                    prop_assert_eq!(row.flag.as_str(), "Hangar");
+                }
+            }
+        }
+
         #[test]
         fn resolution_terminates_and_conserves_quantity(rows in arb_rows()) {
             let resolved = resolve(&rows);
