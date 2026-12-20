@@ -165,6 +165,9 @@ impl SyncSource for AssetsSource {
                 assets = fetched.rows.len(),
                 structure_roots = stats.structure_roots,
                 missing_parent = stats.missing_parent,
+                unknown_flag = stats.unknown_flag,
+                missing_parent_flags = ?stats.missing_parent_flags,
+                unknown_flags = ?stats.unknown_flags,
                 "asset chains resolved"
             );
             let groups = group(&resolved);
