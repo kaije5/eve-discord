@@ -2,7 +2,7 @@
 
 Authoritative source for recovery from Redis loss, host loss and data corruption.
 
-Status: procedures and their automated tests implemented in Phase 7 steps 2 and 5 and moved to PostgreSQL in the PostgreSQL milestone (assignment 6). Recovery times on production data are not measured (see the end of this page).
+Status: procedures and their automated tests implemented in Phase 7 steps 2 and 5 and moved to PostgreSQL in the PostgreSQL milestone (assignment 6). One production restore drill is recorded at the end of this page; recovery times at the target size are not measured.
 
 Principle: PostgreSQL is the source of truth, Redis is rebuildable ([ADR 0033](../adr/0033-postgresql-and-checked-sql.md), [ADR 0005](../adr/0005-redis-cache-and-jobs.md)); the SQLite-era [ADR 0004](../adr/0004-sqlite-source-of-truth.md) is superseded at cutover. Every procedure below ends with the same check: `/readyz` is 200, `outbox_pending` in `/metrics` falls to 0, and no `job attempt finished` log shows `result=permanent_failure` for work you expect to succeed.
 
@@ -29,3 +29,5 @@ Principle: PostgreSQL is the source of truth, Redis is rebuildable ([ADR 0033](.
 
 ## Targets and measurements
 Recovery point is the age of the newest backup (recommended: daily, so up to 24 hours). Recovery time is dominated by pulling the image, restoring the dump and the Discord login at start-up. Measured restore times are recorded in [testing](../development/testing.md#capacity-and-recovery-measurements); production-sized restores are not measured.
+
+First production measurement, 2026-12-20, on the deployed host (HACKTOP, PostgreSQL 17, Podman): after the cutover to PostgreSQL, `scripts/backup.sh` wrote a 681 KB dump of the migrated production data, and `DRILL=1 bash scripts/restore.sh` restored and verified it (migration checksums, sequences, foreign keys) in 4 s. The same cutover imported the 4.8 MB SQLite snapshot in 1.3 s and took about a minute from stopping the old application to `/readyz` returning 200. The database is far below the target size (1,000 users, 10,000 alerts), so these are floors, not planning figures.

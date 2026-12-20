@@ -36,7 +36,7 @@ Each check must pass or be accepted in writing as a known limitation before tagg
 - [ ] Notifications: the [Phase 6 notification checks](../development/testing.md#phase-6-notification-checks), including `50278` after uninstall and `50007` after a block.
 - [ ] `/eve-delete-account`: confirm, cancel, a press by another user (refused), and that `/eve-profile` and `/eve-list-alerts` show nothing afterwards.
 - [ ] Compose with a real env file: `SMOKE_ENV_FILE=/path/to/real.env bash scripts/compose-smoke.sh` (runs `/healthz`, `/readyz`, `/metrics` and the graceful stop).
-- [ ] Restore drill on the deployed host ([backup and restore](backup-restore.md)).
+- [x] Restore drill on the deployed host ([backup and restore](backup-restore.md)): passed 2026-12-20 on the migrated production data (4 s, all checks including migration checksums). The real-credential and full-size drills remain open in the lists above and in [disaster recovery](disaster-recovery.md).
 
 ## 3. Tag and deploy
 1. Merge the release pull request to `main` after the gates and live checks.

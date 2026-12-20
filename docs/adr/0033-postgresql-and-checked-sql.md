@@ -3,8 +3,9 @@
 ## Status
 Accepted for the [post-P05 milestone](../product/expansion-roadmap.md). Supersedes
 [ADR 0004](0004-sqlite-source-of-truth.md) at cutover and amends the storage
-portion of [ADR 0016](0016-deployment-topology.md). SQLite remains authoritative
-until the migration has passed verification.
+portion of [ADR 0016](0016-deployment-topology.md). SQLite remained authoritative
+until the migration passed verification; production cut over on 2026-12-20
+([project status](../project-status.md#postgresql-cutover-2026-12-20)).
 
 ## Context
 The SQLite market drill met its target. It did not exercise concurrent stock
