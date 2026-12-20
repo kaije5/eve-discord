@@ -1,17 +1,40 @@
 # Project status
 
-Last updated 2026-12-18. P04 obligations and P05 transport are on main. P03 stock and the P01 web design pass are on main. Phase 9 jobs 9.4 to 9.6 are on `feat/phase-9-monitoring`. Update this file whenever a phase task finishes or a blocker appears. Record only checks that ran as passing.
+Last updated 2026-12-20. Production runs on PostgreSQL (`v0.1.0-rc.2`); see [PostgreSQL cutover](#postgresql-cutover-2026-12-20). P04 obligations and P05 transport are on main. P03 stock and the P01 web design pass are on main. Phase 9 jobs 9.4 to 9.6 are on `feat/phase-9-monitoring`. Update this file whenever a phase task finishes or a blocker appears. Record only checks that ran as passing.
 
 Private release testing uses the [tag workflow](operations/release.md#private-candidates-and-container-publication). Candidate publication does not complete the live release checks.
+
+## PostgreSQL cutover (2026-12-20)
+
+[Plan](superpowers/plans/2026-12-18-postgresql.md) · [ADR 0033](adr/0033-postgresql-and-checked-sql.md) · [Backup and restore](operations/backup-restore.md)
+
+**Done:** production moved from SQLite to PostgreSQL 17 on the owner's host (HACKTOP) with the published image `v0.1.0-rc.2` (commit `17e7178`, digest `sha256:895c192b…`). The release gates passed on that commit: CI on `main` and on the tag (build, test, clippy, fmt, docs, audit, docker, Compose smoke, publish), and `cargo tree -d` shows one TLS stack (`rustls` on `aws-lc-rs`).
+
+What ran, in order:
+1. Stopped the old application (`v0.1.0-rc.1`) cleanly, exit 0. Redis stayed up.
+2. Took the final snapshot with the old binary (`companion db backup`), ran `db verify` and restored it to a fresh path. Source version 10; the restored copy is byte-identical (SHA-256 `8ee78e10…`).
+3. Imported it with `tools/sqlite-to-postgres`: the tool upgraded the private copy from version 10 to 23 and loaded 50 tables. `verify` compared 34,496 rows by key and value and `parity` reported that the schema matches the migrations. The import took 1.3 s.
+4. Removed the temporary loopback import port, took a `pg_dump` backup with `scripts/backup.sh` and restored it with `DRILL=1 bash scripts/restore.sh` into a throw-away database in 4 s. The restore checks passed, including the migration checksums.
+5. Started the application on the new image with a fresh Redis namespace. `/readyz` returned 200 within seconds. The outage from stopping the old application to readiness was about a minute.
+
+Checked afterwards: `/healthz` and `/readyz` 200, `outbox_pending` 0, no errors or warnings in the first two minutes of logs, no lock waits, four scheduled jobs succeeded in the first minute, the database password is absent from the logs, and the running image digest equals the published one. The old SQLite volume (`eve-companion-data`), the old image digest (`sha256:3001968b…`), the old environment file and the snapshot were kept for rollback.
+
+**Not verified:**
+- A real Discord command after the switch (for example `/eve-profile`) and notification sends: the owner runs these. A crossing recorded as `pending` in the migrated data may already have reached the user, so one duplicate DM is possible ([backup and restore](operations/backup-restore.md#after-a-restore-what-happens-and-what-to-check)).
+- Time and behaviour at production size. The production database was 4.8 MB, so 1.3 s and 4 s say little about the target of 1,000 users and 10,000 alerts.
+- A protected off-host copy of the snapshot. The owner waived it; the snapshot, the dump and the SQLite volume all sit on the same host.
+- Backup under write load.
+
+**Next:** keep the SQLite volume and the snapshot for at least a day of normal use, then remove `tools/sqlite-to-postgres` and the `companion db` SQLite commands and delete the snapshot and its working copy (they hold Discord and EVE ids).
 
 ## PostgreSQL handoff (2026-12-18)
 
 [Assignments and dependencies](superpowers/plans/2026-12-18-postgresql.md) · [ADR 0033](adr/0033-postgresql-and-checked-sql.md)
 
-SQLite remains live. The online version 10 snapshot and its restricted host copy
+Before the cutover, SQLite was live. The online version 10 snapshot and its restricted host copy
 matched by SHA-256. A fresh restore passed the deployed verifier. Main reported
 13 pending migrations. These copies share a host. Take a final backup at cutover.
-The owner waived the live rehearsal. No deployment or data import has occurred.
+The owner waived the live rehearsal.
 
 SQLite baseline with isolated Redis 7.4 passed 19 tests across backup, stock, contracts,
 transport and operations. The PostgreSQL 16 schema check passed, including the
@@ -35,7 +58,7 @@ market-alerts 100 unit and 4 domain tests passed; without `TEST_POSTGRES_URL` th
 reported as ignored. See [market data](architecture/market-data.md#postgresql-concurrency-adr-0033)
 and [alert engine](architecture/alert-engine.md#postgresql-concurrency-adr-0033) for the locking rules.
 
-Assignment 6 (operations and integration) is done on `feat/postgresql-a6-ops`; the cutover is not.
+Assignment 6 (operations and integration) was done on `feat/postgresql-a6-ops` and the cutover followed on 2026-12-20 (above).
 Compose runs a private PostgreSQL 17 service on an internal network, `scripts/backup.sh` and
 `scripts/restore.sh` use `pg_dump` and restore into a new database with verification, the
 operational docs describe PostgreSQL, and CI runs every database and Redis test
