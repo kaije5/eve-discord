@@ -30,20 +30,25 @@ umask 077
 mkdir -p "$DEST_DIR"
 chmod 700 "$DEST_DIR"
 partial="$DEST_DIR/$NAME.partial"
-trap 'rm -f -- "$partial"' ERR
+# EXIT, not ERR: the refusals below use `exit 1`, which an ERR trap does not see. After the rename
+# there is no partial file left and the removal is a no-op.
+trap 'rm -f -- "$partial"' EXIT
 
 # Custom format: compressed, selectable and restorable in parallel. No owner or ACL entries, so a
 # restore does not depend on the role names of this server.
 $COMPOSE exec -T postgres pg_dump -U eve_companion -d "$DB" --format=custom --no-owner --no-acl >"$partial"
 
 # A dump that cannot be listed is not a backup. The table of contents must hold table data and
-# the migration history.
-toc=$($COMPOSE exec -T postgres pg_restore --list <"$partial")
+# the migration history. The exit status is deliberately not checked: `pg_restore --list` reads only
+# the table of contents and exits, and podman then reports the unread rest of stdin as a failed
+# attach (exit 1, "connection reset by peer") after a complete listing. A damaged or empty dump
+# yields no listing, so the check below on the listing itself is what refuses it.
+toc=$($COMPOSE exec -T postgres pg_restore --list <"$partial") || true
 # A here-string, not a pipe: with pipefail, `grep -q` closing the pipe early would fail the check.
 grep -q 'TABLE DATA public _sqlx_migrations' <<<"$toc" \
   || { echo "backup: the dump has no migration history; not publishing it" >&2; exit 1; }
 
 mv "$partial" "$DEST_DIR/$NAME"
 (cd "$DEST_DIR" && sha256sum "$NAME" >"$NAME.sha256")
-trap - ERR
+trap - EXIT
 echo "backup: $DEST_DIR/$NAME ($(wc -c <"$DEST_DIR/$NAME") bytes, sha256 in $NAME.sha256)"
