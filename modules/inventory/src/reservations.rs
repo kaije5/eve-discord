@@ -11,10 +11,12 @@ use kernel::{
     ReservationError, ReservationId, ReservationState, ReserveRequest, StockSource, TypeId,
     UnixMillis, WorkspaceId,
 };
-use sqlx::{Row, SqliteConnection};
+use platform_storage::{retry_transaction, StorageError};
+use sqlx::{PgConnection, Row};
 
 use crate::availability::{compute, GroupState};
-use crate::{SqliteInventoryStore, MAX_QUANTITY};
+use crate::store::{lock_workspace, read_tx, RETRIES};
+use crate::{InventoryStore, MAX_QUANTITY};
 
 const MAX_TEXT_CHARS: usize = 100;
 
@@ -30,45 +32,49 @@ fn text_ok(text: &str) -> bool {
 
 /// The states of every group in the workspace (of one type when `only` is set) and the floors
 /// by type id.
+/// A stored value that does not fit its type. Database errors stay `StorageError` as they are, so
+/// the retry loop sees a lock timeout or deadlock.
+fn rng(error: impl std::fmt::Display) -> StorageError {
+    StorageError::Query(error.to_string())
+}
+
 pub(crate) async fn load_states(
-    conn: &mut SqliteConnection,
+    conn: &mut PgConnection,
     w: &WorkspaceId,
     only: Option<TypeId>,
-) -> Result<(Vec<GroupState>, BTreeMap<u32, u64>), ReservationError> {
+) -> Result<(Vec<GroupState>, BTreeMap<u32, u64>), StorageError> {
     let filter: Option<i64> = only.map(|t| i64::from(t.get()));
     let mut states: BTreeMap<GroupKey, GroupState> = BTreeMap::new();
-    let type_of = |raw: i64| -> Result<TypeId, ReservationError> {
-        Ok(TypeId::new(u32::try_from(raw).map_err(storage)?))
+    let type_of = |raw: i64| -> Result<TypeId, StorageError> {
+        Ok(TypeId::new(u32::try_from(raw).map_err(rng)?))
     };
 
     let stock = sqlx::query(
-        "SELECT s.character_id, g.root_location_id, g.type_id, SUM(g.eligible) AS eligible,
+        "SELECT s.character_id, g.root_location_id, g.type_id, SUM(g.eligible)::BIGINT AS eligible,
                 s.committed_at
          FROM inventory_snapshots s JOIN inventory_groups g ON g.snapshot_id = s.snapshot_id
-         WHERE s.workspace_id = ? AND s.is_current = 1 AND (? IS NULL OR g.type_id = ?)
-         GROUP BY s.character_id, g.root_location_id, g.type_id",
+         WHERE s.workspace_id = $1 AND s.is_current = 1 AND ($2::BIGINT IS NULL OR g.type_id = $2)
+         GROUP BY s.character_id, g.root_location_id, g.type_id, s.committed_at",
     )
     .bind(w.as_str())
     .bind(filter)
-    .bind(filter)
     .fetch_all(&mut *conn)
-    .await
-    .map_err(storage)?;
+    .await?;
     for r in &stock {
-        let character: i64 = r.try_get("character_id").map_err(storage)?;
-        let location: i64 = r.try_get("root_location_id").map_err(storage)?;
-        let eligible: i64 = r.try_get("eligible").map_err(storage)?;
+        let character: i64 = r.try_get("character_id")?;
+        let location: i64 = r.try_get("root_location_id")?;
+        let eligible: i64 = r.try_get("eligible")?;
         let key = GroupKey {
-            source: StockSource::Character(EveCharacterId::from_db(character).map_err(storage)?),
-            location_id: u64::try_from(location).map_err(storage)?,
-            type_id: type_of(r.try_get("type_id").map_err(storage)?)?,
+            source: StockSource::Character(EveCharacterId::from_db(character).map_err(rng)?),
+            location_id: u64::try_from(location).map_err(rng)?,
+            type_id: type_of(r.try_get("type_id")?)?,
         };
         states.insert(
             key,
             GroupState {
                 key,
-                eligible: u64::try_from(eligible).map_err(storage)?,
-                observed_at: UnixMillis(r.try_get("committed_at").map_err(storage)?),
+                eligible: u64::try_from(eligible).map_err(rng)?,
+                observed_at: UnixMillis(r.try_get("committed_at")?),
                 active_reserved: 0,
                 consumed_pending: 0,
             },
@@ -77,28 +83,26 @@ pub(crate) async fn load_states(
 
     let manual = sqlx::query(
         "SELECT location_id, type_id, quantity, updated_at FROM inventory_manual_stock
-         WHERE workspace_id = ? AND (? IS NULL OR type_id = ?)",
+         WHERE workspace_id = $1 AND ($2::BIGINT IS NULL OR type_id = $2)",
     )
     .bind(w.as_str())
     .bind(filter)
-    .bind(filter)
     .fetch_all(&mut *conn)
-    .await
-    .map_err(storage)?;
+    .await?;
     for r in &manual {
-        let location: i64 = r.try_get("location_id").map_err(storage)?;
-        let quantity: i64 = r.try_get("quantity").map_err(storage)?;
+        let location: i64 = r.try_get("location_id")?;
+        let quantity: i64 = r.try_get("quantity")?;
         let key = GroupKey {
             source: StockSource::Manual,
-            location_id: u64::try_from(location).map_err(storage)?,
-            type_id: type_of(r.try_get("type_id").map_err(storage)?)?,
+            location_id: u64::try_from(location).map_err(rng)?,
+            type_id: type_of(r.try_get("type_id")?)?,
         };
         states.insert(
             key,
             GroupState {
                 key,
-                eligible: u64::try_from(quantity).map_err(storage)?,
-                observed_at: UnixMillis(r.try_get("updated_at").map_err(storage)?),
+                eligible: u64::try_from(quantity).map_err(rng)?,
+                observed_at: UnixMillis(r.try_get("updated_at")?),
                 active_reserved: 0,
                 consumed_pending: 0,
             },
@@ -109,47 +113,44 @@ pub(crate) async fn load_states(
     // a group missing from it still has consumed units pending.
     let snapshot_rows = sqlx::query(
         "SELECT character_id, committed_at FROM inventory_snapshots
-         WHERE workspace_id = ? AND is_current = 1",
+         WHERE workspace_id = $1 AND is_current = 1",
     )
     .bind(w.as_str())
     .fetch_all(&mut *conn)
-    .await
-    .map_err(storage)?;
+    .await?;
     let mut snapshot_at: BTreeMap<i64, UnixMillis> = BTreeMap::new();
     for r in &snapshot_rows {
         snapshot_at.insert(
-            r.try_get("character_id").map_err(storage)?,
-            UnixMillis(r.try_get("committed_at").map_err(storage)?),
+            r.try_get("character_id")?,
+            UnixMillis(r.try_get("committed_at")?),
         );
     }
 
     let held = sqlx::query(
         "SELECT source_character_id, location_id, type_id, quantity, state, updated_at
          FROM inventory_reservations
-         WHERE workspace_id = ? AND (? IS NULL OR type_id = ?)
+         WHERE workspace_id = $1 AND ($2::BIGINT IS NULL OR type_id = $2)
            AND state IN ('active', 'consumed')",
     )
     .bind(w.as_str())
     .bind(filter)
-    .bind(filter)
     .fetch_all(&mut *conn)
-    .await
-    .map_err(storage)?;
+    .await?;
     for r in &held {
-        let character: Option<i64> = r.try_get("source_character_id").map_err(storage)?;
-        let location: i64 = r.try_get("location_id").map_err(storage)?;
-        let quantity: i64 = r.try_get("quantity").map_err(storage)?;
-        let state: String = r.try_get("state").map_err(storage)?;
-        let at = UnixMillis(r.try_get("updated_at").map_err(storage)?);
+        let character: Option<i64> = r.try_get("source_character_id")?;
+        let location: i64 = r.try_get("location_id")?;
+        let quantity: i64 = r.try_get("quantity")?;
+        let state: String = r.try_get("state")?;
+        let at = UnixMillis(r.try_get("updated_at")?);
         let key = GroupKey {
             source: match character {
-                Some(c) => StockSource::Character(EveCharacterId::from_db(c).map_err(storage)?),
+                Some(c) => StockSource::Character(EveCharacterId::from_db(c).map_err(rng)?),
                 None => StockSource::Manual,
             },
-            location_id: u64::try_from(location).map_err(storage)?,
-            type_id: type_of(r.try_get("type_id").map_err(storage)?)?,
+            location_id: u64::try_from(location).map_err(rng)?,
+            type_id: type_of(r.try_get("type_id")?)?,
         };
-        let quantity = u64::try_from(quantity).map_err(storage)?;
+        let quantity = u64::try_from(quantity).map_err(rng)?;
         // A group the latest observation does not contain holds no stock, so nothing consumed
         // from it can still be counted: it is observed as of its source's latest snapshot, and
         // not at all (never pending) when the source has none.
@@ -172,21 +173,19 @@ pub(crate) async fn load_states(
 
     let floor_rows = sqlx::query(
         "SELECT type_id, quantity FROM inventory_floors
-         WHERE workspace_id = ? AND (? IS NULL OR type_id = ?)",
+         WHERE workspace_id = $1 AND ($2::BIGINT IS NULL OR type_id = $2)",
     )
     .bind(w.as_str())
     .bind(filter)
-    .bind(filter)
     .fetch_all(&mut *conn)
-    .await
-    .map_err(storage)?;
+    .await?;
     let mut floors = BTreeMap::new();
     for r in &floor_rows {
-        let type_id: i64 = r.try_get("type_id").map_err(storage)?;
-        let quantity: i64 = r.try_get("quantity").map_err(storage)?;
+        let type_id: i64 = r.try_get("type_id")?;
+        let quantity: i64 = r.try_get("quantity")?;
         floors.insert(
-            u32::try_from(type_id).map_err(storage)?,
-            u64::try_from(quantity).map_err(storage)?,
+            u32::try_from(type_id).map_err(rng)?,
+            u64::try_from(quantity).map_err(rng)?,
         );
     }
     Ok((states.into_values().collect(), floors))
@@ -194,9 +193,9 @@ pub(crate) async fn load_states(
 
 /// The availability of every group in the workspace, computed type by type.
 pub(crate) async fn availability_all(
-    conn: &mut SqliteConnection,
+    conn: &mut PgConnection,
     w: &WorkspaceId,
-) -> Result<Vec<(GroupKey, Availability)>, ReservationError> {
+) -> Result<Vec<(GroupKey, Availability)>, StorageError> {
     let (states, floors) = load_states(conn, w, None).await?;
     let mut by_type: BTreeMap<u32, Vec<GroupState>> = BTreeMap::new();
     for state in states {
@@ -213,10 +212,10 @@ pub(crate) async fn availability_all(
 }
 
 async fn availability_in(
-    conn: &mut SqliteConnection,
+    conn: &mut PgConnection,
     w: &WorkspaceId,
     group: GroupKey,
-) -> Result<Availability, ReservationError> {
+) -> Result<Availability, StorageError> {
     let (states, floors) = load_states(conn, w, Some(group.type_id)).await?;
     let floor = floors.get(&group.type_id.get()).copied().unwrap_or(0);
     Ok(compute(states, floor)
@@ -265,7 +264,7 @@ fn state_parse(text: &str) -> Result<ReservationState, ReservationError> {
     }
 }
 
-fn reservation_from_row(r: &sqlx::sqlite::SqliteRow) -> Result<Reservation, ReservationError> {
+fn reservation_from_row(r: &sqlx::postgres::PgRow) -> Result<Reservation, ReservationError> {
     let character: Option<i64> = r.try_get("source_character_id").map_err(storage)?;
     let location: i64 = r.try_get("location_id").map_err(storage)?;
     let type_id: i64 = r.try_get("type_id").map_err(storage)?;
@@ -290,18 +289,14 @@ fn reservation_from_row(r: &sqlx::sqlite::SqliteRow) -> Result<Reservation, Rese
 /// The reservation port over SQLite. `reservations_enabled = false` refuses new reservations and
 /// keeps everything else working.
 pub struct ReservationService {
-    store: SqliteInventoryStore,
+    store: InventoryStore,
     clock: Arc<dyn Clock>,
     reservations_enabled: bool,
 }
 
 impl ReservationService {
     #[must_use]
-    pub fn new(
-        store: SqliteInventoryStore,
-        clock: Arc<dyn Clock>,
-        reservations_enabled: bool,
-    ) -> Self {
+    pub fn new(store: InventoryStore, clock: Arc<dyn Clock>, reservations_enabled: bool) -> Self {
         Self {
             store,
             clock,
@@ -321,67 +316,84 @@ impl ReservationService {
             return Err(ReservationError::Invalid);
         }
         let now = self.clock.now();
-        let mut tx = self.store.db().begin().await.map_err(storage)?;
-        let existing = sqlx::query(
-            "SELECT reservation_id, source_character_id, location_id, type_id, quantity, state,
-                    request_digest
-             FROM inventory_reservations WHERE workspace_id = ? AND idempotency_key = ?",
-        )
-        .bind(w.as_str())
-        .bind(&request.idempotency_key)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(storage)?;
-        if let Some(row) = existing {
-            let stored: String = row.try_get("request_digest").map_err(storage)?;
-            return if stored == digest(&request) {
-                reservation_from_row(&row)
-            } else {
-                Err(ReservationError::Conflict)
-            };
-        }
-        if !self.reservations_enabled {
-            return Err(ReservationError::Disabled);
-        }
-        let availability = availability_in(&mut tx, w, request.group).await?;
-        if availability.available < request.quantity {
-            return Err(ReservationError::Insufficient {
-                available: availability.available,
-            });
-        }
         let id = uuid::Uuid::new_v4().simple().to_string();
         let character = match request.group.source {
             StockSource::Character(c) => Some(c.to_db().map_err(storage)?),
             StockSource::Manual => None,
         };
-        sqlx::query(
-            "INSERT INTO inventory_reservations
-                 (reservation_id, workspace_id, idempotency_key, request_digest, owner_ref,
-                  source_character_id, location_id, type_id, quantity, state, created_at,
-                  updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)",
-        )
-        .bind(&id)
-        .bind(w.as_str())
-        .bind(&request.idempotency_key)
-        .bind(digest(&request))
-        .bind(&request.owner_ref)
-        .bind(character)
-        .bind(i64::try_from(request.group.location_id).map_err(storage)?)
-        .bind(i64::from(request.group.type_id.get()))
-        .bind(i64::try_from(request.quantity).map_err(storage)?)
-        .bind(now.as_i64())
-        .bind(now.as_i64())
-        .execute(&mut *tx)
+        let location = i64::try_from(request.group.location_id).map_err(storage)?;
+        let quantity = i64::try_from(request.quantity).map_err(storage)?;
+        let request_digest = digest(&request);
+        // Domain outcomes travel in the inner `Result`; only database failures are `Err`, so a
+        // deadlock or lock timeout runs the whole transaction again and nothing else does.
+        let outcome = retry_transaction(self.store.db(), RETRIES, || async {
+            let mut tx = self.store.db().begin().await?;
+            // Lock the workspace before reading any stock: of two requests for the last units,
+            // the second waits here, then reads the stock with the first one's reservation in it.
+            // The lock exists whether or not any reservation does, so it also covers the first
+            // reservation of a group, which a row lock on reservations could not.
+            if !lock_workspace(&mut tx, w.as_str()).await? {
+                // The workspace and its stock are gone: nothing is available.
+                return Ok(Err(ReservationError::Insufficient { available: 0 }));
+            }
+            let existing = sqlx::query(
+                "SELECT reservation_id, source_character_id, location_id, type_id, quantity,
+                        state, request_digest
+                 FROM inventory_reservations WHERE workspace_id = $1 AND idempotency_key = $2",
+            )
+            .bind(w.as_str())
+            .bind(&request.idempotency_key)
+            .fetch_optional(&mut *tx)
+            .await?;
+            if let Some(row) = existing {
+                let stored: String = row.try_get("request_digest")?;
+                return Ok(if stored == request_digest {
+                    reservation_from_row(&row)
+                } else {
+                    Err(ReservationError::Conflict)
+                });
+            }
+            if !self.reservations_enabled {
+                return Ok(Err(ReservationError::Disabled));
+            }
+            let availability = availability_in(&mut tx, w, request.group).await?;
+            if availability.available < request.quantity {
+                return Ok(Err(ReservationError::Insufficient {
+                    available: availability.available,
+                }));
+            }
+            sqlx::query(
+                "INSERT INTO inventory_reservations
+                     (reservation_id, workspace_id, idempotency_key, request_digest, owner_ref,
+                      source_character_id, location_id, type_id, quantity, state, created_at,
+                      updated_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'active', $10, $10)",
+            )
+            .bind(&id)
+            .bind(w.as_str())
+            .bind(&request.idempotency_key)
+            .bind(&request_digest)
+            .bind(&request.owner_ref)
+            .bind(character)
+            .bind(location)
+            .bind(i64::from(request.group.type_id.get()))
+            .bind(quantity)
+            .bind(now.as_i64())
+            .execute(&mut *tx)
+            .await?;
+            tx.commit().await.map_err(StorageError::from)?;
+            Ok(Ok(Reservation {
+                id: id
+                    .parse()
+                    .map_err(|_| StorageError::Query("reservation id".into()))?,
+                group: request.group,
+                quantity: request.quantity,
+                state: ReservationState::Active,
+            }))
+        })
         .await
         .map_err(storage)?;
-        tx.commit().await.map_err(storage)?;
-        Ok(Reservation {
-            id: id.parse().map_err(storage)?,
-            group: request.group,
-            quantity: request.quantity,
-            state: ReservationState::Active,
-        })
+        outcome
     }
 
     /// Moves an active reservation to `target`. A reservation already in `target` is fine; one in
@@ -394,8 +406,8 @@ impl ReservationService {
     ) -> Result<(), ReservationError> {
         let now = self.clock.now();
         let done = sqlx::query(
-            "UPDATE inventory_reservations SET state = ?, updated_at = ?
-             WHERE reservation_id = ? AND workspace_id = ? AND state = 'active'",
+            "UPDATE inventory_reservations SET state = $1, updated_at = $2
+             WHERE reservation_id = $3 AND workspace_id = $4 AND state = 'active'",
         )
         .bind(state_str(target))
         .bind(now.as_i64())
@@ -408,7 +420,7 @@ impl ReservationService {
             return Ok(());
         }
         let current: Option<String> = sqlx::query_scalar(
-            "SELECT state FROM inventory_reservations WHERE reservation_id = ? AND workspace_id = ?",
+            "SELECT state FROM inventory_reservations WHERE reservation_id = $1 AND workspace_id = $2",
         )
         .bind(id.as_str())
         .bind(w.as_str())
@@ -431,8 +443,8 @@ impl InventoryReservations for ReservationService {
     ) -> BoxFuture<'a, Result<Availability, ReservationError>> {
         Box::pin(async move {
             // One read transaction: the stock, holds and floors come from one database state.
-            let mut tx = self.store.pool().begin().await.map_err(storage)?;
-            availability_in(&mut tx, w, group).await
+            let mut tx = read_tx(self.store.db()).await.map_err(storage)?;
+            availability_in(&mut tx, w, group).await.map_err(storage)
         })
     }
 
@@ -472,11 +484,11 @@ mod tests {
 
     use super::*;
     use crate::testkit::{character, group, test_db, ws, JITA, OTHER_WS, WS};
-    use crate::{SnapshotCommit, SqliteInventoryStore};
+    use crate::{InventoryStore, SnapshotCommit};
 
     struct Rig {
         _t: crate::testkit::TestDb,
-        store: SqliteInventoryStore,
+        store: InventoryStore,
         clock: Arc<ManualClock>,
         svc: Arc<ReservationService>,
     }
@@ -500,7 +512,7 @@ mod tests {
 
     async fn rig(eligible: u64) -> Rig {
         let t = test_db().await;
-        let store = SqliteInventoryStore::new(t.db.clone());
+        let store = InventoryStore::new(t.db.clone());
         let clock = Arc::new(ManualClock::new(UnixMillis(10_000)));
         if eligible > 0 {
             sync(&store, eligible, 5_000).await;
@@ -514,7 +526,7 @@ mod tests {
         }
     }
 
-    async fn sync(store: &SqliteInventoryStore, eligible: u64, at: i64) {
+    async fn sync(store: &InventoryStore, eligible: u64, at: i64) {
         store
             .commit_snapshot(&SnapshotCommit {
                 workspace: ws(WS),
@@ -529,6 +541,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn reserving_reduces_available() {
         let r = rig(100).await;
         let k = key(crate::testkit::CHARACTER);
@@ -539,6 +552,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn reserve_more_than_available_is_insufficient() {
         let r = rig(100).await;
         let k = key(crate::testkit::CHARACTER);
@@ -551,6 +565,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn floor_protects_stock_from_new_reservations() {
         let r = rig(100).await;
         r.store
@@ -565,6 +580,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn unknown_group_has_nothing_available() {
         let r = rig(0).await;
         let k = key(crate::testkit::CHARACTER);
@@ -577,6 +593,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn other_workspaces_stock_is_not_reservable() {
         let r = rig(100).await;
         let k = key(crate::testkit::CHARACTER);
@@ -613,6 +630,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn idempotent_replay_returns_the_same_reservation() {
         let r = rig(100).await;
         let k = key(crate::testkit::CHARACTER);
@@ -623,6 +641,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn replay_with_a_different_body_conflicts() {
         let r = rig(100).await;
         let k = key(crate::testkit::CHARACTER);
@@ -637,6 +656,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn the_same_key_in_another_workspace_is_independent() {
         let r = rig(100).await;
         let k = key(crate::testkit::CHARACTER);
@@ -652,6 +672,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn release_frees_units_and_is_idempotent() {
         let r = rig(100).await;
         let k = key(crate::testkit::CHARACTER);
@@ -662,6 +683,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn consume_after_release_and_release_after_consume_are_wrong_state() {
         let r = rig(100).await;
         let k = key(crate::testkit::CHARACTER);
@@ -681,6 +703,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn another_workspace_cannot_touch_a_reservation() {
         let r = rig(100).await;
         let k = key(crate::testkit::CHARACTER);
@@ -697,6 +720,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn consumed_units_stay_deducted_until_the_next_observation() {
         let r = rig(100).await;
         let k = key(crate::testkit::CHARACTER);
@@ -712,6 +736,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn consume_in_the_same_millisecond_as_the_observation_stays_deducted() {
         let r = rig(100).await;
         let k = key(crate::testkit::CHARACTER);
@@ -729,6 +754,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn manual_stock_consumed_in_the_same_millisecond_as_its_update_stays_deducted() {
         let r = rig(0).await;
         let w = ws(WS);
@@ -748,6 +774,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn a_consumed_group_missing_from_a_newer_snapshot_leaves_no_shortfall() {
         let r = rig(100).await;
         let k = key(crate::testkit::CHARACTER);
@@ -781,6 +808,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn a_reservation_cannot_be_made_for_a_deleted_workspace() {
         let r = rig(100).await;
         let k = key(crate::testkit::CHARACTER);
@@ -793,6 +821,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn resync_without_reserved_goods_surfaces_a_deficit_not_a_double_deduction() {
         let r = rig(10).await;
         let k = key(crate::testkit::CHARACTER);
@@ -811,6 +840,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn manual_stock_is_reservable_as_its_own_source() {
         let r = rig(0).await;
         r.store
@@ -830,6 +860,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn disabled_refuses_new_reservations_but_keeps_existing_ones() {
         let r = rig(100).await;
         let k = key(crate::testkit::CHARACTER);
@@ -847,6 +878,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn invalid_requests_are_conflicts_of_nothing() {
         let r = rig(100).await;
         let k = key(crate::testkit::CHARACTER);

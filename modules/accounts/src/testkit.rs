@@ -12,9 +12,9 @@ use kernel::{
     EveCharacterId, ManualClock, NotificationSink, OneTimeStore, PortError, SessionRecord,
     SessionStore, UnixMillis, UserDataEraser, WorkspaceId,
 };
-use platform_storage::{Database, StorageConfig};
+use platform_storage::testing::TestDb;
+use platform_storage::Database;
 use secrecy::SecretString;
-use tempfile::TempDir;
 use url::Url;
 
 use crate::{
@@ -298,12 +298,13 @@ impl UserDataEraser for FakeEraser {
     fn erase_user(&self, user: DiscordUserId) -> BoxFuture<'_, Result<u64, PortError>> {
         Box::pin(async move {
             let id = i64::try_from(user.get()).unwrap();
-            let exists: i64 =
-                sqlx::query_scalar("SELECT COUNT(*) FROM accounts_users WHERE discord_user_id = ?")
-                    .bind(id)
-                    .fetch_one(self.db.pool())
-                    .await
-                    .unwrap();
+            let exists: i64 = sqlx::query_scalar(
+                "SELECT COUNT(*) FROM accounts_users WHERE discord_user_id = $1",
+            )
+            .bind(id)
+            .fetch_one(self.db.pool())
+            .await
+            .unwrap();
             let n = {
                 let mut calls = self.calls.lock().unwrap();
                 calls.push((user.get(), exists == 1));
@@ -480,7 +481,7 @@ impl kernel::WorkspaceDataEraser for FakeGrants {
     fn erase_workspace<'a>(&'a self, w: &'a WorkspaceId) -> BoxFuture<'a, Result<u64, PortError>> {
         Box::pin(async move {
             let exists: i64 = sqlx::query_scalar(
-                "SELECT COUNT(*) FROM accounts_workspaces WHERE workspace_id = ?",
+                "SELECT COUNT(*) FROM accounts_workspaces WHERE workspace_id = $1",
             )
             .bind(w.as_str())
             .fetch_one(self.db.pool())
@@ -628,7 +629,7 @@ pub struct Harness {
     pub alerts: Arc<FakeAlerts>,
     pub clock: Arc<ManualClock>,
     pub db: Database,
-    _dir: TempDir,
+    pub t: TestDb,
 }
 
 pub const START_MS: i64 = 10_000_000;
@@ -704,15 +705,8 @@ async fn build_harness_full(
     stock_routes: bool,
     configure: impl FnOnce(AccountsService) -> AccountsService,
 ) -> Harness {
-    let dir = TempDir::new().unwrap();
-    let db = Database::connect(&StorageConfig {
-        path: dir.path().join("t.db"),
-        max_connections: 4,
-        busy_timeout: Duration::from_secs(5),
-    })
-    .await
-    .unwrap();
-    db.migrate().await.unwrap();
+    let t = TestDb::migrated().await;
+    let db = t.db.clone();
     let store = Arc::new(SqliteAccountStore::new(db.clone()));
     let one_time = Arc::new(FakeOneTime::default());
     let identity = Arc::new(FakeIdentity::ok(2_112_625_428, "Test Pilot"));
@@ -776,6 +770,6 @@ async fn build_harness_full(
         alerts,
         clock,
         db,
-        _dir: dir,
+        t,
     }
 }

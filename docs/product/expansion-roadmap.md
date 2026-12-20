@@ -13,14 +13,14 @@ A pilot can answer: **What can I take out, what must I bring back, and what have
 | P03 | Inventory | Locate stock inside containers, mark reserves and explain what is actually available. |
 | P04 | Contracts and appraisal | Review item exchanges and courier obligations without treating a contract as a second stock feed. |
 | P05 | Logistics | Plan both legs, generate a shopping list, check cargo and reconcile a partial delivery. |
-| Infrastructure | Migrate SQLite to PostgreSQL with compile-time checked SQLx queries | Repeat the same round trip on PostgreSQL and verify that stock, reservations, obligations and deliveries match the SQLite results. |
+| Infrastructure | Migrate SQLite to PostgreSQL with compile-time checked SQLx queries | Verify restored backups, migrated records and automated stock, reservation, obligation and delivery checks. |
 | P06 | Planetary Industry | See expiry, bottlenecks and a suggested pickup, not imaginary stock. |
 | P07 | Manufacturing | Use blueprints, jobs and recipes to plan runs and reserve real inputs. |
 | P08 | Integrated planning | One build goal creates an actionable pickup and a non-duplicated import list. |
 | P09 | Personal finance | Separate expected margin from realized results; wallet sync stays optional. |
 | P10 | Recommendations | Explain a combined trip or local build, let the pilot edit or dismiss it, never execute it automatically. |
 
-**Before P06**, merge P04 and P05, run the [Release 1 rehearsal](../superpowers/plans/2026-12-17-personal-first.md) on SQLite, then complete the PostgreSQL migration and pass the same rehearsal on PostgreSQL.
+**Before P06**, complete the [PostgreSQL migration](../superpowers/plans/2026-12-18-postgresql.md). The owner waived the live pilot rehearsal on 2026-12-18. Automated checks and verified backups remain required.
 
 After P08 prove the complete production loop. Do not require finance consent to finish any earlier milestone.
 

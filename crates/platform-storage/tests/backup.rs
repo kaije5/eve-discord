@@ -3,38 +3,52 @@ mod common;
 
 use std::path::PathBuf;
 
-use kernel::{Queue, UnixMillis};
 use platform_storage::backup::{self, BackupError};
-use platform_storage::{outbox, Database};
+use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions};
+use sqlx::SqlitePool;
 use tempfile::TempDir;
+
+/// A SQLite database in the legacy shape (the migration history in `migrations/*.sql`), as the
+/// source of a transfer or rollback. Runtime code no longer opens SQLite; this stands in for a
+/// frozen snapshot.
+async fn open_sqlite(path: &std::path::Path) -> SqlitePool {
+    let options = SqliteConnectOptions::new()
+        .filename(path)
+        .create_if_missing(true)
+        .journal_mode(SqliteJournalMode::Wal)
+        .foreign_keys(true);
+    SqlitePoolOptions::new()
+        .max_connections(2)
+        .connect_with(options)
+        .await
+        .unwrap()
+}
 
 /// A migrated database with committed rows that live only in the WAL (the pool stays open, so
 /// no checkpoint has folded them into the main file).
-async fn live_database(dir: &TempDir) -> (Database, PathBuf) {
-    let db = Database::connect(&common::config(dir)).await.unwrap();
-    db.migrate().await.unwrap();
+async fn live_database(dir: &TempDir) -> (SqlitePool, PathBuf) {
+    let path = dir.path().join("test.db");
+    let pool = open_sqlite(&path).await;
+    sqlx::migrate!("../../migrations").run(&pool).await.unwrap();
     for key in ["a", "b", "c"] {
-        let mut tx = db.begin().await.unwrap();
-        outbox::enqueue(
-            &mut tx,
-            "Evt",
-            Queue::Maintenance,
-            &common::envelope(key),
-            UnixMillis(1),
+        sqlx::query(
+            "INSERT INTO outbox (event_id, event_type, queue, envelope, idempotency_key, status, \
+             available_at, created_at) VALUES (?, 'Evt', 'jobs:maintenance', '{}', ?, 'pending', 1, 1)",
         )
+        .bind(format!("e-{key}"))
+        .bind(key)
+        .execute(&pool)
         .await
         .unwrap();
-        tx.commit().await.unwrap();
     }
     sqlx::query(
         "INSERT INTO job_executions (job_id, attempt, job_type, idempotency_key, correlation_id, \
          status, started_at) VALUES ('j', 0, 'Echo', 'a', 'c', 'running', 1)",
     )
-    .execute(db.pool())
+    .execute(&pool)
     .await
     .unwrap();
-    let path = dir.path().join("test.db");
-    (db, path)
+    (pool, path)
 }
 
 fn rows(report: &backup::VerifyReport, table: &str) -> u64 {
@@ -64,7 +78,7 @@ async fn backup_of_a_live_database_includes_wal_data_and_verifies() {
         "a backup is standalone: no sidecars"
     );
     // The source keeps working during and after.
-    db.begin().await.unwrap().commit().await.unwrap();
+    sqlx::query("SELECT 1").execute(&db).await.unwrap();
 }
 
 #[tokio::test]
@@ -147,7 +161,7 @@ async fn a_database_from_a_newer_build_is_refused() {
         "INSERT INTO _sqlx_migrations (version, description, success, checksum, execution_time) \
          VALUES (9999, 'future', 1, x'00', 0)",
     )
-    .execute(db.pool())
+    .execute(&db)
     .await
     .unwrap();
     let out = dir.path().join("backup.db");
@@ -173,16 +187,14 @@ async fn restore_into_a_fresh_place_gives_a_database_the_application_can_open() 
     use std::os::unix::fs::PermissionsExt;
     let mode = std::fs::metadata(&target).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode, 0o600);
-    // The application opens it and applies any pending migrations.
-    let restored = Database::connect(&platform_storage::StorageConfig {
-        path: target.clone(),
-        ..common::config(&fresh)
-    })
-    .await
-    .unwrap();
-    restored.migrate().await.unwrap();
-    restored.ping().await.unwrap();
-    assert_eq!(outbox::pending_count(&restored).await.unwrap(), 3);
+    // The restored file opens as a SQLite database with its rows and full history.
+    let restored = open_sqlite(&target).await;
+    let pending: i64 = sqlx::query_scalar("SELECT count(*) FROM outbox WHERE status = 'pending'")
+        .fetch_one(&restored)
+        .await
+        .unwrap();
+    assert_eq!(pending, 3);
+    assert_eq!(report.migrations_pending, 0);
 }
 
 #[tokio::test]

@@ -8,7 +8,7 @@ use sqlx::Row;
 
 async fn status_of(t: &common::TestDb, job_id: uuid::Uuid, attempt: i64) -> (String, Option<i64>) {
     let row = sqlx::query(
-        "SELECT status, finished_at FROM job_executions WHERE job_id = ? AND attempt = ?",
+        "SELECT status, finished_at FROM job_executions WHERE job_id = $1 AND attempt = $2",
     )
     .bind(job_id.to_string())
     .bind(attempt)
@@ -19,6 +19,7 @@ async fn status_of(t: &common::TestDb, job_id: uuid::Uuid, attempt: i64) -> (Str
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn start_then_finish_succeeded_records_times() {
     let t = common::migrated().await;
     let env = common::envelope("k");
@@ -45,6 +46,7 @@ async fn start_then_finish_succeeded_records_times() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn second_success_for_same_key_conflicts() {
     let t = common::migrated().await;
     let a = common::envelope("same");
@@ -73,6 +75,7 @@ async fn second_success_for_same_key_conflicts() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn retry_and_failed_rows_do_not_block_a_later_success() {
     let t = common::migrated().await;
     let mut env = common::envelope("k");
@@ -105,6 +108,7 @@ async fn retry_and_failed_rows_do_not_block_a_later_success() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn has_succeeded_false_before_and_true_after() {
     let t = common::migrated().await;
     let env = common::envelope("k");
@@ -123,6 +127,7 @@ async fn has_succeeded_false_before_and_true_after() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn delete_finished_before_keeps_running_rows() {
     let t = common::migrated().await;
     let done = common::envelope("done");
@@ -152,6 +157,7 @@ async fn delete_finished_before_keeps_running_rows() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn finish_never_overwrites_a_succeeded_row() {
     let t = common::migrated().await;
     let env = common::envelope("k");
@@ -191,6 +197,7 @@ async fn finish_never_overwrites_a_succeeded_row() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn abandon_running_closes_old_running_rows_and_a_new_start_reopens_them() {
     let t = common::migrated().await;
     let orphan = common::envelope("orphan");
@@ -228,6 +235,7 @@ async fn abandon_running_closes_old_running_rows_and_a_new_start_reopens_them() 
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn a_replayed_attempt_after_retry_records_its_success() {
     let t = common::migrated().await;
     let env = common::envelope("replay");

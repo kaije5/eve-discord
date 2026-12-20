@@ -1,5 +1,9 @@
 //! Persisted schedules. The scheduler reads due rows, writes outbox rows and advances them in
 //! one transaction, so schedule state survives Redis loss.
+//!
+//! Two schedulers may plan the same row. The commit step re-reads each schedule with
+//! [`get_enabled`], which locks it (`FOR UPDATE`); the loser waits for the winner, sees the
+//! advanced `next_run_at`, and skips the row, so a due time fires once.
 
 use std::time::Duration;
 
@@ -37,6 +41,11 @@ fn query_err(message: impl Into<String>) -> StorageError {
     StorageError::Query(message.into())
 }
 
+fn interval_ms(spec: &ScheduleSpec) -> Option<i64> {
+    spec.interval
+        .map(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+}
+
 /// Inserts or replaces a schedule (payload, interval and next run). Keeps the `enabled` flag of
 /// an existing row.
 pub async fn upsert(
@@ -54,13 +63,10 @@ pub async fn upsert_in(
     spec: &ScheduleSpec,
     now: UnixMillis,
 ) -> Result<(), StorageError> {
-    let interval_ms = spec
-        .interval
-        .map(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX));
     sqlx::query(
         "INSERT INTO scheduled_jobs \
          (schedule_key, queue, job_type, schema_version, payload, interval_ms, next_run_at, enabled, updated_at) \
-         VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, 1, $8) \
          ON CONFLICT(schedule_key) DO UPDATE SET queue = excluded.queue, job_type = excluded.job_type, \
          schema_version = excluded.schema_version, payload = excluded.payload, \
          interval_ms = excluded.interval_ms, next_run_at = excluded.next_run_at, updated_at = excluded.updated_at",
@@ -70,7 +76,7 @@ pub async fn upsert_in(
     .bind(&spec.job_type)
     .bind(i64::from(spec.schema_version))
     .bind(spec.payload.to_string())
-    .bind(interval_ms)
+    .bind(interval_ms(spec))
     .bind(spec.first_run_at.as_i64())
     .bind(now.as_i64())
     .execute(&mut *conn)
@@ -85,20 +91,17 @@ pub async fn insert_if_absent_in(
     spec: &ScheduleSpec,
     now: UnixMillis,
 ) -> Result<bool, StorageError> {
-    let interval_ms = spec
-        .interval
-        .map(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX));
     let result = sqlx::query(
         "INSERT INTO scheduled_jobs \
          (schedule_key, queue, job_type, schema_version, payload, interval_ms, next_run_at, enabled, updated_at) \
-         VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?) ON CONFLICT(schedule_key) DO NOTHING",
+         VALUES ($1, $2, $3, $4, $5, $6, $7, 1, $8) ON CONFLICT(schedule_key) DO NOTHING",
     )
     .bind(&spec.schedule_key)
     .bind(spec.queue.stream_suffix())
     .bind(&spec.job_type)
     .bind(i64::from(spec.schema_version))
     .bind(spec.payload.to_string())
-    .bind(interval_ms)
+    .bind(interval_ms(spec))
     .bind(spec.first_run_at.as_i64())
     .bind(now.as_i64())
     .execute(&mut *conn)
@@ -106,14 +109,17 @@ pub async fn insert_if_absent_in(
     Ok(result.rows_affected() > 0)
 }
 
-/// Keys that start with `prefix` (matched literally), sorted. Runs in the caller's transaction.
+/// Keys that start with `prefix` (matched literally), in byte order. Runs in the caller's
+/// transaction.
 pub async fn keys_with_prefix_in(
     conn: &mut Connection,
     prefix: &str,
 ) -> Result<Vec<String>, StorageError> {
+    // `left` compares the stored text with the prefix, so `%` and `_` in a prefix are literal.
+    // `COLLATE "C"` keeps SQLite's bytewise order whatever the database collation is.
     let keys: Vec<String> = sqlx::query_scalar(
-        "SELECT schedule_key FROM scheduled_jobs WHERE substr(schedule_key, 1, length(?1)) = ?1 \
-         ORDER BY schedule_key",
+        "SELECT schedule_key FROM scheduled_jobs WHERE left(schedule_key, length($1)) = $1 \
+         ORDER BY schedule_key COLLATE \"C\"",
     )
     .bind(prefix)
     .fetch_all(&mut *conn)
@@ -127,7 +133,7 @@ pub async fn set_enabled(
     enabled: bool,
     now: UnixMillis,
 ) -> Result<(), StorageError> {
-    sqlx::query("UPDATE scheduled_jobs SET enabled = ?, updated_at = ? WHERE schedule_key = ?")
+    sqlx::query("UPDATE scheduled_jobs SET enabled = $1, updated_at = $2 WHERE schedule_key = $3")
         .bind(i64::from(enabled))
         .bind(now.as_i64())
         .bind(key)
@@ -137,7 +143,7 @@ pub async fn set_enabled(
 }
 
 pub async fn remove(db: &Database, key: &str) -> Result<(), StorageError> {
-    sqlx::query("DELETE FROM scheduled_jobs WHERE schedule_key = ?")
+    sqlx::query("DELETE FROM scheduled_jobs WHERE schedule_key = $1")
         .bind(key)
         .execute(db.pool())
         .await?;
@@ -154,6 +160,7 @@ pub async fn due(
 }
 
 /// Like [`due`], restricted to schedules for `queues`, so held-back queues cannot fill the limit.
+/// The read takes no row locks: [`get_enabled`] guards the commit.
 pub async fn due_in(
     conn: &mut Connection,
     now: UnixMillis,
@@ -163,17 +170,17 @@ pub async fn due_in(
     if queues.is_empty() {
         return Ok(Vec::new());
     }
-    let marks = vec!["?"; queues.len()].join(", ");
-    let sql = format!(
+    let names: Vec<&str> = queues.iter().map(|q| q.stream_suffix()).collect();
+    let rows = sqlx::query(
         "SELECT schedule_key, queue, job_type, schema_version, payload, interval_ms, next_run_at \
-         FROM scheduled_jobs WHERE enabled = 1 AND next_run_at <= ? AND queue IN ({marks}) \
-         ORDER BY next_run_at, schedule_key LIMIT ?"
-    );
-    let mut query = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(now.as_i64());
-    for queue in queues {
-        query = query.bind(queue.stream_suffix());
-    }
-    let rows = query.bind(i64::from(limit)).fetch_all(&mut *conn).await?;
+         FROM scheduled_jobs WHERE enabled = 1 AND next_run_at <= $1 AND queue = ANY($2) \
+         ORDER BY next_run_at, schedule_key COLLATE \"C\" LIMIT $3",
+    )
+    .bind(now.as_i64())
+    .bind(names)
+    .bind(i64::from(limit))
+    .fetch_all(&mut *conn)
+    .await?;
     let mut out = Vec::with_capacity(rows.len());
     for row in rows {
         let key: String = row.try_get("schedule_key")?;
@@ -182,7 +189,7 @@ pub async fn due_in(
             Err(error) => {
                 // A schedule that can never decode must not block the others every tick.
                 tracing::error!(schedule_key = %key, %error, "undecodable schedule disabled");
-                sqlx::query("UPDATE scheduled_jobs SET enabled = 0 WHERE schedule_key = ?")
+                sqlx::query("UPDATE scheduled_jobs SET enabled = 0 WHERE schedule_key = $1")
                     .bind(&key)
                     .execute(&mut *conn)
                     .await?;
@@ -192,7 +199,7 @@ pub async fn due_in(
     Ok(out)
 }
 
-fn decode_row(row: &sqlx::sqlite::SqliteRow) -> Result<ScheduledJob, StorageError> {
+fn decode_row(row: &sqlx::postgres::PgRow) -> Result<ScheduledJob, StorageError> {
     let queue_name: String = row.try_get("queue")?;
     let queue = Queue::from_suffix(&queue_name)
         .ok_or_else(|| query_err("unknown queue in schedule row"))?;
@@ -215,14 +222,16 @@ fn decode_row(row: &sqlx::sqlite::SqliteRow) -> Result<ScheduledJob, StorageErro
     })
 }
 
-/// The enabled schedule stored under `key` right now, read inside the caller's transaction.
+/// The enabled schedule stored under `key` right now, read inside the caller's transaction. The
+/// row stays locked until that transaction ends, so a concurrent scheduler waits and then sees
+/// the change.
 pub async fn get_enabled(
     conn: &mut Connection,
     key: &str,
 ) -> Result<Option<ScheduledJob>, StorageError> {
     let row = sqlx::query(
         "SELECT schedule_key, queue, job_type, schema_version, payload, interval_ms, next_run_at \
-         FROM scheduled_jobs WHERE schedule_key = ? AND enabled = 1",
+         FROM scheduled_jobs WHERE schedule_key = $1 AND enabled = 1 FOR UPDATE",
     )
     .bind(key)
     .fetch_optional(&mut *conn)
@@ -237,7 +246,7 @@ pub async fn set_interval_in(
     interval: Option<Duration>,
 ) -> Result<(), StorageError> {
     let interval_ms = interval.map(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX));
-    sqlx::query("UPDATE scheduled_jobs SET interval_ms = ? WHERE schedule_key = ?")
+    sqlx::query("UPDATE scheduled_jobs SET interval_ms = $1 WHERE schedule_key = $2")
         .bind(interval_ms)
         .bind(key)
         .execute(&mut *conn)
@@ -251,7 +260,7 @@ pub async fn advance(
     key: &str,
     next_run_at: UnixMillis,
 ) -> Result<(), StorageError> {
-    sqlx::query("UPDATE scheduled_jobs SET next_run_at = ? WHERE schedule_key = ?")
+    sqlx::query("UPDATE scheduled_jobs SET next_run_at = $1 WHERE schedule_key = $2")
         .bind(next_run_at.as_i64())
         .bind(key)
         .execute(&mut *conn)
@@ -261,7 +270,7 @@ pub async fn advance(
 
 /// Removes a schedule inside the caller's transaction (one-shot rows after firing).
 pub async fn remove_in_tx(conn: &mut Connection, key: &str) -> Result<(), StorageError> {
-    sqlx::query("DELETE FROM scheduled_jobs WHERE schedule_key = ?")
+    sqlx::query("DELETE FROM scheduled_jobs WHERE schedule_key = $1")
         .bind(key)
         .execute(&mut *conn)
         .await?;

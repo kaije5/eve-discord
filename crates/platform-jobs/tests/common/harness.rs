@@ -5,9 +5,9 @@ use std::time::Duration;
 
 use kernel::{Job, JobEnvelope, ManualClock, Queue, UnixMillis};
 use platform_jobs::{FixedJitter, JobMetrics, Registry, Streams, Supervisor};
-use platform_storage::{Database, StorageConfig};
+use platform_storage::testing::TestDb;
+use platform_storage::Database;
 use serde::{Deserialize, Serialize};
-use tempfile::TempDir;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -34,7 +34,7 @@ pub struct Harness {
     pub shutdown: CancellationToken,
     pub metrics: Arc<JobMetrics>,
     pub handle: Option<JoinHandle<Result<(), platform_jobs::JobsError>>>,
-    _dir: TempDir,
+    _db: TestDb,
 }
 
 pub async fn wait_until<F, Fut>(what: &str, check: F)
@@ -63,15 +63,8 @@ where
 impl Harness {
     /// Database and Redis only; call `start` to run the supervisor.
     pub async fn new(tweak: impl FnOnce(&mut platform_jobs::JobsConfig)) -> Harness {
-        let dir = TempDir::new().unwrap();
-        let db = Database::connect(&StorageConfig {
-            path: dir.path().join("t.db"),
-            max_connections: 4,
-            busy_timeout: Duration::from_secs(5),
-        })
-        .await
-        .unwrap();
-        db.migrate().await.unwrap();
+        let test_db = TestDb::migrated().await;
+        let db = test_db.db.clone();
         let mut t = test_redis().await;
         t.cfg.reclaim_idle = Duration::from_millis(300);
         tweak(&mut t.cfg);
@@ -83,7 +76,7 @@ impl Harness {
             shutdown: CancellationToken::new(),
             metrics: Arc::new(JobMetrics::default()),
             handle: None,
-            _dir: dir,
+            _db: test_db,
         }
     }
 

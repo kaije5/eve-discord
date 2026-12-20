@@ -30,6 +30,10 @@ fn required() -> Vec<(String, String)> {
         (k("APP", "PUBLIC_BASE_URL"), "http://localhost:10000".into()),
         (k("SECURITY", "ENCRYPTION_KEY"), valid_key()),
         (k("REDIS", "URL"), "redis://127.0.0.1:6379".into()),
+        (
+            k("DATABASE", "URL"),
+            "postgres://companion:pw@127.0.0.1:5432/companion".into(),
+        ),
     ]
 }
 
@@ -223,6 +227,10 @@ fn durations_and_counts_must_be_positive() {
         k("MARKET", "ALERT_COOLDOWN_SECS"),
         k("WORKERS", "GLOBAL_CONCURRENCY"),
         k("DATABASE", "MAX_CONNECTIONS"),
+        k("DATABASE", "ACQUIRE_TIMEOUT_MS"),
+        k("DATABASE", "STATEMENT_TIMEOUT_MS"),
+        k("DATABASE", "LOCK_TIMEOUT_MS"),
+        k("DATABASE", "IDLE_IN_TRANSACTION_TIMEOUT_MS"),
     ] {
         for bad in ["0", "-5", "abc"] {
             assert!(
@@ -983,4 +991,67 @@ fn logistics_switches_and_minutes_are_validated() {
             .exit_stale_after,
         std::time::Duration::from_secs(1800)
     );
+}
+
+#[test]
+fn database_settings_have_bounded_defaults() {
+    let cfg = AppConfig::from_pairs(required()).unwrap();
+    let d = &cfg.database;
+    assert_eq!(d.max_connections, 10);
+    assert_eq!(d.acquire_timeout, Duration::from_secs(5));
+    assert_eq!(d.statement_timeout, Duration::from_secs(30));
+    assert_eq!(d.lock_timeout, Duration::from_secs(5));
+    assert_eq!(d.idle_in_transaction_timeout, Duration::from_secs(30));
+}
+
+#[test]
+fn database_url_is_a_secret_and_malformed_ones_are_rejected_without_echoing_them() {
+    let key = k("DATABASE", "URL");
+    let cfg = AppConfig::from_pairs(required()).unwrap();
+    assert!(
+        !format!("{cfg:?}").contains(":pw@"),
+        "Debug must redact the URL"
+    );
+    assert_eq!(
+        cfg.database.url.expose_secret(),
+        "postgres://companion:pw@127.0.0.1:5432/companion"
+    );
+    for bad in [
+        "postgres://SENTINEL_USER:SENTINEL_PW@",
+        "postgres://SENTINEL_USER:SENTINEL_PW@SENTINEL_HOST",
+        "postgres://SENTINEL_USER:SENTINEL_PW@SENTINEL_HOST:5432/",
+        "mysql://SENTINEL_USER:SENTINEL_PW@SENTINEL_HOST/db",
+        "redis://SENTINEL_HOST/0",
+        "SENTINEL_PW",
+        "postgres:SENTINEL_HOST/db",
+    ] {
+        let err = AppConfig::from_pairs(with(required(), &key, bad)).unwrap_err();
+        assert!(
+            matches!(err, ConfigError::Invalid { key: ref got, .. } if *got == key),
+            "{bad}: {err}"
+        );
+        assert!(!err.to_string().contains("SENTINEL"), "{bad}: {err}");
+        assert!(!format!("{err:?}").contains("SENTINEL"), "{bad}: {err:?}");
+    }
+    for good in [
+        "postgres://u:p@postgres:5432/companion",
+        "postgresql://u@localhost/companion?sslmode=require",
+        "postgres://u:p%40ss@[::1]:5432/companion",
+    ] {
+        assert!(
+            AppConfig::from_pairs(with(required(), &key, good)).is_ok(),
+            "{good}"
+        );
+    }
+}
+
+#[test]
+fn the_retired_sqlite_keys_are_rejected_so_a_stale_env_file_cannot_start_the_wrong_store() {
+    for old in ["PATH", "BUSY_TIMEOUT_MS"] {
+        let err = AppConfig::from_pairs(with(required(), &k("DATABASE", old), "x")).unwrap_err();
+        assert!(
+            err.to_string().contains("unknown configuration key"),
+            "{old}: {err}"
+        );
+    }
 }

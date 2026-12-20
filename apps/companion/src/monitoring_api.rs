@@ -709,9 +709,9 @@ mod tests {
         PlatformEvidence, ReasonCode, StageEvidence, Thresholds, UnixMillis,
     };
     use platform_storage::monitoring::{Current, HistoryBucket, Incident};
-    use platform_storage::{monitoring, Database, StorageConfig, StorageError};
+    use platform_storage::testing::TestDb;
+    use platform_storage::{monitoring, Database, StorageError};
     use serde_json::Value;
-    use tempfile::TempDir;
     use tower::ServiceExt;
 
     use super::*;
@@ -794,22 +794,15 @@ mod tests {
 
     struct Rig {
         db: Database,
-        _dir: TempDir,
+        _t: TestDb,
         clock: Arc<ManualClock>,
         store: Arc<Counting>,
         app: axum::Router,
     }
 
     async fn rig_with(fail: bool) -> Rig {
-        let dir = tempfile::tempdir().unwrap();
-        let db = Database::connect(&StorageConfig {
-            path: dir.path().join("t.db"),
-            max_connections: 2,
-            busy_timeout: Duration::from_secs(5),
-        })
-        .await
-        .unwrap();
-        db.migrate().await.unwrap();
+        let t = TestDb::migrated().await;
+        let db = t.db.clone();
         let clock = Arc::new(ManualClock::new(UnixMillis(DAY + 10 * MIN)));
         let store = Arc::new(Counting {
             inner: SqliteReads::new(db.clone()),
@@ -819,7 +812,7 @@ mod tests {
         let app = router(Arc::new(HeaderRole), store.clone(), clock.clone());
         Rig {
             db,
-            _dir: dir,
+            _t: t,
             clock,
             store,
             app,
@@ -934,6 +927,7 @@ mod tests {
     // ---- authorization boundary ----
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn every_route_needs_authentication_and_admin_rights_before_any_read() {
         let r = rig().await;
         record(&r, DAY + 10 * MIN, false).await;
@@ -958,6 +952,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn only_get_is_allowed_and_nothing_is_cacheable() {
         let r = rig().await;
         for method in [Method::POST, Method::PUT, Method::DELETE, Method::PATCH] {
@@ -977,6 +972,7 @@ mod tests {
     // ---- reports ----
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn before_the_first_sample_the_report_is_unknown_and_empty() {
         let r = rig().await;
         for route in &ROUTES[..4] {
@@ -990,6 +986,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn a_stale_sample_is_unknown_with_its_original_timestamp() {
         let r = rig().await;
         record(&r, DAY + 10 * MIN, false).await;
@@ -1014,6 +1011,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn overview_summarises_stages_platform_incidents_outcomes_and_coverage() {
         let r = rig().await;
         record(&r, DAY + 9 * MIN, true).await;
@@ -1050,6 +1048,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn stage_routes_return_their_own_stage_only() {
         let r = rig().await;
         record(&r, DAY + 10 * MIN, true).await;
@@ -1075,6 +1074,7 @@ mod tests {
     // ---- history ----
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn history_defaults_to_the_last_day_and_marks_gaps_explicitly() {
         let r = rig().await;
         record(&r, DAY + 9 * MIN, false).await;
@@ -1106,6 +1106,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn history_range_is_half_open_and_bounded() {
         let r = rig().await;
         let (_, _, one) = get(
@@ -1166,6 +1167,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn incidents_page_newest_first_with_a_cursor() {
         let r = rig().await;
         open_three_incidents(&r).await;
@@ -1188,6 +1190,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn bad_cursors_and_limits_are_rejected_before_any_read() {
         let r = rig().await;
         for cursor in ["abc", "0", "-5", "1e3", "99999999999999999999", ""] {
@@ -1210,6 +1213,7 @@ mod tests {
     // ---- failure, redaction, side effects ----
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn storage_failure_is_503_with_a_safe_code_only() {
         let r = rig_with(true).await;
         for route in ROUTES {
@@ -1239,6 +1243,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn responses_carry_aggregates_only() {
         let r = rig().await;
         open_three_incidents(&r).await;
@@ -1266,6 +1271,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn reading_never_schedules_work_or_changes_state() {
         let r = rig().await;
         open_three_incidents(&r).await;

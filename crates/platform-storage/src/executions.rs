@@ -60,7 +60,7 @@ pub async fn start(
     sqlx::query(
         "INSERT INTO job_executions \
          (job_id, attempt, job_type, idempotency_key, correlation_id, status, started_at) \
-         VALUES (?, ?, ?, ?, ?, 'running', ?) \
+         VALUES ($1, $2, $3, $4, $5, 'running', $6) \
          ON CONFLICT (job_id, attempt) DO UPDATE SET status = 'running', started_at = excluded.started_at, \
          finished_at = NULL, error_category = NULL, error_message = NULL, retry_at = NULL \
          WHERE job_executions.status <> 'succeeded' AND job_executions.status <> 'running'",
@@ -93,8 +93,8 @@ pub async fn finish(
         _ => None,
     };
     sqlx::query(
-        "UPDATE job_executions SET status = ?, finished_at = ?, error_category = ?, error_message = ?, \
-         retry_at = ? WHERE job_id = ? AND attempt = ? AND status = 'running'",
+        "UPDATE job_executions SET status = $1, finished_at = $2, error_category = $3, error_message = $4, \
+         retry_at = $5 WHERE job_id = $6 AND attempt = $7 AND status = 'running'",
     )
     .bind(status)
     .bind(now.as_i64())
@@ -116,9 +116,9 @@ pub async fn abandon_running_before(
     now: UnixMillis,
 ) -> Result<u64, StorageError> {
     let result = sqlx::query(
-        "UPDATE job_executions SET status = 'failed', finished_at = ?, error_category = ?, \
+        "UPDATE job_executions SET status = 'failed', finished_at = $1, error_category = $2, \
          error_message = 'worker stopped before the attempt finished' \
-         WHERE status = 'running' AND started_at < ?",
+         WHERE status = 'running' AND started_at < $3",
     )
     .bind(now.as_i64())
     .bind(ABANDONED)
@@ -129,15 +129,15 @@ pub async fn abandon_running_before(
 }
 
 pub async fn has_succeeded(db: &Database, idempotency_key: &str) -> Result<bool, StorageError> {
-    let n: i64 = sqlx::query(
-        "SELECT EXISTS(SELECT 1 FROM job_executions WHERE idempotency_key = ?1 AND status = 'succeeded') \
-         OR EXISTS(SELECT 1 FROM job_completion_guards WHERE idempotency_key = ?1)",
+    let found: bool = sqlx::query(
+        "SELECT EXISTS(SELECT 1 FROM job_executions WHERE idempotency_key = $1 AND status = 'succeeded') \
+         OR EXISTS(SELECT 1 FROM job_completion_guards WHERE idempotency_key = $1)",
     )
     .bind(idempotency_key)
     .fetch_one(db.pool())
     .await?
     .try_get(0)?;
-    Ok(n > 0)
+    Ok(found)
 }
 
 /// Removes up to `batch` finished rows older than `cutoff`. Running rows are kept. Rows that
@@ -148,8 +148,9 @@ pub async fn delete_finished_before(
     batch: u32,
 ) -> Result<u64, StorageError> {
     let result = sqlx::query(
-        "DELETE FROM job_executions WHERE rowid IN (SELECT rowid FROM job_executions \
-         WHERE finished_at IS NOT NULL AND finished_at < ? AND status != 'succeeded' LIMIT ?)",
+        "DELETE FROM job_executions WHERE (job_id, attempt) IN (SELECT job_id, attempt \
+         FROM job_executions WHERE finished_at IS NOT NULL AND finished_at < $1 \
+         AND status != 'succeeded' ORDER BY finished_at LIMIT $2 FOR UPDATE SKIP LOCKED)",
     )
     .bind(cutoff.as_i64())
     .bind(i64::from(batch))

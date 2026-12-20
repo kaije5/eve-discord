@@ -26,6 +26,7 @@ fn general(capacity_m3: u64) -> HoldSpec {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn a_new_trip_is_an_empty_draft_at_version_one() {
     let h = harness().await;
     let trip = h.service.create(&ws(WS), new_trip()).await.unwrap();
@@ -39,6 +40,7 @@ async fn a_new_trip_is_an_empty_draft_at_version_one() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn another_workspace_cannot_see_or_change_a_trip() {
     let h = harness().await;
     let trip = h.service.create(&ws(WS), new_trip()).await.unwrap();
@@ -66,6 +68,7 @@ async fn another_workspace_cannot_see_or_change_a_trip() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn an_edit_on_a_stale_version_is_a_conflict_and_changes_nothing() {
     let h = harness().await;
     let trip = h.service.create(&ws(WS), new_trip()).await.unwrap();
@@ -102,6 +105,7 @@ async fn an_edit_on_a_stale_version_is_a_conflict_and_changes_nothing() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn invalid_text_and_capacity_are_rejected() {
     let h = harness().await;
     let mut bad = new_trip();
@@ -128,6 +132,7 @@ async fn invalid_text_and_capacity_are_rejected() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn holds_are_added_listed_and_removed_with_the_version_guard() {
     let h = harness().await;
     let trip = h.service.create(&ws(WS), new_trip()).await.unwrap();
@@ -168,6 +173,7 @@ async fn holds_are_added_listed_and_removed_with_the_version_guard() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn an_exit_report_goes_stale_and_a_new_report_freshens_it() {
     let h = harness().await;
     let trip = h.service.create(&ws(WS), new_trip()).await.unwrap();
@@ -199,6 +205,7 @@ async fn an_exit_report_goes_stale_and_a_new_report_freshens_it() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn dispatch_pause_refuses_new_trips_but_keeps_reading() {
     let h = harness_with(false).await;
     assert_eq!(
@@ -209,6 +216,7 @@ async fn dispatch_pause_refuses_new_trips_but_keeps_reading() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn cancelled_history_does_not_count_toward_the_open_trip_limit() {
     let h = harness().await;
     let workspace = ws(WS);
@@ -218,9 +226,9 @@ async fn cancelled_history_does_not_count_toward_the_open_trip_limit() {
         destination_label: "Jita".into(),
     };
     sqlx::query(
-        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < 200)
-         INSERT INTO logistics_trips (trip_id, workspace_id, name, origin_label, destination_label, cancelled_at, version, created_at, updated_at)
-         SELECT printf('%032x', i), ?, 'Run', 'Home', 'Jita', NULL, 1, 0, 0 FROM n",
+        "INSERT INTO logistics_trips (trip_id, workspace_id, name, origin_label, destination_label, cancelled_at, version, created_at, updated_at)
+         SELECT lpad(to_hex(i), 32, '0'), $1, 'Run', 'Home', 'Jita', NULL, 1, 0, 0
+         FROM generate_series(1, 200) AS i",
     )
     .bind(workspace.as_str())
     .execute(h.db.db.pool())
@@ -235,4 +243,117 @@ async fn cancelled_history_does_not_count_toward_the_open_trip_limit() {
         .await
         .unwrap();
     h.service.create(&workspace, create()).await.unwrap();
+}
+
+/// Two creates for a workspace with 199 open trips must take turns: without the workspace lock
+/// both count 199, both insert and the limit is exceeded. The first session holds the lock after
+/// counting; the second must wait for it, then see 200 and be refused.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs TEST_POSTGRES_URL"]
+async fn concurrent_creates_cannot_exceed_the_open_trip_limit() {
+    let h = harness().await;
+    let w = ws(WS);
+    sqlx::query(
+        "INSERT INTO logistics_trips (trip_id, workspace_id, name, origin_label, destination_label, cancelled_at, version, created_at, updated_at)
+         SELECT lpad(to_hex(i), 32, '0'), $1, 'Run', 'Home', 'Jita', NULL, 1, 0, 0
+         FROM generate_series(1, 199) AS i",
+    )
+    .bind(w.as_str())
+    .execute(h.db.db.pool())
+    .await
+    .unwrap();
+
+    // The first request: lock the workspace, count 199, and stay open.
+    let mut first = h.db.db.begin().await.unwrap();
+    assert!(crate::store::lock_workspace(&mut first, &w).await.unwrap());
+    assert_eq!(
+        crate::store::count_open_trips(&mut first, &w)
+            .await
+            .unwrap(),
+        199
+    );
+
+    let service = h.service.clone();
+    let second_w = w.clone();
+    let second = tokio::spawn(async move { service.create(&second_w, new_trip()).await });
+    // Wait until the second request is blocked on a lock held by the first.
+    let mut waiting = 0_i64;
+    for _ in 0..400 {
+        waiting = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM pg_stat_activity
+             WHERE datname = current_database() AND wait_event_type = 'Lock'",
+        )
+        .fetch_one(h.db.db.pool())
+        .await
+        .unwrap();
+        if waiting > 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert_eq!(waiting, 1, "the second create must wait for the first");
+
+    crate::store::insert_trip(
+        &mut first,
+        &w,
+        &format!("{:032x}", 1_000),
+        "Run",
+        "Home",
+        "Jita",
+        kernel::UnixMillis(2_000_000),
+    )
+    .await
+    .unwrap();
+    first.commit().await.unwrap();
+
+    assert!(matches!(second.await.unwrap(), Err(TripError::Blocked(_))));
+    let mut conn = h.db.db.pool().acquire().await.unwrap();
+    assert_eq!(
+        crate::store::count_open_trips(&mut conn, &w).await.unwrap(),
+        200
+    );
+}
+
+/// The version guard must hold across sessions, not only inside one: a second change that read
+/// the same version while the first was still open must be refused once the first commits.
+/// Without the trip row lock the second would pass the guard on the stale version.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs TEST_POSTGRES_URL"]
+async fn a_change_that_read_a_stale_version_waits_for_the_open_one_and_is_refused() {
+    let h = harness().await;
+    let w = ws(WS);
+    let trip = h.service.create(&w, new_trip()).await.unwrap();
+    let now = kernel::UnixMillis(2_000_000);
+
+    let mut first = h.db.db.begin().await.unwrap();
+    crate::store::bump(&mut first, &w, &trip.id, trip.version, now)
+        .await
+        .unwrap();
+
+    let other = h.db.another().await;
+    let (second_w, id, version) = (w.clone(), trip.id.clone(), trip.version);
+    let second = tokio::spawn(async move {
+        let mut tx = other.begin().await.unwrap();
+        crate::store::bump(&mut tx, &second_w, &id, version, now)
+            .await
+            .map(|_| ())
+    });
+    // Wait until the second session is blocked on a lock held by the first.
+    let mut waiting = 0_i64;
+    for _ in 0..400 {
+        waiting = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM pg_stat_activity
+             WHERE datname = current_database() AND wait_event_type = 'Lock'",
+        )
+        .fetch_one(h.db.db.pool())
+        .await
+        .unwrap();
+        if waiting > 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert_eq!(waiting, 1, "the second change must be waiting on the first");
+    first.commit().await.unwrap();
+    assert_eq!(second.await.unwrap(), Err(TripError::Conflict));
 }

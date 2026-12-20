@@ -13,6 +13,8 @@ for tag in latest "v$version-rc.0" "v$version-rc.1-extra" "v$version.1" "v${vers
   fi
 done
 export COMPANION_ENV_FILE=.env.example
+# Compose needs the variable to render; this value protects nothing.
+export POSTGRES_PASSWORD=check-only-not-a-secret
 image="ghcr.io/kaije5/eve-discord@sha256:$(printf '%064d' 1)"
 COMPANION_IMAGE="$image" docker compose config --images | grep -Fx "$image"
 COMPANION_IMAGE='' docker compose config --images | grep -Fx eve-companion:local

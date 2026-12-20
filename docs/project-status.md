@@ -1,8 +1,54 @@
 # Project status
 
-Last updated 2026-12-18. P04 obligations is on main and P05 transport is on `feat/p05-transport`. P03 stock and the P01 web design pass are on main. Phase 9 jobs 9.4 to 9.6 are on `feat/phase-9-monitoring`. Update this file whenever a phase task finishes or a blocker appears. Record only checks that ran as passing.
+Last updated 2026-12-18. P04 obligations and P05 transport are on main. P03 stock and the P01 web design pass are on main. Phase 9 jobs 9.4 to 9.6 are on `feat/phase-9-monitoring`. Update this file whenever a phase task finishes or a blocker appears. Record only checks that ran as passing.
 
 Private release testing uses the [tag workflow](operations/release.md#private-candidates-and-container-publication). Candidate publication does not complete the live release checks.
+
+## PostgreSQL handoff (2026-12-18)
+
+[Assignments and dependencies](superpowers/plans/2026-12-18-postgresql.md) · [ADR 0033](adr/0033-postgresql-and-checked-sql.md)
+
+SQLite remains live. The online version 10 snapshot and its restricted host copy
+matched by SHA-256. A fresh restore passed the deployed verifier. Main reported
+13 pending migrations. These copies share a host. Take a final backup at cutover.
+The owner waived the live rehearsal. No deployment or data import has occurred.
+
+SQLite baseline with isolated Redis 7.4 passed 19 tests across backup, stock, contracts,
+transport and operations. The PostgreSQL 16 schema check passed, including the
+completion trigger and rollback. Run the schema check against an empty disposable
+PostgreSQL 16 database with `bash scripts/check-postgres-schema.sh` using
+standard psql connection settings. The check rolls back its changes.
+
+Assignment 1 is complete on `feat/postgresql-a1-schema`: the baseline matches SQLite
+version 23 on tables, columns, keys, foreign keys, indexes, identity columns, trigger and
+`CHECK` counts, so it needed no change. The schema check now pins those totals and exercises
+cascades, partial indexes, constraints, identity and bytes. `tools/sqlite-to-postgres`
+imports and verifies a snapshot (see [schema and transfer](architecture/postgres-schema.md)):
+10 source-only tests and 17 tests against a disposable PostgreSQL 16 server passed. Repository
+conversion (assignments 2 to 5), workspace metadata for checked queries and the operational
+changes (assignment 6) are pending. No live data or backup was read.
+
+Assignment 4 (market-data and market-alerts) is ported on `feat/postgresql-a4-market`: all SQL, both
+test harnesses (`TestDb`, `#[ignore = "needs TEST_POSTGRES_URL"]`) and the end-to-end test. Against
+disposable PostgreSQL 17 and Valkey 8 containers: market-data 109 unit and 1 end-to-end test,
+market-alerts 100 unit and 4 domain tests passed; without `TEST_POSTGRES_URL` the database tests are
+reported as ignored. See [market data](architecture/market-data.md#postgresql-concurrency-adr-0033)
+and [alert engine](architecture/alert-engine.md#postgresql-concurrency-adr-0033) for the locking rules.
+
+Assignment 6 (operations and integration) is done on `feat/postgresql-a6-ops`; the cutover is not.
+Compose runs a private PostgreSQL 17 service on an internal network, `scripts/backup.sh` and
+`scripts/restore.sh` use `pg_dump` and restore into a new database with verification, the
+operational docs describe PostgreSQL, and CI runs every database and Redis test
+(`scripts/test-integration.sh`) and the schema check. The remaining companion tests (`runtime`,
+`alerts_e2e`, `operations_e2e`, `stock_e2e`, `alert_count`, `retention`, `load`) moved to
+disposable PostgreSQL. All SQL literals are prepared against the migrated schema by
+`crates/platform-storage/tests/checked_sql.rs`; this replaces the `query!` macros and offline
+`.sqlx` metadata of ADR 0033 (see its amendment), and the 22 run-time-built statements are
+inventoried with the test that runs each. Against disposable PostgreSQL 17 and Redis 7.4:
+`scripts/test-integration.sh` passed 1,510 tests with none failing (5 ignored: the live ESI and SSO
+tests, which the script leaves out); fmt, strict Clippy, `scripts/check-docs.sh`, `scripts/check-release.sh`
+and the Compose smoke test passed. Not measured or done: target-size load on PostgreSQL, backup
+and restore time on production data, the importer at production size, a drill with real credentials.
 
 ## Release validation (2026-12-18)
 

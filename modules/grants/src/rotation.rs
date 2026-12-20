@@ -229,6 +229,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn rotation_reencrypts_old_rows_and_keeps_generation() {
         let h = harness().await;
         let id = connect(&h).await;
@@ -263,6 +264,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn a_rotated_credential_still_refreshes() {
         let h = harness().await;
         connect(&h).await;
@@ -280,6 +282,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn rotation_skips_rows_changed_concurrently() {
         let h = harness().await;
         let id = connect(&h).await;
@@ -295,6 +298,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn rotation_works_in_batches_and_leaves_current_rows_alone() {
         let h = harness().await;
         for n in 1..=u64::from(ROTATION_BATCH) + 1 {
@@ -310,15 +314,18 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn an_unreadable_row_is_counted_and_does_not_stop_the_others() {
         let h = harness().await;
         let broken = old_grant(&h, 1).await;
         old_grant(&h, 2).await;
-        sqlx::query("UPDATE grants_grants SET refresh_ciphertext = x'00' WHERE grant_id = ?")
-            .bind(broken.as_str())
-            .execute(h.db.pool())
-            .await
-            .unwrap();
+        sqlx::query(
+            "UPDATE grants_grants SET refresh_ciphertext = '\\x00'::bytea WHERE grant_id = $1",
+        )
+        .bind(broken.as_str())
+        .execute(h.db.pool())
+        .await
+        .unwrap();
         let ring = rotated_ring();
         let report = rotation(&h, &ring).run_once().await.unwrap();
         assert_eq!((report.rewritten, report.unreadable), (1, 1));
@@ -326,6 +333,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn rotation_does_not_touch_status_or_other_workspaces() {
         let h = harness().await;
         let id = old_grant(&h, 1).await;
@@ -341,6 +349,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn startup_fails_when_stored_key_is_unknown() {
         let h = harness().await;
         connect(&h).await;
@@ -360,6 +369,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn startup_passes_with_no_grants_and_with_the_previous_key() {
         let h = harness().await;
         h.svc.verify_keys().await.unwrap();

@@ -79,6 +79,7 @@ fn shopping(hold: &str, type_id: u32, quantity: u64, who: &str) -> NewLine {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn a_known_volume_in_a_general_hold_is_loaded_and_counted() {
     let h = harness().await;
     let (t, cargo, _) = trip_with_holds(&h).await;
@@ -97,6 +98,7 @@ async fn a_known_volume_in_a_general_hold_is_loaded_and_counted() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn a_specialised_hold_rejects_what_is_not_on_its_list() {
     let h = harness().await;
     let (t, _, gas) = trip_with_holds(&h).await;
@@ -114,6 +116,7 @@ async fn a_specialised_hold_rejects_what_is_not_on_its_list() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn an_unknown_volume_cannot_be_confirmed_into_a_hold() {
     let h = harness().await;
     let (t, cargo, _) = trip_with_holds(&h).await;
@@ -125,6 +128,7 @@ async fn an_unknown_volume_cannot_be_confirmed_into_a_hold() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn a_load_that_does_not_fit_says_how_many_do() {
     let h = harness().await;
     let (t, cargo, _) = trip_with_holds(&h).await;
@@ -148,6 +152,7 @@ async fn a_load_that_does_not_fit_says_how_many_do() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn capacity_is_counted_per_leg() {
     let h = harness().await;
     let (t, cargo, _) = trip_with_holds(&h).await;
@@ -171,6 +176,7 @@ async fn capacity_is_counted_per_leg() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn an_outbound_line_needs_stock_and_a_return_line_must_not_name_one() {
     let h = harness().await;
     let (t, cargo, _) = trip_with_holds(&h).await;
@@ -208,6 +214,7 @@ async fn an_outbound_line_needs_stock_and_a_return_line_must_not_name_one() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn two_lines_of_one_trip_cannot_plan_the_same_units_twice() {
     let h = harness().await;
     let (t, cargo, _) = trip_with_holds(&h).await;
@@ -226,6 +233,7 @@ async fn two_lines_of_one_trip_cannot_plan_the_same_units_twice() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn a_foreign_hold_or_stale_version_is_refused_and_dispatch_pause_refuses_new_lines() {
     let h = harness().await;
     let (t, cargo, _) = trip_with_holds(&h).await;
@@ -275,6 +283,7 @@ async fn a_foreign_hold_or_stale_version_is_refused_and_dispatch_pause_refuses_n
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn removing_a_line_frees_its_capacity_and_a_hold_in_use_cannot_be_removed() {
     let h = harness().await;
     let (t, cargo, _) = trip_with_holds(&h).await;
@@ -300,6 +309,7 @@ async fn removing_a_line_frees_its_capacity_and_a_hold_in_use_cannot_be_removed(
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn the_shopping_list_keeps_who_asked_for_each_row() {
     let h = harness().await;
     let (t, cargo, _) = trip_with_holds(&h).await;

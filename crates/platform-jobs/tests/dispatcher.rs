@@ -136,11 +136,12 @@ async fn redis_outage_does_not_stop_run_loop_and_rows_publish_after_recovery() {
     let token = h.shutdown.clone();
     let handle = tokio::spawn(async move { d.run(token).await });
     wait_until("failure recorded", || async {
-        outbox::claim_batch(&h.db, UnixMillis(i64::MAX), 10)
+        // A plain read: claiming would lease the row away from the dispatcher under test.
+        let attempts: Option<i64> = sqlx::query_scalar("SELECT max(attempts) FROM outbox")
+            .fetch_one(h.db.pool())
             .await
-            .unwrap()
-            .first()
-            .is_some_and(|r| r.attempts >= 1)
+            .unwrap();
+        attempts.is_some_and(|n| n >= 1)
     })
     .await;
     assert!(!handle.is_finished());
@@ -354,5 +355,36 @@ async fn run_stops_between_batches_once_shutdown_is_requested() {
         5,
         "no batch may start after shutdown"
     );
+    h.t.cleanup().await;
+}
+
+#[tokio::test]
+async fn two_dispatchers_publish_every_row_exactly_once() {
+    let h = Harness::new(|cfg| cfg.outbox_batch = 4).await;
+    for n in 0..40 {
+        enqueue(&h, &format!("k{n}")).await;
+    }
+    let mut tasks = Vec::new();
+    for _ in 0..2 {
+        let d = dispatcher(&h);
+        tasks.push(tokio::spawn(async move {
+            let mut published = 0;
+            for _ in 0..50 {
+                let report = d.tick().await.unwrap();
+                if report.published == 0 {
+                    break;
+                }
+                published += report.published;
+            }
+            published
+        }));
+    }
+    let mut total = 0;
+    for t in tasks {
+        total += t.await.unwrap();
+    }
+    assert_eq!(total, 40, "each row is published by exactly one dispatcher");
+    assert_eq!(h.depth().await, 40, "and reaches the stream once");
+    assert_eq!(outbox::pending_count(&h.db).await.unwrap(), 0);
     h.t.cleanup().await;
 }

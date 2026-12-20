@@ -2,7 +2,7 @@
 //! runs collection, evaluation and delivery through the real scheduler, dispatcher and supervisor
 //! against a mocked ESI and a counting Discord sink, and prints timings. Run with
 //! `LOAD_USERS=1000 LOAD_ALERTS_PER_USER=10 LOAD_MARKETS=1000 cargo test -p companion --release
-//! --test load -- --ignored --nocapture` (needs `REDIS_URL`); the defaults are a small smoke size.
+//! --test load -- --ignored --nocapture` (needs `REDIS_URL` and `TEST_POSTGRES_URL`); the defaults are a small smoke size.
 //! Results and their limits are recorded in `docs/development/testing.md`.
 //!
 //! `LOAD_SAMPLING=1` also runs the Phase 9 monitoring sampler (a sample per simulated minute,
@@ -41,7 +41,8 @@ use platform_eve::{EsiClient, EsiConfig};
 use platform_jobs::{
     Dispatcher, FixedJitter, JobsConfig, Keys, RedisPool, Registry, Scheduler, Streams, Supervisor,
 };
-use platform_storage::{Database, StorageConfig};
+use platform_storage::testing::TestDb;
+use platform_storage::Database;
 use secrecy::SecretString;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
@@ -301,7 +302,7 @@ struct Workers {
 /// The full stack over one database; Redis can be replaced to simulate a restart or a loss.
 struct Rig {
     db: Database,
-    _dir: tempfile::TempDir,
+    _test_db: TestDb,
     server: MockServer,
     clock: Arc<ManualClock>,
     inbox: Arc<Inbox>,
@@ -313,15 +314,8 @@ struct Rig {
 
 impl Rig {
     async fn start(server: MockServer) -> Rig {
-        let dir = tempfile::tempdir().unwrap();
-        let db = Database::connect(&StorageConfig {
-            path: dir.path().join("ops.db"),
-            max_connections: 5,
-            busy_timeout: Duration::from_secs(5),
-        })
-        .await
-        .unwrap();
-        db.migrate().await.unwrap();
+        let test_db = TestDb::migrated().await;
+        let db = test_db.db.clone();
         let clock = Arc::new(ManualClock::new(UnixMillis(NOW)));
         CatalogImporter::new(db.clone(), Arc::new(FixedCatalog), clock.clone())
             .import()
@@ -384,7 +378,7 @@ impl Rig {
         );
         let mut rig = Rig {
             db,
-            _dir: dir,
+            _test_db: test_db,
             server,
             clock,
             inbox: Arc::new(Inbox::default()),
@@ -551,10 +545,10 @@ fn rss_kib() -> (u64, u64) {
     (field("VmRSS:"), field("VmHWM:"))
 }
 
-/// Count and total seconds of the database write-wait histogram (`BEGIN IMMEDIATE` waits).
-fn write_wait(db: &Database) -> (u64, f64) {
+/// Count and total seconds of the pool acquire-wait histogram: time spent queueing for a connection.
+fn acquire_wait(db: &Database) -> (u64, f64) {
     let mut out = observability::PromText::new();
-    out.histogram("w", "w", db.write_wait());
+    out.histogram("w", "w", db.acquire_wait());
     let text = out.finish();
     let number = |suffix: &str| {
         text.lines()
@@ -578,7 +572,7 @@ fn price_alert(index: usize) -> AlertSpec {
 
 #[tokio::test]
 #[ignore = "load measurement; run explicitly, see the module documentation"]
-async fn population_collects_evaluates_delivers_and_backs_up() {
+async fn population_collects_evaluates_delivers_and_reports_sizes() {
     let users = env_usize("LOAD_USERS", 50);
     let per_user = env_usize("LOAD_ALERTS_PER_USER", 5);
     let markets = env_usize("LOAD_MARKETS", 20);
@@ -698,23 +692,11 @@ async fn population_collects_evaluates_delivers_and_backs_up() {
     ] {
         println!("LOAD rows {label}={}", scalar(&rig.db, sql).await);
     }
-    let db_path = rig._dir.path().join("ops.db");
-    let size_mb = std::fs::metadata(&db_path).unwrap().len() as f64 / 1_048_576.0;
-    let backup = rig._dir.path().join("backup.db");
-    let t = std::time::Instant::now();
-    platform_storage::backup::create(&db_path, &backup)
-        .await
-        .unwrap();
-    let backup_time = t.elapsed();
-    let restored = rig._dir.path().join("restored.db");
-    let t = std::time::Instant::now();
-    platform_storage::backup::restore(&backup, &restored)
-        .await
-        .unwrap();
-    let restore_time = t.elapsed();
+    let size_mb =
+        scalar(&rig.db, "SELECT pg_database_size(current_database())").await as f64 / 1_048_576.0;
 
     let (rss, peak) = rss_kib();
-    let (waits, wait_secs) = write_wait(&rig.db);
+    let (waits, wait_secs) = acquire_wait(&rig.db);
     sample_times.sort();
     let pick = |q: f64| {
         sample_times
@@ -735,7 +717,7 @@ async fn population_collects_evaluates_delivers_and_backs_up() {
     );
     println!(
         "LOAD rss_kib={rss} peak_rss_kib={peak} peak_before_drive_kib={peak_before} \
-         write_waits={waits} write_wait_secs={wait_secs:.3}"
+         acquire_waits={waits} acquire_wait_secs={wait_secs:.3}"
     );
     println!("LOAD users={users} alerts_per_user={per_user} markets={markets} alerts={total}");
     println!("LOAD seed_secs={:.2}", seeded.as_secs_f64());
@@ -745,11 +727,7 @@ async fn population_collects_evaluates_delivers_and_backs_up() {
         total as f64 / delivered.as_secs_f64()
     );
     println!("LOAD esi_orders_requests={orders_requests} esi_history_requests={history_requests}");
-    println!(
-        "LOAD db_size_mb={size_mb:.1} backup_secs={:.2} restore_secs={:.2}",
-        backup_time.as_secs_f64(),
-        restore_time.as_secs_f64()
-    );
+    println!("LOAD db_size_mb={size_mb:.1}");
     rig.stop().await;
 }
 
@@ -804,12 +782,15 @@ async fn sampler_alone_does_not_grow_memory_and_its_history_stays_small() {
     let elapsed = take(samples).await;
     let (after, peak) = rss_kib();
 
-    let bytes: Option<i64> =
-        sqlx::query_scalar("SELECT SUM(pgsize) FROM dbstat WHERE name LIKE 'monitoring_%'")
-            .fetch_one(rig.db.pool())
-            .await
-            .ok()
-            .flatten();
+    let bytes: Option<i64> = sqlx::query_scalar(
+        "SELECT SUM(pg_total_relation_size(c.oid))::bigint FROM pg_class c \
+         JOIN pg_namespace n ON n.oid = c.relnamespace \
+         WHERE n.nspname = current_schema() AND c.relkind = 'r' AND c.relname LIKE 'monitoring\\_%'",
+    )
+    .fetch_one(rig.db.pool())
+    .await
+    .ok()
+    .flatten();
     println!(
         "LOAD steady alerts={} markets={markets} samples={samples}",
         users * per_user

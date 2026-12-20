@@ -19,7 +19,7 @@ Implemented as pure functions in `kernel::monitoring`. Every rule is evaluated w
 Rules: evidence older than 120 s, missing evidence or evidence whose partition breaks `expected = current + outstanding` is `unknown`, never healthy. No expected work is `idle`. Units waiting for valid inputs are listed as `alert_waiting_inputs` but are not overdue. Overall status priority: failing, unknown, degraded, healthy for active work, idle. A required dependency (SQLite, Redis) that is down fails the platform check even when idle; the gateway is optional and degrades. Reason codes are the fixed snake_case strings of `ReasonCode`.
 
 ## Evidence providers (Phase 9, job 9.2)
-Providers implement `kernel::StageEvidenceProvider` and read SQLite only; they send no ESI request, Discord message or job. They take the shared sampling cutoff and never read a clock. The sampler job (job 9.4, below) calls them once per minute.
+Providers implement `kernel::StageEvidenceProvider` and read the database only; they send no ESI request, Discord message or job. They take the shared sampling cutoff and never read a clock. The sampler job (job 9.4, below) calls them once per minute.
 
 | Stage | Provider | Units, each counted once | Current when | Outstanding reasons | Age measured from |
 |---|---|---|---|---|---|
@@ -34,7 +34,7 @@ Rules and limits:
 - Cost: collection reads are one query over holders joined to subscriptions and snapshots plus one over baselines. Evaluation is one grouped query over the partial index of active alerts. Result size is bounded by markets and proof states, not by alerts. Query plans are asserted in the tests.
 
 ### Delivery and platform (job 9.3)
-`market_alerts::DeliveryMonitor` reads SQLite only and holds no Discord sink, so sampling cannot send a message (a test asserts it writes nothing). `apps/companion/src/monitoring.rs` composes it with the other providers: `Monitoring::sample(cutoff)` reads every provider concurrently under a 2 s timeout each, and a failed or slow provider leaves its slot empty, which the assessment reports as `unknown` with `evidence_missing`. Adapter error text is never logged, only the stage and error category. `wiring::monitoring` builds it at start-up; the sampler (job 9.4) calls `sample`.
+`market_alerts::DeliveryMonitor` reads the database only and holds no Discord sink, so sampling cannot send a message (a test asserts it writes nothing). `apps/companion/src/monitoring.rs` composes it with the other providers: `Monitoring::sample(cutoff)` reads every provider concurrently under a 2 s timeout each, and a failed or slow provider leaves its slot empty, which the assessment reports as `unknown` with `evidence_missing`. Adapter error text is never logged, only the stage and error category. `wiring::monitoring` builds it at start-up; the sampler (job 9.4) calls `sample`.
 
 | Delivery unit | Counted as | Reason | Due or stuck from |
 |---|---|---|---|
@@ -59,12 +59,12 @@ Outcomes over the trailing 24 h count each event once however many attempts it t
 
 A failure or unconfirmed warning never masks a `failing` or `unknown` stage. Because the window is 24 h, the warning clears only when the failure leaves the window.
 
-Platform evidence (`PlatformMonitor`, 2 s per probe): SQLite and Redis are required dependencies (a `false` answer fails the platform check even with no work); the gateway is optional (down degrades) and comes from `platform_discord::GatewayHealth`, fed by the gateway's shard stage updates, so it says nothing about DM acceptance; a gateway that has not reported yet, or a probe that timed out, is unknown. `oldest_due_since` is `platform_storage::due::oldest_due`: the earliest pending outbox row or enabled schedule at or before the cutoff (future schedules and delayed retries excluded; failed outbox rows excluded). `last_esi_success` is `EsiStats::last_success`, the clock time of the last `200` or `304`.
+Platform evidence (`PlatformMonitor`, 2 s per probe): PostgreSQL and Redis are required dependencies (a `false` answer fails the platform check even with no work; the database keeps its stable name `sqlite` in the evidence, the API and the `dependency` label, so dashboards and stored history stay continuous); the gateway is optional (down degrades) and comes from `platform_discord::GatewayHealth`, fed by the gateway's shard stage updates, so it says nothing about DM acceptance; a gateway that has not reported yet, or a probe that timed out, is unknown. `oldest_due_since` is `platform_storage::due::oldest_due`: the earliest pending outbox row or enabled schedule at or before the cutoff (future schedules and delayed retries excluded; failed outbox rows excluded). `last_esi_success` is `EsiStats::last_success`, the clock time of the last `200` or `304`.
 
 Limits: job-queue backlog inside Redis (published but unconsumed jobs) is not read; a stalled consumer shows up as lag in the evaluation and delivery stages, not as its own check. Terminal rows are counted by `updated_at`, and a cancellation does not change it, so a row cancelled long after it was queued can fall outside the window. The gateway check assumes a single shard (all known shards must be connected).
 
 ## Sampling, history and incidents (Phase 9, job 9.4)
-`apps/companion/src/sampler.rs` runs the `SampleMonitoring` job (Maintenance queue, one at a time, 30 s timeout, one attempt) from the persisted schedule `monitoring-sample` every 60 s. It reads every provider at one cutoff, carries backlog ages forward, assesses, and stores the result in one SQLite transaction (`platform_storage::monitoring::record`). It sends no message and makes no upstream request. Failed or slow providers become `unknown` in the assessment; only a storage failure fails the job (the next slot is a fresh sample, so it is not retried).
+`apps/companion/src/sampler.rs` runs the `SampleMonitoring` job (Maintenance queue, one at a time, 30 s timeout, one attempt) from the persisted schedule `monitoring-sample` every 60 s. It reads every provider at one cutoff, carries backlog ages forward, assesses, and stores the result in one database transaction (`platform_storage::monitoring::record`). It sends no message and makes no upstream request. Failed or slow providers become `unknown` in the assessment; only a storage failure fails the job (the next slot is a fresh sample, so it is not retried).
 
 **Idempotency.** The slot is the schedule's `scheduled_for` from the job's idempotency key (`monitoring-sample@<ms>`). `monitoring_state.last_slot` rejects a slot at or before the last one, so a duplicate delivery, a replay or a restart has one effect and no sample is counted twice. The sample is stamped with the injected clock at run time, not the slot.
 
@@ -114,7 +114,7 @@ Secrets never reach logs: Discord bot token, EVE client secret, OAuth access and
 
 ## Health and metrics
 - `/healthz` is liveness: the process is running and serving HTTP. It checks no dependency.
-- `/readyz` is readiness: SQLite answers and has applied migrations; Redis answers `PING`. Each probe has a 2 s timeout. Failure returns 503 with `not ready: <names>` (`sqlite`, `redis`) and nothing else; recovery returns 200 without a restart. Discord and ESI outages never affect it.
+- `/readyz` is readiness: PostgreSQL answers and its migration history is exactly the one this build ships; Redis answers `PING`. Each probe has a 2 s timeout. Failure returns 503 with `not ready: <names>` (`postgres`, `redis`) and nothing else; recovery returns 200 without a restart. Discord and ESI outages never affect it.
 - `/metrics` serves Prometheus text (0.0.4), rendered by `observability::PromText` (no extra crate; ADR 0015 unchanged). The app refuses to start when the EVE redirect path equals `/healthz`, `/readyz` or `/metrics`. Bind the listener to loopback; Funnel publishes only the callback path.
 
 ### Metrics
@@ -138,10 +138,16 @@ All names below are served; counters reset at process start. Labels are fixed id
 | `notifications_sent_total` | counter | | Notifications delivered |
 | `notifications_failed_total` | counter | `outcome` = `retry`, `terminal` | Failed delivery attempts |
 | `outbox_pending` | gauge | | Outbox rows not yet published |
-| `sqlite_write_duration_seconds` | histogram | | Time write transactions waited for the write lock (`begin`); the contention signal, not total write time |
+| `db_acquire_duration_seconds` | histogram | | Time to check out a connection and begin a transaction (`begin`); the pool-pressure signal, not total write time |
+| `db_pool_connections` | gauge | `state` (`idle`, `in_use`) | Pooled connections by state |
+| `db_pool_max_connections` | gauge | | Configured pool size |
+| `db_transaction_rollbacks_total` | counter | `cause` (`serialization_failure`, `deadlock`, `lock_timeout`) | Transactions rolled back by a concurrent change |
+| `db_transaction_retries_total` | counter | | Transactions run again by `retry_transaction` |
+| `db_lock_waiting_sessions` | gauge | | Sessions of this database waiting for a lock at scrape time |
+| `db_deadlocks_total` | counter | | Deadlocks the server resolved in this database |
 | `monitoring_sample_age_seconds`, `monitoring_status`, `monitoring_oldest_due_age_seconds`, `monitoring_open_incidents` | gauge | `component`, `status`, `severity` | Work-verification state; see [Sampling, history and incidents](#sampling-history-and-incidents-phase-9-job-94) |
 
-A source that fails or exceeds 2 s in a scrape (Redis down, query error) leaves its family without samples for that scrape; `/metrics` still answers 200. `market_data_age_seconds` also has no sample while no market in demand has a snapshot. Writes that bypass `Database::begin` are not in `sqlite_write_duration_seconds`.
+A source that fails or exceeds 2 s in a scrape (Redis down, query error) leaves its family without samples for that scrape; `/metrics` still answers 200. `market_data_age_seconds` also has no sample while no market in demand has a snapshot. Work that bypasses `Database::begin` is not in `db_acquire_duration_seconds`.
 
 ### Job logs
 Every job emits `job enqueued` (dispatcher) and `job attempt finished` (supervisor) with `job_id`, `correlation_id`, `worker_type`, `queue`, `attempt`, and, on completion, `duration_ms`, `result` (`ok`, `retry`, `permanent_failure`, `attempts_exhausted`) and the error `category`. The handler's error text is never logged.
@@ -155,5 +161,6 @@ Run these in your own Prometheus; none ships with the deployment. Tune threshold
 | Stale markets | `market_data_age_seconds > 1800` | Check `esi_requests_total{outcome="rate_limited"}`, then collector job failures; ESI outage means stale data is expected and alerts stay suppressed |
 | Rate limits | `increase(esi_rate_limited_total[15m]) > 0` | Confirm one request path per market; lower the market refresh pressure; never bypass the budget |
 | Delivery failures | `increase(notifications_failed_total{outcome="terminal"}[1h]) > 0` | Read `result` and `category` in the `job attempt finished` logs; see ADR 0013 for blocked DMs |
-| Slow writes | `histogram_quantile(0.95, rate(sqlite_write_duration_seconds_bucket[5m])) > 0.5` | Look for a long transaction or backup; check disk latency |
+| Pool pressure | `histogram_quantile(0.95, rate(db_acquire_duration_seconds_bucket[5m])) > 0.5` | Look for a long transaction or a pool that is too small; compare `db_pool_connections{state="in_use"}` with `db_pool_max_connections` |
+| Lock contention | `db_lock_waiting_sessions > 0` for several minutes, or `rate(db_deadlocks_total[5m]) > 0` | Find the blocking transaction in `pg_stat_activity`; a deadlock means two code paths lock rows in different orders |
 | Unpublished work | `outbox_pending > 100` for 10 min | `/readyz` for Redis; dispatcher warnings in the logs |

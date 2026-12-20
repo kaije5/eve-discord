@@ -2,6 +2,7 @@
 
 Stable release pending the [live checklist](docs/operations/release.md).
 
+- PostgreSQL replaces SQLite as the source of truth ([ADR 0033](docs/adr/0033-postgresql-and-checked-sql.md)). Compose runs a private PostgreSQL 17 service (`POSTGRES_PASSWORD` in `.env`; the old `EVE_COMPANION__DATABASE__PATH` is refused), `scripts/backup.sh` and `scripts/restore.sh` use `pg_dump` and restore into a new database with verification, and CI runs every database and Redis test and checks all SQL against the migrated schema. The SQLite tools remain for the migration only. Cutover is a separate release step.
 - Version tags publish the smoke-tested Linux amd64 image to GitHub Container Registry for digest-pinned Compose deployments.
 
 - Phase 0 research and approved MVP design.

@@ -63,3 +63,6 @@ Added to the workspace: reqwest 0.13.5 (`default-features = false`; `rustls`, `j
 - `rust_decimal` 1.43.0 (`std` only): decimal ratios in market domain code and `Isk::to_decimal`. Prices themselves are integer hundredths.
 - `reqwest` feature `gzip`: the SDE `.jsonl` files are served with `content-encoding: gzip`.
 - `flate2` (dev-dependency of `platform-eve`): compresses SDE fixtures in tests only.
+
+## PostgreSQL milestone (assignment 6)
+Added as a dev-dependency of `platform-storage` only: `syn` 2 (`full`, `visit`, `parsing`, `printing`, `proc-macro`) and `sha2`, for `tests/checked_sql.rs`, which reads the workspace sources to find every SQL literal ([ADR 0033](../adr/0033-postgresql-and-checked-sql.md#amendment-how-the-sql-is-checked-assignment-6)). `syn` 2.0.119 is already in the lock file through the derive macros, so no new crate enters the build and `cargo tree -d` is unchanged. Nothing reaches the release binary.

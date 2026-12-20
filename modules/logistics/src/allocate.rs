@@ -188,7 +188,7 @@ impl TripService {
         for (line, id, revision) in made {
             let saved: bool = sqlx::query_scalar(
                 "SELECT EXISTS (SELECT 1 FROM logistics_lines
-                  WHERE workspace_id = ? AND line_id = ? AND reservation_id = ?)",
+                  WHERE workspace_id = $1 AND line_id = $2 AND reservation_id = $3)",
             )
             .bind(w.as_str())
             .bind(&line.id)

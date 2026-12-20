@@ -1,6 +1,6 @@
 //! P04 acceptance: consent, a real contracts sync through the grants runner into the obligations
 //! console, an idempotent second sync, a sync fenced by a generation change, disconnect, character
-//! removal and account deletion (also with the module off), over real SQLite and Redis
+//! removal and account deletion (also with the module off), over real PostgreSQL (`TEST_POSTGRES_URL`) and Redis
 //! (`REDIS_URL`). A scripted `TokenSource` stands in for EVE SSO and a fake `ContractsApi` for ESI;
 //! everything between them is the production code.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
@@ -23,9 +23,9 @@ use kernel::{
 };
 use platform_eve::{EsiContract, EsiContractItem, GrantTokens, VerifiedIdentity};
 use platform_jobs::{JobsConfig, Keys, RedisPool};
-use platform_storage::{Database, StorageConfig};
+use platform_storage::testing::TestDb;
+use platform_storage::Database;
 use secrecy::{ExposeSecret, SecretString};
-use tempfile::TempDir;
 use url::Url;
 use uuid::Uuid;
 
@@ -323,7 +323,7 @@ struct Rig {
     runner: Arc<SyncRunner>,
     accounts: accounts::AccountsService,
     account_store: Arc<accounts::SqliteAccountStore>,
-    _dir: TempDir,
+    _test_db: TestDb,
 }
 
 impl Rig {
@@ -334,15 +334,8 @@ impl Rig {
     /// `imports_on = false` is the production wiring with `CONTRACTS__IMPORTS_ENABLED=false`: no
     /// contracts source runs, but obligations stay readable and the cleanup hooks stay.
     async fn start_with(imports_on: bool) -> Self {
-        let dir = TempDir::new().unwrap();
-        let db = Database::connect(&StorageConfig {
-            path: dir.path().join("c.db"),
-            max_connections: 4,
-            busy_timeout: Duration::from_secs(5),
-        })
-        .await
-        .unwrap();
-        db.migrate().await.unwrap();
+        let test_db = TestDb::migrated().await;
+        let db = test_db.db.clone();
         let cfg = jobs_config(&format!("test-{}", Uuid::new_v4()));
         let redis = RedisPool::connect(&cfg).await.unwrap();
         let keys = Keys::new(&cfg.key_namespace).unwrap();
@@ -486,7 +479,7 @@ impl Rig {
             runner,
             accounts,
             account_store,
-            _dir: dir,
+            _test_db: test_db,
         }
     }
 
@@ -581,6 +574,7 @@ fn tritanium() -> EsiContractItem {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL and REDIS_URL"]
 async fn consent_sync_overview_stale_job_disconnect_and_account_deletion() {
     let rig = Rig::start().await;
     let ws = rig.link(1).await;
@@ -679,6 +673,7 @@ async fn consent_sync_overview_stale_job_disconnect_and_account_deletion() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL and REDIS_URL"]
 async fn with_imports_switched_off_disconnect_still_purges_imports() {
     let rig = Rig::start_with(false).await;
     let ws = rig.link(1).await;

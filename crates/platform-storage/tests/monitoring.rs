@@ -102,6 +102,7 @@ async fn buckets(t: &common::TestDb) -> i64 {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn recording_a_slot_twice_has_one_effect() {
     let t = common::migrated().await;
     let now = DAY + minute(1);
@@ -117,6 +118,7 @@ async fn recording_a_slot_twice_has_one_effect() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn an_older_slot_after_a_newer_one_is_ignored() {
     let t = common::migrated().await;
     monitoring::record(&t.db, at(DAY + minute(5)), &healthy(DAY + minute(5)))
@@ -131,6 +133,7 @@ async fn an_older_slot_after_a_newer_one_is_ignored() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn current_keeps_the_original_sample_time_so_age_can_grow() {
     let t = common::migrated().await;
     let now = DAY + minute(1);
@@ -144,12 +147,14 @@ async fn current_keeps_the_original_sample_time_so_age_can_grow() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn no_sample_yet_reads_as_none() {
     let t = common::migrated().await;
     assert!(monitoring::current(&t.db).await.unwrap().is_none());
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn samples_in_one_bucket_count_once_each_and_keep_the_last_gauge() {
     let t = common::migrated().await;
     for m in 1..=3 {
@@ -178,6 +183,7 @@ async fn samples_in_one_bucket_count_once_each_and_keep_the_last_gauge() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn worst_status_never_improves_inside_a_bucket() {
     let t = common::migrated().await;
     let m1 = DAY + minute(1);
@@ -197,6 +203,7 @@ async fn worst_status_never_improves_inside_a_bucket() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn downtime_shows_as_missing_buckets_and_a_long_gap_never_as_healthy() {
     let t = common::migrated().await;
     let before = DAY + minute(1);
@@ -226,6 +233,7 @@ async fn downtime_shows_as_missing_buckets_and_a_long_gap_never_as_healthy() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn a_steady_minute_cadence_is_complete() {
     let t = common::migrated().await;
     for m in 0..15 {
@@ -242,6 +250,7 @@ async fn a_steady_minute_cadence_is_complete() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn samples_across_utc_midnight_land_in_their_own_buckets() {
     let t = common::migrated().await;
     let before = DAY - minute(1);
@@ -263,6 +272,7 @@ async fn samples_across_utc_midnight_land_in_their_own_buckets() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn history_ranges_are_bounded_and_half_open() {
     let t = common::migrated().await;
     assert!(
@@ -281,6 +291,7 @@ async fn history_ranges_are_bounded_and_half_open() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn a_partial_read_is_stored_as_unknown_and_counted_separately() {
     let t = common::migrated().await;
     let now = DAY + minute(1);
@@ -308,6 +319,7 @@ async fn a_partial_read_is_stored_as_unknown_and_counted_separately() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn incident_opens_updates_in_place_and_resolves_on_recovery() {
     let t = common::migrated().await;
     let m1 = DAY + minute(1);
@@ -354,6 +366,7 @@ async fn incident_opens_updates_in_place_and_resolves_on_recovery() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn escalation_changes_severity_of_the_same_incident() {
     let t = common::migrated().await;
     let th = Thresholds::new(Duration::from_secs(300), Duration::from_secs(900));
@@ -387,6 +400,7 @@ async fn escalation_changes_severity_of_the_same_incident() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn unknown_evidence_never_clears_an_incident() {
     let t = common::migrated().await;
     let m1 = DAY + minute(1);
@@ -411,6 +425,7 @@ async fn unknown_evidence_never_clears_an_incident() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn a_stale_whole_sample_does_not_clear_incidents() {
     let t = common::migrated().await;
     let m1 = DAY + minute(1);
@@ -443,6 +458,7 @@ async fn a_stale_whole_sample_does_not_clear_incidents() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn a_recurring_condition_opens_a_new_incident_after_resolution() {
     let t = common::migrated().await;
     for (m, a) in [(1, true), (2, false), (3, true)] {
@@ -462,6 +478,7 @@ async fn a_recurring_condition_opens_a_new_incident_after_resolution() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn terminal_delivery_failures_warn_until_they_leave_the_window() {
     let t = common::migrated().await;
     let now = DAY + minute(1);
@@ -488,6 +505,7 @@ async fn terminal_delivery_failures_warn_until_they_leave_the_window() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn incident_pages_are_newest_first_with_a_cursor() {
     let t = common::migrated().await;
     // Three open incidents on distinct reasons.
@@ -513,6 +531,7 @@ async fn incident_pages_are_newest_first_with_a_cursor() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn prune_removes_week_old_buckets_and_resolved_incidents_but_keeps_open_ones() {
     let t = common::migrated().await;
     let week = 7 * 86_400_000;
@@ -567,6 +586,7 @@ async fn prune_removes_week_old_buckets_and_resolved_incidents_but_keeps_open_on
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn prune_respects_the_batch_and_a_cutoff_row_is_kept() {
     let t = common::migrated().await;
     let week = 7 * 86_400_000;
@@ -588,6 +608,7 @@ async fn prune_respects_the_batch_and_a_cutoff_row_is_kept() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn stored_data_has_no_personal_columns_and_no_identifiers() {
     let t = common::migrated().await;
     let now = DAY + minute(1);
@@ -600,7 +621,7 @@ async fn stored_data_has_no_personal_columns_and_no_identifiers() {
         "monitoring_bucket_series",
         "monitoring_incidents",
     ] {
-        let sql = format!("SELECT name FROM pragma_table_info('{table}')");
+        let sql = format!("SELECT column_name::text FROM information_schema.columns WHERE table_schema = 'public' AND table_name = '{table}'");
         let cols: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
             .fetch_all(t.db.pool())
             .await
@@ -619,4 +640,82 @@ async fn stored_data_has_no_personal_columns_and_no_identifiers() {
             }
         }
     }
+}
+
+#[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
+async fn two_samplers_recording_the_same_slot_count_it_once() {
+    let t = common::migrated().await;
+    let now = DAY + minute(1);
+    let workers = 8;
+    let start = std::sync::Arc::new(tokio::sync::Barrier::new(workers));
+    let mut tasks = Vec::new();
+    for _ in 0..workers {
+        let db = t.another().await;
+        let start = start.clone();
+        let assessment = stalled_evaluation(now, 200, 2);
+        tasks.push(tokio::spawn(async move {
+            start.wait().await;
+            monitoring::record(&db, at(now), &assessment).await.unwrap()
+        }));
+    }
+    let mut applied = 0;
+    let mut opened = 0;
+    for task in tasks {
+        let recorded = task.await.unwrap();
+        applied += u32::from(recorded.applied);
+        opened += recorded
+            .transitions
+            .iter()
+            .filter(|t| t.kind == TransitionKind::Opened)
+            .count();
+    }
+    assert_eq!(applied, 1, "exactly one recorder wins the slot");
+    assert!(opened >= 1);
+    let samples: i64 = sqlx::query_scalar("SELECT samples FROM monitoring_buckets")
+        .fetch_one(t.db.pool())
+        .await
+        .unwrap();
+    assert_eq!(samples, 1);
+    let open_rows: i64 = sqlx::query_scalar("SELECT count(*) FROM monitoring_incidents")
+        .fetch_one(t.db.pool())
+        .await
+        .unwrap();
+    assert_eq!(
+        open_rows as usize, opened,
+        "one incident per opened transition"
+    );
+}
+
+#[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
+async fn concurrent_samplers_with_different_slots_all_apply_in_order() {
+    let t = common::migrated().await;
+    let base = DAY + minute(1);
+    let mut tasks = Vec::new();
+    for n in 0..6 {
+        let db = t.another().await;
+        let now = base + minute(n);
+        let assessment = healthy(now);
+        tasks.push(tokio::spawn(async move {
+            monitoring::record(&db, at(now), &assessment)
+                .await
+                .unwrap()
+                .applied
+        }));
+    }
+    let mut applied = 0;
+    for task in tasks {
+        applied += u32::from(task.await.unwrap());
+    }
+    // A slot older than one already recorded is ignored, so between one and six apply, and the
+    // newest one is always the stored state.
+    assert!((1..=6).contains(&applied));
+    let current = monitoring::current(&t.db).await.unwrap().unwrap();
+    assert_eq!(current.sampled_at, at(base + minute(5)));
+    let samples: i64 = sqlx::query_scalar("SELECT sum(samples)::bigint FROM monitoring_buckets")
+        .fetch_one(t.db.pool())
+        .await
+        .unwrap();
+    assert_eq!(samples, i64::from(applied));
 }

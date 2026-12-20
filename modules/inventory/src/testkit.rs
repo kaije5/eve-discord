@@ -1,11 +1,8 @@
 //! A migrated temporary SQLite database and sample data for the inventory tests.
 #![allow(dead_code)]
 
-use std::time::Duration;
-
 use kernel::{EveCharacterId, TypeId, WorkspaceId};
-use platform_storage::{Database, StorageConfig};
-use tempfile::TempDir;
+use platform_storage::Database;
 
 use crate::{RootKind, StockGroup};
 
@@ -14,30 +11,21 @@ pub const OTHER_WS: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 pub const CHARACTER: u64 = 2_112_625_428;
 pub const JITA: u64 = 60_003_760;
 
-pub struct TestDb {
-    pub db: Database,
-    _dir: TempDir,
-}
+pub use platform_storage::testing::TestDb;
 
+/// A migrated disposable PostgreSQL database with both workspaces seeded. Needs
+/// `TEST_POSTGRES_URL`; tests that call it carry `#[ignore]`.
 pub async fn test_db() -> TestDb {
-    let dir = tempfile::tempdir().unwrap();
-    let db = Database::connect(&StorageConfig {
-        path: dir.path().join("test.db"),
-        max_connections: 4,
-        busy_timeout: Duration::from_secs(5),
-    })
-    .await
-    .unwrap();
-    db.migrate().await.unwrap();
+    let t = TestDb::migrated().await;
     for workspace in [WS, OTHER_WS] {
-        seed_workspace(&db, workspace).await;
+        seed_workspace(&t.db, workspace).await;
     }
-    TestDb { db, _dir: dir }
+    t
 }
 
 /// The platform's workspace row that every inventory row refers to.
 pub async fn seed_workspace(db: &Database, workspace: &str) {
-    sqlx::query("INSERT INTO accounts_workspaces (workspace_id, kind, created_at) VALUES (?, 'personal', 0)")
+    sqlx::query("INSERT INTO accounts_workspaces (workspace_id, kind, created_at) VALUES ($1, 'personal', 0)")
         .bind(workspace)
         .execute(db.pool())
         .await
@@ -46,7 +34,7 @@ pub async fn seed_workspace(db: &Database, workspace: &str) {
 
 /// Removes the workspace row the way account deletion does; inventory rows follow by cascade.
 pub async fn delete_workspace_row(db: &Database, workspace: &str) {
-    sqlx::query("DELETE FROM accounts_workspaces WHERE workspace_id = ?")
+    sqlx::query("DELETE FROM accounts_workspaces WHERE workspace_id = $1")
         .bind(workspace)
         .execute(db.pool())
         .await

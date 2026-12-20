@@ -11,7 +11,7 @@ use kernel::{
     HoldView, InventoryReservations, Leg, LineView, NewTrip, StockConsole, TripEdit, TripError,
     TripSummary, TripView, TypeId, TypeVolumes, WorkspaceId,
 };
-use sqlx::SqliteConnection;
+use sqlx::PgConnection;
 
 use crate::rules::{self, LineState};
 use crate::store::{self, EventRow, HoldRow, LineRow, TripRow};
@@ -58,8 +58,30 @@ pub(crate) fn clean(text: &str) -> Result<String, TripError> {
     }
 }
 
+/// A 32-character lowercase hex id that sorts in creation order within a process: 12 hex digits
+/// of milliseconds, 8 of a counter that breaks ties inside one millisecond, 12 random. PostgreSQL
+/// has no insertion-order column to fall back on (SQLite had `rowid`), so holds and lines are
+/// listed by id. Ids from several processes order by time and are unique either way.
 pub(crate) fn new_id() -> String {
-    uuid::Uuid::new_v4().simple().to_string()
+    static LAST: std::sync::Mutex<(u64, u32)> = std::sync::Mutex::new((0, 0));
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+        & 0xffff_ffff_ffff;
+    let (ms, counter) = {
+        // A poisoned lock only means another thread panicked after storing a valid pair.
+        let mut last = LAST
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *last = if now > last.0 {
+            (now, 0)
+        } else {
+            (last.0, last.1.wrapping_add(1))
+        };
+        *last
+    };
+    let random = uuid::Uuid::new_v4().simple().to_string();
+    format!("{ms:012x}{counter:08x}{}", &random[..12])
 }
 
 pub(crate) fn line_state(l: &LineRow) -> LineState {
@@ -83,7 +105,7 @@ pub(crate) struct Record {
 }
 
 pub(crate) async fn record(
-    conn: &mut SqliteConnection,
+    conn: &mut PgConnection,
     w: &WorkspaceId,
     id: &str,
 ) -> Result<Record, TripError> {
@@ -120,8 +142,10 @@ impl TripService {
         }
     }
 
-    /// Serialize stock mutations for a workspace in this process, without holding a SQLite
-    /// transaction across inventory calls. A fixed number of locks bounds memory use.
+    /// Serialize stock mutations for a workspace in this process, without holding a database
+    /// transaction across inventory calls. A fixed number of locks bounds memory use. This only
+    /// saves work: correctness across processes rests on the trip row lock (`bump`), the
+    /// conditional line updates and the reservation's idempotency key.
     pub(crate) async fn lock_stock(
         &self,
         workspace: &WorkspaceId,
@@ -238,26 +262,14 @@ impl TripService {
 
     /// Reads one trip in one transaction.
     pub async fn get(&self, w: &WorkspaceId, trip: &str) -> Result<TripView, TripError> {
-        let mut tx = self
-            .store
-            .db()
-            .pool()
-            .begin()
-            .await
-            .map_err(store::storage)?;
+        let mut tx = store::read_tx(self.store.db()).await?;
         let rec = record(&mut tx, w, trip).await?;
         drop(tx);
         Ok(self.view(rec).await)
     }
 
     pub async fn list(&self, w: &WorkspaceId) -> Result<Vec<TripSummary>, TripError> {
-        let mut tx = self
-            .store
-            .db()
-            .pool()
-            .begin()
-            .await
-            .map_err(store::storage)?;
+        let mut tx = store::read_tx(self.store.db()).await?;
         let trips = store::trip_rows(&mut tx, w).await?;
         let lines = store::all_lines(&mut tx, w).await?;
         drop(tx);
@@ -297,6 +309,10 @@ impl TripService {
         let id = new_id();
         let now = self.clock.now();
         let mut tx = self.store.db().begin().await.map_err(store::storage)?;
+        // Count and insert under the workspace lock, or two creates could both pass the limit.
+        if !store::lock_workspace(&mut tx, w).await? {
+            return Err(TripError::NotFound);
+        }
         if store::count_open_trips(&mut tx, w).await? >= MAX_TRIPS {
             return Err(TripError::Blocked(
                 "Too many open trips. Finish or cancel one first.",

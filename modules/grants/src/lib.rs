@@ -8,6 +8,8 @@ mod consent;
 mod error;
 mod eve_adapter;
 mod lifecycle;
+#[cfg(test)]
+mod pg_tests;
 mod purge;
 mod registry;
 #[cfg(test)]

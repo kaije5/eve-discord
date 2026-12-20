@@ -10,10 +10,10 @@ use crate::{TripEraser, TripStore};
 
 async fn count(h: &Harness, table: &str, workspace: &str) -> i64 {
     let sql = match table {
-        "trips" => "SELECT COUNT(*) FROM logistics_trips WHERE workspace_id = ?",
-        "holds" => "SELECT COUNT(*) FROM logistics_holds WHERE workspace_id = ?",
-        "lines" => "SELECT COUNT(*) FROM logistics_lines WHERE workspace_id = ?",
-        "events" => "SELECT COUNT(*) FROM logistics_events WHERE workspace_id = ?",
+        "trips" => "SELECT COUNT(*) FROM logistics_trips WHERE workspace_id = $1",
+        "holds" => "SELECT COUNT(*) FROM logistics_holds WHERE workspace_id = $1",
+        "lines" => "SELECT COUNT(*) FROM logistics_lines WHERE workspace_id = $1",
+        "events" => "SELECT COUNT(*) FROM logistics_events WHERE workspace_id = $1",
         other => panic!("{other}"),
     };
     sqlx::query_scalar(sql)
@@ -105,6 +105,7 @@ async fn trip(h: &Harness, workspace: &str, collect: bool) -> TripView {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn erasing_a_workspace_removes_all_its_rows_and_only_its_rows() {
     let h = harness().await;
     trip(&h, WS, true).await;
@@ -128,10 +129,11 @@ async fn erasing_a_workspace_removes_all_its_rows_and_only_its_rows() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn deleting_the_workspace_row_cascades_even_without_an_eraser() {
     let h = harness().await;
     trip(&h, WS, true).await;
-    sqlx::query("DELETE FROM accounts_workspaces WHERE workspace_id = ?")
+    sqlx::query("DELETE FROM accounts_workspaces WHERE workspace_id = $1")
         .bind(WS)
         .execute(h.db.db.pool())
         .await
@@ -142,6 +144,7 @@ async fn deleting_the_workspace_row_cascades_even_without_an_eraser() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn removing_a_character_drops_its_uncollected_lines_and_keeps_collected_goods() {
     let h = harness().await;
     let t = trip(&h, WS, false).await;
@@ -169,6 +172,7 @@ async fn removing_a_character_drops_its_uncollected_lines_and_keeps_collected_go
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn removing_a_character_never_drops_goods_already_collected() {
     let h = harness().await;
     let t = trip(&h, WS, true).await;
@@ -184,6 +188,7 @@ async fn removing_a_character_never_drops_goods_already_collected() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn another_workspace_with_the_same_character_is_untouched() {
     let h = harness().await;
     trip(&h, OTHER_WS, false).await;

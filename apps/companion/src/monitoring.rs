@@ -172,30 +172,17 @@ mod tests {
     use std::sync::atomic::{AtomicU32, Ordering};
 
     use kernel::{ReasonCode, StageEvidence, Status, Thresholds};
-    use platform_storage::StorageConfig;
-    use tempfile::TempDir;
+    use platform_storage::testing::TestDb;
 
     use super::*;
 
     const NOW: i64 = 1_800_000_000_000;
     const T: Duration = Duration::from_secs(2);
 
-    struct Db {
-        db: Database,
-        _dir: TempDir,
-    }
+    type Db = TestDb;
 
     async fn db() -> Db {
-        let dir = tempfile::tempdir().unwrap();
-        let db = Database::connect(&StorageConfig {
-            path: dir.path().join("t.db"),
-            max_connections: 2,
-            busy_timeout: Duration::from_secs(5),
-        })
-        .await
-        .unwrap();
-        db.migrate().await.unwrap();
-        Db { db, _dir: dir }
+        TestDb::migrated().await
     }
 
     fn monitor(
@@ -232,6 +219,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn healthy_platform_reports_every_dependency_available() {
         let d = db().await;
         let m = monitor(&d, true, connected(), Arc::new(EsiStats::default()));
@@ -248,6 +236,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn lost_redis_is_unavailable_and_a_gateway_disconnect_is_visible() {
         let d = db().await;
         let g = connected();
@@ -260,6 +249,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn a_gateway_that_never_reported_is_unknown_not_down() {
         let d = db().await;
         let m = monitor(
@@ -273,14 +263,18 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn a_hung_redis_probe_is_unknown_after_the_timeout() {
         let d = db().await;
+        // Open the first connection now: the probe deadline must expire on Redis, not on the
+        // cost of connecting a cold pool.
+        d.db.ping().await.unwrap();
         let m = PlatformMonitor::new(
             d.db.clone(),
             std::future::pending::<bool>,
             connected(),
             Arc::new(EsiStats::default()),
-            Duration::from_millis(50),
+            Duration::from_millis(250),
         );
         let e = m.collect(UnixMillis(NOW)).await.unwrap();
         assert_eq!(check(&e, Dependency::Redis).available, None);
@@ -288,12 +282,13 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn due_work_is_reported_from_its_due_time() {
         let d = db().await;
         sqlx::query(
             "INSERT INTO outbox (event_id, event_type, queue, envelope, idempotency_key, status,
                                  available_at, created_at)
-             VALUES ('e1', 'Evt', 'jobs:maintenance', '{}', 'k', 'pending', ?1, ?1)",
+             VALUES ('e1', 'Evt', 'jobs:maintenance', '{}', 'k', 'pending', $1, $1)",
         )
         .bind(NOW - 900_000)
         .execute(d.db.pool())
@@ -367,6 +362,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn the_real_providers_agree_that_an_empty_system_is_idle() {
         let d = db().await;
         let market = Arc::new(market_data::MarketMonitor::new(

@@ -9,16 +9,26 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+# Isolated PostgreSQL databases for tests (`testing::TestDb`). Enable it in dev-dependencies only.
+testing = []
+
 [dependencies]
 observability = { path = "../observability" }
 kernel = { path = "../kernel" }
+secrecy.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sqlx.workspace = true
 thiserror.workspace = true
+tokio.workspace = true
 tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+platform-storage = { path = ".", features = ["testing"] }
+# tests/checked_sql.rs reads the workspace sources to find every SQL literal.
+sha2.workspace = true
+syn = { version = "2", default-features = false, features = ["full", "visit", "parsing", "printing", "proc-macro"] }
 tempfile.workspace = true
 tokio.workspace = true

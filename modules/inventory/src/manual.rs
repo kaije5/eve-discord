@@ -2,11 +2,11 @@
 //! checks it, and is guarded by the expected version where a row can change.
 
 use kernel::{TypeId, UnixMillis, WorkspaceId};
-use sqlx::sqlite::SqliteRow;
+use sqlx::postgres::PgRow;
+use sqlx::PgConnection;
 use sqlx::Row;
-use sqlx::SqliteConnection;
 
-use crate::{InventoryError, SqliteInventoryStore};
+use crate::{InventoryError, InventoryStore};
 
 /// Most units one entry, floor or reservation may hold: ESI's own 32-bit quantity limit.
 pub const MAX_QUANTITY: u64 = 2_147_483_647;
@@ -104,7 +104,7 @@ fn write_error(error: sqlx::Error) -> InventoryError {
     }
 }
 
-fn entry_from_row(r: &SqliteRow) -> Result<ManualEntry, InventoryError> {
+fn entry_from_row(r: &PgRow) -> Result<ManualEntry, InventoryError> {
     let type_id: i64 = r.try_get("type_id")?;
     Ok(ManualEntry {
         stock_id: r.try_get("stock_id")?,
@@ -125,7 +125,7 @@ macro_rules! entry_columns {
     };
 }
 
-impl SqliteInventoryStore {
+impl InventoryStore {
     pub async fn add_manual(
         &self,
         w: &WorkspaceId,
@@ -145,7 +145,7 @@ impl SqliteInventoryStore {
             "INSERT INTO inventory_manual_stock
                  (stock_id, workspace_id, location_id, type_id, quantity, author,
                   created_at, updated_at, version)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)",
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 1)",
         )
         .bind(&stock_id)
         .bind(w.as_str())
@@ -176,18 +176,18 @@ impl SqliteInventoryStore {
     }
 
     pub async fn list_manual(&self, w: &WorkspaceId) -> Result<Vec<ManualEntry>, InventoryError> {
-        let mut conn = self.pool().acquire().await?;
+        let mut conn = crate::store::read_tx(self.db()).await?;
         Self::list_manual_in(&mut conn, w).await
     }
 
     pub(crate) async fn list_manual_in(
-        conn: &mut SqliteConnection,
+        conn: &mut PgConnection,
         w: &WorkspaceId,
     ) -> Result<Vec<ManualEntry>, InventoryError> {
         let rows = sqlx::query(concat!(
             "SELECT ",
             entry_columns!(),
-            " FROM inventory_manual_stock WHERE workspace_id = ? ORDER BY location_id, type_id"
+            " FROM inventory_manual_stock WHERE workspace_id = $1 ORDER BY location_id, type_id"
         ))
         .bind(w.as_str())
         .fetch_all(&mut *conn)
@@ -211,8 +211,8 @@ impl SqliteInventoryStore {
         check_quantity(quantity)?;
         let row = sqlx::query(concat!(
             "UPDATE inventory_manual_stock
-             SET quantity = ?, author = ?, updated_at = ?, version = version + 1
-             WHERE stock_id = ? AND workspace_id = ? AND version = ?
+             SET quantity = $1, author = $2, updated_at = $3, version = version + 1
+             WHERE stock_id = $4 AND workspace_id = $5 AND version = $6
              RETURNING ",
             entry_columns!()
         ))
@@ -239,7 +239,7 @@ impl SqliteInventoryStore {
         well_formed(stock_id)?;
         let done = sqlx::query(
             "DELETE FROM inventory_manual_stock
-             WHERE stock_id = ? AND workspace_id = ? AND version = ?",
+             WHERE stock_id = $1 AND workspace_id = $2 AND version = $3",
         )
         .bind(stock_id)
         .bind(w.as_str())
@@ -260,7 +260,7 @@ impl SqliteInventoryStore {
         stock_id: &str,
     ) -> Result<InventoryError, InventoryError> {
         let exists: Option<i64> = sqlx::query_scalar(
-            "SELECT 1 FROM inventory_manual_stock WHERE stock_id = ? AND workspace_id = ?",
+            "SELECT 1::BIGINT FROM inventory_manual_stock WHERE stock_id = $1 AND workspace_id = $2",
         )
         .bind(stock_id)
         .bind(w.as_str())
@@ -290,7 +290,7 @@ impl SqliteInventoryStore {
         }
         sqlx::query(
             "INSERT INTO inventory_aliases (workspace_id, location_id, alias, updated_at)
-             VALUES (?, ?, ?, ?)
+             VALUES ($1, $2, $3, $4)
              ON CONFLICT (workspace_id, location_id)
              DO UPDATE SET alias = excluded.alias, updated_at = excluded.updated_at",
         )
@@ -310,7 +310,7 @@ impl SqliteInventoryStore {
         w: &WorkspaceId,
         location_id: u64,
     ) -> Result<(), InventoryError> {
-        sqlx::query("DELETE FROM inventory_aliases WHERE workspace_id = ? AND location_id = ?")
+        sqlx::query("DELETE FROM inventory_aliases WHERE workspace_id = $1 AND location_id = $2")
             .bind(w.as_str())
             .bind(to_i64(location_id)?)
             .execute(self.pool())
@@ -324,12 +324,12 @@ impl SqliteInventoryStore {
     }
 
     pub(crate) async fn aliases_in(
-        conn: &mut SqliteConnection,
+        conn: &mut PgConnection,
         w: &WorkspaceId,
     ) -> Result<Vec<Alias>, InventoryError> {
         let rows = sqlx::query(
             "SELECT location_id, alias, updated_at FROM inventory_aliases
-             WHERE workspace_id = ? ORDER BY location_id",
+             WHERE workspace_id = $1 ORDER BY location_id",
         )
         .bind(w.as_str())
         .fetch_all(&mut *conn)
@@ -359,7 +359,7 @@ impl SqliteInventoryStore {
             ));
         }
         if quantity == 0 {
-            sqlx::query("DELETE FROM inventory_floors WHERE workspace_id = ? AND type_id = ?")
+            sqlx::query("DELETE FROM inventory_floors WHERE workspace_id = $1 AND type_id = $2")
                 .bind(w.as_str())
                 .bind(i64::from(type_id.get()))
                 .execute(self.pool())
@@ -368,7 +368,7 @@ impl SqliteInventoryStore {
         }
         sqlx::query(
             "INSERT INTO inventory_floors (workspace_id, type_id, quantity, updated_at)
-             VALUES (?, ?, ?, ?)
+             VALUES ($1, $2, $3, $4)
              ON CONFLICT (workspace_id, type_id)
              DO UPDATE SET quantity = excluded.quantity, updated_at = excluded.updated_at",
         )
@@ -388,12 +388,12 @@ impl SqliteInventoryStore {
     }
 
     pub(crate) async fn floors_in(
-        conn: &mut SqliteConnection,
+        conn: &mut PgConnection,
         w: &WorkspaceId,
     ) -> Result<Vec<Floor>, InventoryError> {
         let rows = sqlx::query(
             "SELECT type_id, quantity, updated_at FROM inventory_floors
-             WHERE workspace_id = ? ORDER BY type_id",
+             WHERE workspace_id = $1 ORDER BY type_id",
         )
         .bind(w.as_str())
         .fetch_all(&mut *conn)
@@ -419,18 +419,19 @@ mod tests {
 
     use super::*;
     use crate::testkit::{character, group, test_db, ws, JITA, OTHER_WS, WS};
-    use crate::{InventoryError, SnapshotCommit, SqliteInventoryStore};
+    use crate::{InventoryError, InventoryStore, SnapshotCommit};
 
     const T: UnixMillis = UnixMillis(5_000);
     const STRUCTURE: u64 = 1_030_000_000_001;
 
-    async fn store() -> (crate::testkit::TestDb, SqliteInventoryStore) {
+    async fn store() -> (crate::testkit::TestDb, InventoryStore) {
         let t = test_db().await;
-        let s = SqliteInventoryStore::new(t.db.clone());
+        let s = InventoryStore::new(t.db.clone());
         (t, s)
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn writes_that_lose_the_race_with_workspace_deletion_are_refused_and_leave_nothing() {
         let (t, s) = store().await;
         // The request passed its session check, then the account was deleted.
@@ -457,6 +458,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn manual_entry_records_author_and_time() {
         let (_t, s) = store().await;
         let e = s
@@ -472,6 +474,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn update_bumps_version_and_keeps_author_of_the_change() {
         let (_t, s) = store().await;
         let e = s
@@ -491,6 +494,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn stale_version_is_rejected_and_changes_nothing() {
         let (_t, s) = store().await;
         let e = s
@@ -514,6 +518,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn adding_the_same_group_twice_conflicts() {
         let (_t, s) = store().await;
         s.add_manual(&ws(WS), "web", JITA, TypeId::new(34), 1, T)
@@ -528,6 +533,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn other_workspace_is_not_found() {
         let (_t, s) = store().await;
         let e = s
@@ -551,6 +557,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn quantity_and_location_bounds() {
         let (_t, s) = store().await;
         for (loc, qty) in [(JITA, 0), (JITA, MAX_QUANTITY + 1), (0, 5)] {
@@ -572,6 +579,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn manual_never_changes_synced_groups_and_survives_purge() {
         let (_t, s) = store().await;
         s.commit_snapshot(&SnapshotCommit {
@@ -594,6 +602,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn alias_on_unresolved_location_survives_resync() {
         let (_t, s) = store().await;
         s.set_alias(&ws(WS), STRUCTURE, "  Home keepstar ", T)
@@ -627,6 +636,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn alias_rules() {
         let (_t, s) = store().await;
         for bad in ["", "   ", &"x".repeat(81), "tab\there", "line\nbreak"] {
@@ -647,6 +657,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn floor_set_replace_zero_clears() {
         let (_t, s) = store().await;
         s.set_floor(&ws(WS), TypeId::new(34), 500, T).await.unwrap();

@@ -1,0 +1,3281 @@
+{
+  "007650a10acaf982": {
+    "columns": [
+      "etag:TEXT"
+    ],
+    "params": [
+      "INT8"
+    ],
+    "sql": "SELECT etag FROM market_data_history_state WHERE subscription_id = $1"
+  },
+  "011516a55d2e6076": {
+    "columns": [
+      "int8:INT8"
+    ],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "SELECT 1::BIGINT FROM accounts_workspaces WHERE workspace_id = $1 FOR UPDATE"
+  },
+  "0138996270fb6274": {
+    "columns": [
+      "location_id:INT8",
+      "best_sell:INT8",
+      "sell_volume:INT8",
+      "best_buy:INT8",
+      "buy_volume:INT8"
+    ],
+    "params": [
+      "INT8"
+    ],
+    "sql": "SELECT location_id, best_sell, sell_volume, best_buy, buy_volume FROM market_data_snapshot"
+  },
+  "01a6297434f42b27": {
+    "columns": [],
+    "params": [
+      "INT8",
+      "INT8"
+    ],
+    "sql": "DELETE FROM monitoring_incidents WHERE id IN (SELECT id FROM monitoring_incidents WHERE re"
+  },
+  "023eef52543602a3": {
+    "columns": [],
+    "params": [],
+    "sql": "DELETE FROM market_data_regions"
+  },
+  "037913e8b69cb482": {
+    "columns": [
+      "id:INT8",
+      "component:TEXT",
+      "reason:TEXT",
+      "severity:TEXT",
+      "affected:INT8",
+      "opened_at:INT8",
+      "updated_at:INT8",
+      "resolved_at:INT8"
+    ],
+    "params": [
+      "INT8",
+      "INT8"
+    ],
+    "sql": "SELECT id, component, reason, severity, affected, opened_at, updated_at, resolved_at FROM "
+  },
+  "04ec5b14757f2e66": {
+    "columns": [
+      "character_id:INT8",
+      "root_location_id:INT8",
+      "type_id:INT8",
+      "eligible:INT8",
+      "committed_at:INT8"
+    ],
+    "params": [
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "SELECT s.character_id, g.root_location_id, g.type_id, SUM(g.eligible)::BIGINT AS eligible,"
+  },
+  "06fd65d2948dce45": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "DELETE FROM contracts_sources WHERE workspace_id = $1 AND character_id = $2"
+  },
+  "0714a3933b1bf770": {
+    "columns": [],
+    "params": [
+      "INT8",
+      "INT8"
+    ],
+    "sql": "UPDATE accounts_users SET consent_at = COALESCE(consent_at, $1) WHERE discord_user_id = $2"
+  },
+  "075cc45fea1c21e8": {
+    "columns": [],
+    "params": [
+      "INT8[]"
+    ],
+    "sql": "DELETE FROM job_executions WHERE idempotency_key IN (SELECT idempotency_key FROM outbox WH"
+  },
+  "0ac9ce448a721f8a": {
+    "columns": [],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "DELETE FROM contracts_obligations WHERE workspace_id = $1"
+  },
+  "0ad18e0e4827dce3": {
+    "columns": [
+      "count:INT8",
+      "count:INT8",
+      "min:INT8"
+    ],
+    "params": [],
+    "sql": "SELECT COUNT(*), COUNT(sn.subscription_id), MIN(sn.observed_at) FROM market_data_subscript"
+  },
+  "0d7f7ff28c6cbd70": {
+    "columns": [],
+    "params": [
+      "INT8",
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "INSERT INTO accounts_users (discord_user_id, workspace_id, created_at) VALUES ($1, $2, $3)"
+  },
+  "0e3fa256cae1c507": {
+    "columns": [],
+    "params": [
+      "INT8",
+      "INT8",
+      "TEXT",
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "UPDATE logistics_lines SET delivered = $1, updated_at = $2 WHERE line_id = $3 AND workspac"
+  },
+  "0e580f1af8055b52": {
+    "columns": [
+      "sampled_at:INT8",
+      "assessment:TEXT"
+    ],
+    "params": [],
+    "sql": "SELECT sampled_at, assessment FROM monitoring_state WHERE id = 1"
+  },
+  "0fdff439d6a0edc7": {
+    "columns": [],
+    "params": [
+      "INT8",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "UPDATE market_data_snapshots SET fetched_at = $1, expires_at = COALESCE($2, expires_at) WH"
+  },
+  "10ec3e263e4055e8": {
+    "columns": [],
+    "params": [
+      "INT8",
+      "INT8",
+      "TEXT",
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "UPDATE logistics_lines SET lost = $1, updated_at = $2 WHERE line_id = $3 AND workspace_id "
+  },
+  "122d734713eb7b94": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "DELETE FROM accounts_pending_removals WHERE workspace_id = $1 AND character_id = $2"
+  },
+  "123b0300bbb91594": {
+    "columns": [
+      "workspace_id:TEXT",
+      "character_id:INT8",
+      "features:TEXT",
+      "seq:INT8"
+    ],
+    "params": [],
+    "sql": "SELECT * FROM grants_pending_purges ORDER BY seq"
+  },
+  "127909ea1f459041": {
+    "columns": [
+      "grant_id:TEXT",
+      "workspace_id:TEXT",
+      "character_id:INT8",
+      "owner_hash:TEXT",
+      "scopes:TEXT",
+      "generation:INT8",
+      "status:TEXT",
+      "refresh_ciphertext:BYTEA",
+      "key_id:TEXT",
+      "created_at:INT8",
+      "updated_at:INT8"
+    ],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "SELECT * FROM grants_grants WHERE workspace_id = $1 ORDER BY created_at, grant_id COLLATE "
+  },
+  "12928c99e689239c": {
+    "columns": [
+      "reminder_id:TEXT"
+    ],
+    "params": [
+      "INT8",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "UPDATE contracts_reminders SET resolved_at = $1 + $2 WHERE reminder_id IN ( SELECT reminde"
+  },
+  "12e19f614e7fd50c": {
+    "columns": [
+      "int8:INT8"
+    ],
+    "params": [
+      "TEXT",
+      "TEXT"
+    ],
+    "sql": "SELECT 1::BIGINT FROM inventory_manual_stock WHERE stock_id = $1 AND workspace_id = $2"
+  },
+  "13105fe2313ebd00": {
+    "columns": [
+      "grant_id:TEXT"
+    ],
+    "params": [
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "SELECT grant_id FROM grants_grants WHERE workspace_id = $1 AND character_id = $2 FOR UPDAT"
+  },
+  "13a3da0fc7ebf0a6": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "INT8",
+      "TEXT"
+    ],
+    "sql": "UPDATE grants_grants SET status = $1, updated_at = $2 WHERE grant_id = $3"
+  },
+  "15605144cc591e61": {
+    "columns": [
+      "character_id:INT8",
+      "character_name:TEXT",
+      "is_primary:INT8",
+      "linked_at:INT8"
+    ],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "SELECT character_id, character_name, is_primary, linked_at FROM accounts_characters WHERE "
+  },
+  "16e5a21fabc0786f": {
+    "columns": [
+      "version:INT8",
+      "status:TEXT"
+    ],
+    "params": [
+      "TEXT",
+      "TEXT"
+    ],
+    "sql": "SELECT version, status FROM contracts_obligations WHERE workspace_id = $1 AND obligation_i"
+  },
+  "1741bac8a66dca44": {
+    "columns": [],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "DELETE FROM logistics_events WHERE workspace_id = $1"
+  },
+  "1771059bd4c4efba": {
+    "columns": [
+      "contract_id:INT8",
+      "items_state:TEXT"
+    ],
+    "params": [
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "SELECT contract_id, items_state FROM contracts_obligations WHERE workspace_id = $1 AND cha"
+  },
+  "1b00d1d2b9e1d403": {
+    "columns": [
+      "alert_id:INT8"
+    ],
+    "params": [
+      "TEXT",
+      "INT8",
+      "INT8",
+      "INT8",
+      "TEXT",
+      "INT8",
+      "TEXT",
+      "TEXT",
+      "TEXT",
+      "INT8",
+      "TEXT",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "INSERT INTO market_alerts_alerts (demand_key, owner_id, region_id, type_id, scope, locatio"
+  },
+  "1d50b65513a5519e": {
+    "columns": [
+      "created_at:INT8",
+      "consent_at:INT8",
+      "delivery_state:TEXT",
+      "delivery_code:TEXT",
+      "last_test_at:INT8"
+    ],
+    "params": [
+      "INT8"
+    ],
+    "sql": "SELECT created_at, consent_at, delivery_state, delivery_code, last_test_at FROM accounts_u"
+  },
+  "1e43bc05dff4c99c": {
+    "columns": [
+      "id:INT8",
+      "component:TEXT",
+      "reason:TEXT",
+      "severity:TEXT",
+      "affected:INT8"
+    ],
+    "params": [],
+    "sql": "SELECT id, component, reason, severity, affected FROM monitoring_incidents WHERE resolved_"
+  },
+  "1ed0ae1c8de51586": {
+    "columns": [],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "DELETE FROM inventory_aliases WHERE workspace_id = $1"
+  },
+  "1fba52e45b51a976": {
+    "columns": [],
+    "params": [
+      "INT8",
+      "TEXT"
+    ],
+    "sql": "UPDATE scheduled_jobs SET interval_ms = $1 WHERE schedule_key = $2"
+  },
+  "20cf32a5ed1760b0": {
+    "columns": [],
+    "params": [
+      "INT8",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "UPDATE outbox SET status = 'published', published_at = $1, last_error = NULL, available_at"
+  },
+  "20e50d6923c7078f": {
+    "columns": [],
+    "params": [
+      "INT8",
+      "TEXT",
+      "TEXT"
+    ],
+    "sql": "UPDATE logistics_trips SET cancelled_at = $1 WHERE trip_id = $2 AND workspace_id = $3"
+  },
+  "20f60987f6062f7f": {
+    "columns": [
+      "min:INT8"
+    ],
+    "params": [
+      "INT8"
+    ],
+    "sql": "SELECT MIN(due) FROM ( SELECT MIN(available_at) AS due FROM outbox WHERE status = 'pending"
+  },
+  "22b1ac1126f2fbb3": {
+    "columns": [
+      "holder:TEXT"
+    ],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "SELECT holder FROM market_data_demand_holders WHERE starts_with(holder, $1) ORDER BY holde"
+  },
+  "231affe0ad1af6d3": {
+    "columns": [],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "DELETE FROM logistics_pending_releases WHERE workspace_id = $1"
+  },
+  "2492e744086fd53a": {
+    "columns": [
+      "pg_advisory_xact_lock:VOID"
+    ],
+    "params": [
+      "INT8"
+    ],
+    "sql": "SELECT pg_advisory_xact_lock(hashtextextended('accounts:character:' || $1::BIGINT::TEXT, 0"
+  },
+  "24bca4ec1073e96a": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "DELETE FROM inventory_aliases WHERE workspace_id = $1 AND location_id = $2"
+  },
+  "24c3d66babf912c8": {
+    "columns": [],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "DELETE FROM logistics_trips WHERE workspace_id = $1"
+  },
+  "2558681cdd1ad8cc": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "DELETE FROM inventory_floors WHERE workspace_id = $1 AND type_id = $2"
+  },
+  "262caa62d5887526": {
+    "columns": [
+      "id:INT8"
+    ],
+    "params": [
+      "INT8",
+      "INT8"
+    ],
+    "sql": "SELECT id FROM market_data_subscriptions WHERE region_id = $1 AND type_id = $2"
+  },
+  "273f1c07698ed982": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "INT8",
+      "INT8",
+      "INT8",
+      "TEXT",
+      "TEXT"
+    ],
+    "sql": "INSERT INTO contracts_items (obligation_id, line, type_id, quantity, side, kind) VALUES ($"
+  },
+  "277186e6e4c3a63c": {
+    "columns": [
+      "count:INT8"
+    ],
+    "params": [
+      "INT8"
+    ],
+    "sql": "SELECT COUNT(*) FROM market_alerts_alerts WHERE owner_id = $1 AND status IN ('active', 'pa"
+  },
+  "27776a1dff94515f": {
+    "columns": [],
+    "params": [
+      "INT8",
+      "INT8"
+    ],
+    "sql": "DELETE FROM outbox WHERE id IN (SELECT id FROM outbox WHERE status = 'published' AND publi"
+  },
+  "27a284ae3573b33b": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "TEXT"
+    ],
+    "sql": "DELETE FROM logistics_pending_releases WHERE workspace_id = $1 AND reservation_id = $2"
+  },
+  "27c26d00352bee78": {
+    "columns": [],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "DELETE FROM accounts_characters WHERE workspace_id = $1"
+  },
+  "282b2bfd78f8a5b7": {
+    "columns": [
+      "bucket_start:INT8",
+      "series:TEXT",
+      "last_status:TEXT",
+      "worst_status:TEXT",
+      "expected:INT8",
+      "current:INT8",
+      "outstanding:INT8",
+      "oldest_due_age_secs:INT8",
+      "outcomes:TEXT"
+    ],
+    "params": [
+      "INT8",
+      "INT8"
+    ],
+    "sql": "SELECT bucket_start, series, last_status, worst_status, expected, current, outstanding, ol"
+  },
+  "2d0644745b779342": {
+    "columns": [],
+    "params": [
+      "INT8",
+      "TEXT",
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "INSERT INTO market_data_stations (station_id, name, name_lower, region_id) VALUES ($1, $2,"
+  },
+  "2d578e8549b2166f": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "UPDATE accounts_characters SET character_name = $1 WHERE character_id = $2"
+  },
+  "2d85f63a2b30e2e1": {
+    "columns": [],
+    "params": [
+      "INT8",
+      "TEXT",
+      "TEXT"
+    ],
+    "sql": "INSERT INTO market_data_regions (region_id, name, name_lower) VALUES ($1, $2, $3)"
+  },
+  "2da9c08d9a45f4bc": {
+    "columns": [
+      "name:TEXT"
+    ],
+    "params": [
+      "INT8"
+    ],
+    "sql": "SELECT name FROM market_data_regions WHERE region_id = $1"
+  },
+  "2f888c2f8e8a47b3": {
+    "columns": [],
+    "params": [
+      "INT8",
+      "INT8"
+    ],
+    "sql": "INSERT INTO market_alerts_notifications(event_id,state,updated_at) VALUES ($1,'pending',$2"
+  },
+  "3211716ae70117e3": {
+    "columns": [
+      "actor_id:INT8",
+      "at:INT8"
+    ],
+    "params": [
+      "TEXT",
+      "TEXT"
+    ],
+    "sql": "SELECT actor_id, at FROM contracts_evidence WHERE obligation_id = $1 AND kind = $2"
+  },
+  "322fe1f5a18468f4": {
+    "columns": [],
+    "params": [
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "INSERT INTO market_data_snapshot_locations (subscription_id, location_id, best_sell, sell_"
+  },
+  "35fc699acf652787": {
+    "columns": [],
+    "params": [
+      "INT8",
+      "TEXT",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "UPDATE contracts_obligations SET vanished = 1, version = version + 1, updated_at = $1 WHER"
+  },
+  "37760c02c05109e2": {
+    "columns": [],
+    "params": [
+      "INT8",
+      "TEXT",
+      "TEXT"
+    ],
+    "sql": "UPDATE logistics_lines SET revision = GREATEST(revision, $1) WHERE workspace_id = $2 AND l"
+  },
+  "387113e8b2139bee": {
+    "columns": [
+      "subscription_id:INT8"
+    ],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "DELETE FROM market_data_demand_holders WHERE holder = $1 RETURNING subscription_id"
+  },
+  "396a517811c3cad3": {
+    "columns": [
+      "grant_id:TEXT",
+      "workspace_id:TEXT",
+      "character_id:INT8",
+      "owner_hash:TEXT",
+      "scopes:TEXT",
+      "generation:INT8",
+      "status:TEXT",
+      "refresh_ciphertext:BYTEA",
+      "key_id:TEXT",
+      "created_at:INT8",
+      "updated_at:INT8"
+    ],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "SELECT * FROM grants_grants WHERE grant_id = $1"
+  },
+  "3a5bf4444e9c73fa": {
+    "columns": [],
+    "params": [
+      "INT8",
+      "TEXT"
+    ],
+    "sql": "UPDATE scheduled_jobs SET next_run_at = $1 WHERE schedule_key = $2"
+  },
+  "3c349101119856c0": {
+    "columns": [
+      "type_id:INT8",
+      "name:TEXT"
+    ],
+    "params": [
+      "TEXT",
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "SELECT type_id, name FROM market_data_types WHERE marketable = 1 AND name_lower LIKE $1 ES"
+  },
+  "3cffe96601f8a2e0": {
+    "columns": [],
+    "params": [
+      "INT8",
+      "INT8"
+    ],
+    "sql": "INSERT INTO market_alerts_notifications(event_id,state,updated_at) VALUES ($1,'pending',$2"
+  },
+  "3dde6d4b1dccfde2": {
+    "columns": [],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "DELETE FROM contracts_sources WHERE workspace_id = $1"
+  },
+  "3f27bb330107f2af": {
+    "columns": [
+      "workspace_id:TEXT"
+    ],
+    "params": [
+      "INT8"
+    ],
+    "sql": "SELECT workspace_id FROM accounts_users WHERE discord_user_id = $1"
+  },
+  "41d158206b51a83c": {
+    "columns": [],
+    "params": [
+      "INT8",
+      "INT8"
+    ],
+    "sql": "DELETE FROM market_alerts_alerts WHERE alert_id IN ( SELECT a.alert_id FROM market_alerts_"
+  },
+  "43c3b42eec3c3497": {
+    "columns": [],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "DELETE FROM logistics_holds WHERE workspace_id = $1"
+  },
+  "44373ffb27b35432": {
+    "columns": [
+      "name:TEXT"
+    ],
+    "params": [
+      "INT8"
+    ],
+    "sql": "SELECT name FROM market_data_types WHERE type_id = $1"
+  },
+  "4439d8c97b7240df": {
+    "columns": [],
+    "params": [
+      "INT8",
+      "INT8"
+    ],
+    "sql": "DELETE FROM job_executions WHERE (job_id, attempt) IN (SELECT job_id, attempt FROM job_exe"
+  },
+  "445198780813ba3f": {
+    "columns": [
+      "volume_micro_m3:INT8"
+    ],
+    "params": [
+      "INT8"
+    ],
+    "sql": "SELECT volume_micro_m3 FROM market_data_types WHERE type_id = $1"
+  },
+  "4459be24fd9393ac": {
+    "columns": [
+      "count:INT8",
+      "min:INT8"
+    ],
+    "params": [
+      "INT8"
+    ],
+    "sql": "SELECT COUNT(*), MIN(e.created_at) FROM market_alerts_events e LEFT JOIN market_alerts_not"
+  },
+  "44c1c862614fe5dc": {
+    "columns": [],
+    "params": [
+      "INT8",
+      "TEXT",
+      "TEXT",
+      "INT8",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "INSERT INTO market_data_types (type_id, name, name_lower, market_group_id, marketable, vol"
+  },
+  "45b1f60a3ebb73ad": {
+    "columns": [
+      "count:INT8",
+      "count:INT8"
+    ],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "SELECT COUNT(*) FILTER (WHERE key_id = $1), COUNT(*) FILTER (WHERE key_id <> $1) FROM gran"
+  },
+  "46158b62dd33c4a8": {
+    "columns": [],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "DELETE FROM grants_grants WHERE grant_id = $1"
+  },
+  "4671b99790e2bff4": {
+    "columns": [
+      "version:INT8",
+      "success:BOOL",
+      "checksum:BYTEA"
+    ],
+    "params": [],
+    "sql": "SELECT version, success, checksum FROM _sqlx_migrations ORDER BY version"
+  },
+  "468c1d868550bb06": {
+    "columns": [
+      "id:INT8"
+    ],
+    "params": [
+      "TEXT",
+      "TEXT"
+    ],
+    "sql": "SELECT id FROM outbox WHERE queue = $1 AND idempotency_key = $2"
+  },
+  "47587a3b42d34fca": {
+    "columns": [
+      "station_id:INT8",
+      "name:TEXT",
+      "region_id:INT8"
+    ],
+    "params": [
+      "TEXT",
+      "TEXT",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "SELECT station_id, name, region_id FROM market_data_stations WHERE name_lower LIKE $1 ESCA"
+  },
+  "482b0ca0c8b92c1d": {
+    "columns": [
+      "reservation_id:TEXT",
+      "source_character_id:INT8",
+      "location_id:INT8",
+      "type_id:INT8",
+      "quantity:INT8",
+      "state:TEXT",
+      "request_digest:TEXT"
+    ],
+    "params": [
+      "TEXT",
+      "TEXT"
+    ],
+    "sql": "SELECT reservation_id, source_character_id, location_id, type_id, quantity, state, request"
+  },
+  "485130a39a8887c7": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "INSERT INTO contracts_sources (workspace_id, character_id, committed_at, observed_at, skip"
+  },
+  "48e0b6b399e0e6a0": {
+    "columns": [],
+    "params": [],
+    "sql": "DELETE FROM market_data_types"
+  },
+  "4a0591f2ba588ef5": {
+    "columns": [],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "UPDATE contracts_obligations SET evidence_conflict = 1 WHERE obligation_id = $1"
+  },
+  "4abb727aa95b1996": {
+    "columns": [],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "DELETE FROM grants_features WHERE grant_id = $1"
+  },
+  "4afd792d6cfec2b3": {
+    "columns": [
+      "exists:BOOL"
+    ],
+    "params": [
+      "INT8"
+    ],
+    "sql": "SELECT EXISTS (SELECT 1 FROM market_data_regions WHERE region_id = $1)"
+  },
+  "4b26370c597d71a9": {
+    "columns": [
+      "state:TEXT",
+      "case:TEXT",
+      "count:INT8"
+    ],
+    "params": [
+      "INT8"
+    ],
+    "sql": "SELECT state, CASE WHEN last_error = 'unconfirmed' THEN 'unconfirmed' WHEN last_error IN ("
+  },
+  "4b5318eed7614f04": {
+    "columns": [],
+    "params": [
+      "BYTEA",
+      "TEXT",
+      "INT8",
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "UPDATE grants_grants SET refresh_ciphertext = $1, key_id = $2, updated_at = $3 WHERE grant"
+  },
+  "4c10258197bc6e38": {
+    "columns": [],
+    "params": [
+      "INT8",
+      "INT8"
+    ],
+    "sql": "UPDATE market_alerts_notifications SET state='failed',last_error='unconfirmed' WHERE event"
+  },
+  "4c540656919e261f": {
+    "columns": [
+      "next:INT8"
+    ],
+    "params": [],
+    "sql": "UPDATE grants_purge_seq SET next = next + 1 WHERE id = 1 RETURNING next"
+  },
+  "4ce365209bfd9c64": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "TEXT",
+      "INT8",
+      "TEXT",
+      "TEXT",
+      "BYTEA",
+      "TEXT",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "INSERT INTO grants_grants (grant_id, workspace_id, character_id, owner_hash, scopes, gener"
+  },
+  "4d1cc670a72dd9c0": {
+    "columns": [
+      "type_id:INT8",
+      "quantity:INT8",
+      "updated_at:INT8"
+    ],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "SELECT type_id, quantity, updated_at FROM inventory_floors WHERE workspace_id = $1 ORDER B"
+  },
+  "4d1f3d1080826343": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "DELETE FROM grants_pending_purges WHERE workspace_id = $1 AND character_id = $2 AND seq = "
+  },
+  "4dd210d82d68960f": {
+    "columns": [
+      "observed_at:INT8",
+      "fetched_at:INT8"
+    ],
+    "params": [
+      "INT8"
+    ],
+    "sql": "SELECT observed_at, fetched_at FROM market_data_snapshots WHERE subscription_id = $1"
+  },
+  "4e4003516c22e8af": {
+    "columns": [
+      "id:INT8",
+      "region_id:INT8",
+      "type_id:INT8",
+      "min:INT8",
+      "observed_at:INT8",
+      "fetched_at:INT8"
+    ],
+    "params": [],
+    "sql": "SELECT s.id, s.region_id, s.type_id, MIN(h.created_at), sn.observed_at, sn.fetched_at FROM"
+  },
+  "4e9ee6ef56564acc": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "TEXT",
+      "TEXT",
+      "TEXT",
+      "TEXT",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "INSERT INTO inventory_reservations (reservation_id, workspace_id, idempotency_key, request"
+  },
+  "4f2e4187305dcb5b": {
+    "columns": [],
+    "params": [
+      "INT8",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "UPDATE outbox SET available_at = $1 WHERE id = $2 AND status = 'pending' AND available_at "
+  },
+  "507c8ccc9f55cb87": {
+    "columns": [],
+    "params": [
+      "INT8"
+    ],
+    "sql": "DELETE FROM market_data_snapshot_locations WHERE subscription_id = $1"
+  },
+  "5122040806a6451e": {
+    "columns": [
+      "type_id:INT8",
+      "quantity:INT8"
+    ],
+    "params": [
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "SELECT type_id, quantity FROM inventory_floors WHERE workspace_id = $1 AND ($2::BIGINT IS "
+  },
+  "512e29e6b4891554": {
+    "columns": [
+      "feature:TEXT"
+    ],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "SELECT feature FROM grants_features WHERE grant_id = $1 ORDER BY feature COLLATE \"C\""
+  },
+  "520113c1e36586af": {
+    "columns": [
+      "count:INT8"
+    ],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "SELECT COUNT(*) FROM contracts_obligations WHERE workspace_id = $1 AND origin = 'manual'"
+  },
+  "536900a16f8e0e3b": {
+    "columns": [],
+    "params": [],
+    "sql": "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"
+  },
+  "53a0d2b28c1e311f": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "DELETE FROM inventory_manual_stock WHERE stock_id = $1 AND workspace_id = $2 AND version ="
+  },
+  "55817e163ebefa37": {
+    "columns": [],
+    "params": [
+      "INT8",
+      "INT8",
+      "TEXT"
+    ],
+    "sql": "UPDATE scheduled_jobs SET enabled = $1, updated_at = $2 WHERE schedule_key = $3"
+  },
+  "55b9b07ccaf3d4c4": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "INT8",
+      "TEXT",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "UPDATE market_alerts_alerts SET phase = $1, last_trigger_at = $2, status = $3, last_observ"
+  },
+  "55ba68c81b0803d4": {
+    "columns": [
+      "max:INT8"
+    ],
+    "params": [],
+    "sql": "SELECT MAX(updated_at) FROM market_alerts_notifications WHERE state = 'sent'"
+  },
+  "57776d04f1e01564": {
+    "columns": [
+      "side:TEXT",
+      "price:INT8",
+      "volume:INT8"
+    ],
+    "params": [
+      "INT8",
+      "INT8"
+    ],
+    "sql": "SELECT side, price, volume FROM market_data_snapshot_levels WHERE subscription_id = $1 AND"
+  },
+  "57f0b11e012c19c5": {
+    "columns": [
+      "obligation_id:TEXT",
+      "type_id:INT8",
+      "quantity:INT8",
+      "side:TEXT",
+      "kind:TEXT"
+    ],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "SELECT i.obligation_id, i.type_id, i.quantity, i.side, i.kind FROM contracts_items i JOIN "
+  },
+  "5965af7574a4cd6d": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "TEXT",
+      "INT8",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "UPDATE accounts_users SET delivery_state = $1, delivery_code = $2, delivery_checked_at = $"
+  },
+  "5a9e618fb7ed19c0": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "DELETE FROM grants_pending_purges WHERE workspace_id = $1 AND character_id = $2"
+  },
+  "5ad00f4e29332e7a": {
+    "columns": [],
+    "params": [
+      "INT8"
+    ],
+    "sql": "UPDATE market_alerts_notifications SET pause_enabled=0, state=CASE WHEN state='pending' TH"
+  },
+  "5addceb7af5cd66d": {
+    "columns": [
+      "grant_id:TEXT",
+      "workspace_id:TEXT",
+      "character_id:INT8",
+      "owner_hash:TEXT",
+      "scopes:TEXT",
+      "generation:INT8",
+      "status:TEXT",
+      "refresh_ciphertext:BYTEA",
+      "key_id:TEXT",
+      "created_at:INT8",
+      "updated_at:INT8"
+    ],
+    "params": [
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "SELECT * FROM grants_grants WHERE workspace_id = $1 AND character_id = $2"
+  },
+  "5ae5b59329a946af": {
+    "columns": [
+      "count:INT8"
+    ],
+    "params": [
+      "INT8"
+    ],
+    "sql": "SELECT COUNT(*) FROM market_alerts_events WHERE created_at >= $1 AND delivery IN ('suppres"
+  },
+  "5d4b86913e193f53": {
+    "columns": [],
+    "params": [
+      "INT8",
+      "TEXT"
+    ],
+    "sql": "UPDATE contracts_obligations SET last_seen_at = $1 WHERE obligation_id = $2"
+  },
+  "5e42b228dc29231c": {
+    "columns": [
+      "features:TEXT"
+    ],
+    "params": [
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "SELECT features FROM grants_pending_purges WHERE workspace_id = $1 AND character_id = $2"
+  },
+  "5e5bea86a70bc7bf": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "TEXT",
+      "TEXT",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "TEXT",
+      "INT8",
+      "INT8",
+      "INT8",
+      "TEXT"
+    ],
+    "sql": "UPDATE contracts_obligations SET role = $1, status = $2, title = $3, start_location_id = $"
+  },
+  "5ec114d547737781": {
+    "columns": [],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "DELETE FROM inventory_snapshots WHERE workspace_id = $1"
+  },
+  "61e9bceebf8e4c22": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "UPDATE inventory_snapshots SET is_current = 0 WHERE workspace_id = $1 AND character_id = $"
+  },
+  "625db42bdd76114e": {
+    "columns": [],
+    "params": [
+      "INT8",
+      "TEXT",
+      "TEXT"
+    ],
+    "sql": "UPDATE logistics_trips SET version = version + 1, updated_at = $1 WHERE trip_id = $2 AND w"
+  },
+  "626127b69a261004": {
+    "columns": [],
+    "params": [
+      "INT8",
+      "INT8"
+    ],
+    "sql": "UPDATE market_alerts_alerts SET covered_observed_at = $1, covered_baseline_revision = NULL"
+  },
+  "62a78b67382a23c6": {
+    "columns": [],
+    "params": [
+      "INT8",
+      "INT8",
+      "TEXT",
+      "TEXT"
+    ],
+    "sql": "INSERT INTO monitoring_state (id, last_slot, sampled_at, status, assessment) VALUES (1, $1"
+  },
+  "62c545ecd2bd65c5": {
+    "columns": [],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "DELETE FROM logistics_lines WHERE workspace_id = $1"
+  },
+  "637cd4fa85300b38": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "INSERT INTO logistics_hold_types (hold_id, type_id) VALUES ($1, $2) ON CONFLICT DO NOTHING"
+  },
+  "6392762772d6b906": {
+    "columns": [],
+    "params": [
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "UPDATE market_data_snapshot_locations SET asks_truncated = $1, bids_truncated = $2 WHERE s"
+  },
+  "63cf7f681a5bb0a5": {
+    "columns": [
+      "root_location_id:INT8",
+      "root_kind:TEXT",
+      "type_id:INT8",
+      "eligible:INT8",
+      "assembled:INT8",
+      "fitted:INT8",
+      "hold:INT8",
+      "non_transferable:INT8",
+      "unresolved:INT8"
+    ],
+    "params": [
+      "TEXT",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "SELECT g.root_location_id, g.root_kind, g.type_id, g.eligible, g.assembled, g.fitted, g.ho"
+  },
+  "6494ce018e7982a0": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "INT8",
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "INSERT INTO inventory_aliases (workspace_id, location_id, alias, updated_at) VALUES ($1, $"
+  },
+  "6570d4252f48e1b0": {
+    "columns": [
+      "state:TEXT"
+    ],
+    "params": [
+      "TEXT",
+      "TEXT"
+    ],
+    "sql": "SELECT state FROM inventory_reservations WHERE reservation_id = $1 AND workspace_id = $2"
+  },
+  "65abcb3d116f102d": {
+    "columns": [
+      "id:INT8",
+      "event_type:TEXT",
+      "queue:TEXT",
+      "envelope:TEXT",
+      "idempotency_key:TEXT",
+      "attempts:INT8",
+      "available_at:INT8"
+    ],
+    "params": [
+      "INT8",
+      "TEXT[]",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "UPDATE outbox SET available_at = $4 WHERE id IN ( SELECT id FROM outbox WHERE status = 'pe"
+  },
+  "65b06fb462465307": {
+    "columns": [
+      "type_id:INT8"
+    ],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "SELECT type_id FROM logistics_hold_types WHERE hold_id = $1 ORDER BY type_id"
+  },
+  "65d3b04c1e0d4598": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "DELETE FROM contracts_obligations WHERE workspace_id = $1 AND character_id = $2 AND origin"
+  },
+  "6860e629ce3a3091": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "INSERT INTO market_data_sde_release (id, release_id, fingerprint, imported_at) VALUES (1, "
+  },
+  "68a0e91d540ea81a": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "DELETE FROM inventory_snapshots WHERE workspace_id = $1 AND character_id = $2"
+  },
+  "68aa2669c0939f6c": {
+    "columns": [
+      "demand_key:TEXT"
+    ],
+    "params": [
+      "INT8"
+    ],
+    "sql": "SELECT demand_key FROM market_alerts_alerts WHERE owner_id = $1 ORDER BY alert_id"
+  },
+  "68ab9e5fc3011cdb": {
+    "columns": [
+      "count:INT8"
+    ],
+    "params": [],
+    "sql": "SELECT count(*) FROM outbox WHERE status = 'pending'"
+  },
+  "68bfac409795fd52": {
+    "columns": [
+      "workspace_id:TEXT",
+      "character_id:INT8",
+      "features:TEXT",
+      "seq:INT8"
+    ],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "SELECT * FROM grants_pending_purges WHERE workspace_id = $1 ORDER BY seq"
+  },
+  "6954d5d6a94087e1": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "TEXT",
+      "TEXT",
+      "TEXT",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "INSERT INTO logistics_holds (hold_id, trip_id, workspace_id, name, capacity_micro_m3, spec"
+  },
+  "6a0741996a40b647": {
+    "columns": [],
+    "params": [
+      "INT8"
+    ],
+    "sql": "INSERT INTO contracts_reminders (reminder_id, workspace_id, obligation_id, deadline_at, th"
+  },
+  "6ab16ea241f773bd": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "TEXT"
+    ],
+    "sql": "INSERT INTO logistics_pending_releases (workspace_id, reservation_id) VALUES ($1, $2) ON C"
+  },
+  "6b4ecfe9406a7c32": {
+    "columns": [
+      "schedule_key:TEXT",
+      "queue:TEXT",
+      "job_type:TEXT",
+      "schema_version:INT8",
+      "payload:TEXT",
+      "interval_ms:INT8",
+      "next_run_at:INT8"
+    ],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "SELECT schedule_key, queue, job_type, schema_version, payload, interval_ms, next_run_at FR"
+  },
+  "6bbfc4dec6ae4f9a": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "TEXT",
+      "TEXT",
+      "TEXT",
+      "INT8",
+      "INT8",
+      "INT8",
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "INSERT INTO logistics_events (workspace_id, trip_id, line_id, kind, type_id, quantity, tot"
+  },
+  "6cb497f91eef1c23": {
+    "columns": [
+      "event_id:INT8",
+      "status:TEXT"
+    ],
+    "params": [],
+    "sql": "SELECT e.event_id,a.status FROM market_alerts_events e JOIN market_alerts_alerts a USING(a"
+  },
+  "6ee0b78e9671ceb4": {
+    "columns": [],
+    "params": [
+      "BOOL",
+      "INT8",
+      "TEXT"
+    ],
+    "sql": "UPDATE contracts_reminders SET state = CASE WHEN $1 THEN 'sent' ELSE 'skipped' END, resolv"
+  },
+  "6f0377a8d255abd5": {
+    "columns": [
+      "worst_status:TEXT"
+    ],
+    "params": [
+      "INT8",
+      "TEXT"
+    ],
+    "sql": "SELECT worst_status FROM monitoring_bucket_series WHERE bucket_start = $1 AND series = $2"
+  },
+  "6f5697ee707e3b25": {
+    "columns": [
+      "grant_id:TEXT",
+      "workspace_id:TEXT",
+      "character_id:INT8",
+      "owner_hash:TEXT",
+      "scopes:TEXT",
+      "generation:INT8",
+      "status:TEXT",
+      "refresh_ciphertext:BYTEA",
+      "key_id:TEXT",
+      "created_at:INT8",
+      "updated_at:INT8"
+    ],
+    "params": [
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "SELECT * FROM grants_grants WHERE key_id <> $1 ORDER BY created_at, grant_id COLLATE \"C\" L"
+  },
+  "7019633586dab74c": {
+    "columns": [
+      "observed_at:INT8",
+      "levels_stored:INT8"
+    ],
+    "params": [
+      "INT8"
+    ],
+    "sql": "SELECT observed_at, levels_stored FROM market_data_snapshots WHERE subscription_id = $1"
+  },
+  "703625160abf906b": {
+    "columns": [
+      "source_character_id:INT8",
+      "location_id:INT8",
+      "type_id:INT8",
+      "quantity:INT8",
+      "state:TEXT",
+      "updated_at:INT8"
+    ],
+    "params": [
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "SELECT source_character_id, location_id, type_id, quantity, state, updated_at FROM invento"
+  },
+  "70d0f11aee6ab405": {
+    "columns": [],
+    "params": [
+      "INT8",
+      "INT8"
+    ],
+    "sql": "UPDATE market_alerts_alerts SET status = 'deleted', version = version + 1, updated_at = $1"
+  },
+  "70fa35c070606f6f": {
+    "columns": [
+      "region_id:INT8",
+      "type_id:INT8"
+    ],
+    "params": [
+      "INT8"
+    ],
+    "sql": "SELECT region_id, type_id FROM market_data_subscriptions WHERE id = $1"
+  },
+  "713bfb461526b582": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "INSERT INTO accounts_workspaces (workspace_id, kind, created_at) VALUES ($1, 'personal', $"
+  },
+  "716420278e353196": {
+    "columns": [
+      "exists:BOOL"
+    ],
+    "params": [
+      "INT8"
+    ],
+    "sql": "SELECT EXISTS (SELECT 1 FROM market_alerts_notifications WHERE event_id = $1)"
+  },
+  "717fea5f5f787ebc": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "BOOL",
+      "INT8",
+      "TEXT",
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "UPDATE contracts_obligations SET status = $1, deadline_at = CASE WHEN $2 THEN expires_at E"
+  },
+  "718f62d53efc516b": {
+    "columns": [],
+    "params": [
+      "INT8"
+    ],
+    "sql": "UPDATE market_alerts_notifications SET state='failed',last_error='unconfirmed' WHERE state"
+  },
+  "71e7607dcfbd221e": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "UPDATE market_alerts_notifications SET state=$1,attempts=attempts+$2, updated_at=$3,next_a"
+  },
+  "730dbff569027b39": {
+    "columns": [],
+    "params": [
+      "INT8"
+    ],
+    "sql": "DELETE FROM accounts_characters WHERE character_id = $1"
+  },
+  "7330ea98790dcf13": {
+    "columns": [
+      "int8:INT8"
+    ],
+    "params": [
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "SELECT 1::BIGINT FROM grants_grants WHERE grant_id = $1 AND generation = $2"
+  },
+  "7358764cd2815dd4": {
+    "columns": [],
+    "params": [
+      "INT8",
+      "TEXT",
+      "INT8",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "UPDATE outbox SET attempts = attempts + 1, available_at = $1, last_error = $2, status = CA"
+  },
+  "742f90fe9b528a3b": {
+    "columns": [],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "DELETE FROM inventory_floors WHERE workspace_id = $1"
+  },
+  "74a58c39ae57b436": {
+    "columns": [],
+    "params": [
+      "INT8",
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "UPDATE grants_grants SET status = 'needs_reauth', updated_at = $1 WHERE grant_id = $2 AND "
+  },
+  "74bfef90e9ae7156": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "DELETE FROM inventory_reservations WHERE workspace_id = $1 AND source_character_id = $2"
+  },
+  "74dfe548781e8d32": {
+    "columns": [
+      "trip_id:TEXT"
+    ],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "SELECT trip_id FROM logistics_trips WHERE workspace_id = $1 ORDER BY trip_id FOR UPDATE"
+  },
+  "75f4ade9388df088": {
+    "columns": [],
+    "params": [
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "INSERT INTO monitoring_buckets (bucket_start, samples, unknown_samples, first_sampled_at, "
+  },
+  "764cf5a986fddf32": {
+    "columns": [
+      "alert_id:INT8",
+      "owner_id:INT8",
+      "price:INT8",
+      "baseline:INT8",
+      "deviation:TEXT",
+      "observed_at:INT8",
+      "created_at:INT8",
+      "state:TEXT",
+      "last_error:TEXT",
+      "updated_at:INT8"
+    ],
+    "params": [
+      "INT8",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "SELECT e.alert_id,e.owner_id,e.price,e.baseline,e.deviation,e.observed_at,e.created_at, n."
+  },
+  "785299381bb4f019": {
+    "columns": [],
+    "params": [
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "INSERT INTO market_data_history (subscription_id, day, average, volume, order_count) VALUE"
+  },
+  "798bba95a8cbeda3": {
+    "columns": [
+      "count:INT8"
+    ],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "SELECT COUNT(*) FROM logistics_holds WHERE trip_id = $1"
+  },
+  "7aeda785024958b0": {
+    "columns": [],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "UPDATE scheduled_jobs SET enabled = 0 WHERE schedule_key = $1"
+  },
+  "7b490006f9fcf238": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "TEXT",
+      "INT8",
+      "TEXT",
+      "TEXT"
+    ],
+    "sql": "UPDATE logistics_trips SET exit_label = $1, exit_kind = $2, exit_reported_at = $3 WHERE tr"
+  },
+  "7b8f57896723e3e5": {
+    "columns": [
+      "pg_advisory_xact_lock:VOID"
+    ],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "SELECT pg_advisory_xact_lock(hashtextextended('market-data:holder:' || $1, 0))"
+  },
+  "7bda381714e0844e": {
+    "columns": [],
+    "params": [
+      "INT8",
+      "INT8"
+    ],
+    "sql": "DELETE FROM monitoring_buckets WHERE bucket_start IN (SELECT bucket_start FROM monitoring_"
+  },
+  "7bf34f8650cd24e7": {
+    "columns": [
+      "expires_at:INT8"
+    ],
+    "params": [
+      "INT8"
+    ],
+    "sql": "SELECT expires_at FROM market_data_history_state WHERE subscription_id = $1"
+  },
+  "7c751857c7b29d3a": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "INT8",
+      "INT8",
+      "TEXT",
+      "TEXT"
+    ],
+    "sql": "UPDATE logistics_lines SET reservation_id = $1, revision = $2, updated_at = $3 WHERE line_"
+  },
+  "7d4920c947c8484d": {
+    "columns": [
+      "state:TEXT",
+      "case:BOOL",
+      "count:INT8",
+      "min:INT8"
+    ],
+    "params": [
+      "INT8",
+      "INT8"
+    ],
+    "sql": "SELECT state, CASE WHEN state = 'pending' THEN COALESCE(next_attempt_at, updated_at) <= $1"
+  },
+  "7e1d6b5889511887": {
+    "columns": [
+      "obligation_id:TEXT",
+      "kind:TEXT",
+      "actor_id:INT8",
+      "at:INT8",
+      "first_seen_at:INT8"
+    ],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "SELECT e.obligation_id, e.kind, e.actor_id, e.at, e.first_seen_at FROM contracts_evidence "
+  },
+  "7eae67f73f3a69ce": {
+    "columns": [
+      "computed_at:INT8"
+    ],
+    "params": [
+      "INT8",
+      "INT8"
+    ],
+    "sql": "SELECT computed_at FROM market_data_baselines WHERE subscription_id = $1 AND window_days ="
+  },
+  "7febfa46478863ef": {
+    "columns": [
+      "location_id:INT8",
+      "type_id:INT8",
+      "quantity:INT8",
+      "updated_at:INT8"
+    ],
+    "params": [
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "SELECT location_id, type_id, quantity, updated_at FROM inventory_manual_stock WHERE worksp"
+  },
+  "80cd118ebf86dff0": {
+    "columns": [
+      "trip_id:TEXT"
+    ],
+    "params": [
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "SELECT trip_id FROM logistics_trips WHERE workspace_id = $1 AND trip_id IN ( SELECT trip_i"
+  },
+  "81cf3b895364096b": {
+    "columns": [
+      "alert_id:INT8"
+    ],
+    "params": [
+      "INT8"
+    ],
+    "sql": "SELECT alert_id FROM market_alerts_alerts WHERE alert_id = $1 FOR UPDATE"
+  },
+  "822d2e5ab115ca4a": {
+    "columns": [],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "DELETE FROM inventory_reservations WHERE workspace_id = $1"
+  },
+  "82de71eae406d010": {
+    "columns": [
+      "region_id:INT8",
+      "type_id:INT8",
+      "count:INT8"
+    ],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "SELECT s.region_id, s.type_id, COUNT(*) FROM market_data_demand_holders h JOIN market_data"
+  },
+  "83ac862637ddf987": {
+    "columns": [],
+    "params": [
+      "INT8",
+      "INT8",
+      "TEXT",
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "UPDATE logistics_lines SET returned = $1, updated_at = $2 WHERE line_id = $3 AND workspace"
+  },
+  "84009102381a989c": {
+    "columns": [],
+    "params": [
+      "INT8"
+    ],
+    "sql": "DELETE FROM market_alerts_events WHERE alert_id IN (SELECT alert_id FROM market_alerts_ale"
+  },
+  "840108c5d4ef55d1": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "TEXT",
+      "TEXT",
+      "TEXT",
+      "TEXT",
+      "INT8",
+      "INT8",
+      "INT8",
+      "TEXT",
+      "INT8",
+      "INT8",
+      "TEXT",
+      "INT8",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "INSERT INTO logistics_lines (line_id, trip_id, workspace_id, leg, hold_id, type_id, quanti"
+  },
+  "87f01096f4ed1e55": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "TEXT",
+      "TEXT"
+    ],
+    "sql": "DELETE FROM logistics_holds WHERE hold_id = $1 AND trip_id = $2 AND workspace_id = $3"
+  },
+  "8935f5af6be35056": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "INT8",
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "INSERT INTO grants_pending_purges (workspace_id, character_id, features, seq) VALUES ($1, "
+  },
+  "8a448345b3d7b635": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "INSERT INTO market_data_demand_holders (holder, subscription_id, created_at) VALUES ($1, $"
+  },
+  "8a98813e04c540ba": {
+    "columns": [
+      "reminder_id:TEXT",
+      "workspace_id:TEXT",
+      "deadline_at:INT8",
+      "threshold_secs:INT8",
+      "title:TEXT",
+      "case:INT8",
+      "status:TEXT"
+    ],
+    "params": [
+      "TEXT[]"
+    ],
+    "sql": "SELECT r.reminder_id, r.workspace_id, r.deadline_at, r.threshold_secs, o.title, CASE WHEN "
+  },
+  "8b1b116c00edc4c6": {
+    "columns": [
+      "last_slot:INT8",
+      "sampled_at:INT8"
+    ],
+    "params": [],
+    "sql": "SELECT last_slot, sampled_at FROM monitoring_state WHERE id = 1"
+  },
+  "8b29b743f66e84a6": {
+    "columns": [],
+    "params": [
+      "BYTEA",
+      "TEXT",
+      "INT8",
+      "TEXT",
+      "INT8",
+      "BYTEA",
+      "TEXT"
+    ],
+    "sql": "UPDATE grants_grants SET refresh_ciphertext = $1, key_id = $2, updated_at = $3 WHERE grant"
+  },
+  "8baec5054b7e905b": {
+    "columns": [
+      "id:INT8"
+    ],
+    "params": [
+      "INT8"
+    ],
+    "sql": "SELECT id FROM market_data_subscriptions WHERE id = $1 FOR UPDATE"
+  },
+  "8bdeb98ea3f9d0e0": {
+    "columns": [],
+    "params": [
+      "INT8",
+      "INT8"
+    ],
+    "sql": "DELETE FROM market_alerts_events WHERE event_id IN ( SELECT e.event_id FROM market_alerts_"
+  },
+  "8c64ca9653528526": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "TEXT",
+      "TEXT",
+      "INT8",
+      "TEXT",
+      "INT8",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "INSERT INTO scheduled_jobs (schedule_key, queue, job_type, schema_version, payload, interv"
+  },
+  "8d57f3cb74d202d5": {
+    "columns": [
+      "count:INT8"
+    ],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "SELECT COUNT(*) FROM accounts_characters WHERE workspace_id = $1"
+  },
+  "8d8e80c755bbf492": {
+    "columns": [
+      "pg_advisory_xact_lock:VOID"
+    ],
+    "params": [
+      "INT8"
+    ],
+    "sql": "SELECT pg_advisory_xact_lock(hashtextextended('accounts:user:' || $1::BIGINT::TEXT, 0))"
+  },
+  "8de31fe1c362095f": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "TEXT",
+      "BYTEA",
+      "TEXT",
+      "INT8",
+      "TEXT"
+    ],
+    "sql": "UPDATE grants_grants SET owner_hash = $1, scopes = $2, generation = generation + 1, status"
+  },
+  "906d5a49dc9b6f9f": {
+    "columns": [
+      "observed_at:INT8",
+      "committed_at:INT8",
+      "skipped_invalid:INT8"
+    ],
+    "params": [
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "SELECT observed_at, committed_at, skipped_invalid FROM inventory_snapshots WHERE workspace"
+  },
+  "93567eafb52c02aa": {
+    "columns": [],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "DELETE FROM accounts_workspaces WHERE workspace_id = $1"
+  },
+  "973c582c18f63666": {
+    "columns": [
+      "obligation_id:TEXT",
+      "role:TEXT",
+      "status:TEXT",
+      "title:TEXT",
+      "start_location_id:INT8",
+      "end_location_id:INT8",
+      "isk_in:INT8",
+      "isk_out:INT8",
+      "collateral:INT8",
+      "volume_micro_m3:INT8",
+      "expires_at:INT8",
+      "accepted_at:INT8",
+      "completed_at:INT8",
+      "days_to_complete:INT8",
+      "deadline_at:INT8",
+      "items_state:TEXT",
+      "evidence_conflict:INT8",
+      "vanished:INT8"
+    ],
+    "params": [
+      "TEXT",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "SELECT obligation_id, role, status, title, start_location_id, end_location_id, isk_in, isk"
+  },
+  "994ca92259ec2d3f": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "TEXT",
+      "TEXT",
+      "TEXT",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "TEXT",
+      "TEXT",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "INSERT INTO contracts_obligations (obligation_id, workspace_id, origin, kind, status, titl"
+  },
+  "995376eb1f9da8aa": {
+    "columns": [
+      "count:INT8"
+    ],
+    "params": [
+      "INT8"
+    ],
+    "sql": "SELECT COUNT(*) FROM market_alerts_alerts WHERE owner_id = $1 AND status = 'active'"
+  },
+  "99bc795db82e27de": {
+    "columns": [
+      "waiting:INT8",
+      "deadlocks:INT8"
+    ],
+    "params": [],
+    "sql": "SELECT (SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_"
+  },
+  "9a5e450494e21136": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "TEXT"
+    ],
+    "sql": "UPDATE logistics_lines SET reservation_id = NULL WHERE workspace_id = $1 AND line_id = $2"
+  },
+  "9cf154c6b0a5889a": {
+    "columns": [],
+    "params": [
+      "INT8"
+    ],
+    "sql": "DELETE FROM market_data_snapshots WHERE subscription_id = $1"
+  },
+  "9d6d435cb6396042": {
+    "columns": [
+      "asks_truncated:INT8",
+      "bids_truncated:INT8"
+    ],
+    "params": [
+      "INT8",
+      "INT8"
+    ],
+    "sql": "SELECT asks_truncated, bids_truncated FROM market_data_snapshot_locations WHERE subscripti"
+  },
+  "9d906bfd38a29454": {
+    "columns": [],
+    "params": [
+      "INT8"
+    ],
+    "sql": "INSERT INTO accounts_pending_removals (workspace_id, character_id) SELECT workspace_id, ch"
+  },
+  "9d9ac775d51d0ba6": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "INT8",
+      "TEXT",
+      "TEXT"
+    ],
+    "sql": "UPDATE inventory_reservations SET state = $1, updated_at = $2 WHERE reservation_id = $3 AN"
+  },
+  "9e08fafc2dc366cb": {
+    "columns": [
+      "fingerprint:TEXT"
+    ],
+    "params": [],
+    "sql": "SELECT fingerprint FROM market_data_sde_release WHERE id = 1"
+  },
+  "9ff5ec2c41c595e3": {
+    "columns": [],
+    "params": [
+      "INT8"
+    ],
+    "sql": "DELETE FROM market_alerts_alerts WHERE owner_id = $1"
+  },
+  "a06e1d9f6f95e4c4": {
+    "columns": [
+      "pg_advisory_xact_lock:VOID"
+    ],
+    "params": [
+      "INT8"
+    ],
+    "sql": "SELECT pg_advisory_xact_lock($1)"
+  },
+  "a0a65653fea59c8f": {
+    "columns": [
+      "region_id:INT8",
+      "name:TEXT"
+    ],
+    "params": [
+      "TEXT",
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "SELECT region_id, name FROM market_data_regions WHERE name_lower LIKE $1 ESCAPE '\\' ORDER "
+  },
+  "a13860f0a14e3e16": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "INT8",
+      "TEXT",
+      "TEXT",
+      "INT8",
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "UPDATE job_executions SET status = $1, finished_at = $2, error_category = $3, error_messag"
+  },
+  "a23c3c08b67b6f29": {
+    "columns": [
+      "workspace_id:TEXT"
+    ],
+    "params": [],
+    "sql": "SELECT workspace_id FROM accounts_workspaces ORDER BY workspace_id"
+  },
+  "a2ed0cad371dca3d": {
+    "columns": [],
+    "params": [],
+    "sql": "SET TRANSACTION ISOLATION LEVEL SERIALIZABLE"
+  },
+  "a387b804a1624616": {
+    "columns": [
+      "workspace_id:TEXT",
+      "owner_hash:TEXT"
+    ],
+    "params": [
+      "INT8"
+    ],
+    "sql": "SELECT workspace_id, owner_hash FROM accounts_characters WHERE character_id = $1"
+  },
+  "a3b28426237163de": {
+    "columns": [
+      "?column?:BOOL"
+    ],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "SELECT EXISTS(SELECT 1 FROM job_executions WHERE idempotency_key = $1 AND status = 'succee"
+  },
+  "a4165bcccbcdc7cd": {
+    "columns": [
+      "generation:INT8"
+    ],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "SELECT generation FROM grants_grants WHERE grant_id = $1"
+  },
+  "a4695dfcc998f6d8": {
+    "columns": [
+      "character_id:INT8",
+      "is_current:INT8",
+      "root_location_id:INT8",
+      "root_kind:TEXT",
+      "type_id:INT8",
+      "eligible:INT8",
+      "assembled:INT8",
+      "fitted:INT8",
+      "hold:INT8",
+      "non_transferable:INT8",
+      "unresolved:INT8"
+    ],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "SELECT s.character_id, s.is_current, g.root_location_id, g.root_kind, g.type_id, g.eligibl"
+  },
+  "a706ed8322f47812": {
+    "columns": [],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "UPDATE scheduled_jobs SET enabled = 0 WHERE starts_with(schedule_key, $1)"
+  },
+  "a723b2c361c17684": {
+    "columns": [
+      "character_id:INT8",
+      "character_name:TEXT",
+      "is_primary:INT8",
+      "linked_at:INT8"
+    ],
+    "params": [
+      "INT8"
+    ],
+    "sql": "SELECT c.character_id, c.character_name, c.is_primary, c.linked_at FROM accounts_character"
+  },
+  "a730370ea40d1ed9": {
+    "columns": [
+      "owner_hash:TEXT"
+    ],
+    "params": [
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "SELECT owner_hash FROM accounts_characters WHERE workspace_id = $1 AND character_id = $2"
+  },
+  "a76eab86f6587633": {
+    "columns": [
+      "observed_at:INT8",
+      "etag:TEXT",
+      "expires_at:INT8"
+    ],
+    "params": [
+      "INT8"
+    ],
+    "sql": "SELECT observed_at, etag, expires_at FROM market_data_snapshots WHERE subscription_id = $1"
+  },
+  "a7ecf833ea9a6bac": {
+    "columns": [
+      "pg_advisory_xact_lock:VOID"
+    ],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "SELECT pg_advisory_xact_lock(hashtextextended('market-alerts:owner:' || $1::text, 0))"
+  },
+  "a88ca3c854080e93": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "INT8",
+      "INT8",
+      "TEXT"
+    ],
+    "sql": "INSERT INTO contracts_reviews (obligation_id, acknowledged_version, acknowledged_at, autho"
+  },
+  "ab300f9e89b64885": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "TEXT",
+      "INT8",
+      "INT8",
+      "INT8",
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "INSERT INTO grants_sync_state (grant_id, source, last_complete_at, last_attempt_at, next_e"
+  },
+  "ac5d23eccc35608f": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "INSERT INTO accounts_pending_removals (workspace_id, character_id) VALUES ($1, $2) ON CONF"
+  },
+  "ac5e8215860cfc21": {
+    "columns": [
+      "source:TEXT",
+      "last_complete_at:INT8",
+      "last_attempt_at:INT8",
+      "next_eligible_at:INT8",
+      "error_state:TEXT",
+      "failures:INT8"
+    ],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "SELECT source, last_complete_at, last_attempt_at, next_eligible_at, error_state, failures "
+  },
+  "ad5a9d5e870ff5b9": {
+    "columns": [
+      "hold_id:TEXT",
+      "name:TEXT",
+      "capacity_micro_m3:INT8",
+      "specialised:INT8"
+    ],
+    "params": [
+      "TEXT",
+      "TEXT"
+    ],
+    "sql": "SELECT hold_id, name, capacity_micro_m3, specialised FROM logistics_holds WHERE trip_id = "
+  },
+  "aee6cb65e4edb0ae": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "INSERT INTO grants_features (grant_id, feature, enabled_at) VALUES ($1, $2, $3)"
+  },
+  "af5615f42347db25": {
+    "columns": [
+      "workspace_id:TEXT",
+      "character_id:INT8"
+    ],
+    "params": [],
+    "sql": "SELECT workspace_id, character_id FROM accounts_pending_removals ORDER BY workspace_id COL"
+  },
+  "afce5a5c4d08f33c": {
+    "columns": [],
+    "params": [
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "INSERT INTO market_data_baselines (subscription_id, window_days, average, days_used, total"
+  },
+  "b0e07878bbb2f833": {
+    "columns": [],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "DELETE FROM inventory_manual_stock WHERE workspace_id = $1"
+  },
+  "b0fead9eef678212": {
+    "columns": [
+      "pg_advisory_xact_lock:VOID"
+    ],
+    "params": [],
+    "sql": "SELECT pg_advisory_xact_lock(hashtextextended('market-data:subscriptions', 0))"
+  },
+  "b1128e5d80930b2e": {
+    "columns": [
+      "character_id:INT8",
+      "committed_at:INT8",
+      "observed_at:INT8",
+      "skipped_invalid:INT8",
+      "skipped_other:INT8"
+    ],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "SELECT character_id, committed_at, observed_at, skipped_invalid, skipped_other FROM contra"
+  },
+  "b177333cd7d9252f": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "TEXT",
+      "TEXT",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "TEXT",
+      "TEXT"
+    ],
+    "sql": "UPDATE logistics_trips SET name = $1, origin_label = $2, destination_label = $3, out_gate_"
+  },
+  "b189ac42d94663ff": {
+    "columns": [
+      "workspace_id:TEXT"
+    ],
+    "params": [],
+    "sql": "SELECT DISTINCT workspace_id FROM logistics_pending_releases"
+  },
+  "b1abd658b6437b17": {
+    "columns": [
+      "region_id:INT8",
+      "type_id:INT8",
+      "window_days:INT8",
+      "covered_observed_at:INT8",
+      "covered_baseline_revision:INT8",
+      "covered_inputs_valid:INT8",
+      "count:INT8",
+      "min:INT8",
+      "max:INT8"
+    ],
+    "params": [],
+    "sql": "SELECT region_id, type_id, window_days, covered_observed_at, covered_baseline_revision, co"
+  },
+  "b31a28b0e9444065": {
+    "columns": [
+      "exists:BOOL"
+    ],
+    "params": [
+      "INT8"
+    ],
+    "sql": "SELECT EXISTS (SELECT 1 FROM market_data_types WHERE type_id = $1 AND marketable = 1)"
+  },
+  "b3497fd29c3e5829": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "TEXT",
+      "INT8",
+      "INT8",
+      "TEXT",
+      "TEXT",
+      "TEXT",
+      "TEXT",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "TEXT",
+      "INT8",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "INSERT INTO contracts_obligations (obligation_id, workspace_id, origin, character_id, cont"
+  },
+  "b4f8bc77e8591f99": {
+    "columns": [],
+    "params": [
+      "INT8",
+      "INT8",
+      "INT8",
+      "TEXT",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "INSERT INTO market_data_snapshots (subscription_id, observed_at, fetched_at, etag, expires"
+  },
+  "b567fa1e483dcd9f": {
+    "columns": [
+      "id:INT8",
+      "region_id:INT8",
+      "type_id:INT8",
+      "demand:INT8"
+    ],
+    "params": [],
+    "sql": "SELECT id, region_id, type_id, demand FROM market_data_subscriptions ORDER BY id FOR UPDAT"
+  },
+  "b5690f0351748a0e": {
+    "columns": [
+      "name:TEXT",
+      "region_id:INT8"
+    ],
+    "params": [
+      "INT8"
+    ],
+    "sql": "SELECT name, region_id FROM market_data_stations WHERE station_id = $1"
+  },
+  "b69bdd6dc73a1a63": {
+    "columns": [
+      "status:TEXT"
+    ],
+    "params": [
+      "INT8",
+      "INT8"
+    ],
+    "sql": "SELECT status FROM market_alerts_alerts WHERE alert_id = $1 AND owner_id = $2 AND status <"
+  },
+  "b75a1c60cc353753": {
+    "columns": [
+      "last_test_at:INT8"
+    ],
+    "params": [
+      "INT8"
+    ],
+    "sql": "SELECT last_test_at FROM accounts_users WHERE discord_user_id = $1 FOR UPDATE"
+  },
+  "b7f0811749d829fa": {
+    "columns": [],
+    "params": [
+      "INT8",
+      "INT8"
+    ],
+    "sql": "DELETE FROM market_data_history WHERE (subscription_id, day) IN (SELECT subscription_id, d"
+  },
+  "b8a5fd5f5c0894c6": {
+    "columns": [],
+    "params": [
+      "INT8",
+      "TEXT",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "INSERT INTO market_data_history_state (subscription_id, etag, expires_at, fetched_at) VALU"
+  },
+  "b8cb196491a95ec0": {
+    "columns": [
+      "id:INT8"
+    ],
+    "params": [
+      "INT8",
+      "INT8"
+    ],
+    "sql": "SELECT s.id FROM market_data_subscriptions s JOIN market_data_snapshots sn ON sn.subscript"
+  },
+  "b8eb6b3d958fcd50": {
+    "columns": [],
+    "params": [
+      "INT8",
+      "INT8"
+    ],
+    "sql": "UPDATE outbox SET status = 'published', published_at = $1, last_error = NULL, available_at"
+  },
+  "b9a8931f7c2293ab": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "TEXT"
+    ],
+    "sql": "UPDATE logistics_trips SET version = version + 1 WHERE trip_id = $1 AND workspace_id = $2"
+  },
+  "bce1209b8c70aa1f": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "UPDATE accounts_characters SET character_name = $1, owner_hash = COALESCE($2, owner_hash) "
+  },
+  "bd719a4813723791": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "DELETE FROM contracts_obligations WHERE workspace_id = $1 AND obligation_id = $2 AND origi"
+  },
+  "be3b9ea762988f47": {
+    "columns": [
+      "character_id:INT8",
+      "committed_at:INT8"
+    ],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "SELECT character_id, committed_at FROM inventory_snapshots WHERE workspace_id = $1 AND is_"
+  },
+  "be3fb030144e3eb0": {
+    "columns": [
+      "exists:BOOL"
+    ],
+    "params": [
+      "INT8",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "SELECT EXISTS( SELECT 1 FROM market_alerts_notifications n JOIN market_alerts_events e USI"
+  },
+  "c3645fa54cf58384": {
+    "columns": [
+      "int8:INT8"
+    ],
+    "params": [
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "SELECT 1::BIGINT FROM grants_grants WHERE grant_id = $1 AND generation = $2 FOR SHARE"
+  },
+  "c497f0232e3db0a0": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "TEXT",
+      "TEXT",
+      "TEXT",
+      "TEXT",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "INSERT INTO logistics_trips (trip_id, workspace_id, name, origin_label, destination_label,"
+  },
+  "c52be5dcbf8c777f": {
+    "columns": [
+      "alert_id:INT8"
+    ],
+    "params": [
+      "INT8",
+      "INT8"
+    ],
+    "sql": "SELECT e.alert_id FROM market_alerts_events e JOIN market_alerts_notifications n USING(eve"
+  },
+  "c5694ae700981bda": {
+    "columns": [
+      "created_at:INT8",
+      "discord_user_id:INT8"
+    ],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "SELECT w.created_at, u.discord_user_id FROM accounts_workspaces w LEFT JOIN accounts_users"
+  },
+  "c5c4b8037dfdba86": {
+    "columns": [
+      "location_id:INT8",
+      "alias:TEXT",
+      "updated_at:INT8"
+    ],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "SELECT location_id, alias, updated_at FROM inventory_aliases WHERE workspace_id = $1 ORDER"
+  },
+  "c62086159381f606": {
+    "columns": [],
+    "params": [
+      "INT8",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "INSERT INTO market_data_subscriptions (region_id, type_id, demand, created_at) VALUES ($1,"
+  },
+  "c83649def1d05e0a": {
+    "columns": [],
+    "params": [
+      "INT8",
+      "INT8"
+    ],
+    "sql": "INSERT INTO market_alerts_notifications (event_id, state, updated_at) VALUES ($1, 'cancell"
+  },
+  "caa9d967c3fc2fd3": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "INT8",
+      "TEXT",
+      "TEXT",
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "INSERT INTO job_executions (job_id, attempt, job_type, idempotency_key, correlation_id, st"
+  },
+  "cb8a39a170840e61": {
+    "columns": [],
+    "params": [
+      "INT8",
+      "TEXT",
+      "TEXT",
+      "TEXT",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "TEXT"
+    ],
+    "sql": "INSERT INTO monitoring_bucket_series (bucket_start, series, last_status, worst_status, exp"
+  },
+  "ccf0ce7f89c6d5a4": {
+    "columns": [
+      "schedule_key:TEXT"
+    ],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "SELECT schedule_key FROM scheduled_jobs WHERE left(schedule_key, length($1)) = $1 ORDER BY"
+  },
+  "cd472b62f3ba5f40": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "INT8",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "UPDATE monitoring_incidents SET severity = $1, affected = $2, updated_at = $3 WHERE id = $"
+  },
+  "cd8248d9037ca4be": {
+    "columns": [
+      "grant_id:TEXT",
+      "workspace_id:TEXT",
+      "character_id:INT8",
+      "owner_hash:TEXT",
+      "scopes:TEXT",
+      "generation:INT8",
+      "status:TEXT",
+      "refresh_ciphertext:BYTEA",
+      "key_id:TEXT",
+      "created_at:INT8",
+      "updated_at:INT8"
+    ],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "SELECT * FROM grants_grants WHERE grant_id = $1 FOR UPDATE"
+  },
+  "ce07ba67465977cb": {
+    "columns": [
+      "exists:BOOL"
+    ],
+    "params": [
+      "TEXT",
+      "TEXT",
+      "TEXT"
+    ],
+    "sql": "SELECT EXISTS (SELECT 1 FROM logistics_lines WHERE workspace_id = $1 AND line_id = $2 AND "
+  },
+  "ce5b52664ab4ef64": {
+    "columns": [],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "DELETE FROM contracts_reminders WHERE workspace_id = $1"
+  },
+  "d0a0b4176d73f795": {
+    "columns": [
+      "subscription_id:INT8"
+    ],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "SELECT subscription_id FROM market_data_demand_holders WHERE holder = $1 FOR UPDATE"
+  },
+  "d0d0fc9f7453201c": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "DELETE FROM inventory_snapshots WHERE workspace_id = $1 AND character_id = $2 AND is_curre"
+  },
+  "d1e4c585b263c77c": {
+    "columns": [],
+    "params": [
+      "INT8"
+    ],
+    "sql": "DELETE FROM accounts_characters WHERE workspace_id = (SELECT workspace_id FROM accounts_us"
+  },
+  "d241bb46081eaff9": {
+    "columns": [
+      "key_id:TEXT"
+    ],
+    "params": [],
+    "sql": "SELECT key_id FROM grants_grants GROUP BY key_id ORDER BY key_id COLLATE \"C\""
+  },
+  "d3994386b284103d": {
+    "columns": [
+      "id:INT8"
+    ],
+    "params": [
+      "INT8"
+    ],
+    "sql": "SELECT id FROM market_data_subscriptions WHERE id = $1 FOR NO KEY UPDATE"
+  },
+  "d3d454780a414274": {
+    "columns": [],
+    "params": [
+      "INT8",
+      "INT8"
+    ],
+    "sql": "UPDATE accounts_users SET last_test_at = $1 WHERE discord_user_id = $2"
+  },
+  "d3e8b6896cbbe0f4": {
+    "columns": [
+      "region_id:INT8",
+      "type_id:INT8",
+      "demand:INT8"
+    ],
+    "params": [
+      "INT8"
+    ],
+    "sql": "SELECT region_id, type_id, demand FROM market_data_subscriptions WHERE id = $1"
+  },
+  "d4f63c56c86615ab": {
+    "columns": [],
+    "params": [
+      "INT8",
+      "INT8",
+      "TEXT",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "INSERT INTO inventory_groups (snapshot_id, root_location_id, root_kind, type_id, eligible,"
+  },
+  "d5da5067a41e4fa9": {
+    "columns": [],
+    "params": [],
+    "sql": "DELETE FROM market_data_stations"
+  },
+  "d67cb7a6e357be1b": {
+    "columns": [
+      "schedule_key:TEXT",
+      "queue:TEXT",
+      "job_type:TEXT",
+      "schema_version:INT8",
+      "payload:TEXT",
+      "interval_ms:INT8",
+      "next_run_at:INT8"
+    ],
+    "params": [
+      "INT8",
+      "TEXT[]",
+      "INT8"
+    ],
+    "sql": "SELECT schedule_key, queue, job_type, schema_version, payload, interval_ms, next_run_at FR"
+  },
+  "d6bdbe9d15d25b89": {
+    "columns": [
+      "snapshot_id:INT8"
+    ],
+    "params": [
+      "TEXT",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "INSERT INTO inventory_snapshots (workspace_id, character_id, observed_at, committed_at, sk"
+  },
+  "d6c89dd5b6ab4b3f": {
+    "columns": [
+      "created_at:INT8",
+      "coalesce:TEXT"
+    ],
+    "params": [
+      "INT8"
+    ],
+    "sql": "SELECT e.created_at, COALESCE(n.state,e.delivery) FROM market_alerts_events e LEFT JOIN ma"
+  },
+  "d71723832b85cdb4": {
+    "columns": [
+      "alert_id:INT8"
+    ],
+    "params": [
+      "INT8"
+    ],
+    "sql": "SELECT alert_id FROM market_alerts_alerts WHERE owner_id = $1 ORDER BY alert_id FOR UPDATE"
+  },
+  "d745adfc07f68c57": {
+    "columns": [
+      "severity:TEXT",
+      "n:INT8"
+    ],
+    "params": [],
+    "sql": "SELECT severity, count(*) AS n FROM monitoring_incidents WHERE resolved_at IS NULL GROUP B"
+  },
+  "d813a706c96f05e2": {
+    "columns": [
+      "int8:INT8"
+    ],
+    "params": [
+      "TEXT",
+      "TEXT"
+    ],
+    "sql": "SELECT 1::BIGINT FROM contracts_obligations WHERE workspace_id = $1 AND obligation_id = $2"
+  },
+  "d8edd53e254eec5f": {
+    "columns": [
+      "count:INT8"
+    ],
+    "params": [
+      "INT8"
+    ],
+    "sql": "SELECT COUNT(*) FROM market_alerts_events WHERE created_at >= $1"
+  },
+  "d95fc14320be0fb5": {
+    "columns": [
+      "at:INT8",
+      "kind:TEXT",
+      "type_id:INT8",
+      "quantity:INT8",
+      "total_after:INT8",
+      "channel:TEXT"
+    ],
+    "params": [
+      "TEXT",
+      "TEXT"
+    ],
+    "sql": "SELECT at, kind, type_id, quantity, total_after, channel FROM logistics_events WHERE trip_"
+  },
+  "da069bb69729ec8c": {
+    "columns": [],
+    "params": [
+      "INT8"
+    ],
+    "sql": "UPDATE market_alerts_notifications SET state='failed' WHERE event_id=$1 AND state='blockin"
+  },
+  "dc5e65d8bcc4f5b7": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "TEXT",
+      "INT8",
+      "INT8",
+      "INT8",
+      "TEXT",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "INSERT INTO inventory_manual_stock (stock_id, workspace_id, location_id, type_id, quantity"
+  },
+  "dcdbc5aa9b4202fc": {
+    "columns": [],
+    "params": [
+      "INT8",
+      "INT8",
+      "TEXT",
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "UPDATE logistics_lines SET collected = $1, updated_at = $2 WHERE line_id = $3 AND workspac"
+  },
+  "de23934682bfd24a": {
+    "columns": [],
+    "params": [
+      "INT8",
+      "TEXT",
+      "TEXT",
+      "INT8",
+      "INT8",
+      "TEXT"
+    ],
+    "sql": "INSERT INTO accounts_characters (character_id, workspace_id, character_name, is_primary, l"
+  },
+  "df44cba2305e411a": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "INT8",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "INSERT INTO inventory_floors (workspace_id, type_id, quantity, updated_at) VALUES ($1, $2,"
+  },
+  "dfdb14da72410e3e": {
+    "columns": [
+      "reservation_id:TEXT"
+    ],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "SELECT reservation_id FROM logistics_pending_releases WHERE workspace_id = $1"
+  },
+  "e036cc65cee7accb": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "TEXT",
+      "INT8",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "INSERT INTO contracts_evidence (obligation_id, kind, actor_id, at, first_seen_at) VALUES ("
+  },
+  "e05fd38a08552939": {
+    "columns": [],
+    "params": [
+      "INT8"
+    ],
+    "sql": "DELETE FROM market_data_snapshot_levels WHERE subscription_id = $1"
+  },
+  "e08dc8e77789b935": {
+    "columns": [],
+    "params": [
+      "INT8",
+      "INT8"
+    ],
+    "sql": "UPDATE outbox SET available_at = $1 WHERE id = $2 AND status = 'pending'"
+  },
+  "e63e4a646263b8a1": {
+    "columns": [],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "DELETE FROM scheduled_jobs WHERE schedule_key = $1"
+  },
+  "e672dc18917cf222": {
+    "columns": [
+      "count:INT8"
+    ],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "SELECT COUNT(*) FROM logistics_trips t WHERE t.workspace_id = $1 AND ( EXISTS (SELECT 1 FR"
+  },
+  "e8761d82bb3dd93d": {
+    "columns": [
+      "day:INT8",
+      "average:INT8",
+      "volume:INT8"
+    ],
+    "params": [
+      "INT8",
+      "INT8"
+    ],
+    "sql": "SELECT day, average, volume FROM market_data_history WHERE subscription_id = $1 AND day >="
+  },
+  "e94a18aae4b33a6d": {
+    "columns": [],
+    "params": [
+      "INT8"
+    ],
+    "sql": "DELETE FROM market_data_baselines WHERE subscription_id = $1"
+  },
+  "e962e96b88656201": {
+    "columns": [],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "UPDATE contracts_reminders SET resolved_at = NULL WHERE reminder_id = $1 AND state = 'pend"
+  },
+  "ea190f796d9e09eb": {
+    "columns": [],
+    "params": [
+      "INT8"
+    ],
+    "sql": "DELETE FROM market_alerts_notifications WHERE event_id IN (SELECT event_id FROM market_ale"
+  },
+  "eac450279833ce21": {
+    "columns": [
+      "int8:INT8"
+    ],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "SELECT 1::BIGINT FROM accounts_workspaces WHERE workspace_id = $1 FOR NO KEY UPDATE"
+  },
+  "ebc3167ba93d23aa": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "INT8",
+      "BOOL",
+      "BOOL",
+      "BOOL",
+      "BOOL",
+      "INT8"
+    ],
+    "sql": "UPDATE market_alerts_alerts SET status = $1, version = version + 1, updated_at = $2, phase"
+  },
+  "ec328f665cb1f367": {
+    "columns": [],
+    "params": [
+      "INT8"
+    ],
+    "sql": "UPDATE outbox SET status = 'pending', published_at = NULL, available_at = COALESCE((SELECT"
+  },
+  "ecc241a94726f2da": {
+    "columns": [],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "DELETE FROM accounts_users WHERE workspace_id = $1"
+  },
+  "ed2e46bb67e2c740": {
+    "columns": [
+      "count:INT8"
+    ],
+    "params": [],
+    "sql": "SELECT count(*) FROM scheduled_jobs WHERE enabled = 1"
+  },
+  "ee61bbb095096d5f": {
+    "columns": [
+      "status:TEXT",
+      "count:INT8"
+    ],
+    "params": [],
+    "sql": "SELECT status, COUNT(*) FROM grants_grants GROUP BY status"
+  },
+  "ef3a4ece1007b499": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "TEXT",
+      "TEXT",
+      "INT8",
+      "TEXT",
+      "INT8",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "INSERT INTO scheduled_jobs (schedule_key, queue, job_type, schema_version, payload, interv"
+  },
+  "ef8cdae60657ffba": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "DELETE FROM contracts_obligations WHERE workspace_id = $1 AND character_id = $2 AND origin"
+  },
+  "f14c01b590345548": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "TEXT",
+      "TEXT",
+      "TEXT",
+      "TEXT",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "INSERT INTO outbox (event_id, event_type, queue, envelope, idempotency_key, status, availa"
+  },
+  "f207042665aec8bd": {
+    "columns": [
+      "pg_advisory_xact_lock_shared:VOID"
+    ],
+    "params": [],
+    "sql": "SELECT pg_advisory_xact_lock_shared(hashtextextended('market-data:subscriptions', 0))"
+  },
+  "f2ef4ff913a9d738": {
+    "columns": [
+      "event_id:INT8"
+    ],
+    "params": [
+      "TEXT",
+      "INT8",
+      "INT8",
+      "TEXT",
+      "INT8",
+      "INT8",
+      "TEXT",
+      "INT8",
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "INSERT INTO market_alerts_events (event_key, alert_id, owner_id, outcome, price, baseline,"
+  },
+  "f3eeabeb310482d2": {
+    "columns": [
+      "bucket_start:INT8",
+      "samples:INT8",
+      "unknown_samples:INT8",
+      "first_sampled_at:INT8",
+      "last_sampled_at:INT8",
+      "max_gap_ms:INT8"
+    ],
+    "params": [
+      "INT8",
+      "INT8"
+    ],
+    "sql": "SELECT bucket_start, samples, unknown_samples, first_sampled_at, last_sampled_at, max_gap_"
+  },
+  "f4e0b0aa899db6f5": {
+    "columns": [],
+    "params": [
+      "INT8",
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "UPDATE job_executions SET status = 'failed', finished_at = $1, error_category = $2, error_"
+  },
+  "f59929a6aa86140b": {
+    "columns": [
+      "subscription_id:INT8",
+      "window_days:INT8",
+      "computed_at:INT8"
+    ],
+    "params": [],
+    "sql": "SELECT subscription_id, window_days, computed_at FROM market_data_baselines WHERE subscrip"
+  },
+  "f62b9ca5c1cbc324": {
+    "columns": [],
+    "params": [
+      "INT8",
+      "INT8",
+      "TEXT",
+      "INT8",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "INSERT INTO market_data_snapshot_levels (subscription_id, location_id, side, rank, price, "
+  },
+  "f9d963527a0b6cab": {
+    "columns": [],
+    "params": [
+      "INT8",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "UPDATE monitoring_incidents SET resolved_at = $1, updated_at = $2 WHERE id = $3"
+  },
+  "fa9ef02ba12adee2": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "DELETE FROM logistics_lines WHERE workspace_id = $1 AND source_character_id = $2 AND colle"
+  },
+  "fbb59f3028cf4a64": {
+    "columns": [
+      "replace:TEXT"
+    ],
+    "params": [],
+    "sql": "SELECT replace(gen_random_uuid()::TEXT, '-', '')"
+  },
+  "fbef59b9bc854521": {
+    "columns": [
+      "character_id:INT8",
+      "observed_at:INT8",
+      "committed_at:INT8",
+      "skipped_invalid:INT8",
+      "is_current:INT8"
+    ],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "SELECT character_id, observed_at, committed_at, skipped_invalid, is_current FROM inventory"
+  },
+  "fc3db911389514dc": {
+    "columns": [],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "UPDATE accounts_characters SET is_primary = 1 WHERE character_id = ( SELECT character_id F"
+  },
+  "fc93eec72d2d9785": {
+    "columns": [
+      "discord_user_id:INT8"
+    ],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "SELECT discord_user_id FROM accounts_users WHERE workspace_id = $1"
+  },
+  "fd74e6c2a7911d42": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "TEXT",
+      "TEXT",
+      "INT8",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "INSERT INTO monitoring_incidents (component, reason, severity, affected, opened_at, update"
+  },
+  "fd9f8fbdb28948bc": {
+    "columns": [],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "DELETE FROM contracts_items WHERE obligation_id = $1"
+  },
+  "fdfa6d574189167a": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "TEXT"
+    ],
+    "sql": "DELETE FROM logistics_lines WHERE line_id = $1 AND workspace_id = $2"
+  },
+  "fed98c06512c1a38": {
+    "columns": [
+      "demand:INT8"
+    ],
+    "params": [
+      "INT8"
+    ],
+    "sql": "UPDATE market_data_subscriptions SET demand = (SELECT COUNT(*) FROM market_data_demand_hol"
+  },
+  "fedb6e94d4b25f51": {
+    "columns": [
+      "state:TEXT"
+    ],
+    "params": [
+      "TEXT",
+      "TEXT",
+      "TEXT",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "UPDATE market_alerts_notifications SET state=CASE WHEN $1='pending' AND pause_enabled=0 TH"
+  },
+  "fee92f1ee7c5e7b5": {
+    "columns": [],
+    "params": [
+      "INT8[]"
+    ],
+    "sql": "DELETE FROM outbox WHERE id = ANY($1)"
+  }
+}

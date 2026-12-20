@@ -105,6 +105,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn refresh_outcomes_are_counted() {
         let h = harness().await;
         connect(&h).await;
@@ -126,6 +127,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn sync_outcomes_are_counted_by_source() {
         let h = harness().await;
         let id = connect(&h).await;
@@ -147,6 +149,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn purge_outcomes_are_counted() {
         let h = harness().await;
         let id = connect(&h).await;
@@ -158,6 +161,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn labels_are_only_fixed_words() {
         let h = harness().await;
         let id = connect(&h).await;

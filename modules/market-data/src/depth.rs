@@ -7,7 +7,7 @@ use kernel::{
 use platform_storage::Connection;
 
 use crate::domain::freshness;
-use crate::sqlite::{search, subscriptions};
+use crate::postgres::{search, subscriptions};
 use crate::{MarketError, MarketReader};
 
 fn to_u64(value: i64) -> u64 {
@@ -26,7 +26,7 @@ async fn stored_levels(
     location_id: i64,
 ) -> Result<Option<StoredLevels>, MarketError> {
     let head: Option<(i64, i64)> = sqlx::query_as(
-        "SELECT observed_at, levels_stored FROM market_data_snapshots WHERE subscription_id = ?",
+        "SELECT observed_at, levels_stored FROM market_data_snapshots WHERE subscription_id = $1",
     )
     .bind(subscription_id)
     .fetch_optional(&mut *conn)
@@ -37,7 +37,7 @@ async fn stored_levels(
     };
     let flags: Option<(i64, i64)> = sqlx::query_as(
         "SELECT asks_truncated, bids_truncated FROM market_data_snapshot_locations
-         WHERE subscription_id = ? AND location_id = ?",
+         WHERE subscription_id = $1 AND location_id = $2",
     )
     .bind(subscription_id)
     .bind(location_id)
@@ -45,7 +45,7 @@ async fn stored_levels(
     .await?;
     let rows: Vec<LevelRow> = sqlx::query_as(
         "SELECT side, price, volume FROM market_data_snapshot_levels
-         WHERE subscription_id = ? AND location_id = ? ORDER BY side, rank",
+         WHERE subscription_id = $1 AND location_id = $2 ORDER BY side COLLATE \"C\", rank",
     )
     .bind(subscription_id)
     .bind(location_id)
@@ -73,7 +73,7 @@ impl MarketReader {
             type_id,
         };
         // One read transaction: the head, the flags and the levels belong to one snapshot.
-        let mut tx = self.db.pool().begin().await?;
+        let mut tx = crate::postgres::read::begin_read(&self.db).await?;
         let Some(id) = subscriptions::find_id(&mut tx, market).await? else {
             return Ok(DepthQuote::without_prices(DepthState::NotCollected));
         };
@@ -129,7 +129,7 @@ mod tests {
 
     use crate::catalog::CatalogImporter;
     use crate::domain::{ladders, OrderInput};
-    use crate::sqlite::collect;
+    use crate::postgres::collect;
     use crate::testkit::{catalog, clock, test_db, FakeSource, TestDb};
     use crate::{MarketReader, MarketSettings, SubscriptionService};
 
@@ -202,6 +202,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn a_stored_ladder_is_returned_with_its_age() {
         let (t, clock, reader, id) = setup().await;
         store(
@@ -230,6 +231,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn an_old_snapshot_is_stale_not_hidden() {
         let (t, clock, reader, id) = setup().await;
         store(
@@ -245,6 +247,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn a_location_without_orders_is_quoted_empty_not_zero() {
         let (t, clock, reader, id) = setup().await;
         store(
@@ -260,6 +263,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn structures_and_unknown_ids_have_no_market() {
         let (_t, _c, reader, _id) = setup().await;
         for location in [STRUCTURE, 1, u64::MAX] {
@@ -269,6 +273,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn no_snapshot_means_not_collected() {
         let (_t, _c, reader, _id) = setup().await;
         let quote = reader.depth(JITA, TypeId::new(TRIT)).await.unwrap();
@@ -279,11 +284,12 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn a_snapshot_from_before_depth_existed_is_not_a_quote() {
         let (t, clock, reader, id) = setup().await;
         sqlx::query(
             "INSERT INTO market_data_snapshots (subscription_id, observed_at, fetched_at, order_count)
-             VALUES (?, ?, ?, 1)",
+             VALUES ($1, $2, $3, 1)",
         )
         .bind(id)
         .bind(clock.now().as_i64())
@@ -296,13 +302,14 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn a_new_snapshot_replaces_the_ladder_and_removing_it_removes_the_levels() {
         let (t, clock, reader, id) = setup().await;
         store(&t, id, 10, &[order(JITA, false, 400, 10, 1)]).await;
         store(&t, id, 20, &[order(JITA, false, 390, 3, 1)]).await;
         let quote = reader.depth(JITA, TypeId::new(TRIT)).await.unwrap();
         assert_eq!(quote.asks, vec![level(390, 3)]);
-        sqlx::query("DELETE FROM market_data_snapshots WHERE subscription_id = ?")
+        sqlx::query("DELETE FROM market_data_snapshots WHERE subscription_id = $1")
             .bind(id)
             .execute(t.db.pool())
             .await
@@ -316,6 +323,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn truncation_is_reported() {
         let (t, clock, reader, id) = setup().await;
         let orders: Vec<_> = (1..=12)

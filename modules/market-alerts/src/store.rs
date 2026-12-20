@@ -1,4 +1,4 @@
-//! SQLite adapter for alerts and alert events. Every function takes the caller's connection or
+//! PostgreSQL adapter for alerts and alert events. Every function takes the caller's connection or
 //! transaction, so the service decides what commits together.
 
 pub(crate) mod notifications;
@@ -42,7 +42,7 @@ struct Row {
     price_threshold: Option<i64>,
     percent_threshold: Option<String>,
     window_days: Option<i64>,
-    repeat: bool,
+    repeat: i64,
     cooldown_ms: i64,
     hysteresis: String,
     status: String,
@@ -140,7 +140,7 @@ impl Row {
                 scope,
                 side,
                 threshold,
-                repeat: self.repeat,
+                repeat: self.repeat != 0,
             },
             cooldown_ms: u64::try_from(self.cooldown_ms).map_err(|_| corrupt("cooldown"))?,
             hysteresis: Decimal::from_str(&self.hysteresis).map_err(|_| corrupt("hysteresis"))?,
@@ -197,13 +197,22 @@ pub(crate) async fn insert(
         ),
     };
     let owner = owner_db(owner)?;
+    // The limit is a count over rows that may not exist yet, so there is no row to lock. A
+    // transaction-scoped advisory lock keyed by the owner serialises creates of one owner; the
+    // count below runs as a later statement and therefore sees every create committed before.
+    sqlx::query(
+        "SELECT pg_advisory_xact_lock(hashtextextended('market-alerts:owner:' || $1::text, 0))",
+    )
+    .bind(owner)
+    .execute(&mut *conn)
+    .await?;
     let id: Option<i64> = sqlx::query_scalar(
         "INSERT INTO market_alerts_alerts (demand_key, owner_id, region_id, type_id, scope,
              location_id, side, kind, direction, price_threshold, percent_threshold, window_days,
              repeat, cooldown_ms, status, created_at, updated_at)
-         SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?
+         SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 'active', $15, $16
          WHERE (SELECT COUNT(*) FROM market_alerts_alerts
-                WHERE owner_id = ? AND status IN ('active', 'paused')) < ?
+                WHERE owner_id = $17 AND status IN ('active', 'paused')) < $18
          RETURNING alert_id",
     )
     .bind(demand_key)
@@ -218,7 +227,7 @@ pub(crate) async fn insert(
     .bind(price)
     .bind(percent)
     .bind(window)
-    .bind(spec.repeat)
+    .bind(i64::from(spec.repeat))
     .bind(i64::try_from(cooldown_ms).unwrap_or(i64::MAX))
     .bind(now.as_i64())
     .bind(now.as_i64())
@@ -233,12 +242,23 @@ fn convert(rows: Vec<Row>) -> Result<Vec<StoredAlert>, AlertError> {
     rows.into_iter().map(Row::into_alert).collect()
 }
 
+/// Locks one alert row until the transaction ends. Every writer that reads an alert and then
+/// changes it or its crossings takes this lock first, so lifecycle changes and evaluations of
+/// one alert run one after the other.
+pub(crate) async fn lock_alert(conn: &mut Connection, id: AlertId) -> Result<(), AlertError> {
+    sqlx::query("SELECT alert_id FROM market_alerts_alerts WHERE alert_id = $1 FOR UPDATE")
+        .bind(id.0)
+        .fetch_optional(&mut *conn)
+        .await?;
+    Ok(())
+}
+
 /// The caller's alerts that are not deleted.
 pub(crate) async fn by_owner(
     conn: &mut Connection,
     owner: DiscordUserId,
 ) -> Result<Vec<StoredAlert>, AlertError> {
-    let rows: Vec<Row> = sqlx::query_as(select!("owner_id = ? AND status <> 'deleted'"))
+    let rows: Vec<Row> = sqlx::query_as(select!("owner_id = $1 AND status <> 'deleted'"))
         .bind(owner_db(owner)?)
         .fetch_all(&mut *conn)
         .await?;
@@ -250,7 +270,7 @@ pub(crate) async fn get(
     conn: &mut Connection,
     id: AlertId,
 ) -> Result<Option<StoredAlert>, AlertError> {
-    let row: Option<Row> = sqlx::query_as(select!("alert_id = ?"))
+    let row: Option<Row> = sqlx::query_as(select!("alert_id = $1"))
         .bind(id.0)
         .fetch_optional(&mut *conn)
         .await?;
@@ -263,7 +283,7 @@ pub(crate) async fn active_for_market(
     market: MarketId,
 ) -> Result<Vec<StoredAlert>, AlertError> {
     let rows: Vec<Row> = sqlx::query_as(select!(
-        "region_id = ? AND type_id = ? AND status = 'active'"
+        "region_id = $1 AND type_id = $2 AND status = 'active'"
     ))
     .bind(i64::from(market.region.get()))
     .bind(i64::from(market.type_id.get()))
@@ -285,7 +305,7 @@ pub(crate) async fn count_active(
     owner: DiscordUserId,
 ) -> Result<u32, AlertError> {
     let n: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM market_alerts_alerts WHERE owner_id = ? AND status = 'active'",
+        "SELECT COUNT(*) FROM market_alerts_alerts WHERE owner_id = $1 AND status = 'active'",
     )
     .bind(owner_db(owner)?)
     .fetch_one(&mut *conn)
@@ -300,7 +320,7 @@ pub(crate) async fn count_held(
 ) -> Result<u32, AlertError> {
     let n: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM market_alerts_alerts
-         WHERE owner_id = ? AND status IN ('active', 'paused')",
+         WHERE owner_id = $1 AND status IN ('active', 'paused')",
     )
     .bind(owner_db(owner)?)
     .fetch_one(&mut *conn)
@@ -321,7 +341,7 @@ pub(crate) async fn transition(
 ) -> Result<Option<Status>, AlertError> {
     let current: Option<String> = sqlx::query_scalar(
         "SELECT status FROM market_alerts_alerts
-         WHERE alert_id = ? AND owner_id = ? AND status <> 'deleted'",
+         WHERE alert_id = $1 AND owner_id = $2 AND status <> 'deleted' FOR UPDATE",
     )
     .bind(id.0)
     .bind(owner_db(owner)?)
@@ -338,12 +358,12 @@ pub(crate) async fn transition(
     // Activation is a new obligation: earlier coverage proof does not carry over.
     sqlx::query(
         "UPDATE market_alerts_alerts
-         SET status = ?, version = version + 1, updated_at = ?,
-             phase = CASE WHEN ? THEN 'unknown' ELSE phase END,
-             covered_observed_at = CASE WHEN ? THEN NULL ELSE covered_observed_at END,
-             covered_baseline_revision = CASE WHEN ? THEN NULL ELSE covered_baseline_revision END,
-             covered_inputs_valid = CASE WHEN ? THEN NULL ELSE covered_inputs_valid END
-         WHERE alert_id = ?",
+         SET status = $1, version = version + 1, updated_at = $2,
+             phase = CASE WHEN $3 THEN 'unknown' ELSE phase END,
+             covered_observed_at = CASE WHEN $4 THEN NULL ELSE covered_observed_at END,
+             covered_baseline_revision = CASE WHEN $5 THEN NULL ELSE covered_baseline_revision END,
+             covered_inputs_valid = CASE WHEN $6 THEN NULL ELSE covered_inputs_valid END
+         WHERE alert_id = $7",
     )
     .bind(to.as_str())
     .bind(now.as_i64())
@@ -375,10 +395,10 @@ pub(crate) async fn write_evaluation(
     };
     let done = sqlx::query(
         "UPDATE market_alerts_alerts
-         SET phase = ?, last_trigger_at = ?, status = ?, last_observed_at = ?,
-             last_evaluated_at = ?, version = version + 1, updated_at = ?,
-             covered_observed_at = ?, covered_baseline_revision = ?, covered_inputs_valid = 1
-         WHERE alert_id = ? AND version = ? AND status = 'active'",
+         SET phase = $1, last_trigger_at = $2, status = $3, last_observed_at = $4,
+             last_evaluated_at = $5, version = version + 1, updated_at = $6,
+             covered_observed_at = $7, covered_baseline_revision = $8, covered_inputs_valid = 1
+         WHERE alert_id = $9 AND version = $10 AND status = 'active'",
     )
     .bind(phase_str(state.phase))
     .bind(state.last_trigger_ms)
@@ -405,9 +425,9 @@ pub(crate) async fn record_unusable(
 ) -> Result<(), AlertError> {
     sqlx::query(
         "UPDATE market_alerts_alerts
-         SET covered_observed_at = ?1, covered_baseline_revision = NULL, covered_inputs_valid = 0
-         WHERE alert_id = ?2 AND status = 'active'
-           AND (covered_observed_at IS NULL OR covered_observed_at <= ?1)",
+         SET covered_observed_at = $1, covered_baseline_revision = NULL, covered_inputs_valid = 0
+         WHERE alert_id = $2 AND status = 'active'
+           AND (covered_observed_at IS NULL OR covered_observed_at <= $1)",
     )
     .bind(observed_at.as_i64())
     .bind(id.0)
@@ -425,7 +445,7 @@ pub(crate) async fn insert_event(
     let id = sqlx::query_scalar(
         "INSERT INTO market_alerts_events (event_key, alert_id, owner_id, outcome, price,
              baseline, deviation, observed_at, delivery, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (event_key) DO NOTHING RETURNING event_id",
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) ON CONFLICT (event_key) DO NOTHING RETURNING event_id",
     )
     .bind(event_key)
     .bind(event.alert.0)
@@ -453,7 +473,7 @@ pub(crate) async fn last_trigger(
 ) -> Result<Option<(UnixMillis, Delivery)>, AlertError> {
     let row: Option<(i64, String)> = sqlx::query_as(
         "SELECT e.created_at, COALESCE(n.state,e.delivery) FROM market_alerts_events e LEFT JOIN market_alerts_notifications n USING(event_id)
-         WHERE alert_id = ? AND outcome = 'triggered' ORDER BY event_id DESC LIMIT 1",
+         WHERE alert_id = $1 AND outcome = 'triggered' ORDER BY event_id DESC LIMIT 1",
     )
     .bind(id.0)
     .fetch_optional(&mut *conn)

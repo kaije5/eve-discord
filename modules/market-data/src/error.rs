@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use kernel::{ErrorCategory, PortError};
-use platform_storage::StorageError;
+use platform_storage::{Database, RetryReason, StorageError};
 use thiserror::Error;
 
 /// A market-data failure. Messages are for logs; they hold no secrets.
@@ -11,6 +11,9 @@ pub enum MarketError {
     Validation(String),
     #[error("storage failure: {0}")]
     Storage(String),
+    /// The transaction lost to a concurrent one and rolled back; see [`retrying`].
+    #[error("storage transaction rolled back by a concurrent change: {0}")]
+    Concurrent(RetryReason),
     #[error("upstream failure: {message}")]
     Upstream {
         category: ErrorCategory,
@@ -24,7 +27,7 @@ impl MarketError {
     pub fn category(&self) -> ErrorCategory {
         match self {
             Self::Validation(_) => ErrorCategory::Validation,
-            Self::Storage(_) => ErrorCategory::TransientInfra,
+            Self::Storage(_) | Self::Concurrent(_) => ErrorCategory::TransientInfra,
             Self::Upstream { category, .. } => *category,
         }
     }
@@ -48,13 +51,57 @@ impl MarketError {
 
 impl From<StorageError> for MarketError {
     fn from(error: StorageError) -> Self {
-        Self::Storage(error.to_string())
+        match error {
+            StorageError::Retryable(reason) => Self::Concurrent(reason),
+            other => Self::Storage(other.to_string()),
+        }
     }
 }
 
 impl From<sqlx::Error> for MarketError {
     fn from(error: sqlx::Error) -> Self {
-        Self::Storage(StorageError::from(error).to_string())
+        StorageError::from(error).into()
+    }
+}
+
+/// Attempts for one transaction that lost a deadlock or serialization race.
+const TX_ATTEMPTS: u32 = 4;
+
+/// Runs a whole transaction, again from the start when it lost to a concurrent one.
+/// `run` must open its own transaction and contain no external effect.
+pub(crate) async fn retrying<T, F, Fut>(db: &Database, mut run: F) -> Result<T, MarketError>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Result<T, MarketError>>,
+{
+    let other = std::sync::Mutex::new(None);
+    let out = platform_storage::retry_transaction(db, TX_ATTEMPTS, || {
+        let attempt = run();
+        let other = &other;
+        async move {
+            match attempt.await {
+                Ok(value) => Ok(value),
+                Err(MarketError::Concurrent(reason)) => Err(StorageError::Retryable(reason)),
+                Err(error) => {
+                    // Not retryable: keep the original error and stop the loop.
+                    *other
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(error);
+                    Err(StorageError::NotFound)
+                }
+            }
+        }
+    })
+    .await;
+    match out {
+        Ok(value) => Ok(value),
+        Err(error) => {
+            let kept = other
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .take();
+            Err(kept.unwrap_or_else(|| error.into()))
+        }
     }
 }
 

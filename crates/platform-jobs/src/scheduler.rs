@@ -1,7 +1,7 @@
 //! The scheduler: turns due rows of `scheduled_jobs` into outbox rows.
 //!
-//! Due times live in SQLite, so a Redis restart cannot lose the schedule. One tick enqueues the
-//! outbox rows and advances `next_run_at` in a single SQLite transaction; Redis is read only
+//! Due times live in PostgreSQL, so a Redis restart cannot lose the schedule. One tick enqueues the
+//! outbox rows and advances `next_run_at` in a single PostgreSQL transaction; Redis is read only
 //! before that transaction (for backpressure), never inside it.
 
 use std::sync::Arc;
@@ -56,14 +56,14 @@ impl Scheduler {
     }
 
     /// Step one: the due schedules of queues that have room. Redis is read here, before any
-    /// SQLite write transaction exists. Queues that are full are left out of the query itself,
+    /// write transaction exists. Queues that are full are left out of the query itself,
     /// so their schedules cannot fill the batch and hide the ones behind them.
     pub async fn plan(&self) -> Result<Vec<ScheduledJob>, JobsError> {
         let now = self.clock.now();
         let mut open: Vec<Queue> = Vec::with_capacity(Queue::ALL.len());
         for queue in Queue::ALL {
             // Backpressure is a soft guard. When the depth cannot be read the queue counts as
-            // open: jobs only enter SQLite here, and the dispatcher applies its own limit.
+            // open: jobs only enter PostgreSQL here, and the dispatcher applies its own limit.
             match Streams::depth(&self.redis, &self.keys, queue).await {
                 Ok(depth) if depth >= self.cfg.backpressure_limit => {}
                 Ok(_) => open.push(queue),
@@ -87,7 +87,7 @@ impl Scheduler {
         Ok(due?)
     }
 
-    /// Step two: one SQLite transaction that enqueues the jobs and advances the schedules. Each
+    /// Step two: one PostgreSQL transaction that enqueues the jobs and advances the schedules. Each
     /// schedule is read again inside it; one that was changed, disabled or removed since
     /// `plan` is skipped, so a stale tick never fires old data or deletes a replacement.
     pub async fn commit(&self, planned: Vec<ScheduledJob>) -> Result<u32, JobsError> {

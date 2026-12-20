@@ -42,7 +42,7 @@ A `RunRetention` job (Maintenance queue, one at a time, 5 min timeout) runs ever
 | Users, consent, linked characters, active alert configuration, market catalog | none | Never automatically; explicit user action only | |
 | Login state, leases | TTLs | Expire in Redis | |
 
-Redis stream messages can survive indefinitely before acknowledgement. When SQLite deletes a successful execution, it retains the idempotency key indefinitely in `job_completion_guards` in the same transaction. The supervisor checks both stores before running a handler. See [ADR 0024](../adr/0024-durable-completion-guards.md).
+Redis stream messages can survive indefinitely before acknowledgement. When the database deletes a successful execution, it retains the idempotency key indefinitely in `job_completion_guards` in the same transaction. The supervisor checks both stores before running a handler. See [ADR 0024](../adr/0024-durable-completion-guards.md).
 
 ## Account deletion
 `/eve-delete-account` asks for confirmation with buttons only the caller can press. On confirmation it removes, for the caller only:
@@ -65,7 +65,7 @@ Not removed, by design:
 - Application logs. They carry no Discord ids at `info` level for this command; the operator's log retention applies.
 - Backups. They keep the data until they expire on the schedule in [backup and restore](../operations/backup-restore.md); restoring an older backup restores the user. No tool rewrites backups.
 
-Operator fallback when the command cannot be used (for example the user removed the app): verify the request comes from that Discord account, take a backup, then run the same deletion by hand in SQLite for the user's id `U`: delete `market_alerts_notifications` rows of `U`'s events, `market_alerts_events` and `market_alerts_alerts` where `owner_id = U`, `accounts_characters` and `accounts_users` where `discord_user_id = U`. Restart the application; the start-up reconcile removes the orphaned demand holders.
+Operator fallback when the command cannot be used (for example the user removed the app): verify the request comes from that Discord account, take a backup, then run the same deletion by hand in PostgreSQL (`docker compose exec postgres psql -U eve_companion`, inside one transaction) for the user's id `U`: delete `market_alerts_notifications` rows of `U`'s events, `market_alerts_events` and `market_alerts_alerts` where `owner_id = U`, `accounts_characters` and `accounts_users` where `discord_user_id = U`. Restart the application; the start-up reconcile removes the orphaned demand holders.
 
 ## Monitoring history
 Work-verification history (`monitoring_*` tables, migration 0017) is aggregate: statuses, fixed reason codes and counts. It holds no user, workspace, character, alert or message data and no raw error text, so `/eve-delete-account` has nothing to erase there and does not touch it; later samples simply count fewer alerts. Buckets (15 minutes) and resolved incidents are removed after seven days by the `RunRetention` job, in batches, with an exclusive UTC cutoff. Open incidents are kept until they resolve. Backups contain the same aggregates and expire with the backup.

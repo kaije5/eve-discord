@@ -23,6 +23,7 @@ async fn count(t: &TestDb, query: &'static str) -> i64 {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn an_import_creates_the_obligation_with_its_items() {
     let (_t, store) = store().await;
     let report = store
@@ -49,6 +50,7 @@ async fn an_import_creates_the_obligation_with_its_items() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn importing_the_same_list_twice_changes_nothing() {
     let (t, store) = store().await;
     let input = vec![exchange(7), courier(8)];
@@ -83,6 +85,7 @@ async fn importing_the_same_list_twice_changes_nothing() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn a_sealed_courier_stores_its_volume_and_never_any_items() {
     let (t, store) = store().await;
     store
@@ -98,6 +101,7 @@ async fn a_sealed_courier_stores_its_volume_and_never_any_items() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn acceptance_is_recorded_once_however_often_it_is_seen() {
     let (t, store) = store().await;
     store
@@ -132,6 +136,7 @@ async fn acceptance_is_recorded_once_however_often_it_is_seen() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn contradicting_acceptance_evidence_is_flagged_and_never_rewritten() {
     let (_t, store) = store().await;
     let mut accepted = courier(8);
@@ -163,6 +168,7 @@ async fn contradicting_acceptance_evidence_is_flagged_and_never_rewritten() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn completion_adds_its_own_evidence() {
     let (_t, store) = store().await;
     let mut done = exchange(7);
@@ -178,6 +184,7 @@ async fn completion_adds_its_own_evidence() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn known_items_survive_a_run_that_has_not_read_them() {
     let (_t, store) = store().await;
     store
@@ -199,6 +206,7 @@ async fn known_items_survive_a_run_that_has_not_read_them() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn pending_items_become_known_or_hidden_later() {
     let (_t, store) = store().await;
     let mut unread = exchange(7);
@@ -233,6 +241,7 @@ async fn pending_items_become_known_or_hidden_later() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn an_open_contract_that_leaves_the_list_is_flagged_not_dropped() {
     let (_t, store) = store().await;
     store
@@ -257,6 +266,7 @@ async fn an_open_contract_that_leaves_the_list_is_flagged_not_dropped() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn closed_contracts_are_pruned_after_sixty_days_unseen_and_open_ones_never() {
     let (_t, store) = store().await;
     let mut closed = exchange(7);
@@ -276,6 +286,7 @@ async fn closed_contracts_are_pruned_after_sixty_days_unseen_and_open_ones_never
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn the_source_row_records_the_last_complete_import() {
     let (_t, store) = store().await;
     let mut input = commit(NOW, vec![exchange(7)]);
@@ -292,6 +303,7 @@ async fn the_source_row_records_the_last_complete_import() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn purging_a_character_removes_its_imports_only() {
     let (t, store) = store().await;
     store
@@ -317,6 +329,7 @@ async fn purging_a_character_removes_its_imports_only() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn another_workspace_sees_nothing_and_cannot_touch_it() {
     let (_t, store) = store().await;
     store
@@ -335,6 +348,7 @@ async fn another_workspace_sees_nothing_and_cannot_touch_it() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn a_commit_that_races_account_deletion_leaves_nothing() {
     let (t, store) = store().await;
     delete_workspace_row(&t.db, WS).await;
@@ -342,7 +356,7 @@ async fn a_commit_that_races_account_deletion_leaves_nothing() {
         .commit_sync(&commit(NOW, vec![exchange(7)]))
         .await
         .unwrap_err();
-    assert!(matches!(err, crate::ContractsError::Storage(_)), "{err:?}");
+    assert_eq!(err, crate::ContractsError::NotFound);
     for query in [
         "SELECT COUNT(*) FROM contracts_obligations",
         "SELECT COUNT(*) FROM contracts_items",
@@ -353,6 +367,7 @@ async fn a_commit_that_races_account_deletion_leaves_nothing() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn deleting_the_workspace_removes_everything_and_the_eraser_is_idempotent() {
     let (t, store) = store().await;
     store
@@ -367,4 +382,144 @@ async fn deleting_the_workspace_removes_everything_and_the_eraser_is_idempotent(
         0
     );
     assert_eq!(count(&t, "SELECT COUNT(*) FROM contracts_items").await, 0);
+}
+
+/// Waits until some other session is blocked on a lock, so a test knows its second writer has
+/// reached the lock without guessing a delay.
+async fn wait_for_lock_waiter(t: &TestDb) {
+    for _ in 0..2_000 {
+        let waiting: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM pg_stat_activity
+             WHERE datname = current_database() AND wait_event_type = 'Lock'",
+        )
+        .fetch_one(t.db.pool())
+        .await
+        .unwrap();
+        if waiting > 0 {
+            return;
+        }
+        tokio::task::yield_now().await;
+    }
+    panic!("no session ever waited for a lock");
+}
+
+#[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
+async fn two_syncs_of_one_character_at_once_leave_one_copy() {
+    let (t, store) = store().await;
+    let other = SqliteContractsStore::new(t.another().await);
+    let list_of = vec![exchange(7), courier(8)];
+    let (first, second) = (commit(NOW, list_of.clone()), commit(NOW + 1, list_of));
+    let (a, b) = tokio::join!(store.commit_sync(&first), other.commit_sync(&second));
+    let (a, b) = (a.unwrap(), b.unwrap());
+    // Whichever ran second found the first one's rows and updated nothing that mattered.
+    assert_eq!(a.inserted + b.inserted, 2);
+    assert_eq!(a.inserted.min(b.inserted), 0);
+    assert_eq!(
+        count(&t, "SELECT COUNT(*) FROM contracts_obligations").await,
+        2
+    );
+    assert_eq!(count(&t, "SELECT COUNT(*) FROM contracts_items").await, 1);
+    assert_eq!(count(&t, "SELECT COUNT(*) FROM contracts_sources").await, 1);
+}
+
+#[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
+async fn a_sync_waits_for_a_workspace_being_deleted_and_then_finds_it_gone() {
+    let (t, store) = store().await;
+    let mut deleter = t.db.begin().await.unwrap();
+    sqlx::query("DELETE FROM accounts_workspaces WHERE workspace_id = $1")
+        .bind(WS)
+        .execute(&mut *deleter)
+        .await
+        .unwrap();
+    let writer =
+        tokio::spawn(async move { store.commit_sync(&commit(NOW, vec![exchange(7)])).await });
+    wait_for_lock_waiter(&t).await;
+    deleter.commit().await.unwrap();
+    assert_eq!(writer.await.unwrap(), Err(crate::ContractsError::NotFound));
+    assert_eq!(
+        count(&t, "SELECT COUNT(*) FROM contracts_obligations").await,
+        0
+    );
+    assert_eq!(count(&t, "SELECT COUNT(*) FROM contracts_sources").await, 0);
+}
+
+#[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
+async fn the_manual_limit_holds_when_adds_race() {
+    let (t, store) = store().await;
+    for i in 0..crate::MAX_MANUAL - 1 {
+        let mut m = manual_courier();
+        m.title = format!("m{i}");
+        store
+            .insert_manual(&ws(WS), &m, "t", UnixMillis(NOW))
+            .await
+            .unwrap();
+    }
+    let other = SqliteContractsStore::new(t.another().await);
+    let (w, m) = (ws(WS), manual_courier());
+    let (a, b) = tokio::join!(
+        store.insert_manual(&w, &m, "t", UnixMillis(NOW)),
+        other.insert_manual(&w, &m, "t", UnixMillis(NOW)),
+    );
+    assert_eq!(u8::from(a.is_ok()) + u8::from(b.is_ok()), 1, "{a:?} {b:?}");
+    assert_eq!(
+        count(&t, "SELECT COUNT(*) FROM contracts_obligations").await,
+        i64::try_from(crate::MAX_MANUAL).unwrap()
+    );
+}
+
+#[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
+async fn an_acknowledgement_loses_to_a_change_made_first() {
+    let (t, store) = store().await;
+    let mut done = exchange(7);
+    done.status = Status::Finished;
+    store
+        .commit_sync(&commit(NOW, vec![done.clone()]))
+        .await
+        .unwrap();
+    let id = list(&store).await[0].id.clone();
+    // A change holds the row while the player's click arrives.
+    let mut change = t.db.begin().await.unwrap();
+    sqlx::query("UPDATE contracts_obligations SET version = version + 1 WHERE obligation_id = $1")
+        .bind(&id)
+        .execute(&mut *change)
+        .await
+        .unwrap();
+    let other = SqliteContractsStore::new(t.another().await);
+    let id2 = id.clone();
+    let click = tokio::spawn(async move {
+        other
+            .acknowledge(&ws(WS), &id2, 1, "web", UnixMillis(NOW))
+            .await
+    });
+    wait_for_lock_waiter(&t).await;
+    change.commit().await.unwrap();
+    assert_eq!(click.await.unwrap(), Err(crate::ContractsError::Conflict));
+    assert_eq!(count(&t, "SELECT COUNT(*) FROM contracts_reviews").await, 0);
+}
+
+#[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
+async fn a_read_sees_one_version_even_when_a_purge_commits_midway() {
+    let (t, store) = store().await;
+    store
+        .commit_sync(&commit(NOW, vec![exchange(7)]))
+        .await
+        .unwrap();
+    let mut read = store.snapshot().await.unwrap();
+    let before: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM contracts_obligations")
+        .fetch_one(&mut *read)
+        .await
+        .unwrap();
+    let other = SqliteContractsStore::new(t.another().await);
+    other.purge_character(&ws(WS), character()).await.unwrap();
+    // Obligations and their items must come from the same state.
+    let items: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM contracts_items")
+        .fetch_one(&mut *read)
+        .await
+        .unwrap();
+    assert_eq!((before, items), (1, 1));
 }

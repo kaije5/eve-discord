@@ -25,6 +25,7 @@ tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+platform-storage = { path = "../../crates/platform-storage", features = ["testing"] }
 proptest.workspace = true
 tempfile.workspace = true
 tokio-util.workspace = true

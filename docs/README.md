@@ -11,7 +11,7 @@ Source specification: [master prompt](product/master-prompt.md). Approved design
 [vision](product/vision.md), [requirements](product/requirements.md), [MVP scope](product/mvp-scope.md), [user stories](product/user-stories.md), [acceptance criteria](product/acceptance-criteria.md)
 
 ## Architecture
-[overview](architecture/overview.md), [domain model](architecture/domain-model.md), [component model](architecture/component-model.md), [dependency graph](architecture/dependency-graph.md), [event model](architecture/event-model.md), [worker architecture](architecture/worker-architecture.md), [scheduling](architecture/scheduling.md), [database](architecture/database.md), [Redis](architecture/redis.md), [market data](architecture/market-data.md), [alert engine](architecture/alert-engine.md), [notification delivery](architecture/notification-delivery.md)
+[overview](architecture/overview.md), [domain model](architecture/domain-model.md), [component model](architecture/component-model.md), [dependency graph](architecture/dependency-graph.md), [event model](architecture/event-model.md), [worker architecture](architecture/worker-architecture.md), [scheduling](architecture/scheduling.md), [database](architecture/database.md), [PostgreSQL schema and transfer](architecture/postgres-schema.md), [Redis](architecture/redis.md), [market data](architecture/market-data.md), [alert engine](architecture/alert-engine.md), [notification delivery](architecture/notification-delivery.md)
 
 ## Integrations
 [Discord](integrations/discord.md), [EVE ESI](integrations/eve-esi.md), [EVE SSO](integrations/eve-sso.md)
@@ -31,4 +31,6 @@ Source specification: [master prompt](product/master-prompt.md). Approved design
 [getting started](development/getting-started.md), [testing](development/testing.md), [coding standards](development/coding-standards.md), [adding commands](development/adding-commands.md), [adding workers](development/adding-workers.md), [adding modules](development/adding-modules.md), [MVP release review](development/release-review.md), [frontend](development/frontend.md) · Web visual system: [DESIGN.md](../DESIGN.md), product context: [PRODUCT.md](../PRODUCT.md)
 
 ## Decisions and plans
+
+[PostgreSQL migration assignments](superpowers/plans/2026-12-18-postgresql.md) · [Storage decision](adr/0033-postgresql-and-checked-sql.md)
 [ADRs](adr/), [specs](superpowers/specs/), [plans](superpowers/plans/)

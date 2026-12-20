@@ -31,6 +31,9 @@ pub const MAX_RANGE_MS: i64 = RETENTION_MS;
 
 const SERIES_OVERALL: &str = "overall";
 
+/// Advisory-lock key that serializes [`record`]. Arbitrary but fixed; no other code uses it.
+const RECORD_LOCK_KEY: i64 = 0x6d6f_6e69_746f_7231;
+
 fn query_err(message: impl Into<String>) -> StorageError {
     StorageError::Query(message.into())
 }
@@ -110,6 +113,13 @@ pub async fn record(
     assessment: &Assessment,
 ) -> Result<Recorded, StorageError> {
     let mut tx = db.begin().await?;
+    // One recorder at a time. The singleton row may not exist yet, so there is nothing to lock
+    // with `FOR UPDATE` on the first sample; a transaction-level advisory lock covers both cases
+    // and is released at commit or rollback.
+    sqlx::query("SELECT pg_advisory_xact_lock($1)")
+        .bind(RECORD_LOCK_KEY)
+        .execute(&mut *tx)
+        .await?;
     let prev = sqlx::query("SELECT last_slot, sampled_at FROM monitoring_state WHERE id = 1")
         .fetch_optional(&mut *tx)
         .await?;
@@ -130,8 +140,8 @@ pub async fn record(
     let json = serde_json::to_string(assessment).map_err(|e| query_err(e.to_string()))?;
     sqlx::query(
         "INSERT INTO monitoring_state (id, last_slot, sampled_at, status, assessment) \
-         VALUES (1, ?1, ?2, ?3, ?4) ON CONFLICT(id) DO UPDATE SET last_slot = ?1, \
-         sampled_at = ?2, status = ?3, assessment = ?4",
+         VALUES (1, $1, $2, $3, $4) ON CONFLICT(id) DO UPDATE SET last_slot = $1, \
+         sampled_at = $2, status = $3, assessment = $4",
     )
     .bind(slot.as_i64())
     .bind(at.as_i64())
@@ -184,9 +194,10 @@ async fn record_bucket(
     sqlx::query(
         "INSERT INTO monitoring_buckets \
          (bucket_start, samples, unknown_samples, first_sampled_at, last_sampled_at, max_gap_ms) \
-         VALUES (?1, 1, ?2, ?3, ?3, ?4) ON CONFLICT(bucket_start) DO UPDATE SET \
-         samples = samples + 1, unknown_samples = unknown_samples + ?2, \
-         last_sampled_at = ?3, max_gap_ms = MAX(max_gap_ms, ?4)",
+         VALUES ($1, 1, $2, $3, $3, $4) ON CONFLICT(bucket_start) DO UPDATE SET \
+         samples = monitoring_buckets.samples + 1, \
+         unknown_samples = monitoring_buckets.unknown_samples + $2, \
+         last_sampled_at = $3, max_gap_ms = GREATEST(monitoring_buckets.max_gap_ms, $4)",
     )
     .bind(start)
     .bind(unknown)
@@ -216,7 +227,7 @@ async fn record_bucket(
     });
     for p in points {
         let worst: Option<String> = sqlx::query_scalar(
-            "SELECT worst_status FROM monitoring_bucket_series WHERE bucket_start = ? AND series = ?",
+            "SELECT worst_status FROM monitoring_bucket_series WHERE bucket_start = $1 AND series = $2",
         )
         .bind(start)
         .bind(&p.series)
@@ -236,9 +247,9 @@ async fn record_bucket(
         sqlx::query(
             "INSERT INTO monitoring_bucket_series \
              (bucket_start, series, last_status, worst_status, expected, current, outstanding, \
-              oldest_due_age_secs, outcomes) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) \
-             ON CONFLICT(bucket_start, series) DO UPDATE SET last_status = ?3, worst_status = ?4, \
-             expected = ?5, current = ?6, outstanding = ?7, oldest_due_age_secs = ?8, outcomes = ?9",
+              oldest_due_age_secs, outcomes) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) \
+             ON CONFLICT(bucket_start, series) DO UPDATE SET last_status = $3, worst_status = $4, \
+             expected = $5, current = $6, outstanding = $7, oldest_due_age_secs = $8, outcomes = $9",
         )
         .bind(start)
         .bind(&p.series)
@@ -283,7 +294,7 @@ async fn apply_incidents(
                 sqlx::query(
                     "INSERT INTO monitoring_incidents \
                      (component, reason, severity, affected, opened_at, updated_at) \
-                     VALUES (?, ?, ?, ?, ?, ?)",
+                     VALUES ($1, $2, $3, $4, $5, $6)",
                 )
                 .bind(signal.component)
                 .bind(&reason)
@@ -300,8 +311,8 @@ async fn apply_incidents(
                     || row.get::<i64, _>("affected") != affected =>
             {
                 sqlx::query(
-                    "UPDATE monitoring_incidents SET severity = ?, affected = ?, updated_at = ? \
-                     WHERE id = ?",
+                    "UPDATE monitoring_incidents SET severity = $1, affected = $2, updated_at = $3 \
+                     WHERE id = $4",
                 )
                 .bind(&severity)
                 .bind(affected)
@@ -328,12 +339,14 @@ async fn apply_incidents(
         if !readable || seen.iter().any(|(c, r)| *c == component && *r == reason) {
             continue;
         }
-        sqlx::query("UPDATE monitoring_incidents SET resolved_at = ?, updated_at = ? WHERE id = ?")
-            .bind(now)
-            .bind(now)
-            .bind(row.get::<i64, _>("id"))
-            .execute(&mut *conn)
-            .await?;
+        sqlx::query(
+            "UPDATE monitoring_incidents SET resolved_at = $1, updated_at = $2 WHERE id = $3",
+        )
+        .bind(now)
+        .bind(now)
+        .bind(row.get::<i64, _>("id"))
+        .execute(&mut *conn)
+        .await?;
         transitions.push(Transition {
             kind: TransitionKind::Resolved,
             component,
@@ -416,7 +429,7 @@ pub async fn history(
     let first = bucket_of(from);
     let rows = sqlx::query(
         "SELECT bucket_start, samples, unknown_samples, first_sampled_at, last_sampled_at, \
-         max_gap_ms FROM monitoring_buckets WHERE bucket_start >= ? AND bucket_start < ? \
+         max_gap_ms FROM monitoring_buckets WHERE bucket_start >= $1 AND bucket_start < $2 \
          ORDER BY bucket_start",
     )
     .bind(first)
@@ -426,7 +439,7 @@ pub async fn history(
     let series_rows = sqlx::query(
         "SELECT bucket_start, series, last_status, worst_status, expected, current, outstanding, \
          oldest_due_age_secs, outcomes FROM monitoring_bucket_series \
-         WHERE bucket_start >= ? AND bucket_start < ? ORDER BY bucket_start, series",
+         WHERE bucket_start >= $1 AND bucket_start < $2 ORDER BY bucket_start, series COLLATE \"C\"",
     )
     .bind(first)
     .bind(to.as_i64())
@@ -501,7 +514,7 @@ pub async fn incidents(
 ) -> Result<Vec<Incident>, StorageError> {
     let rows = sqlx::query(
         "SELECT id, component, reason, severity, affected, opened_at, updated_at, resolved_at \
-         FROM monitoring_incidents WHERE id < ? ORDER BY id DESC LIMIT ?",
+         FROM monitoring_incidents WHERE id < $1 ORDER BY id DESC LIMIT $2",
     )
     .bind(before.unwrap_or(i64::MAX))
     .bind(i64::from(limit.min(100)))
@@ -556,8 +569,8 @@ pub async fn prune(db: &Database, now: UnixMillis, batch: u32) -> Result<Pruned,
     let mut tx = db.begin().await?;
     let buckets = sqlx::query(
         "DELETE FROM monitoring_buckets WHERE bucket_start IN \
-         (SELECT bucket_start FROM monitoring_buckets WHERE bucket_start < ? \
-          ORDER BY bucket_start LIMIT ?)",
+         (SELECT bucket_start FROM monitoring_buckets WHERE bucket_start < $1 \
+          ORDER BY bucket_start LIMIT $2 FOR UPDATE SKIP LOCKED)",
     )
     .bind(cutoff)
     .bind(i64::from(batch))
@@ -566,8 +579,8 @@ pub async fn prune(db: &Database, now: UnixMillis, batch: u32) -> Result<Pruned,
     .rows_affected();
     let incidents = sqlx::query(
         "DELETE FROM monitoring_incidents WHERE id IN \
-         (SELECT id FROM monitoring_incidents WHERE resolved_at IS NOT NULL AND resolved_at < ? \
-          ORDER BY id LIMIT ?)",
+         (SELECT id FROM monitoring_incidents WHERE resolved_at IS NOT NULL AND resolved_at < $1 \
+          ORDER BY id LIMIT $2 FOR UPDATE SKIP LOCKED)",
     )
     .bind(cutoff)
     .bind(i64::from(batch))

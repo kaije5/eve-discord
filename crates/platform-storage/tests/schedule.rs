@@ -26,6 +26,7 @@ async fn due(t: &common::TestDb, now: i64) -> Vec<platform_storage::schedule::Sc
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn upsert_replaces_payload_and_interval() {
     let t = common::migrated().await;
     schedule::upsert(&t.db, &spec("a", 100, Some(60)), UnixMillis(1))
@@ -45,6 +46,7 @@ async fn upsert_replaces_payload_and_interval() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn due_returns_only_enabled_rows_at_or_before_now() {
     let t = common::migrated().await;
     schedule::upsert(&t.db, &spec("now", 100, None), UnixMillis(1))
@@ -63,6 +65,7 @@ async fn due_returns_only_enabled_rows_at_or_before_now() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn disabled_schedule_is_never_due() {
     let t = common::migrated().await;
     schedule::upsert(&t.db, &spec("a", 1, Some(10)), UnixMillis(1))
@@ -80,6 +83,7 @@ async fn disabled_schedule_is_never_due() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn advance_moves_next_run_and_one_shot_is_removed_in_tx() {
     let t = common::migrated().await;
     schedule::upsert(&t.db, &spec("rec", 1, Some(10)), UnixMillis(1))
@@ -101,6 +105,7 @@ async fn advance_moves_next_run_and_one_shot_is_removed_in_tx() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn due_disables_an_undecodable_row_and_still_returns_the_good_ones() {
     let t = common::migrated().await;
     sqlx::query(
@@ -132,6 +137,7 @@ async fn due_disables_an_undecodable_row_and_still_returns_the_good_ones() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn due_in_only_returns_rows_of_the_given_queues() {
     let t = common::migrated().await;
     schedule::upsert(&t.db, &spec("maint", 1, None), UnixMillis(1))
@@ -152,6 +158,7 @@ async fn due_in_only_returns_rows_of_the_given_queues() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn upsert_in_and_insert_if_absent_in_run_in_the_callers_transaction() {
     let t = common::migrated().await;
     let mut tx = t.db.begin().await.unwrap();
@@ -181,6 +188,7 @@ async fn upsert_in_and_insert_if_absent_in_run_in_the_callers_transaction() {
 }
 
 #[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn keys_with_prefix_lists_only_matching_keys_and_treats_wildcards_literally() {
     let t = common::migrated().await;
     for key in ["m-orders:1:2", "m-orders:3:4", "m-history:1:2", "m%orders"] {
@@ -199,4 +207,74 @@ async fn keys_with_prefix_lists_only_matching_keys_and_treats_wildcards_literall
     let none = schedule::keys_with_prefix_in(&mut tx, "m%").await.unwrap();
     assert_eq!(none, vec!["m%orders".to_owned()]);
     tx.commit().await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
+async fn a_second_scheduler_waits_for_the_first_and_then_sees_the_advanced_row() {
+    let t = common::migrated().await;
+    schedule::upsert(&t.db, &spec("a", 100, Some(60)), UnixMillis(1))
+        .await
+        .unwrap();
+    // Both plan the same due row.
+    let planned = due(&t, 100).await.remove(0);
+
+    let mut first = t.db.begin().await.unwrap();
+    assert_eq!(
+        schedule::get_enabled(&mut first, "a")
+            .await
+            .unwrap()
+            .as_ref(),
+        Some(&planned)
+    );
+    let other = t.another().await;
+    let expected = planned.clone();
+    let second = tokio::spawn(async move {
+        let mut tx = other.begin().await.unwrap();
+        let seen = schedule::get_enabled(&mut tx, "a").await.unwrap();
+        tx.commit().await.unwrap();
+        (seen, expected)
+    });
+    // The second scheduler is blocked on the row lock, not finished.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(!second.is_finished(), "the re-read must wait for the lock");
+    schedule::advance(&mut first, "a", UnixMillis(160_000))
+        .await
+        .unwrap();
+    first.commit().await.unwrap();
+
+    let (seen, expected) = second.await.unwrap();
+    let seen = seen.expect("the schedule is still enabled");
+    assert_eq!(seen.next_run_at, UnixMillis(160_000));
+    assert_ne!(
+        Some(&seen),
+        Some(&expected),
+        "the planned copy is stale, so the commit skips it"
+    );
+}
+
+#[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
+async fn due_orders_equal_times_by_key_bytes_whatever_the_database_collation() {
+    let t = common::migrated().await;
+    for key in ["b", "B", "a", "_x", "Z"] {
+        schedule::upsert(&t.db, &spec(key, 100, None), UnixMillis(1))
+            .await
+            .unwrap();
+    }
+    let keys: Vec<String> = due(&t, 100)
+        .await
+        .into_iter()
+        .map(|j| j.schedule_key)
+        .collect();
+    assert_eq!(keys, ["B", "Z", "_x", "a", "b"]);
+    let mut tx = t.db.begin().await.unwrap();
+    let all = schedule::keys_with_prefix_in(&mut tx, "").await.unwrap();
+    assert_eq!(all, ["B", "Z", "_x", "a", "b"]);
+    let one = schedule::keys_with_prefix_in(&mut tx, "_").await.unwrap();
+    assert_eq!(
+        one,
+        ["_x"],
+        "an underscore in a prefix is literal, not a wildcard"
+    );
 }
