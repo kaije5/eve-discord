@@ -48,6 +48,12 @@ toc=$($COMPOSE exec -T postgres pg_restore --list <"$partial") || true
 grep -q 'TABLE DATA public _sqlx_migrations' <<<"$toc" \
   || { echo "backup: the dump has no migration history; not publishing it" >&2; exit 1; }
 
+# The listing reads only the table of contents. A damaged data section passes it, so read the
+# whole archive too: `pg_restore` decompresses every table's data and fails on a damaged block.
+# Unlike the listing it consumes all of stdin, so its exit status is reliable under podman.
+$COMPOSE exec -T postgres pg_restore --file=- --no-owner --no-acl <"$partial" >/dev/null \
+  || { echo "backup: the dump cannot be read back in full; not publishing it" >&2; exit 1; }
+
 mv "$partial" "$DEST_DIR/$NAME"
 (cd "$DEST_DIR" && sha256sum "$NAME" >"$NAME.sha256")
 trap - EXIT

@@ -270,6 +270,25 @@ pub(crate) async fn insert_trip(
     Ok(())
 }
 
+/// Locks the workspace row so that requests which count a workspace's trips and then add one take
+/// turns (ADR 0033): under PostgreSQL's default isolation two creates could both count 199 open
+/// trips and both insert. The second waits here, then counts what the first committed. The lock is
+/// `FOR NO KEY UPDATE`, so inserting trips (their foreign key) and other module's child rows do
+/// not wait on it, while erasing the workspace does. Returns `false` when the workspace is gone.
+pub(crate) async fn lock_workspace(
+    conn: &mut PgConnection,
+    w: &WorkspaceId,
+) -> Result<bool, TripError> {
+    let found: Option<i64> = sqlx::query_scalar(
+        "SELECT 1::BIGINT FROM accounts_workspaces WHERE workspace_id = $1 FOR NO KEY UPDATE",
+    )
+    .bind(w.as_str())
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(storage)?;
+    Ok(found.is_some())
+}
+
 pub(crate) async fn count_open_trips(
     conn: &mut PgConnection,
     w: &WorkspaceId,

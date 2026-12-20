@@ -245,6 +245,75 @@ async fn cancelled_history_does_not_count_toward_the_open_trip_limit() {
     h.service.create(&workspace, create()).await.unwrap();
 }
 
+/// Two creates for a workspace with 199 open trips must take turns: without the workspace lock
+/// both count 199, both insert and the limit is exceeded. The first session holds the lock after
+/// counting; the second must wait for it, then see 200 and be refused.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "needs TEST_POSTGRES_URL"]
+async fn concurrent_creates_cannot_exceed_the_open_trip_limit() {
+    let h = harness().await;
+    let w = ws(WS);
+    sqlx::query(
+        "INSERT INTO logistics_trips (trip_id, workspace_id, name, origin_label, destination_label, cancelled_at, version, created_at, updated_at)
+         SELECT lpad(to_hex(i), 32, '0'), $1, 'Run', 'Home', 'Jita', NULL, 1, 0, 0
+         FROM generate_series(1, 199) AS i",
+    )
+    .bind(w.as_str())
+    .execute(h.db.db.pool())
+    .await
+    .unwrap();
+
+    // The first request: lock the workspace, count 199, and stay open.
+    let mut first = h.db.db.begin().await.unwrap();
+    assert!(crate::store::lock_workspace(&mut first, &w).await.unwrap());
+    assert_eq!(
+        crate::store::count_open_trips(&mut first, &w)
+            .await
+            .unwrap(),
+        199
+    );
+
+    let service = h.service.clone();
+    let second_w = w.clone();
+    let second = tokio::spawn(async move { service.create(&second_w, new_trip()).await });
+    // Wait until the second request is blocked on a lock held by the first.
+    let mut waiting = 0_i64;
+    for _ in 0..400 {
+        waiting = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM pg_stat_activity
+             WHERE datname = current_database() AND wait_event_type = 'Lock'",
+        )
+        .fetch_one(h.db.db.pool())
+        .await
+        .unwrap();
+        if waiting > 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert_eq!(waiting, 1, "the second create must wait for the first");
+
+    crate::store::insert_trip(
+        &mut first,
+        &w,
+        &format!("{:032x}", 1_000),
+        "Run",
+        "Home",
+        "Jita",
+        kernel::UnixMillis(2_000_000),
+    )
+    .await
+    .unwrap();
+    first.commit().await.unwrap();
+
+    assert!(matches!(second.await.unwrap(), Err(TripError::Blocked(_))));
+    let mut conn = h.db.db.pool().acquire().await.unwrap();
+    assert_eq!(
+        crate::store::count_open_trips(&mut conn, &w).await.unwrap(),
+        200
+    );
+}
+
 /// The version guard must hold across sessions, not only inside one: a second change that read
 /// the same version while the first was still open must be refused once the first commits.
 /// Without the trip row lock the second would pass the guard on the stale version.

@@ -104,6 +104,7 @@ jobs:
       - if: github.ref_type == 'tag'
         run: bash scripts/release-tag.sh "$GITHUB_REF_NAME"
       - run: bash scripts/compose-smoke.sh
+      - run: bash scripts/test-restore-script.sh
       - if: github.ref_type == 'tag'
         run: docker save eve-companion:local -o "$RUNNER_TEMP/companion.tar"
       - uses: actions/upload-artifact@v4

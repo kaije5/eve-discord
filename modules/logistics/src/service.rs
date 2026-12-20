@@ -309,6 +309,10 @@ impl TripService {
         let id = new_id();
         let now = self.clock.now();
         let mut tx = self.store.db().begin().await.map_err(store::storage)?;
+        // Count and insert under the workspace lock, or two creates could both pass the limit.
+        if !store::lock_workspace(&mut tx, w).await? {
+            return Err(TripError::NotFound);
+        }
         if store::count_open_trips(&mut tx, w).await? >= MAX_TRIPS {
             return Err(TripError::Blocked(
                 "Too many open trips. Finish or cancel one first.",

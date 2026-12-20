@@ -13,7 +13,8 @@
 # lowercase identifier, the database already exists, the checksum file beside the backup does not
 # match, `pg_restore` reports any error, or the restored database fails the checks below
 # (migration history present and clean, every identity sequence ahead of its rows, every foreign
-# key validated, no history newer than this checkout knows). A failed restore removes its database.
+# key validated, no history newer than this checkout knows, every migration checksum equal to the
+# shipped file's). A failed restore removes its database.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -83,6 +84,28 @@ if [ -n "$newest" ] && [ "$newest" -gt "$highest" ]; then
   echo "restore: the backup comes from a newer build (migration $newest, this checkout knows $highest)" >&2
   false
 fi
+
+# The application applies migrations at startup and refuses a history whose checksum differs from
+# the shipped file (the stored value is the SHA-384 of the migration file). A restore that passed
+# without this comparison would then fail to start, so compare every restored version here.
+declare -A shipped
+for f in migrations/postgres/*.sql; do
+  base=$(basename "$f")
+  shipped[$((10#${base%%_*}))]=$(sha384sum "$f" | cut -d' ' -f1)
+done
+restored=$($COMPOSE exec -T postgres psql -U "$ROLE" -d "$NEW" -v ON_ERROR_STOP=1 -X -q -tA \
+  -c "SELECT version || ' ' || encode(checksum, 'hex') FROM _sqlx_migrations ORDER BY version")
+while read -r version checksum; do
+  [ -n "$version" ] || continue
+  if [ -z "${shipped[$version]:-}" ]; then
+    echo "restore: the backup has migration $version, which this checkout does not ship" >&2
+    false
+  elif [ "${shipped[$version]}" != "$checksum" ]; then
+    echo "restore: migration $version in the backup has a different checksum than the shipped file; the application would refuse it at startup" >&2
+    false
+  fi
+done <<<"$restored"
+echo "restore: migration checksums match this checkout"
 
 elapsed=$(( $(date +%s) - start ))
 echo "restore: ok into database $NEW in ${elapsed}s"
