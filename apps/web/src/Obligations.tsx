@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useState, type FormEvent, type RefObject } from "react";
+import { useCallback, useEffect, useState, type FormEvent, type Ref } from "react";
 import { Button, DataTable, Notice, StatusChip } from "./components";
 import { EnsureQueryClient } from "./queryClient";
 import {
@@ -259,7 +259,7 @@ export function ObligationsPanel(props: {
   me: Me;
   onExpired: () => void;
   asPage?: boolean;
-  headingRef?: RefObject<HTMLHeadingElement | null>;
+  headingRef?: Ref<HTMLHeadingElement>;
 }) {
   return (
     <EnsureQueryClient>
@@ -277,7 +277,7 @@ function ObligationsPanelInner({
   me: Me;
   onExpired: () => void;
   asPage?: boolean;
-  headingRef?: RefObject<HTMLHeadingElement | null>;
+  headingRef?: Ref<HTMLHeadingElement>;
 }) {
   const queryClient = useQueryClient();
   const moduleOff = me.modules?.contracts === false;
@@ -330,11 +330,14 @@ function ObligationsPanelInner({
   }
   if (query.isPending) {
     return asPage ? (
-      <div className="page">
+      <section aria-labelledby="obligations-heading" className="page obligations">
+        <Heading id="obligations-heading" ref={headingRef} tabIndex={-1}>
+          Contracts and obligations
+        </Heading>
         <p className="muted" role="status">
           Loading contracts…
         </p>
-      </div>
+      </section>
     ) : (
       <p className="muted" role="status">
         Loading contracts…
@@ -427,6 +430,14 @@ function ObligationsPanelInner({
             {
               header: "Contract",
               sortValue: (o) => o.title,
+              searchValue: (o) =>
+                [
+                  o.title,
+                  o.start ? (o.start.label ?? `Place ${o.start.id}`) : "",
+                  o.end ? (o.end.label ?? `Place ${o.end.id}`) : "",
+                ]
+                  .filter(Boolean)
+                  .join(" "),
               cell: (o) => (
                 <>
                   <strong>{o.title}</strong>

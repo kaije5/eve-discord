@@ -67,6 +67,46 @@ describe("DataTable (TanStack Table)", () => {
     expect(bodyRows[0]).toHaveTextContent("Tritanium");
   });
 
+  it("uses searchValue for global filtering without changing sortValue ordering", async () => {
+    const detailed = [
+      { id: "1", name: "Beta", place: "Amarr VIII" },
+      { id: "2", name: "Alpha", place: "Jita IV" },
+    ];
+    render(
+      <DataTable
+        caption="Shipments"
+        searchable
+        searchPlaceholder="Filter shipments…"
+        rows={detailed}
+        rowKey={(r) => r.id}
+        columns={[
+          {
+            header: "Name",
+            sortValue: (r) => r.name,
+            searchValue: (r) => `${r.name} ${r.place}`,
+            cell: (r) => (
+              <>
+                {r.name} ({r.place})
+              </>
+            ),
+          },
+        ]}
+      />,
+    );
+
+    const nameHeader = screen.getByRole("columnheader", { name: "Name" });
+    await userEvent.click(within(nameHeader).getByRole("button", { name: "Name" }));
+    expect(screen.getAllByRole("row").slice(1).map((r) => r.textContent)).toEqual([
+      "Alpha (Jita IV)",
+      "Beta (Amarr VIII)",
+    ]);
+
+    await userEvent.type(screen.getByPlaceholderText("Filter shipments…"), "amarr");
+    const filtered = screen.getAllByRole("row").slice(1);
+    expect(filtered).toHaveLength(1);
+    expect(filtered[0]).toHaveTextContent("Beta (Amarr VIII)");
+  });
+
   it("paginates rows when pageSize is smaller than the row count", async () => {
     render(
       <DataTable

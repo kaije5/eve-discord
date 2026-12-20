@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useState, type FormEvent, type RefObject } from "react";
+import { useCallback, useEffect, useState, type FormEvent, type Ref } from "react";
 import { Button, DataTable, Notice, StatusChip } from "./components";
 import { EnsureQueryClient } from "./queryClient";
 import {
@@ -104,7 +104,7 @@ export function TripsPanel(props: {
   me: Me;
   onExpired: () => void;
   asPage?: boolean;
-  headingRef?: RefObject<HTMLHeadingElement | null>;
+  headingRef?: Ref<HTMLHeadingElement>;
 }) {
   return (
     <EnsureQueryClient>
@@ -122,7 +122,7 @@ function TripsPanelInner({
   me: Me;
   onExpired: () => void;
   asPage?: boolean;
-  headingRef?: RefObject<HTMLHeadingElement | null>;
+  headingRef?: Ref<HTMLHeadingElement>;
 }) {
   const queryClient = useQueryClient();
   const moduleOff = me.modules?.logistics === false;
@@ -207,11 +207,14 @@ function TripsPanelInner({
   }
   if (query.isPending) {
     return asPage ? (
-      <div className="page">
+      <section aria-labelledby="trips-heading" className="page trips">
+        <Heading id="trips-heading" ref={headingRef} tabIndex={-1}>
+          Trips
+        </Heading>
         <p className="muted" role="status">
           Loading trips…
         </p>
-      </div>
+      </section>
     ) : (
       <p className="muted" role="status">
         Loading trips…

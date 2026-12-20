@@ -368,4 +368,46 @@ describe("ObligationsPanel", () => {
     expect(body.volume_m3).toBeNull();
     expect(body.items).toEqual([{ type_id: 34, quantity: 100, give: false }]);
   });
+
+  it("filters contracts by start and end places while keeping Contract title sorting unchanged", async () => {
+    const first = exchange({
+      id: "a".repeat(32),
+      title: "Zeta haul",
+      start: { id: "60003760", label: "Jita IV - Moon 4" },
+      end: { id: "60008494", label: "Amarr VIII" },
+    });
+    const second = courier({
+      id: "b".repeat(32),
+      title: "Alpha run",
+      start: { id: "60011866", label: "Dodixie IX" },
+      end: { id: "60004588", label: null },
+    });
+    script([{ status: 200, body: overview({ obligations: [first, second] }) }]);
+    render(<ObligationsPanel me={me} onExpired={vi.fn()} asPage />);
+
+    const table = await screen.findByRole("table", { name: /obligations/i });
+    const contractHeader = within(table).getByRole("columnheader", { name: "Contract" });
+    await userEvent.click(within(contractHeader).getByRole("button", { name: "Contract" }));
+    let rows = within(table).getAllByRole("row").slice(1);
+    expect(rows[0]).toHaveTextContent("Alpha run");
+    expect(rows[1]).toHaveTextContent("Zeta haul");
+
+    const search = screen.getByPlaceholderText(/filter contracts, places, or states/i);
+    await userEvent.type(search, "Amarr VIII");
+    rows = within(table).getAllByRole("row").slice(1);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toHaveTextContent("Zeta haul");
+
+    await userEvent.clear(search);
+    await userEvent.type(search, "Dodixie");
+    rows = within(table).getAllByRole("row").slice(1);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toHaveTextContent("Alpha run");
+
+    await userEvent.clear(search);
+    await userEvent.type(search, "60004588");
+    rows = within(table).getAllByRole("row").slice(1);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toHaveTextContent("Alpha run");
+  });
 });

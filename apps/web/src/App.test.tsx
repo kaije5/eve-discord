@@ -269,6 +269,49 @@ describe("App", () => {
       expect(f.mock.calls.some(([url]) => url === "/api/v1/stock")).toBe(false);
     });
 
+    it("focuses the Logistics page heading while loading and keeps focus after data arrives", async () => {
+      let releaseStock: (r: Response) => void = () => {};
+      const pendingStock = new Promise<Response>((resolve) => (releaseStock = resolve));
+      const meWithStock: Me = {
+        ...me,
+        modules: { grants: false, inventory: true, contracts: true, logistics: true },
+      };
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (url: string) => {
+          if (url === "/api/v1/me") return new Response(JSON.stringify(meWithStock), { status: 200 });
+          if (url === "/api/v1/dashboard") return new Response(JSON.stringify({ discord: null }), { status: 200 });
+          if (url === "/api/v1/stock") return pendingStock;
+          throw new Error(`unexpected request ${url}`);
+        }),
+      );
+
+      render(<App path="/app/settings" />);
+      await screen.findByRole("heading", { name: /^settings$/i });
+      const nav = screen.getByRole("navigation", { name: /^main$/i });
+      await userEvent.click(within(nav).getByRole("button", { name: "Logistics" }));
+      await userEvent.click(within(nav).getByRole("link", { name: /stock/i }));
+
+      const heading = await screen.findByRole("heading", { name: /^stock$/i });
+      expect(screen.getByRole("status")).toHaveTextContent(/loading stock/i);
+      expect(heading).toHaveFocus();
+
+      releaseStock(
+        new Response(
+          JSON.stringify({
+            lines: [],
+            snapshots: [],
+            manual: [],
+            floors: [],
+            reservations_enabled: false,
+          }),
+          { status: 200 },
+        ),
+      );
+      expect(await screen.findByText(/no stock yet/i)).toBeInTheDocument();
+      expect(screen.getByRole("heading", { name: /^stock$/i })).toHaveFocus();
+    });
+
     it("opens and closes the menu sheet with the button and Escape, returning focus", async () => {
       signedIn();
       render(<App path="/app/" />);

@@ -36,8 +36,10 @@ export interface Column<Row> {
   header: string;
   /** Figures are right-aligned with tabular numerals. */
   numeric?: boolean;
-  /** Plain value used by TanStack Table for sorting and global search. */
+  /** Plain value used by TanStack Table for sorting and, unless `searchValue` is set, global search. */
   sortValue?: (row: Row) => string | number | null | undefined;
+  /** Optional plain value used by TanStack Table for global search without changing sorting. */
+  searchValue?: (row: Row) => string | number | null | undefined;
   /** Whether clicking the header sorts this column. Defaults to true when `sortValue` is set. */
   sortable?: boolean;
   cell: (row: Row) => ReactNode;
@@ -118,7 +120,7 @@ export function DataTable<Row extends RowData>({
   // callbacks from colMetaRef, so parent state updates (like active selection or busy flags)
   // always re-render cells without resetting table state.
   const colSignature = columns
-    .map((c) => `${c.id ?? c.header}:${c.header}:${c.sortable ?? c.sortValue !== undefined}`)
+    .map((c) => `${c.id ?? c.header}:${c.header}:${c.sortable ?? c.sortValue !== undefined}:${c.searchValue !== undefined}`)
     .join("|");
 
   const columnDefs = useMemo<ColumnDef<typeof features, Row, unknown>[]>(
@@ -131,7 +133,7 @@ export function DataTable<Row extends RowData>({
           header: c.header,
           accessorFn: (row) => colMetaRef.current.get(id)?.sortValue?.(row) ?? "",
           enableSorting: canSort,
-          enableGlobalFilter: c.sortValue !== undefined,
+          enableGlobalFilter: c.searchValue !== undefined || c.sortValue !== undefined,
           cell: (ctx) => colMetaRef.current.get(id)?.cell(ctx.row.original) ?? null,
         };
       }),
@@ -148,6 +150,12 @@ export function DataTable<Row extends RowData>({
     data: rows,
     columns: columnDefs,
     getRowId: (row) => rowKey(row),
+    globalFilterFn: (row, columnId, filterValue) => {
+      const search = String(filterValue).toLowerCase();
+      const meta = colMetaRef.current.get(columnId);
+      const raw = meta?.searchValue ? meta.searchValue(row.original) : row.getValue(columnId);
+      return raw !== null && raw !== undefined && String(raw).toLowerCase().includes(search);
+    },
     state: {
       sorting,
       globalFilter,

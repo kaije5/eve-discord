@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useState, type FormEvent, type RefObject } from "react";
+import { useCallback, useEffect, useState, type FormEvent, type Ref } from "react";
 import { Button, DataTable, Notice, StatusChip } from "./components";
 import { EnsureQueryClient } from "./queryClient";
 import {
@@ -68,7 +68,7 @@ export function StockPanel(props: {
   me: Me;
   onExpired: () => void;
   asPage?: boolean;
-  headingRef?: RefObject<HTMLHeadingElement | null>;
+  headingRef?: Ref<HTMLHeadingElement>;
   activeCharacterId?: string | null;
 }) {
   return (
@@ -88,7 +88,7 @@ function StockPanelInner({
   me: Me;
   onExpired: () => void;
   asPage?: boolean;
-  headingRef?: RefObject<HTMLHeadingElement | null>;
+  headingRef?: Ref<HTMLHeadingElement>;
   activeCharacterId?: string | null;
 }) {
   const queryClient = useQueryClient();
@@ -143,11 +143,14 @@ function StockPanelInner({
   }
   if (query.isPending) {
     return asPage ? (
-      <div className="page">
+      <section aria-labelledby="stock-heading" className="page stock">
+        <Heading id="stock-heading" ref={headingRef} tabIndex={-1}>
+          Stock
+        </Heading>
         <p className="muted" role="status">
           Loading stock…
         </p>
-      </div>
+      </section>
     ) : (
       <p className="muted" role="status">
         Loading stock…

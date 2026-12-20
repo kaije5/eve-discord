@@ -10,7 +10,7 @@ import {
   useRouter,
   useRouterState,
 } from "@tanstack/react-router";
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type Ref } from "react";
 import { Button, ButtonLink, DataTable, Notice, Shell, StatusChip, StatusItem, StatusList } from "./components";
 import { GrantsPanel } from "./Grants";
 import { ObligationsPanel } from "./Obligations";
@@ -35,7 +35,7 @@ interface WorkspaceContextValue {
   problem?: "sign-out-failed";
   activeCharacterId: string | null;
   setActiveCharacterId: (id: string) => void;
-  headingRef: RefObject<HTMLHeadingElement | null>;
+  headingRef: Ref<HTMLHeadingElement>;
   onSignOut: () => void;
   onExpired: () => void;
 }
@@ -61,7 +61,16 @@ function RootLayout() {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const relativePath = normalizeAppPath(pathname);
   const isKnownRoute = KNOWN_ROUTES.has(relativePath);
-  const headingRef = useRef<HTMLHeadingElement>(null);
+  const lastFocusedHeading = useRef<HTMLHeadingElement | null>(null);
+  // Focus each page's heading as soon as it mounts, including after async route transitions.
+  const headingRef = useCallback((node: HTMLHeadingElement | null) => {
+    if (node && node !== lastFocusedHeading.current) {
+      lastFocusedHeading.current = node;
+      node.focus();
+    } else if (!node) {
+      lastFocusedHeading.current = null;
+    }
+  }, []);
 
   const [signedOutNotice, setSignedOutNotice] = useState<"signed-out" | "expired" | null>(null);
   const [signOutProblem, setSignOutProblem] = useState(false);
@@ -114,13 +123,6 @@ function RootLayout() {
       : meQuery.isPending
         ? "loading"
         : meQuery.data?.kind ?? "unavailable";
-
-  // Move focus to the page heading when the route or auth view changes.
-  useEffect(() => {
-    if (viewKind !== "loading") {
-      headingRef.current?.focus();
-    }
-  }, [viewKind, relativePath]);
 
   const onSignOut = useCallback(async () => {
     if (!me) return;
