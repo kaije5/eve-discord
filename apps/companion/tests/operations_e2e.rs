@@ -549,6 +549,13 @@ async fn two_owners_share_one_market_one_collection_and_each_gets_their_own_mess
             == 2
     })
     .await;
+    // History collection runs independently of absolute-price alert evaluation, so wait for it
+    // before asserting that both shared collections happened once.
+    wait_until("history collection completed", || async {
+        rig.tick().await;
+        scalar(&rig.db, "SELECT COUNT(*) FROM market_data_history").await >= 1
+    })
+    .await;
     // Shared polling: one orders request and one history request served both owners.
     assert_eq!(requests_to(&rig.server, "/orders").await, 1);
     assert_eq!(requests_to(&rig.server, "/history").await, 1);
