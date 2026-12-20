@@ -64,7 +64,7 @@ if compose build companion >"$WORK/build.log" 2>&1; then pass "image builds"; el
 compose up -d postgres >/dev/null 2>&1
 healthy=0
 for _ in $(seq 1 60); do
-  if compose exec -T postgres pg_isready -U eve_companion -d eve_companion >/dev/null 2>&1; then healthy=1; break; fi
+  if compose exec -T postgres pg_isready -h 127.0.0.1 -U eve_companion -d eve_companion >/dev/null 2>&1; then healthy=1; break; fi
   sleep 1
 done
 [ "$healthy" = 1 ] && pass "postgres accepts connections" || failed "postgres did not become healthy"
@@ -76,7 +76,7 @@ internal=$($ENGINE network inspect "${PROJECT}_backend" --format '{{.Internal}}'
 psql_app -c "CREATE TABLE smoke_marker (v int); INSERT INTO smoke_marker VALUES (42)" >/dev/null 2>&1
 compose rm -sf postgres >/dev/null 2>&1
 compose up -d postgres >/dev/null 2>&1
-for _ in $(seq 1 60); do compose exec -T postgres pg_isready -U eve_companion -d eve_companion >/dev/null 2>&1 && break; sleep 1; done
+for _ in $(seq 1 60); do compose exec -T postgres pg_isready -h 127.0.0.1 -U eve_companion -d eve_companion >/dev/null 2>&1 && break; sleep 1; done
 [ "$(psql_app -c 'SELECT v FROM smoke_marker' 2>/dev/null)" = 42 ] && pass "postgres data survives container recreation" || failed "postgres data lost after recreation"
 psql_app -c "DROP TABLE smoke_marker" >/dev/null 2>&1
 
@@ -147,7 +147,7 @@ code=$?
 if [ "$code" != 0 ] && echo "$out" | grep -qi 'storage\|database'; then pass "start without a database fails with a storage error"; else failed "start without a database: exit $code"; echo "$out" | tail -5; fi
 if echo "$out" | grep -qF "$PGPASS"; then failed "the database password appears in the failure output"; else pass "the failure output holds no database password"; fi
 compose up -d postgres >/dev/null 2>&1
-for _ in $(seq 1 60); do compose exec -T postgres pg_isready -U eve_companion -d eve_companion >/dev/null 2>&1 && break; sleep 1; done
+for _ in $(seq 1 60); do compose exec -T postgres pg_isready -h 127.0.0.1 -U eve_companion -d eve_companion >/dev/null 2>&1 && break; sleep 1; done
 # Remove the stopped container so its logs go with it: the earlier `discord login failed` line
 # must not be able to satisfy the recovery check below.
 compose rm -f companion >/dev/null 2>&1

@@ -37,7 +37,8 @@ services:
       - postgres-data:/var/lib/postgresql/data
     networks: [backend]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U eve_companion -d ${COMPANION_DB_NAME:-eve_companion}"]
+      # TCP, not the socket: the entrypoint's temporary init server answers on the socket only.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U eve_companion -d ${COMPANION_DB_NAME:-eve_companion}"]
       interval: 5s
       timeout: 3s
       retries: 20
