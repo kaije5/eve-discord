@@ -1,6 +1,6 @@
 # Project status
 
-Last updated 2026-12-20. Production runs on PostgreSQL (`v0.1.0-rc.2`); see [PostgreSQL cutover](#postgresql-cutover-2026-12-20). P04 obligations and P05 transport are on main. P03 stock and the P01 web design pass are on main. Phase 9 jobs 9.4 to 9.6 are on `feat/phase-9-monitoring`. Update this file whenever a phase task finishes or a blocker appears. Record only checks that ran as passing.
+Last updated 2026-12-20. Production runs on PostgreSQL (`v0.1.0-rc.3`, since 2026-12-20); see [PostgreSQL cutover](#postgresql-cutover-2026-12-20). P04 obligations and P05 transport are on main. P03 stock and the P01 web design pass are on main. Phase 9 jobs 9.4 to 9.6 are on `feat/phase-9-monitoring`. Update this file whenever a phase task finishes or a blocker appears. Record only checks that ran as passing.
 
 Private release testing uses the [tag workflow](operations/release.md#private-candidates-and-container-publication). Candidate publication does not complete the live release checks.
 
@@ -18,6 +18,8 @@ What ran, in order:
 5. Started the application on the new image with a fresh Redis namespace. `/readyz` returned 200 within seconds. The outage from stopping the old application to readiness was about a minute.
 
 Checked afterwards: `/healthz` and `/readyz` 200, `outbox_pending` 0, no errors or warnings in the first two minutes of logs, no lock waits, four scheduled jobs succeeded in the first minute, the database password is absent from the logs, and the running image digest equals the published one. The old SQLite volume (`eve-companion-data`), the old image digest (`sha256:3001968b…`), the old environment file and the snapshot were kept for rollback.
+
+**Upgrade to `v0.1.0-rc.3` (2026-12-20):** deployed the published image (commit `9fd955f`, digest `sha256:ba78898a…`) after a `scripts/backup.sh` backup. It adds the structure-roots inventory fix and no migration. CI on `main` and on the tag passed, including publish. `/readyz` returned `ready` and the first minutes of logs showed no errors or warnings. Rollback is the rc.2 digest above. Not yet confirmed: the log line that counts assets resolved by the structure rule, which appears after the next asset sync.
 
 **Not verified:**
 - A real Discord command after the switch (for example `/eve-profile`) and notification sends: the owner runs these. A crossing recorded as `pending` in the migrated data may already have reached the user, so one duplicate DM is possible ([backup and restore](operations/backup-restore.md#after-a-restore-what-happens-and-what-to-check)).
