@@ -17,7 +17,6 @@ COPY Cargo.toml Cargo.lock ./
 COPY apps ./apps
 COPY crates ./crates
 COPY modules ./modules
-COPY tools ./tools
 COPY vendor ./vendor
 COPY migrations ./migrations
 # The SQL checks run in CI against a migrated database (crates/platform-storage/tests/checked_sql.rs)
