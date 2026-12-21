@@ -19,7 +19,7 @@ use url::Url;
 
 use crate::{
     CharacterLeases, ConsentSecrets, FeatureRegistry, GrantsDeps, GrantsService, KeyRing,
-    LeaseGuard, SqliteGrantStore, TokenDeps, TokenService, TokenSource,
+    LeaseGuard, PgGrantStore, TokenDeps, TokenService, TokenSource,
 };
 
 pub const START_MS: i64 = 10_000_000;
@@ -430,7 +430,7 @@ impl SyncSource for MockAssetsSource {
 
 pub struct Harness {
     pub svc: Arc<GrantsService>,
-    pub store: Arc<SqliteGrantStore>,
+    pub store: Arc<PgGrantStore>,
     pub sso: Arc<FakeSso>,
     pub characters: Arc<FakeCharacters>,
     pub one_time: Arc<FakeOneTime>,
@@ -483,7 +483,7 @@ pub async fn harness() -> Harness {
     let t = TestDb::migrated().await;
     let db = t.db.clone();
     let clock = Arc::new(ManualClock::new(UnixMillis(START_MS)));
-    let store = Arc::new(SqliteGrantStore::new(db.clone()));
+    let store = Arc::new(PgGrantStore::new(db.clone()));
     let sso = Arc::new(FakeSso::new(clock.clone()));
     let characters = Arc::new(FakeCharacters::default());
     characters.set(WS, CHARACTER, Some(OWNER));

@@ -11,7 +11,7 @@ use platform_storage::schedule::ScheduleSpec;
 use platform_storage::StorageError;
 use serde::{Deserialize, Serialize};
 
-use crate::{Aad, GrantRecord, GrantsService, KeyRing, SqliteGrantStore};
+use crate::{Aad, GrantRecord, GrantsService, KeyRing, PgGrantStore};
 
 /// Rows re-sealed per run, so one run never holds the database for long.
 pub const ROTATION_BATCH: u32 = 50;
@@ -62,14 +62,14 @@ pub struct RotationReport {
 }
 
 pub struct KeyRotation {
-    store: Arc<SqliteGrantStore>,
+    store: Arc<PgGrantStore>,
     keys: Arc<KeyRing>,
     clock: Arc<dyn Clock>,
 }
 
 impl KeyRotation {
     #[must_use]
-    pub fn new(store: Arc<SqliteGrantStore>, keys: Arc<KeyRing>, clock: Arc<dyn Clock>) -> Self {
+    pub fn new(store: Arc<PgGrantStore>, keys: Arc<KeyRing>, clock: Arc<dyn Clock>) -> Self {
         Self { store, keys, clock }
     }
 
@@ -182,7 +182,7 @@ mod tests {
     use kernel::{AccessTokens, EveCharacterId, GrantId, GrantStatus, UnixMillis, WorkspaceId};
 
     use super::{rotation_schedule, KeyCheckError, KeyRotation, RotationReport, ROTATION_BATCH};
-    use crate::sqlite::NewGrant;
+    use crate::pg::NewGrant;
     use crate::testkit::*;
     use crate::{Aad, KeyRing};
 

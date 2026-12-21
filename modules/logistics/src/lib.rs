@@ -1,6 +1,6 @@
 //! Logistics module (P05): trips, holds, manual exit reports, manifests and custody history.
 //! Stock is reached through the `kernel` inventory ports only; this crate never imports
-//! another module. Domain rules (`rules`) know no SQLite, Discord or HTTP types.
+//! another module. Domain rules (`rules`) know no PostgreSQL, Discord or HTTP types.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 

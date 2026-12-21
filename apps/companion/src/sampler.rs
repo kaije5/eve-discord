@@ -4,7 +4,7 @@
 //!
 //! The job is keyed by its schedule slot (`monitoring-sample@<scheduled_for>`), so a duplicate
 //! delivery, a replay or a restart records a slot at most once. It sends no message and makes no
-//! upstream request: the providers only read SQLite and in-process state. It lives in the
+//! upstream request: the providers only read PostgreSQL and in-process state. It lives in the
 //! composition root because it orchestrates several modules, which may not depend on each other.
 
 use std::collections::BTreeMap;
@@ -368,7 +368,7 @@ mod tests {
                 Ok(PlatformEvidence {
                     observed_at: cutoff,
                     dependencies: vec![
-                        check(Dependency::Sqlite, true),
+                        check(Dependency::Database, true),
                         check(Dependency::Redis, true),
                         check(Dependency::Gateway, false),
                     ],

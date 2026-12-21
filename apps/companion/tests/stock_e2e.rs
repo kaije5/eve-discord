@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use futures_util::future::BoxFuture;
 use grants::{
-    GrantStats, GrantSyncJob, GrantsDeps, GrantsService, KeyRing, RunnerDeps, SqliteGrantStore,
+    GrantStats, GrantSyncJob, GrantsDeps, GrantsService, KeyRing, PgGrantStore, RunnerDeps,
     SyncRunner, TokenDeps, TokenService, TokenSource,
 };
 use kernel::StockConsole as _;
@@ -262,11 +262,11 @@ struct Rig {
     keys: Keys,
     assets: Arc<FakeAssets>,
     console: Arc<inventory::StockService>,
-    inventory_store: inventory::SqliteInventoryStore,
+    inventory_store: inventory::InventoryStore,
     grants: Arc<GrantsService>,
     runner: Arc<SyncRunner>,
     accounts: accounts::AccountsService,
-    store: Arc<accounts::SqliteAccountStore>,
+    store: Arc<accounts::PgAccountStore>,
     _test_db: TestDb,
 }
 
@@ -296,7 +296,7 @@ impl Rig {
             during_fetch: Mutex::new(None),
             fetches: AtomicU32::new(0),
         });
-        let inventory_store = inventory::SqliteInventoryStore::new(db.clone());
+        let inventory_store = inventory::InventoryStore::new(db.clone());
         let source = Arc::new(inventory::AssetsSource::new(
             assets.clone(),
             inventory_store.clone(),
@@ -309,14 +309,14 @@ impl Rig {
             clock.clone(),
             true,
         ));
-        let grant_store = Arc::new(SqliteGrantStore::new(db.clone()));
+        let grant_store = Arc::new(PgGrantStore::new(db.clone()));
         let ring = Arc::new(KeyRing::new([7; 32], None));
         let registry = Arc::new(grants::FeatureRegistry::new(if inventory_on {
             vec![source]
         } else {
             Vec::new()
         }));
-        let account_store = Arc::new(accounts::SqliteAccountStore::new(db.clone()));
+        let account_store = Arc::new(accounts::PgAccountStore::new(db.clone()));
         let one_time = Arc::new(platform_jobs::RedisOneTimeStore::new(
             redis.clone(),
             keys.clone(),

@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use futures_util::future::BoxFuture;
 use grants::{
-    GrantStats, GrantSyncJob, GrantsDeps, GrantsService, KeyRing, RunnerDeps, SqliteGrantStore,
+    GrantStats, GrantSyncJob, GrantsDeps, GrantsService, KeyRing, PgGrantStore, RunnerDeps,
     SyncRunner, TokenDeps, TokenService, TokenSource,
 };
 use kernel::{
@@ -236,7 +236,7 @@ struct Rig {
     tokens: Arc<TokenService>,
     runner: Arc<SyncRunner>,
     accounts: accounts::AccountsService,
-    store: Arc<accounts::SqliteAccountStore>,
+    store: Arc<accounts::PgAccountStore>,
     _test_db: TestDb,
 }
 
@@ -256,10 +256,10 @@ impl Rig {
             scopes_asked: Mutex::new(Vec::new()),
         });
         let source = Arc::new(CountingAssets::default());
-        let grant_store = Arc::new(SqliteGrantStore::new(db.clone()));
+        let grant_store = Arc::new(PgGrantStore::new(db.clone()));
         let ring = Arc::new(KeyRing::new([7; 32], None));
         let registry = Arc::new(grants::FeatureRegistry::new(vec![source.clone()]));
-        let account_store = Arc::new(accounts::SqliteAccountStore::new(db.clone()));
+        let account_store = Arc::new(accounts::PgAccountStore::new(db.clone()));
         let one_time = Arc::new(platform_jobs::RedisOneTimeStore::new(
             redis.clone(),
             keys.clone(),

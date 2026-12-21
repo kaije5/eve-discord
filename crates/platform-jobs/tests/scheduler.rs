@@ -120,7 +120,7 @@ async fn sqlx_drop_outbox(h: &Harness) {
 }
 
 #[tokio::test]
-async fn restart_resumes_from_sqlite_state() {
+async fn restart_resumes_from_stored_schedule() {
     let h = Harness::new(|_| {}).await;
     schedule::upsert(&h.db, &spec("s1", 0, Some(60)), h.clock.now())
         .await

@@ -38,7 +38,7 @@ pub struct MetricSources {
 /// character, workspace, grant id or key id.
 #[derive(Clone)]
 pub struct GrantMetrics {
-    pub store: Arc<grants::SqliteGrantStore>,
+    pub store: Arc<grants::PgGrantStore>,
     pub stats: Arc<grants::GrantStats>,
     pub rotation: Arc<grants::KeyRotation>,
 }
@@ -299,7 +299,7 @@ mod tests {
     use super::{render_grants, render_monitoring, GrantMetrics};
 
     async fn metrics(t: &TestDb) -> GrantMetrics {
-        let store = Arc::new(grants::SqliteGrantStore::new(t.db.clone()));
+        let store = Arc::new(grants::PgGrantStore::new(t.db.clone()));
         let clock = Arc::new(ManualClock::new(kernel::UnixMillis(1_000)));
         GrantMetrics {
             rotation: Arc::new(grants::KeyRotation::new(

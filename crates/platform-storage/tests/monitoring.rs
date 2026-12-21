@@ -61,7 +61,7 @@ fn platform(now: i64, redis_up: bool) -> PlatformEvidence {
     PlatformEvidence {
         observed_at: at(now),
         dependencies: vec![
-            check(Dependency::Sqlite, Some(true), true),
+            check(Dependency::Database, Some(true), true),
             check(Dependency::Redis, Some(redis_up), true),
             check(Dependency::Gateway, Some(true), false),
         ],

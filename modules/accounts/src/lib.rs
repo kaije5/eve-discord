@@ -1,5 +1,5 @@
 //! Accounts module: links a Discord user to EVE characters, tracks notification consent and
-//! delivery state. Domain and application code here know no Discord, Redis, HTTP or SQLite types
+//! delivery state. Domain and application code here know no Discord, Redis, HTTP or PostgreSQL types
 //! (ADR 0018); those live in adapter folders.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
@@ -13,10 +13,10 @@ mod eve_adapter;
 #[cfg(test)]
 mod grants_tests;
 mod http;
+mod pg;
 mod ports;
 mod rate_limit;
 mod service;
-mod sqlite;
 #[cfg(test)]
 mod testkit;
 
@@ -30,6 +30,7 @@ pub use domain::{
 pub use error::AccountsError;
 pub use eve_adapter::{EveIdentityProvider, OsLoginSecrets};
 pub use http::{callback_router, WebSettings};
+pub use pg::PgAccountStore;
 pub use ports::{
     AccountStore, AccountsStoreError, IdentityClaim, IdentityProvider, LinkResult, LoginSecrets,
     TestClaim,
@@ -39,4 +40,3 @@ pub use service::{
     AccountsConfig, AccountsService, CallbackOutcome, DashboardView, DiscordStatus, LinkOutcome,
     Profile, TestOutcome, WebLoginStart, WebSession, WorkspaceView, TEST_COOLDOWN,
 };
-pub use sqlite::SqliteAccountStore;

@@ -183,7 +183,10 @@ impl StageEvidence {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Dependency {
-    Sqlite,
+    /// The PostgreSQL database. Keeps the wire name `sqlite` so stored history, the API and the
+    /// `dependency` label stay continuous across the storage change.
+    #[serde(rename = "sqlite")]
+    Database,
     Redis,
     Gateway,
 }
@@ -609,7 +612,7 @@ mod tests {
             observed_at: at(0),
             dependencies: vec![
                 DependencyCheck {
-                    dependency: Dependency::Sqlite,
+                    dependency: Dependency::Database,
                     available: Some(true),
                     required: true,
                 },

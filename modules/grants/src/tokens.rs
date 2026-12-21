@@ -19,7 +19,7 @@ use platform_storage::StorageError;
 use secrecy::{ExposeSecret, SecretString};
 use url::Url;
 
-use crate::{Aad, KeyRing, SqliteGrantStore};
+use crate::{Aad, KeyRing, PgGrantStore};
 
 /// A new access token is fetched when the cached one has less than this left.
 const REFRESH_MARGIN_MS: i64 = 60_000;
@@ -76,7 +76,7 @@ pub trait TokenSource: Send + Sync {
 }
 
 pub struct TokenDeps {
-    pub store: Arc<SqliteGrantStore>,
+    pub store: Arc<PgGrantStore>,
     pub keys: Arc<KeyRing>,
     pub tokens: Arc<dyn TokenSource>,
     pub leases: Arc<dyn CharacterLeases>,
@@ -87,7 +87,7 @@ pub struct TokenDeps {
 type CacheKey = (String, u64);
 
 pub struct TokenService {
-    store: Arc<SqliteGrantStore>,
+    store: Arc<PgGrantStore>,
     keys: Arc<KeyRing>,
     tokens: Arc<dyn TokenSource>,
     leases: Arc<dyn CharacterLeases>,

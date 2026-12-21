@@ -286,7 +286,7 @@ fn reservation_from_row(r: &sqlx::postgres::PgRow) -> Result<Reservation, Reserv
     })
 }
 
-/// The reservation port over SQLite. `reservations_enabled = false` refuses new reservations and
+/// The reservation port over PostgreSQL. `reservations_enabled = false` refuses new reservations and
 /// keeps everything else working.
 pub struct ReservationService {
     store: InventoryStore,

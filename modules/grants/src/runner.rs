@@ -18,8 +18,8 @@ use platform_storage::schedule::ScheduleSpec;
 use platform_storage::StorageError;
 use serde::{Deserialize, Serialize};
 
-use crate::sqlite::SyncOutcome;
-use crate::{FeatureRegistry, GrantRecord, SqliteGrantStore};
+use crate::pg::SyncOutcome;
+use crate::{FeatureRegistry, GrantRecord, PgGrantStore};
 
 /// One synchronization of one source for one grant.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -65,14 +65,14 @@ fn storage(error: &StorageError) -> JobError {
 }
 
 pub struct RunnerDeps {
-    pub store: Arc<SqliteGrantStore>,
+    pub store: Arc<PgGrantStore>,
     pub registry: Arc<FeatureRegistry>,
     pub tokens: Arc<dyn AccessTokens>,
     pub clock: Arc<dyn Clock>,
 }
 
 pub struct SyncRunner {
-    store: Arc<SqliteGrantStore>,
+    store: Arc<PgGrantStore>,
     registry: Arc<FeatureRegistry>,
     tokens: Arc<dyn AccessTokens>,
     clock: Arc<dyn Clock>,
@@ -436,7 +436,7 @@ mod tests {
         h.runner.run_job(job(id, generation)).await
     }
 
-    async fn sync_row(h: &Harness, id: &GrantId) -> crate::sqlite::SyncRow {
+    async fn sync_row(h: &Harness, id: &GrantId) -> crate::pg::SyncRow {
         h.store
             .sync_rows(id)
             .await

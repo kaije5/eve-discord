@@ -4,9 +4,9 @@
 use kernel::{EveCharacterId, GrantGeneration, GrantId, GrantStatus, SyncState, UnixMillis};
 use platform_storage::StorageError;
 
-use crate::sqlite::{NewGrant, SyncOutcome};
+use crate::pg::{NewGrant, SyncOutcome};
 use crate::testkit::*;
-use crate::{Sealed, SqliteGrantStore};
+use crate::{PgGrantStore, Sealed};
 
 fn gid(n: u8) -> GrantId {
     format!("{n:02x}{}", "0".repeat(30)).parse().unwrap()
@@ -126,7 +126,7 @@ async fn a_sync_write_that_loses_to_a_disconnect_reports_false_and_writes_nothin
         .execute(&mut *deleter)
         .await
         .unwrap();
-    let store = SqliteGrantStore::new(h.db.clone());
+    let store = PgGrantStore::new(h.db.clone());
     let writer = {
         let id = id.clone();
         tokio::spawn(async move {
@@ -174,7 +174,7 @@ async fn two_disconnects_of_one_grant_remove_it_once_and_owe_one_purge() {
         .await
         .unwrap();
     let before = count(&h, "SELECT next FROM grants_purge_seq").await;
-    let other = SqliteGrantStore::new(h.t.another().await);
+    let other = PgGrantStore::new(h.t.another().await);
     let (a, b) = tokio::join!(h.store.delete(&id), other.delete(&id));
     let (a, b) = (a.unwrap(), b.unwrap());
     assert_eq!(u8::from(a.is_some()) + u8::from(b.is_some()), 1);
@@ -197,7 +197,7 @@ async fn disconnects_and_reconnects_racing_never_deadlock_and_leave_a_consistent
         .upsert_connected(&new_grant(&id, WS, vec![1]))
         .await
         .unwrap();
-    let other = SqliteGrantStore::new(h.t.another().await);
+    let other = PgGrantStore::new(h.t.another().await);
     for round in 0..25u8 {
         let reconnect = new_grant(&id, WS, vec![round]);
         let (deleted, upserted) =
@@ -234,7 +234,7 @@ async fn disconnects_and_reconnects_racing_never_deadlock_and_leave_a_consistent
 #[ignore = "needs TEST_POSTGRES_URL"]
 async fn a_second_consent_under_another_grant_id_conflicts() {
     let h = harness().await;
-    let other = SqliteGrantStore::new(h.t.another().await);
+    let other = PgGrantStore::new(h.t.another().await);
     let (a, b) = (gid(1), gid(2));
     let (first, second) = (new_grant(&a, WS, vec![1]), new_grant(&b, WS, vec![2]));
     let (x, y) = tokio::join!(

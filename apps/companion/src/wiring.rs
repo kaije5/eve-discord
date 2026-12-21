@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use accounts::{
     AccountCharacters, AccountStore, AccountsConfig, AccountsService, EveIdentityProvider,
-    OsLoginSecrets, SqliteAccountStore,
+    OsLoginSecrets, PgAccountStore,
 };
 use futures_util::future::BoxFuture;
 use kernel::{
@@ -69,7 +69,7 @@ pub struct GrantServices {
     pub service: Arc<grants::GrantsService>,
     pub module: grants::GrantsModule,
     pub rotation: Arc<grants::KeyRotation>,
-    pub store: Arc<grants::SqliteGrantStore>,
+    pub store: Arc<grants::PgGrantStore>,
     pub stats: Arc<grants::GrantStats>,
 }
 
@@ -86,7 +86,7 @@ pub async fn grant_services(
     if !config.grants.enabled {
         return Ok(None);
     }
-    let store = Arc::new(grants::SqliteGrantStore::new(db.clone()));
+    let store = Arc::new(grants::PgGrantStore::new(db.clone()));
     let ring = Arc::new(grants::KeyRing::new(
         *config.security.encryption_key.expose(),
         config
@@ -118,7 +118,7 @@ pub async fn grant_services(
             store: store.clone(),
             registry: registry.clone(),
             tokens: source,
-            characters: Arc::new(AccountCharacters::new(Arc::new(SqliteAccountStore::new(
+            characters: Arc::new(AccountCharacters::new(Arc::new(PgAccountStore::new(
                 db.clone(),
             )))),
             one_time: Arc::new(RedisOneTimeStore::new(redis.clone(), keys.clone())),
@@ -202,7 +202,7 @@ pub fn accounts_service(
     // The count needs only the database, so accounts can be built before the alert service,
     // which uses accounts for consent and the command limit.
     let alerts: Arc<dyn ActiveAlertCount> = Arc::new(WorkspaceAlertCount::new(
-        Arc::new(SqliteAccountStore::new(db.clone())),
+        Arc::new(PgAccountStore::new(db.clone())),
         AlertCounter(db.clone()),
     ));
     // Every module that stores per-user data registers its eraser here (ADR 0025).
@@ -213,7 +213,7 @@ pub fn accounts_service(
     ))];
     let sso = SsoClient::new(sso_config(config)?, clock.clone())?;
     let service = AccountsService::new(
-        Arc::new(SqliteAccountStore::new(db.clone())),
+        Arc::new(PgAccountStore::new(db.clone())),
         Arc::new(RedisOneTimeStore::new(redis.clone(), keys.clone())),
         Arc::new(RedisSessionStore::new(redis.clone(), keys.clone())),
         Arc::new(EveIdentityProvider::new(Arc::new(sso))),
@@ -262,7 +262,7 @@ pub fn attach_grants(
 /// The inventory module (P03): stock, reservations, the asset sync source and its deletion
 /// hooks. Built only when inventory is enabled.
 pub struct InventoryServices {
-    pub store: inventory::SqliteInventoryStore,
+    pub store: inventory::InventoryStore,
     pub console: Arc<inventory::StockService>,
     pub reservations: Arc<inventory::ReservationService>,
     /// Registered with the grants runner when grants are on.
@@ -279,7 +279,7 @@ pub fn inventory_services(
     if !config.inventory.enabled {
         return None;
     }
-    let store = inventory::SqliteInventoryStore::new(db.clone());
+    let store = inventory::InventoryStore::new(db.clone());
     Some(InventoryServices {
         console: Arc::new(inventory::StockService::new(
             store.clone(),
@@ -312,7 +312,7 @@ pub fn attach_inventory(
     inventory: Option<&InventoryServices>,
 ) -> AccountsService {
     let eraser = Arc::new(inventory::InventoryEraser::new(
-        inventory::SqliteInventoryStore::new(db.clone()),
+        inventory::InventoryStore::new(db.clone()),
     ));
     let service = service.with_workspace_modules(vec![eraser.clone()], vec![eraser]);
     match inventory {
@@ -338,7 +338,7 @@ pub fn contracts_services(
     inventory: Option<&InventoryServices>,
     clock: Arc<dyn Clock>,
 ) -> ContractsServices {
-    let store = contracts::SqliteContractsStore::new(db.clone());
+    let store = contracts::PgContractsStore::new(db.clone());
     let demand: Arc<dyn kernel::MarketDemand> = Arc::new(DemandPort(market.subscriptions.clone()));
     let publisher = Arc::new(contracts::DemandPublisher::new(
         store.clone(),
@@ -393,11 +393,11 @@ pub fn contracts_reminders(
     clock: Arc<dyn Clock>,
 ) -> Arc<contracts::ReminderRunner> {
     Arc::new(contracts::ReminderRunner::new(
-        contracts::SqliteContractsStore::new(db.clone()),
+        contracts::PgContractsStore::new(db.clone()),
         clock,
         sink,
         accounts.clone(),
-        Arc::new(AccountCharacters::new(Arc::new(SqliteAccountStore::new(
+        Arc::new(AccountCharacters::new(Arc::new(PgAccountStore::new(
             db.clone(),
         )))),
         config.contracts.enabled && config.contracts.reminders_enabled,
@@ -456,7 +456,7 @@ pub fn logistics_services(
             dispatch_enabled: config.logistics.dispatch_enabled,
         },
     )
-    .with_discord(Arc::new(SqliteAccountStore::new(db.clone())));
+    .with_discord(Arc::new(PgAccountStore::new(db.clone())));
     Some(LogisticsServices {
         console: Arc::new(service),
     })

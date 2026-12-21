@@ -9,7 +9,7 @@ use kernel::{
 };
 
 use crate::demand::DemandPublisher;
-use crate::{ContractsError, SqliteContractsStore};
+use crate::{ContractsError, PgContractsStore};
 
 fn port(e: &ContractsError) -> PortError {
     PortError::new(ErrorCategory::TransientInfra, e.to_string())
@@ -17,7 +17,7 @@ fn port(e: &ContractsError) -> PortError {
 
 /// Removes a workspace's obligations and releases the market holds they caused.
 pub struct ContractsEraser {
-    store: SqliteContractsStore,
+    store: PgContractsStore,
     publisher: DemandPublisher,
 }
 
@@ -25,7 +25,7 @@ impl ContractsEraser {
     /// `catalog` and `clock` let a removed character's holds be recomputed from what is left.
     #[must_use]
     pub fn new(
-        store: SqliteContractsStore,
+        store: PgContractsStore,
         demand: Arc<dyn MarketDemand>,
         catalog: Arc<dyn CatalogLookup>,
         clock: Arc<dyn Clock>,

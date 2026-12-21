@@ -341,7 +341,7 @@ pub fn trit_quote(ask: i64, bid: i64, volume: u64) -> DepthQuote {
 
 pub struct World {
     pub t: TestDb,
-    pub store: crate::SqliteContractsStore,
+    pub store: crate::PgContractsStore,
     pub clock: Arc<kernel::ManualClock>,
     pub depth: Arc<FakeDepth>,
     pub assets: Arc<FakeAssets>,
@@ -352,7 +352,7 @@ pub struct World {
 
 pub async fn world() -> World {
     let t = test_db().await;
-    let store = crate::SqliteContractsStore::new(t.db.clone());
+    let store = crate::PgContractsStore::new(t.db.clone());
     let clock = Arc::new(kernel::ManualClock::new(UnixMillis(NOW)));
     let depth = Arc::new(FakeDepth::default());
     let assets = Arc::new(FakeAssets::default());

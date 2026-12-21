@@ -15,8 +15,8 @@ use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
 use url::Url;
 
-use crate::sqlite::NewGrant;
-use crate::{Aad, FeatureRegistry, KeyRing, SqliteGrantStore, TokenSource};
+use crate::pg::NewGrant;
+use crate::{Aad, FeatureRegistry, KeyRing, PgGrantStore, TokenSource};
 
 /// Every grant consent state starts with this prefix; login states never do. Accounts uses it to
 /// route the shared callback.
@@ -42,7 +42,7 @@ pub trait ConsentSecrets: Send + Sync {
 }
 
 pub struct GrantsDeps {
-    pub store: Arc<SqliteGrantStore>,
+    pub store: Arc<PgGrantStore>,
     pub registry: Arc<FeatureRegistry>,
     pub tokens: Arc<dyn TokenSource>,
     pub characters: Arc<dyn WorkspaceCharacters>,
@@ -66,7 +66,7 @@ struct PendingConsent {
 }
 
 pub struct GrantsService {
-    pub(crate) store: Arc<SqliteGrantStore>,
+    pub(crate) store: Arc<PgGrantStore>,
     pub(crate) registry: Arc<FeatureRegistry>,
     pub(crate) tokens: Arc<dyn TokenSource>,
     pub(crate) characters: Arc<dyn WorkspaceCharacters>,

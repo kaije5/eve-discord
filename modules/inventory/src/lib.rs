@@ -34,6 +34,3 @@ pub use tree::{
     group, resolve, resolve_counted, AssetRow, Category, LocationKind, ResolveStats, ResolvedAsset,
     RootKind, StockGroup, UnresolvedReason, MAX_DEPTH,
 };
-
-/// Former name of [`InventoryStore`], kept so the composition root and its tests keep compiling.
-pub type SqliteInventoryStore = InventoryStore;

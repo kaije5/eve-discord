@@ -51,7 +51,7 @@ pub enum TestClaim {
 
 type Reply<'a, T> = BoxFuture<'a, Result<T, AccountsStoreError>>;
 
-/// Persistence for accounts. Implemented by the SQLite adapter.
+/// Persistence for accounts. Implemented by the PostgreSQL adapter.
 pub trait AccountStore: Send + Sync {
     /// Links the verified character to `user` (ADR 0028). Idempotent for the same user. A
     /// character in a workspace without Discord attaches the user to it when the user has no

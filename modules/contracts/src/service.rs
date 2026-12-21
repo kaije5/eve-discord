@@ -17,8 +17,8 @@ use kernel::{
 use crate::demand::DemandPublisher;
 use crate::{
     appraise, phase, Appraisal, Basis, ContractKind, ContractsError, EvidenceKind, ItemKind,
-    ItemsState, LineInput, LineStatus, NewItem, NewManual, Obligation, Origin, Phase, Role, Side,
-    SqliteContractsStore, Status,
+    ItemsState, LineInput, LineStatus, NewItem, NewManual, Obligation, Origin, PgContractsStore,
+    Phase, Role, Side, Status,
 };
 
 /// Manual entries one workspace may hold.
@@ -31,7 +31,7 @@ const MICRO: u64 = 1_000_000;
 const AUTHOR: &str = "web";
 
 pub struct ObligationsDeps {
-    pub store: SqliteContractsStore,
+    pub store: PgContractsStore,
     pub clock: Arc<dyn Clock>,
     pub depth: Arc<dyn MarketDepth>,
     /// `None` when inventory is off: settled contracts then have no asset data.
@@ -45,7 +45,7 @@ pub struct ObligationsDeps {
 }
 
 pub struct ObligationsService {
-    store: SqliteContractsStore,
+    store: PgContractsStore,
     clock: Arc<dyn Clock>,
     depth: Arc<dyn MarketDepth>,
     assets: Option<Arc<dyn AssetObservations>>,

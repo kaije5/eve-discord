@@ -3,15 +3,15 @@
 use kernel::{EveCharacterId, UnixMillis};
 
 use crate::testkit::*;
-use crate::{EvidenceKind, ItemsState, Origin, SqliteContractsStore, Status};
+use crate::{EvidenceKind, ItemsState, Origin, PgContractsStore, Status};
 
-async fn store() -> (TestDb, SqliteContractsStore) {
+async fn store() -> (TestDb, PgContractsStore) {
     let t = test_db().await;
-    let store = SqliteContractsStore::new(t.db.clone());
+    let store = PgContractsStore::new(t.db.clone());
     (t, store)
 }
 
-async fn list(store: &SqliteContractsStore) -> Vec<crate::Obligation> {
+async fn list(store: &PgContractsStore) -> Vec<crate::Obligation> {
     store.list(&ws(WS)).await.unwrap()
 }
 
@@ -407,7 +407,7 @@ async fn wait_for_lock_waiter(t: &TestDb) {
 #[ignore = "needs TEST_POSTGRES_URL"]
 async fn two_syncs_of_one_character_at_once_leave_one_copy() {
     let (t, store) = store().await;
-    let other = SqliteContractsStore::new(t.another().await);
+    let other = PgContractsStore::new(t.another().await);
     let list_of = vec![exchange(7), courier(8)];
     let (first, second) = (commit(NOW, list_of.clone()), commit(NOW + 1, list_of));
     let (a, b) = tokio::join!(store.commit_sync(&first), other.commit_sync(&second));
@@ -457,7 +457,7 @@ async fn the_manual_limit_holds_when_adds_race() {
             .await
             .unwrap();
     }
-    let other = SqliteContractsStore::new(t.another().await);
+    let other = PgContractsStore::new(t.another().await);
     let (w, m) = (ws(WS), manual_courier());
     let (a, b) = tokio::join!(
         store.insert_manual(&w, &m, "t", UnixMillis(NOW)),
@@ -488,7 +488,7 @@ async fn an_acknowledgement_loses_to_a_change_made_first() {
         .execute(&mut *change)
         .await
         .unwrap();
-    let other = SqliteContractsStore::new(t.another().await);
+    let other = PgContractsStore::new(t.another().await);
     let id2 = id.clone();
     let click = tokio::spawn(async move {
         other
@@ -514,7 +514,7 @@ async fn a_read_sees_one_version_even_when_a_purge_commits_midway() {
         .fetch_one(&mut *read)
         .await
         .unwrap();
-    let other = SqliteContractsStore::new(t.another().await);
+    let other = PgContractsStore::new(t.another().await);
     other.purge_character(&ws(WS), character()).await.unwrap();
     // Obligations and their items must come from the same state.
     let items: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM contracts_items")

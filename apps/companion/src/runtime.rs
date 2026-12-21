@@ -90,7 +90,7 @@ impl Running {
 }
 
 /// Connects the dependencies and spawns the services. Fails fast, naming the dependency, when
-/// SQLite, Redis or Discord cannot be used. Everything stops when `shutdown` is cancelled.
+/// PostgreSQL, Redis or Discord cannot be used. Everything stops when `shutdown` is cancelled.
 pub async fn start(config: &AppConfig, shutdown: CancellationToken) -> Result<Running, RunError> {
     let gateway = SerenityGateway::new(&config.discord)?;
     start_with(config, shutdown, Arc::new(gateway)).await
@@ -232,7 +232,7 @@ pub async fn start_with_admin(
                 .then(|| ::accounts::DashboardLink::from_public_url(&config.app.public_base_url)),
             gateway: gateway_health.clone(),
             trips: logistics.as_ref().map(|l| l.console.clone()),
-            workspaces: Arc::new(::accounts::SqliteAccountStore::new(db.clone())),
+            workspaces: Arc::new(::accounts::PgAccountStore::new(db.clone())),
         })
         .await?;
     let callback = wiring::callback_path(config);
@@ -337,7 +337,7 @@ pub async fn start_with_admin(
     if let Some(auth) = admin {
         routes = routes.merge(crate::monitoring_api::router(
             auth,
-            Arc::new(crate::monitoring_api::SqliteReads::new(db.clone())),
+            Arc::new(crate::monitoring_api::PgReads::new(db.clone())),
             clock_for_api,
         ));
     }

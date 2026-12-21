@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use kernel::{CatalogLookup, Clock, MarketDemand, MarketId, RegionId, WorkspaceId};
 
-use crate::{phase, ContractsError, ItemKind, ItemsState, Phase, SqliteContractsStore};
+use crate::{phase, ContractsError, ItemKind, ItemsState, PgContractsStore, Phase};
 
 /// Markets one workspace may hold; more are simply not appraised.
 pub const MAX_HOLDS: usize = 100;
@@ -25,7 +25,7 @@ fn port(e: &kernel::PortError) -> ContractsError {
 }
 
 pub struct DemandPublisher {
-    store: SqliteContractsStore,
+    store: PgContractsStore,
     demand: Arc<dyn MarketDemand>,
     catalog: Arc<dyn CatalogLookup>,
     clock: Arc<dyn Clock>,
@@ -34,7 +34,7 @@ pub struct DemandPublisher {
 impl DemandPublisher {
     #[must_use]
     pub fn new(
-        store: SqliteContractsStore,
+        store: PgContractsStore,
         demand: Arc<dyn MarketDemand>,
         catalog: Arc<dyn CatalogLookup>,
         clock: Arc<dyn Clock>,
