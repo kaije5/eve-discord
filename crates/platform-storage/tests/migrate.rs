@@ -32,13 +32,8 @@ async fn migrate_on_fresh_database_creates_the_baseline_tables() {
 }
 
 #[test]
-fn the_postgres_history_starts_at_one_and_is_separate_from_the_sqlite_one() {
+fn the_postgres_history_starts_at_one() {
     assert_eq!(Database::known_migrations(), vec![1]);
-    assert_eq!(
-        platform_storage::backup::known_sqlite_migrations().len(),
-        23,
-        "the SQLite history stays immutable for source verification"
-    );
 }
 
 #[tokio::test]

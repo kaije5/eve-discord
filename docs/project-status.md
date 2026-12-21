@@ -1,6 +1,6 @@
 # Project status
 
-Last updated 2026-12-20. Production runs on PostgreSQL (`v0.1.0-rc.3`, since 2026-12-20); see [PostgreSQL cutover](#postgresql-cutover-2026-12-20). P04 obligations and P05 transport are on main. P03 stock and the P01 web design pass are on main. Phase 9 jobs 9.4 to 9.6 are on `feat/phase-9-monitoring`. Update this file whenever a phase task finishes or a blocker appears. Record only checks that ran as passing.
+Last updated 2026-12-21. Production runs on PostgreSQL (`v0.1.0-rc.3`, since 2026-12-20); see [PostgreSQL cutover](#postgresql-cutover-2026-12-20). P04 obligations and P05 transport are on main. P03 stock and the P01 web design pass are on main. Phase 9 monitoring (jobs 9.1 to 9.6) is on main (PR #18). Update this file whenever a phase task finishes or a blocker appears. Record only checks that ran as passing.
 
 Private release testing uses the [tag workflow](operations/release.md#private-candidates-and-container-publication). Candidate publication does not complete the live release checks.
 
@@ -27,7 +27,9 @@ Checked afterwards: `/healthz` and `/readyz` 200, `outbox_pending` 0, no errors 
 - A protected off-host copy of the snapshot. The owner waived it; the snapshot, the dump and the SQLite volume all sit on the same host.
 - Backup under write load.
 
-**Next:** keep the SQLite volume and the snapshot for at least a day of normal use, then remove `tools/sqlite-to-postgres` and the `companion db` SQLite commands and delete the snapshot and its working copy (they hold Discord and EVE ids).
+**SQLite retired (2026-12-21):** the owner confirmed a real Discord command and a notification send on PostgreSQL. After that, `tools/sqlite-to-postgres`, the `companion db backup|verify|restore` commands, `platform_storage::backup` and their tests were removed, and the SQLx `sqlite` feature was dropped. The final snapshot, its import working copy and the restore-check copy in the cutover folder on HACKTOP were deleted; the cutover `pg_dump` backups were kept. A rollback to SQLite is no longer possible. Checks on the change: `cargo fmt --check`, strict workspace Clippy, `scripts/check-docs.sh`, and `scripts/test-integration.sh` against disposable PostgreSQL 17 and Redis 7.4 containers. That run had 1,368 passes and 1 failure: `monitoring::tests::a_hung_redis_probe_is_unknown_after_the_timeout` missed its 250 ms budget under parallel load (the due-work read timed out) and passed 3 of 3 runs alone. It is a timing flake unrelated to this change. The two steps after the workspace run (`platform-eve`, 120 passed; the dynamic-statement check) were run by hand and passed. Without `TEST_POSTGRES_URL`, the 10 `sampler::tests` fail on `main` too, because they need PostgreSQL but are not `#[ignore]`d.
+
+**Still on the host, not covered by the deletion:** the old SQLite volume `eve-companion-data` and the pre-cutover copy `~/eve-pre-postgres-*` (version 10). Both hold Discord and EVE ids; deleting them is the owner's call. The SQLite migration files in `migrations/*.sql` stay as the record of what the PostgreSQL baseline reproduces. Type names such as `SqliteAccountStore` and `Dependency::Sqlite` still carry the old name on PostgreSQL code.
 
 ## PostgreSQL handoff (2026-12-18)
 
@@ -48,7 +50,7 @@ Assignment 1 is complete on `feat/postgresql-a1-schema`: the baseline matches SQ
 version 23 on tables, columns, keys, foreign keys, indexes, identity columns, trigger and
 `CHECK` counts, so it needed no change. The schema check now pins those totals and exercises
 cascades, partial indexes, constraints, identity and bytes. `tools/sqlite-to-postgres`
-imports and verifies a snapshot (see [schema and transfer](architecture/postgres-schema.md)):
+imports and verifies a snapshot (see [schema](architecture/postgres-schema.md); the tool was removed on 2026-12-21):
 10 source-only tests and 17 tests against a disposable PostgreSQL 16 server passed. Repository
 conversion (assignments 2 to 5), workspace metadata for checked queries and the operational
 changes (assignment 6) are pending. No live data or backup was read.

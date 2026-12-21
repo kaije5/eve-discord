@@ -1,6 +1,6 @@
 # Database architecture
 
-Authoritative source for the schema conventions, migrations and repositories. The runtime store is PostgreSQL ([ADR 0033](../adr/0033-postgresql-and-checked-sql.md)); the SQLite sections below describe the legacy schema that the PostgreSQL baseline reproduces. Type mapping and the transfer tool are in [PostgreSQL schema and transfer](postgres-schema.md).
+Authoritative source for the schema conventions, migrations and repositories. The runtime store is PostgreSQL ([ADR 0033](../adr/0033-postgresql-and-checked-sql.md)); the SQLite sections below describe the legacy schema that the PostgreSQL baseline reproduces. Type mapping is in [PostgreSQL schema](postgres-schema.md).
 
 Status: Phase 2 implemented for the platform tables; Phase 3 adds the accounts tables; Phase 4 adds the `market_data_*` tables; Phase 5 adds the demand holders and the `market_alerts_*` tables; P01 adds workspaces (migration 0011).
 
@@ -14,7 +14,7 @@ Status: Phase 2 implemented for the platform tables; Phase 3 adds the accounts t
 - **Retry.** A lost serialization race, a deadlock victim and a lock timeout surface as `StorageError::Retryable(reason)`. `platform_storage::retry_transaction(&db, attempts, || async { ... })` runs the whole transaction again, without sleeping, up to `attempts` runs. The closure must begin and commit its own transaction and must have no effect outside the database. Never wrap a Discord or ESI call in it.
 - **Queues.** `outbox::claim_batch*` leases rows (`FOR UPDATE SKIP LOCKED`, `available_at` moved forward by `outbox::CLAIM_LEASE`), so concurrent dispatchers receive disjoint rows and a dead claimant's rows return when the lease ends. `mark_published` drops the lease. `outbox::release` hands a claimed row back. `schedule::get_enabled` locks the schedule row, so a second scheduler that planned the same due time skips it. Retention and recovery statements use `SKIP LOCKED` and never wait on each other.
 - **Observability.** `Database::render_metrics` adds `db_pool_connections{state}`, `db_pool_max_connections`, `db_acquire_duration_seconds`, `db_transaction_rollbacks_total{cause}`, `db_transaction_retries_total`, `db_lock_waiting_sessions` and `db_deadlocks_total` to `/metrics`. The last two come from the server (`pg_stat_activity`, `pg_stat_database`).
-- **Legacy file tools.** `platform_storage::backup` still opens SQLite files (`companion db backup|verify|restore`) so a frozen snapshot can be verified and a rollback restored. Nothing else in the runtime opens SQLite. `Database::migrate_to` no longer exists: the PostgreSQL history has one version.
+- **No SQLite.** Nothing in the workspace opens SQLite any more: the backup commands and the transfer tool were removed on 2026-12-21 after the cutover. `Database::migrate_to` no longer exists: the PostgreSQL history has one version.
 
 ## Conventions
 - Timestamps are UTC unix milliseconds in `BIGINT` columns (`kernel::UnixMillis`).
