@@ -1,5 +1,5 @@
 //! Account use cases: login, logout, profile and the delivery test. Knows no Discord, Redis, HTTP
-//! or SQLite types; everything arrives through ports.
+//! or PostgreSQL types; everything arrives through ports.
 
 use std::net::IpAddr;
 use std::sync::Arc;
@@ -2386,12 +2386,12 @@ mod tests {
             },
             AccountsError::Identity(ErrorCategory::Authentication),
             AccountsError::Identity(ErrorCategory::TransientInfra),
-            AccountsError::Store("SQLITE_BUSY at 1234567".into()),
+            AccountsError::Store("deadlock detected at 1234567".into()),
         ];
         for e in all {
             let m = e.user_message();
             assert!(
-                !m.contains("Store") && !m.contains("SQLITE") && !m.contains("Identity("),
+                !m.contains("Store") && !m.contains("deadlock") && !m.contains("Identity("),
                 "{m}"
             );
             let mut run = 0;

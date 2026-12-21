@@ -1,5 +1,5 @@
 //! Shared primitives for every module and platform crate: ids, time, error categories.
-//! Depends on no platform crate and knows nothing about Discord, Redis or SQLite.
+//! Depends on no platform crate and knows nothing about Discord, Redis or PostgreSQL.
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 

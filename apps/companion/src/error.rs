@@ -24,8 +24,8 @@ pub enum RunError {
     /// The HTTP server failed while running.
     #[error("http server failed: {0}")]
     Serve(#[source] std::io::Error),
-    /// SQLite could not be opened, migrated or used.
-    #[error("sqlite storage failed: {0}")]
+    /// The database could not be opened, migrated or used.
+    #[error("database storage failed: {0}")]
     Storage(#[from] platform_storage::StorageError),
     /// Redis could not be reached or configured.
     #[error("cannot use redis: {0}")]

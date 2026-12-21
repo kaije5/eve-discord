@@ -1,6 +1,6 @@
 use thiserror::Error;
 
-/// A numeric id could not be stored in or read from SQLite's signed 64-bit integer.
+/// A numeric id could not be stored in or read from PostgreSQL's signed 64-bit integer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 pub enum IdError {
     #[error("id does not fit in a signed 64-bit database integer")]

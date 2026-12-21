@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use kernel::{ErrorCategory, EveCharacterId, PortError, WorkspaceId};
 use tokio::sync::OwnedMutexGuard;
 
-use crate::{FeatureRegistry, GrantStats, SqliteGrantStore};
+use crate::{FeatureRegistry, GrantStats, PgGrantStore};
 
 type Key = (String, u64);
 
@@ -57,7 +57,7 @@ pub(crate) async fn purge_sources(
 /// workspace, or of all), clearing each one only after all its sources purged. The last failure
 /// is returned; a failed purge stays owed.
 pub(crate) async fn settle(
-    store: &SqliteGrantStore,
+    store: &PgGrantStore,
     registry: &FeatureRegistry,
     stats: &GrantStats,
     workspace: Option<&WorkspaceId>,

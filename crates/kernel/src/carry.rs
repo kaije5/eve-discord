@@ -111,7 +111,7 @@ mod tests {
         PlatformEvidence {
             observed_at: at(now),
             dependencies: vec![DependencyCheck {
-                dependency: Dependency::Sqlite,
+                dependency: Dependency::Database,
                 available: Some(true),
                 required: true,
             }],

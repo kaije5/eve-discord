@@ -1,4 +1,4 @@
-//! What the store holds and returns. No ESI, SQLite or HTTP types.
+//! What the store holds and returns. No ESI, PostgreSQL or HTTP types.
 
 use kernel::{EveCharacterId, TypeId, UnixMillis, WorkspaceId};
 
@@ -171,7 +171,7 @@ pub struct PendingReminder {
     pub status: Status,
 }
 
-// ---- text forms stored in SQLite ------------------------------------------------------------
+// ---- text forms stored in PostgreSQL ------------------------------------------------------------
 
 macro_rules! text_enum {
     ($ty:ty { $($variant:path => $text:literal),+ $(,)? }) => {

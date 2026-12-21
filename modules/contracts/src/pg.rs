@@ -490,11 +490,11 @@ async fn lock_workspace(conn: &mut PgConnection, workspace: &str) -> Result<bool
 }
 
 #[derive(Clone)]
-pub struct SqliteContractsStore {
+pub struct PgContractsStore {
     db: Database,
 }
 
-impl SqliteContractsStore {
+impl PgContractsStore {
     #[must_use]
     pub fn new(db: Database) -> Self {
         Self { db }

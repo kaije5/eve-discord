@@ -19,7 +19,7 @@ use url::Url;
 
 use crate::{
     AccountsConfig, AccountsError, AccountsService, IdentityClaim, IdentityProvider, LoginSecrets,
-    SqliteAccountStore,
+    PgAccountStore,
 };
 
 #[derive(Default)]
@@ -621,7 +621,7 @@ pub struct Harness {
     pub grants: Arc<FakeGrants>,
     pub eraser: Arc<FakeEraser>,
     pub svc: Arc<AccountsService>,
-    pub store: Arc<SqliteAccountStore>,
+    pub store: Arc<PgAccountStore>,
     pub one_time: Arc<FakeOneTime>,
     pub sessions: Arc<FakeSessions>,
     pub identity: Arc<FakeIdentity>,
@@ -707,7 +707,7 @@ async fn build_harness_full(
 ) -> Harness {
     let t = TestDb::migrated().await;
     let db = t.db.clone();
-    let store = Arc::new(SqliteAccountStore::new(db.clone()));
+    let store = Arc::new(PgAccountStore::new(db.clone()));
     let one_time = Arc::new(FakeOneTime::default());
     let identity = Arc::new(FakeIdentity::ok(2_112_625_428, "Test Pilot"));
     let sink = Arc::new(FakeSink::new());

@@ -19,7 +19,7 @@ use tokio_util::sync::CancellationToken;
 use crate::error::RunError;
 
 /// The application router. `/healthz` is liveness only: it reports that the process is serving
-/// HTTP and deliberately checks no dependency (Redis, SQLite, Discord, ESI).
+/// HTTP and deliberately checks no dependency (Redis, PostgreSQL, Discord, ESI).
 pub fn router() -> Router {
     router_with(Router::new())
 }
@@ -174,7 +174,7 @@ impl Ops {
 }
 
 /// `/readyz` and `/metrics`. Readiness covers only what the service cannot work without
-/// (SQLite, Redis); Discord and ESI outages never make it fail.
+/// (PostgreSQL, Redis); Discord and ESI outages never make it fail.
 pub fn ops_router(ops: Ops) -> Router {
     let ready = ops.clone();
     Router::new()

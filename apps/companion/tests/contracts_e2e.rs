@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use futures_util::future::BoxFuture;
 use grants::{
-    GrantStats, GrantSyncJob, GrantsDeps, GrantsService, KeyRing, RunnerDeps, SqliteGrantStore,
+    GrantStats, GrantSyncJob, GrantsDeps, GrantsService, KeyRing, PgGrantStore, RunnerDeps,
     SyncRunner, TokenDeps, TokenService, TokenSource,
 };
 use kernel::ObligationsConsole as _;
@@ -317,12 +317,12 @@ struct Rig {
     keys: Keys,
     api: Arc<FakeContracts>,
     console: Arc<contracts::ObligationsService>,
-    store: contracts::SqliteContractsStore,
+    store: contracts::PgContractsStore,
     grants: Arc<GrantsService>,
     consent_while_enabled: Arc<GrantsService>,
     runner: Arc<SyncRunner>,
     accounts: accounts::AccountsService,
-    account_store: Arc<accounts::SqliteAccountStore>,
+    account_store: Arc<accounts::PgAccountStore>,
     _test_db: TestDb,
 }
 
@@ -353,7 +353,7 @@ impl Rig {
             during_fetch: Mutex::new(None),
             fetches: AtomicU32::new(0),
         });
-        let store = contracts::SqliteContractsStore::new(db.clone());
+        let store = contracts::PgContractsStore::new(db.clone());
         let source = Arc::new(contracts::ContractsSource::new(
             api.clone(),
             store.clone(),
@@ -373,14 +373,14 @@ impl Rig {
                 reminders_enabled: true,
             },
         ));
-        let grant_store = Arc::new(SqliteGrantStore::new(db.clone()));
+        let grant_store = Arc::new(PgGrantStore::new(db.clone()));
         let ring = Arc::new(KeyRing::new([7; 32], None));
         let registry = Arc::new(if imports_on {
             grants::FeatureRegistry::new(vec![source.clone()])
         } else {
             grants::FeatureRegistry::new(vec![]).with_cleanup_only(source.clone())
         });
-        let account_store = Arc::new(accounts::SqliteAccountStore::new(db.clone()));
+        let account_store = Arc::new(accounts::PgAccountStore::new(db.clone()));
         let one_time = Arc::new(platform_jobs::RedisOneTimeStore::new(
             redis.clone(),
             keys.clone(),

@@ -14,11 +14,11 @@ use crate::{
     WorkspaceRecord,
 };
 
-pub struct SqliteAccountStore {
+pub struct PgAccountStore {
     db: Database,
 }
 
-impl SqliteAccountStore {
+impl PgAccountStore {
     #[must_use]
     pub fn new(db: Database) -> Self {
         Self { db }
@@ -315,7 +315,7 @@ fn character_rows(
 
 /// Lets the Discord side of other modules find a user's workspace without creating one. A store
 /// failure answers "none": the caller then shows its "nothing here" answer instead of acting.
-impl kernel::DiscordWorkspaces for SqliteAccountStore {
+impl kernel::DiscordWorkspaces for PgAccountStore {
     fn workspace_of(&self, user: DiscordUserId) -> BoxFuture<'_, Option<WorkspaceId>> {
         Box::pin(async move {
             match AccountStore::discord_workspace(self, user).await {
@@ -329,7 +329,7 @@ impl kernel::DiscordWorkspaces for SqliteAccountStore {
     }
 }
 
-impl AccountStore for SqliteAccountStore {
+impl AccountStore for PgAccountStore {
     fn link_character(
         &self,
         user: DiscordUserId,
@@ -852,10 +852,10 @@ mod tests {
     use platform_storage::Database;
     use std::time::Duration;
 
-    async fn store() -> (SqliteAccountStore, Database, TestDb) {
+    async fn store() -> (PgAccountStore, Database, TestDb) {
         let t = TestDb::migrated().await;
         let db = t.db.clone();
-        (SqliteAccountStore::new(db.clone()), db, t)
+        (PgAccountStore::new(db.clone()), db, t)
     }
 
     fn claim(character: EveCharacterId, name: &str) -> crate::IdentityClaim {
@@ -1395,7 +1395,7 @@ mod tests {
     #[ignore = "needs TEST_POSTGRES_URL"]
     async fn two_users_linking_one_new_character_at_once_leave_it_with_exactly_one() {
         let (s, db, d) = store().await;
-        let other = SqliteAccountStore::new(d.another().await);
+        let other = PgAccountStore::new(d.another().await);
         let (one, two) = (owned(c(5), "Pilot", "OWNER"), owned(c(5), "Pilot", "OWNER"));
         let (a, b) = tokio::join!(
             s.link_character(u(1), &one, t(1)),
@@ -1421,7 +1421,7 @@ mod tests {
         let (s, db, d) = store().await;
         for round in 0..10u64 {
             let user = 100 + round;
-            let other = SqliteAccountStore::new(d.another().await);
+            let other = PgAccountStore::new(d.another().await);
             let (first, second) = (
                 owned(c(1_000 + round * 2), "A", "OA"),
                 owned(c(1_001 + round * 2), "B", "OB"),
@@ -1456,7 +1456,7 @@ mod tests {
         s.link_character(u(2), &owned(c(20), "B", "B1"), t(1))
             .await
             .unwrap();
-        let other = SqliteAccountStore::new(d.another().await);
+        let other = PgAccountStore::new(d.another().await);
         // Each user logs in with the other's character after it was sold to them: the two
         // transactions move rows between the same two workspaces in opposite directions.
         let (a, b) = tokio::join!(
@@ -1482,7 +1482,7 @@ mod tests {
     #[ignore = "needs TEST_POSTGRES_URL"]
     async fn deleting_an_account_racing_new_links_never_errors_or_orphans_rows() {
         let (s, db, d) = store().await;
-        let other = SqliteAccountStore::new(d.another().await);
+        let other = PgAccountStore::new(d.another().await);
         for round in 0..15u64 {
             let user = 200 + round;
             s.link_character(u(user), &owned(c(2_000 + round * 2), "A", "OA"), t(1))
@@ -1526,7 +1526,7 @@ mod tests {
     async fn a_web_sign_in_racing_the_erasure_of_its_workspace_never_leaves_a_workspace_without_its_character(
     ) {
         let (s, db, d) = store().await;
-        let other = SqliteAccountStore::new(d.another().await);
+        let other = PgAccountStore::new(d.another().await);
         for round in 0..15u64 {
             let (user, character) = (300 + round, 3_000 + round);
             let claim = owned(c(character), "Pilot", "OWNER");
@@ -1565,7 +1565,7 @@ mod tests {
         s.web_sign_in(&owned(c(7), "Web", "OWNER"), t(1))
             .await
             .unwrap();
-        let other = SqliteAccountStore::new(d.another().await);
+        let other = PgAccountStore::new(d.another().await);
         let claim = owned(c(7), "Web", "OWNER");
         let (a, b) = tokio::join!(
             s.link_character(u(1), &claim, t(2)),
@@ -1624,7 +1624,7 @@ mod tests {
             .execute(&mut *unlink)
             .await
             .unwrap();
-        let other = SqliteAccountStore::new(d.another().await);
+        let other = PgAccountStore::new(d.another().await);
         let sign_in = tokio::spawn(async move { other.web_sign_in(&claim, t(2)).await });
         wait_for_lock_waiter(&db).await;
         unlink.commit().await.unwrap();

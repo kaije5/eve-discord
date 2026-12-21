@@ -168,7 +168,7 @@ mod tests {
         PlatformEvidence {
             observed_at: at(0),
             dependencies: vec![
-                check(Dependency::Sqlite, Some(true), true),
+                check(Dependency::Database, Some(true), true),
                 check(Dependency::Redis, Some(redis_up), true),
                 check(Dependency::Gateway, Some(true), false),
             ],

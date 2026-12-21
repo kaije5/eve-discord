@@ -3,7 +3,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
-/// A UTC instant as milliseconds since the Unix epoch. Stored as `INTEGER` in SQLite.
+/// A UTC instant as milliseconds since the Unix epoch. Stored as `BIGINT` in PostgreSQL.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct UnixMillis(pub i64);

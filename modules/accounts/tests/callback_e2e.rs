@@ -1,5 +1,5 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
-//! Login end to end: real SSO client against a mock EVE, real SQLite, real callback route.
+//! Login end to end: real SSO client against a mock EVE, real PostgreSQL, real callback route.
 
 #[path = "../../../crates/platform-eve/tests/common/mod.rs"]
 mod eve;
@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use accounts::{
     callback_router, AccountStore, AccountsConfig, AccountsService, EveIdentityProvider,
-    OsLoginSecrets, SqliteAccountStore,
+    OsLoginSecrets, PgAccountStore,
 };
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
@@ -109,7 +109,7 @@ async fn login_end_to_end_with_mock_eve_and_real_postgres() {
 
     let test_db = TestDb::migrated().await;
     let db = test_db.db.clone();
-    let store = Arc::new(SqliteAccountStore::new(db));
+    let store = Arc::new(PgAccountStore::new(db));
 
     let (sso, clock) = eve::client(&server, &[]).await;
     let service = Arc::new(AccountsService::new(
@@ -173,7 +173,7 @@ async fn web_sign_in_end_to_end_records_the_owner_claim_from_the_token() {
     let db = test_db.db.clone();
     let (sso, clock) = eve::client(&server, &[]).await;
     let service = AccountsService::new(
-        Arc::new(SqliteAccountStore::new(db.clone())),
+        Arc::new(PgAccountStore::new(db.clone())),
         Arc::new(Mem::default()),
         Arc::new(MemSessions::default()),
         Arc::new(EveIdentityProvider::new(Arc::new(sso))),

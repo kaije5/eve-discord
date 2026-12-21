@@ -9,7 +9,7 @@ use kernel::{
 };
 
 use crate::testkit::*;
-use crate::{ReminderReport, ReminderRunner, SqliteContractsStore};
+use crate::{PgContractsStore, ReminderReport, ReminderRunner};
 
 const HOUR: i64 = 3_600_000;
 
@@ -379,7 +379,7 @@ async fn runners_that_claim_at_once_never_take_the_same_reminder() {
             .unwrap();
     }
     r.w.store.enqueue_reminders(UnixMillis(NOW)).await.unwrap();
-    let other = SqliteContractsStore::new(r.w.t.another().await);
+    let other = PgContractsStore::new(r.w.t.another().await);
     let (a, b) = tokio::join!(
         r.w.store.claim_reminders(12, UnixMillis(NOW)),
         other.claim_reminders(12, UnixMillis(NOW)),
@@ -443,7 +443,7 @@ async fn two_runners_send_one_message_per_reminder() {
     let r = rig(true).await;
     manual_due_in(&r, 20 * HOUR).await;
     let second = ReminderRunner::new(
-        SqliteContractsStore::new(r.w.t.another().await),
+        PgContractsStore::new(r.w.t.another().await),
         r.w.clock.clone(),
         r.sink.clone(),
         r.policy.clone(),

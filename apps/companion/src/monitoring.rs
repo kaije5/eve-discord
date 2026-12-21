@@ -1,6 +1,6 @@
 //! Composition of the work-verification evidence providers (Phase 9, ADR 0026). Each module
 //! supplies its own stage evidence; this file adds the platform checks that only the composition
-//! root can see (SQLite, Redis, gateway, ESI, due work) and gathers one [`Evidence`] set under a
+//! root can see (PostgreSQL, Redis, gateway, ESI, due work) and gathers one [`Evidence`] set under a
 //! shared cutoff. Sampling and storage arrive in job 9.4.
 
 use std::future::Future;
@@ -33,7 +33,7 @@ pub struct PlatformMonitor {
 }
 
 impl PlatformMonitor {
-    /// `redis` answers whether Redis responds; SQLite is probed through `db`.
+    /// `redis` answers whether Redis responds; PostgreSQL is probed through `db`.
     pub fn new<F, Fut>(
         db: Database,
         redis: F,
@@ -65,7 +65,7 @@ impl PlatformMonitor {
 impl PlatformEvidenceProvider for PlatformMonitor {
     fn collect(&self, cutoff: UnixMillis) -> BoxFuture<'_, Result<PlatformEvidence, PortError>> {
         Box::pin(async move {
-            let (sqlite, redis, oldest_due) = tokio::join!(
+            let (database, redis, oldest_due) = tokio::join!(
                 self.bounded(async { self.db.ping().await.is_ok() }),
                 self.bounded((self.redis)()),
                 tokio::time::timeout(self.timeout, due::oldest_due(&self.db, cutoff)),
@@ -85,7 +85,7 @@ impl PlatformEvidenceProvider for PlatformMonitor {
             Ok(PlatformEvidence {
                 observed_at: cutoff,
                 dependencies: vec![
-                    check(Dependency::Sqlite, sqlite, true),
+                    check(Dependency::Database, database, true),
                     check(Dependency::Redis, redis, true),
                     // Gateway connectivity, not DM acceptance; a rejected recipient is not an outage.
                     check(Dependency::Gateway, self.gateway.connected(), false),
@@ -225,10 +225,10 @@ mod tests {
         let m = monitor(&d, true, connected(), Arc::new(EsiStats::default()));
         let e = m.collect(UnixMillis(NOW)).await.unwrap();
         assert_eq!(e.observed_at, UnixMillis(NOW));
-        for dep in [Dependency::Sqlite, Dependency::Redis, Dependency::Gateway] {
+        for dep in [Dependency::Database, Dependency::Redis, Dependency::Gateway] {
             assert_eq!(check(&e, dep).available, Some(true), "{dep:?}");
         }
-        assert!(check(&e, Dependency::Sqlite).required);
+        assert!(check(&e, Dependency::Database).required);
         assert!(check(&e, Dependency::Redis).required);
         assert!(!check(&e, Dependency::Gateway).required);
         assert_eq!(e.oldest_due_since, None);
@@ -245,7 +245,7 @@ mod tests {
         let e = m.collect(UnixMillis(NOW)).await.unwrap();
         assert_eq!(check(&e, Dependency::Redis).available, Some(false));
         assert_eq!(check(&e, Dependency::Gateway).available, Some(false));
-        assert_eq!(check(&e, Dependency::Sqlite).available, Some(true));
+        assert_eq!(check(&e, Dependency::Database).available, Some(true));
     }
 
     #[tokio::test]
@@ -278,7 +278,7 @@ mod tests {
         );
         let e = m.collect(UnixMillis(NOW)).await.unwrap();
         assert_eq!(check(&e, Dependency::Redis).available, None);
-        assert_eq!(check(&e, Dependency::Sqlite).available, Some(true));
+        assert_eq!(check(&e, Dependency::Database).available, Some(true));
     }
 
     #[tokio::test]
@@ -352,7 +352,7 @@ mod tests {
         PlatformEvidence {
             observed_at: UnixMillis(NOW),
             dependencies: vec![DependencyCheck {
-                dependency: Dependency::Sqlite,
+                dependency: Dependency::Database,
                 available: Some(true),
                 required: true,
             }],

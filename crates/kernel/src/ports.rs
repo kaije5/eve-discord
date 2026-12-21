@@ -1,4 +1,4 @@
-//! Ports that modules use to reach platform services without naming Discord, Redis or SQLite.
+//! Ports that modules use to reach platform services without naming Discord, Redis or PostgreSQL.
 
 use std::time::Duration;
 

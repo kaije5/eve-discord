@@ -2,7 +2,7 @@
 //! The dashboard asks for the alert count of a workspace; market alerts stay keyed by Discord
 //! user (ADR 0028, 2026-12-18 update). The composition root maps one to the other.
 
-use accounts::{AccountStore, SqliteAccountStore};
+use accounts::{AccountStore, PgAccountStore};
 use companion::wiring::WorkspaceAlertCount;
 use kernel::{ActiveAlertCount, DiscordUserId, UnixMillis, WorkspaceId};
 use market_alerts::AlertCounter;
@@ -33,7 +33,7 @@ async fn alert(db: &Database, id: i64, owner: i64, status: &str) {
 
 fn counter(db: &Database) -> WorkspaceAlertCount {
     WorkspaceAlertCount::new(
-        std::sync::Arc::new(SqliteAccountStore::new(db.clone())),
+        std::sync::Arc::new(PgAccountStore::new(db.clone())),
         AlertCounter(db.clone()),
     )
 }
@@ -42,7 +42,7 @@ fn counter(db: &Database) -> WorkspaceAlertCount {
 #[ignore = "needs TEST_POSTGRES_URL"]
 async fn counts_the_active_alerts_of_the_discord_user_attached_to_the_workspace() {
     let (_dir, db) = database().await;
-    let store = SqliteAccountStore::new(db.clone());
+    let store = PgAccountStore::new(db.clone());
     let mine = store
         .ensure_discord_workspace(DiscordUserId::new(1), UnixMillis(1))
         .await

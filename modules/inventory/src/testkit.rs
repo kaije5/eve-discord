@@ -1,4 +1,4 @@
-//! A migrated temporary SQLite database and sample data for the inventory tests.
+//! A migrated temporary PostgreSQL database and sample data for the inventory tests.
 #![allow(dead_code)]
 
 use kernel::{EveCharacterId, TypeId, WorkspaceId};

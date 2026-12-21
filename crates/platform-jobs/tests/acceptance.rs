@@ -215,7 +215,7 @@ async fn redis_flush_mid_flight_recovers_via_reconcile_and_schedule() {
     })
     .await;
 
-    // The schedule survived in SQLite and fires without any Redis state.
+    // The schedule survived in PostgreSQL and fires without any Redis state.
     h.clock.advance(Duration::from_secs(120));
     let scheduler = Scheduler::new(
         h.db.clone(),

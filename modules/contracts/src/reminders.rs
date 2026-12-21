@@ -10,7 +10,7 @@ use kernel::{
     NotificationPolicy, NotificationSink, UnixMillis, WorkspaceDiscord,
 };
 
-use crate::{ContractsError, PendingReminder, SqliteContractsStore, Status};
+use crate::{ContractsError, PendingReminder, PgContractsStore, Status};
 
 /// Reminders handled per run.
 const BATCH: u32 = 200;
@@ -26,7 +26,7 @@ pub struct ReminderReport {
 }
 
 pub struct ReminderRunner {
-    store: SqliteContractsStore,
+    store: PgContractsStore,
     clock: Arc<dyn Clock>,
     sink: Arc<dyn NotificationSink>,
     policy: Arc<dyn NotificationPolicy>,
@@ -61,7 +61,7 @@ fn message(reminder: &PendingReminder) -> DirectMessage {
 impl ReminderRunner {
     #[must_use]
     pub fn new(
-        store: SqliteContractsStore,
+        store: PgContractsStore,
         clock: Arc<dyn Clock>,
         sink: Arc<dyn NotificationSink>,
         policy: Arc<dyn NotificationPolicy>,

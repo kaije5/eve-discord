@@ -22,9 +22,6 @@ use sha2::{Digest, Sha256};
 use sqlx::{Column, Connection, Executor, PgConnection, SqlSafeStr, Statement, TypeInfo};
 use syn::visit::Visit;
 
-/// SQLite-only sources that read the migration source file; their SQL is not PostgreSQL.
-const SQLITE_FILES: &[&str] = &["crates/platform-storage/src/backup.rs"];
-
 /// A function that builds SQL at run time, which the literal check cannot see.
 struct Dynamic {
     file: &'static str,
@@ -58,7 +55,7 @@ const DYNAMIC: &[Dynamic] = &[
         ],
     },
     Dynamic {
-        file: "modules/accounts/src/sqlite.rs",
+        file: "modules/accounts/src/pg.rs",
         function: "delete_user",
         sites: 1,
         tests: &["delete_user_removes_characters_and_user_row_only_for_that_user"],
@@ -70,7 +67,7 @@ const DYNAMIC: &[Dynamic] = &[
         ],
     },
     Dynamic {
-        file: "modules/contracts/src/sqlite.rs",
+        file: "modules/contracts/src/pg.rs",
         function: "get",
         sites: 1,
         tests: &["another_workspace_sees_nothing_and_cannot_touch_it"],
@@ -79,7 +76,7 @@ const DYNAMIC: &[Dynamic] = &[
         ],
     },
     Dynamic {
-        file: "modules/contracts/src/sqlite.rs",
+        file: "modules/contracts/src/pg.rs",
         function: "list",
         sites: 1,
         tests: &["an_import_creates_the_obligation_with_its_items"],
@@ -480,9 +477,6 @@ fn scan() -> Vec<Found> {
             .unwrap()
             .to_string_lossy()
             .replace('\\', "/");
-        if SQLITE_FILES.contains(&rel.as_str()) {
-            continue;
-        }
         let source = std::fs::read_to_string(&path).unwrap();
         let tree = syn::parse_file(&source).unwrap_or_else(|e| panic!("parse {rel}: {e}"));
         Scan {

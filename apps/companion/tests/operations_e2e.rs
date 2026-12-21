@@ -741,8 +741,8 @@ impl accounts::IdentityProvider for NoIdentity {
 }
 
 /// The accounts service wired as in `wiring::accounts_service`, with the alert eraser.
-fn accounts_over(rig: &Rig) -> (accounts::AccountsService, Arc<accounts::SqliteAccountStore>) {
-    let store = Arc::new(accounts::SqliteAccountStore::new(rig.db.clone()));
+fn accounts_over(rig: &Rig) -> (accounts::AccountsService, Arc<accounts::PgAccountStore>) {
+    let store = Arc::new(accounts::PgAccountStore::new(rig.db.clone()));
     let demand = Arc::new(DemandPort(Arc::new(SubscriptionService::new(
         rig.db.clone(),
         rig.clock.clone(),
@@ -770,7 +770,7 @@ fn accounts_over(rig: &Rig) -> (accounts::AccountsService, Arc<accounts::SqliteA
         Arc::new(accounts::OsLoginSecrets),
         rig.inbox.clone(),
         Arc::new(companion::wiring::WorkspaceAlertCount::new(
-            Arc::new(accounts::SqliteAccountStore::new(rig.db.clone())),
+            Arc::new(accounts::PgAccountStore::new(rig.db.clone())),
             market_alerts::AlertCounter(rig.db.clone()),
         )),
         vec![eraser],

@@ -144,11 +144,11 @@ async fn owe_purge(
     Ok(())
 }
 
-pub struct SqliteGrantStore {
+pub struct PgGrantStore {
     db: Database,
 }
 
-impl SqliteGrantStore {
+impl PgGrantStore {
     #[must_use]
     pub fn new(db: Database) -> Self {
         Self { db }

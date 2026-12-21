@@ -69,17 +69,17 @@ pub trait MonitoringReads: Send + Sync {
     fn open_counts(&self) -> BoxFuture<'_, Result<BTreeMap<Status, u64>, StorageError>>;
 }
 
-/// [`MonitoringReads`] over the SQLite history.
-pub struct SqliteReads(Database);
+/// [`MonitoringReads`] over the PostgreSQL history.
+pub struct PgReads(Database);
 
-impl SqliteReads {
+impl PgReads {
     #[must_use]
     pub fn new(db: Database) -> Self {
         Self(db)
     }
 }
 
-impl MonitoringReads for SqliteReads {
+impl MonitoringReads for PgReads {
     fn current(&self) -> BoxFuture<'_, Result<Option<Current>, StorageError>> {
         Box::pin(monitoring::current(&self.0))
     }
@@ -736,10 +736,10 @@ mod tests {
         }
     }
 
-    // ---- storage: real SQLite, or a failing/counting wrapper ----
+    // ---- storage: real PostgreSQL, or a failing/counting wrapper ----
 
     struct Counting {
-        inner: SqliteReads,
+        inner: PgReads,
         reads: AtomicU32,
         fail: bool,
     }
@@ -748,7 +748,7 @@ mod tests {
         fn hit(&self) -> Result<(), StorageError> {
             self.reads.fetch_add(1, Ordering::SeqCst);
             if self.fail {
-                Err(StorageError::Query("secret sqlite detail /var/db".into()))
+                Err(StorageError::Query("secret database detail /var/db".into()))
             } else {
                 Ok(())
             }
@@ -805,7 +805,7 @@ mod tests {
         let db = t.db.clone();
         let clock = Arc::new(ManualClock::new(UnixMillis(DAY + 10 * MIN)));
         let store = Arc::new(Counting {
-            inner: SqliteReads::new(db.clone()),
+            inner: PgReads::new(db.clone()),
             reads: AtomicU32::new(0),
             fail,
         });
@@ -851,7 +851,7 @@ mod tests {
         PlatformEvidence {
             observed_at: at(now),
             dependencies: vec![
-                check(Dependency::Sqlite, true),
+                check(Dependency::Database, true),
                 check(Dependency::Redis, true),
                 check(Dependency::Gateway, false),
             ],

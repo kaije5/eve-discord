@@ -15,7 +15,7 @@ use secrecy::SecretString;
 
 use crate::{
     normalize_status, perspective, side_of, ContractKind, ContractsError, Imported, ItemKind,
-    ItemsState, NewItem, Role, SqliteContractsStore, Status, SyncCommit,
+    ItemsState, NewItem, PgContractsStore, Role, Status, SyncCommit,
 };
 
 pub const CONTRACTS_FEATURE: &str = "contracts";
@@ -194,18 +194,14 @@ fn convert_item(item: &EsiContractItem, role: Role) -> Option<NewItem> {
 /// The grants runner's view of contracts: registered once, run per grant.
 pub struct ContractsSource {
     api: Arc<dyn ContractsApi>,
-    store: SqliteContractsStore,
+    store: PgContractsStore,
     clock: Arc<dyn Clock>,
     demand: Option<Arc<crate::DemandPublisher>>,
 }
 
 impl ContractsSource {
     #[must_use]
-    pub fn new(
-        api: Arc<dyn ContractsApi>,
-        store: SqliteContractsStore,
-        clock: Arc<dyn Clock>,
-    ) -> Self {
+    pub fn new(api: Arc<dyn ContractsApi>, store: PgContractsStore, clock: Arc<dyn Clock>) -> Self {
         Self {
             api,
             store,
@@ -499,14 +495,14 @@ mod tests {
 
     struct Rig {
         _t: TestDb,
-        store: SqliteContractsStore,
+        store: PgContractsStore,
         api: Arc<FakeApi>,
         source: ContractsSource,
     }
 
     async fn rig(contracts: Vec<EsiContract>) -> Rig {
         let t = test_db().await;
-        let store = SqliteContractsStore::new(t.db.clone());
+        let store = PgContractsStore::new(t.db.clone());
         let api = FakeApi::new(contracts);
         let source = ContractsSource::new(
             api.clone(),
