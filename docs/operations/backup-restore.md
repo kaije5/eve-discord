@@ -48,8 +48,8 @@ Restoring onto a **new host or an empty server**: start the stack (`docker compo
 - **Container recreated, volume kept:** AOF replays; queues and leases continue. `scripts/compose-smoke.sh` checks that a key survives recreation.
 - **Redis data lost** (volume deleted, flushed, new instance): the `epoch` key is missing, the dispatcher republishes unfinished jobs from PostgreSQL and the supervisor recreates the consumer groups. Tested in `operations_e2e` (`losing_redis_after_the_commit_neither_loses_nor_repeats_work`) and the dispatcher tests.
 
-## The SQLite tools
-`companion db backup|verify|restore` still read and write SQLite files. They exist for the migration: the release operator uses them on the frozen SQLite source and during the rollback window ([cutover plan](../superpowers/plans/2026-12-18-postgresql.md#cutover-and-rollback--release-operator-only)). They do not touch PostgreSQL, and nothing here uses them any more. They are removed with the transfer tool after the rollback window.
+## The SQLite tools (removed)
+`companion db backup|verify|restore` read and wrote the SQLite files of the old store. They served the cutover ([cutover plan](../superpowers/plans/2026-12-18-postgresql.md#cutover-and-rollback--release-operator-only)) and were removed on 2026-12-21 together with the transfer tool, after the rollback window closed. A rollback to SQLite is no longer possible; restore a PostgreSQL backup instead.
 
 ## What was and was not tested
 `bash scripts/test-backup-script.sh` (run in CI, no containers) checks `scripts/backup.sh` against a fake `compose`: it publishes a dump when `pg_restore --list` exits 1 after a complete listing, as podman reports it when the listing stops reading stdin; it refuses an empty listing and one without migration history, refuses a dump whose data section cannot be read back, and leaves no `.partial` file after a refusal. `bash scripts/test-restore-script.sh` (run in CI, starts only the `postgres` service) restores a synthetic backup and refuses one whose migration checksum differs from the shipped file.

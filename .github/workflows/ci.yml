@@ -81,8 +81,8 @@ jobs:
           bash scripts/check-postgres-schema.sh docker exec -i ci-postgres psql -U postgres -d schema_check
       # Every test, with the database and Redis tests that are #[ignore]d so a plain `cargo test`
       # never claims coverage it did not make: storage and job races, stock and trips,
-      # accounts/grants/contracts, market, the SQL check against the migrated schema, the
-      # SQLite-to-PostgreSQL transfer tool and the companion end-to-end tests. Live Discord/ESI
+      # accounts/grants/contracts, market, the SQL check against the migrated schema and the companion
+      # end-to-end tests. Live Discord/ESI
       # tests and load measurements are opt-in and excluded.
       - run: bash scripts/test-integration.sh
 

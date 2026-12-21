@@ -4,7 +4,6 @@
 
 pub mod config;
 pub mod contracts_job;
-pub mod dbtool;
 pub mod discord;
 pub mod error;
 pub mod http;

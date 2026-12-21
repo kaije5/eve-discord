@@ -10,3 +10,8 @@ apps/web/node_modules/
 apps/web/dist/
 apps/web/test-results/
 apps/web/playwright-report/
+
+# Database dumps hold user ids and encrypted tokens: never commit them.
+/backups/
+*.dump
+*.dump.sha256

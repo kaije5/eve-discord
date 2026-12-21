@@ -13,21 +13,23 @@ async fn start() -> Result<(), RunError> {
     companion::run(&config, shutdown).await
 }
 
+/// The binary takes no arguments. `companion db ...` was removed with the SQLite tools; running it
+/// must fail instead of starting the live services.
+fn unexpected_arguments(args: &[String]) -> Option<String> {
+    let first = args.first()?;
+    Some(if first == "db" {
+        "the `companion db` commands were removed; back up and restore PostgreSQL with scripts/backup.sh and scripts/restore.sh".to_owned()
+    } else {
+        format!("unexpected argument `{first}`: companion takes no arguments")
+    })
+}
+
 #[tokio::main]
 async fn main() -> ExitCode {
-    // `companion db ...` are offline file commands: no configuration, no secrets.
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.first().map(String::as_str) == Some("db") {
-        return match companion::dbtool::run(&args[1..]).await {
-            Ok(text) => {
-                println!("{text}");
-                ExitCode::SUCCESS
-            }
-            Err(message) => {
-                eprintln!("{message}");
-                ExitCode::FAILURE
-            }
-        };
+    if let Some(message) = unexpected_arguments(&args) {
+        eprintln!("{message}");
+        return ExitCode::FAILURE;
     }
     match start().await {
         Ok(()) => ExitCode::SUCCESS,
@@ -38,5 +40,31 @@ async fn main() -> ExitCode {
             eprintln!("fatal: {error}");
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::unexpected_arguments;
+
+    fn args(list: &[&str]) -> Vec<String> {
+        list.iter().map(|a| (*a).to_owned()).collect()
+    }
+
+    #[test]
+    fn no_arguments_start_the_service() {
+        assert!(unexpected_arguments(&[]).is_none());
+    }
+
+    #[test]
+    fn the_removed_db_commands_are_refused_not_started() {
+        let refused = unexpected_arguments(&args(&["db", "backup", "a", "b"]));
+        assert!(refused.is_some_and(|m| m.contains("removed")));
+    }
+
+    #[test]
+    fn any_other_argument_is_refused() {
+        let refused = unexpected_arguments(&args(&["--help"]));
+        assert!(refused.is_some_and(|m| m.contains("--help")));
     }
 }

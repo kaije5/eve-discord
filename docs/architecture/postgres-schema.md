@@ -1,11 +1,11 @@
-# PostgreSQL schema and transfer tool
+# PostgreSQL schema
 
 [ADR 0033](../adr/0033-postgresql-and-checked-sql.md) · [Assignments](../superpowers/plans/2026-12-18-postgresql.md) · [SQLite schema](database.md)
 
 This document is the schema and type contract for the PostgreSQL migration. Repository
 conversion (assignments 2 to 5) reads it. The baseline is `migrations/postgres/0001_baseline.sql`,
 a single file that reproduces SQLite migrations 1 to 23. The SQLite history in `migrations/*.sql`
-stays immutable: it verifies backups, upgrades old sources and supports rollback. PostgreSQL
+is kept unchanged as the record of what the baseline reproduces; no code reads it any more. PostgreSQL
 has its own SQLx history (`_sqlx_migrations`) that starts at version 1.
 
 ## Type mapping
@@ -51,8 +51,8 @@ The baseline was reviewed against the SQLite schema built from migrations 1 to 2
 compared, by machine, tables (50), columns, types and nullability, primary keys, foreign keys with
 delete actions, unique constraints, named indexes with their partial flag, identity columns and
 triggers; and, per table, the count of `CHECK` constraints (155 on both sides). No difference was
-found and the baseline needed no change. `tools/sqlite-to-postgres` repeats the structural comparison
-before every import and refuses to load on a difference.
+found and the baseline needed no change. The transfer tool (now removed) repeated the structural comparison
+before the import and would have refused to load on a difference.
 
 `scripts/check-postgres-schema.sh` covers what a structural comparison cannot: it pins the totals above
 and then exercises ownership cascades, partial unique indexes, representative `CHECK` rules, identity
@@ -66,84 +66,12 @@ bash scripts/check-postgres-schema.sh psql -h 127.0.0.1 -U postgres -d scratch
 
 Run it only against an empty disposable database.
 
-## Transfer tool
+## Transfer tool (removed)
 
-`tools/sqlite-to-postgres` is a separate workspace member with its own binary. No runtime crate
-depends on it, and it is not part of the container image. It enables the SQLx `postgres` feature
-itself, so the workspace dependency table is unchanged. Remove the tool after the cutover is
-accepted and the rollback window closes.
-
-```
-POSTGRES_TARGET_URL=postgres://... sqlite-to-postgres import --source SNAPSHOT --work COPY
-POSTGRES_TARGET_URL=postgres://... sqlite-to-postgres verify --work COPY
-POSTGRES_TARGET_URL=postgres://... sqlite-to-postgres parity --work COPY
-```
-
-The URL is read from the environment, never from arguments, and is never printed. Output is table
-names, row counts and SHA-256 digests; it never contains row values.
-
-**Source preparation.** `SNAPSHOT` must be a self-contained SQLite file (a non-empty `-wal` or
-`-journal` next to it is refused). The tool copies it to `COPY`, which must be a different path, and
-never writes to the original. On the copy it checks `PRAGMA integrity_check`, requires the applied
-history to be a contiguous, completed prefix of migrations 1 to 23 with matching checksums (an unknown
-version, a changed checksum or a half-applied migration is refused), applies the pending migrations,
-then checks what the data-moving migrations promised:
-
-- version 11: one workspace per user, every character in its former user's workspace, counts unchanged;
-- version 15: evaluated alerts keep their real observed time and are marked valid, unevaluated alerts get
-  no invented proof, and no baseline revision is invented;
-- version 18: the stored catalog release is cleared, so the next start re-imports item volumes.
-
-It then requires `PRAGMA foreign_key_check` to be empty and `grants_purge_seq.next` to be at least the
-highest pending purge sequence. `COPY` is kept together with `COPY.source-record` (the source checksum
-and starting version). A retry with the same `COPY` reuses it, so the workspace ids that migration 11
-generated stay stable. A retry whose `SNAPSHOT` has different bytes is refused; use a new `COPY` path.
-
-**Target and load.** The target must be empty, or hold exactly the unmodified baseline with every table
-empty (the state a failed import leaves). Any other table, any extra migration history row, a changed
-checksum or any row of data is refused and nothing is written. The load runs in one transaction:
-
-1. Compare the structure of both databases and stop on any difference.
-2. Replace the baseline's seeded `grants_purge_seq` row with the source's.
-3. Load tables parents before children, in batches, binding values (never interpolating them).
-   SQLite's loose typing is not trusted: a text value in an integer column, a non-integral real, or a
-   NUL byte in text stops the import with the table and column named.
-4. Re-read every table from both sides in primary-key order, with `NULL`, integer, text and bytes tagged
-   apart, and compare row count and SHA-256 digest per table. Any difference rolls back.
-5. Restore each identity sequence to the larger of SQLite's `sqlite_sequence` value and `MAX(id)`, so
-   the next id exceeds every id ever used, even when the highest row was deleted. An empty table
-   leaves its sequence uncalled, so the first id is 1.
-6. Commit.
-
-SQLite's `_sqlx_migrations` is never copied. Sequences are the only non-transactional step, so they run
-last and are idempotent: a retry sets them again.
-
-**Verify.** `verify` re-runs the structural comparison and the per-table digests against the live target
-and checks that every identity sequence is at or past the source's high-water mark. Run it on the frozen
-import before writes resume. After writes resume it will, correctly, report a difference.
-
-**Limits.** One table is streamed at a time, so memory is bounded by a batch (at most 500 rows) and by
-SQLite's page cache, not by table size. The tool does not read Redis. The structural check does not
-parse `CHECK` expressions or trigger bodies; the schema script does.
-
-## Running the tests
-
-Tests that need no service run by default:
-
-```
-cargo test -p sqlite-to-postgres
-```
-
-Tests that need PostgreSQL are `#[ignore]`d so a plain `cargo test --workspace` does not pretend to
-have run them. Point `TEST_POSTGRES_URL` at a throwaway server (each test creates and drops its
-own database) and include them explicitly:
-
-```
-TEST_POSTGRES_URL=postgres://postgres:...@127.0.0.1:5432/postgres \
-  cargo test -p sqlite-to-postgres -- --include-ignored
-```
-
-The synthetic fixture `tools/sqlite-to-postgres/tests/fixtures/v23_seed.sql` fills all 50 tables and
-includes the hard cases: removed highest rows on all seven identity tables, a purged job completion
-guard, `NULL` in nullable columns, non-ASCII text, 64-bit extremes, and ciphertext holding NUL, `0xFF`
-and an empty value. A test asserts that no table is left empty.
+Production moved from SQLite to PostgreSQL on 2026-12-20 with `tools/sqlite-to-postgres`
+([project status](../project-status.md#postgresql-cutover-2026-12-20)). The tool copied a frozen SQLite
+snapshot, upgraded the copy to version 23, compared the structure of both databases, loaded every
+table in one transaction, compared per-table row counts and SHA-256 digests, and reset the identity
+sequences past the source's high-water mark. After the owner confirmed normal use on PostgreSQL, the
+tool, its tests and the SQLite backup commands were removed (2026-12-21). Their source is in the git
+history before that date.

@@ -4,7 +4,6 @@
 //! locks in one order, and runs short transactions through [`retry_transaction`] when the whole
 //! transaction is free of external effects.
 
-pub mod backup;
 pub mod due;
 mod error;
 pub mod executions;

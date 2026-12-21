@@ -1548,7 +1548,6 @@ version = "0.40.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b06e69070b7e12262b0cd90832f0a7396f142a2b330181255562decf9f0c6215"
 dependencies = [
- "cc",
  "pkg-config",
  "vcpkg",
 ]
@@ -2837,20 +2836,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "sqlite-to-postgres"
-version = "0.1.0"
-dependencies = [
- "futures-util",
- "sha2",
- "sqlx",
- "tempfile",
- "thiserror",
- "tokio",
- "url",
- "uuid",
-]
-
-[[package]]
 name = "sqlx"
 version = "0.9.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2930,7 +2915,6 @@ dependencies = [
  "sha2",
  "sqlx-core",
  "sqlx-postgres",
- "sqlx-sqlite",
  "syn 2.0.119",
  "thiserror",
  "tokio",
