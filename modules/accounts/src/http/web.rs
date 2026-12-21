@@ -251,6 +251,12 @@ async fn me(State(state): State<WebState>, headers: HeaderMap) -> Response {
         "characters": characters,
         "discord_connected": view.discord_user.is_some(),
         "csrf_token": service.csrf_token(&token),
+        "modules": {
+            "grants": service.grants().is_some(),
+            "inventory": service.stock().is_some(),
+            "contracts": service.obligations().is_some(),
+            "logistics": service.trips().is_some(),
+        },
     }))
     .into_response()
 }

@@ -1,11 +1,19 @@
 // Client for the same-origin /api/v1 routes (docs/integrations/web-api.md). The session cookie is
 // HttpOnly, so this code never sees the session token; it only holds the anti-forgery token.
 
+export interface EnabledModules {
+  grants: boolean;
+  inventory: boolean;
+  contracts: boolean;
+  logistics: boolean;
+}
+
 export interface Me {
   workspace: { id: string; created_at_unix_ms: string };
   characters: { id: string; name: string; primary: boolean }[];
   discord_connected: boolean;
   csrf_token: string;
+  modules?: EnabledModules;
 }
 
 export type MeResult =
@@ -33,6 +41,17 @@ export type DashboardResult =
 
 export type LogoutResult = "done" | "expired" | "failed";
 
+function isEnabledModules(value: unknown): value is EnabledModules {
+  if (typeof value !== "object" || value === null) return false;
+  const m = value as Record<string, unknown>;
+  return (
+    typeof m.grants === "boolean" &&
+    typeof m.inventory === "boolean" &&
+    typeof m.contracts === "boolean" &&
+    typeof m.logistics === "boolean"
+  );
+}
+
 function isMe(value: unknown): value is Me {
   if (typeof value !== "object" || value === null) return false;
   const v = value as Record<string, unknown>;
@@ -50,7 +69,8 @@ function isMe(value: unknown): value is Me {
         typeof (c as Record<string, unknown>).primary === "boolean",
     ) &&
     typeof v.discord_connected === "boolean" &&
-    typeof v.csrf_token === "string"
+    typeof v.csrf_token === "string" &&
+    (v.modules === undefined || isEnabledModules(v.modules))
   );
 }
 

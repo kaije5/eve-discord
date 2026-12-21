@@ -1,16 +1,16 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Button, Notice, StatusChip } from "./components";
+import { EnsureQueryClient } from "./queryClient";
 import {
   disconnectGrant,
   fetchGrants,
   startGrant,
   type Grant,
-  type GrantsResponse,
+  type GrantsResult,
   type GrantSource,
   type Me,
 } from "./api";
-
-type Load = "loading" | "off" | "unavailable" | { kind: "ok"; data: GrantsResponse };
 
 const STATE_TEXT: Record<GrantSource["state"], string> = {
   ok: "up to date",
@@ -33,41 +33,50 @@ function sourceText(source: GrantSource): string {
   return `${STATE_TEXT[source.state]}${when ? `, last complete ${when}` : ""}`;
 }
 
-/** The "EVE permissions" panel. It renders nothing when the server has grants switched off. */
-export function GrantsPanel({ me, onExpired }: { me: Me; onExpired: () => void }) {
-  const [load, setLoad] = useState<Load>("loading");
+/** The "EVE permissions" panel. Renders nothing when the server has grants switched off. */
+export function GrantsPanel(props: { me: Me; onExpired: () => void }) {
+  return (
+    <EnsureQueryClient>
+      <GrantsPanelInner {...props} />
+    </EnsureQueryClient>
+  );
+}
+
+function GrantsPanelInner({ me, onExpired }: { me: Me; onExpired: () => void }) {
+  const queryClient = useQueryClient();
+  const moduleOff = me.modules?.grants === false;
+  const query = useQuery<GrantsResult>({
+    queryKey: ["grants", me.workspace.id],
+    queryFn: fetchGrants,
+    enabled: !moduleOff,
+  });
+
   const [confirming, setConfirming] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
   useEffect(() => {
-    // The panel unmounts on sign-out, so an answer that arrives later is dropped here.
-    let live = true;
-    void fetchGrants().then((result) => {
-      if (!live) return;
-      if (result.kind === "ok") setLoad({ kind: "ok", data: result.grants });
-      else if (result.kind === "signed-out") onExpired();
-      else setLoad(result.kind);
-    });
-    return () => {
-      live = false;
-    };
-  }, [onExpired]);
+    if (query.data?.kind === "signed-out") onExpired();
+  }, [query.data, onExpired]);
 
-  if (load === "loading") return (
+  if (moduleOff) return null;
+  if (query.isPending) {
+    return (
       <p className="muted" role="status">
         Loading permissions…
       </p>
     );
-  if (load === "off") return null;
-  if (load === "unavailable") {
+  }
+  const result = query.data;
+  if (!result || result.kind === "off" || result.kind === "signed-out") return null;
+  if (result.kind === "unavailable") {
     return (
       <Notice role="alert" tone="caution">
         Permissions are unavailable right now. Reload the page to try again.
       </Notice>
     );
   }
-  const { offers, grants } = load.data;
+  const { offers, grants } = result.grants;
   const nameOf = (id: string) => me.characters.find((c) => c.id === id)?.name ?? `Character ${id}`;
 
   const disconnect = async (grant: Grant) => {
@@ -81,7 +90,10 @@ export function GrantsPanel({ me, onExpired }: { me: Me; onExpired: () => void }
       return;
     }
     setConfirming(null);
-    setLoad({ kind: "ok", data: { offers, grants: grants.filter((g) => g.id !== grant.id) } });
+    queryClient.setQueryData<GrantsResult>(["grants", me.workspace.id], {
+      kind: "ok",
+      grants: { offers, grants: grants.filter((g) => g.id !== grant.id) },
+    });
   };
 
   const connect = async (characterId: string, features: string[]) => {

@@ -38,7 +38,13 @@ The routes exist only when `EVE_COMPANION__WEB__ENABLED=true`. When it is off, `
   "workspace": { "id": "0123456789abcdef0123456789abcdef", "created_at_unix_ms": "1765000000000" },
   "characters": [ { "id": "2112625428", "name": "Test Pilot", "primary": true } ],
   "discord_connected": false,
-  "csrf_token": "…64 hex characters…"
+  "csrf_token": "…64 hex characters…",
+  "modules": {
+    "grants": false,
+    "inventory": false,
+    "contracts": false,
+    "logistics": false
+  }
 }
 ```
 `GET /api/v1/dashboard` returns `{"discord": null}` for a workspace without Discord, otherwise:

@@ -53,46 +53,53 @@ test("axe: service unavailable and not found", async ({ page }) => {
 });
 
 test("axe: navigation sheet open on a narrow screen", async ({ page }, info) => {
-  test.skip(info.project.name !== "mobile", "the sheet only exists below 1024px");
+  test.skip(info.project.name !== "mobile", "the drawer only exists below 768px");
   await api(page, 200, me);
   await page.goto("/app/");
   await page.getByRole("button", { name: "Menu" }).click();
-  await expect(page.getByRole("link", { name: "Overview" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Settings" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Stock" })).toBeVisible();
   await scan(page);
 });
 
-test("keyboard order: skip link, navigation, then the page", async ({ page }, info) => {
+test("axe: Logistics dropdown menu open on desktop", async ({ page }, info) => {
+  test.skip(info.project.name !== "desktop", "the dropdown only exists from 768px");
   await api(page, 200, me);
   await page.goto("/app/");
-  const heading = page.getByRole("heading", { name: "Your workspace" });
+  await page.getByRole("button", { name: "Logistics" }).click();
+  await expect(page.getByRole("link", { name: /Stock/ })).toBeVisible();
+  await scan(page);
+});
+
+test("keyboard order: skip link, top menubar, then the page", async ({ page }, info) => {
+  await api(page, 200, me);
+  await page.goto("/app/");
+  const heading = page.getByRole("heading", { name: "Settings" });
   await expect(heading).toBeFocused();
   const skip = page.getByRole("link", { name: "Skip to content" });
-  const overview = page.getByRole("link", { name: "Overview" });
-  const signOut = page.getByRole("button", { name: "Sign out" });
   if (info.project.name === "mobile") {
-    // The navigation is a closed sheet: its link is not in the tab order until the menu opens.
     const menu = page.getByRole("button", { name: "Menu" });
     await page.keyboard.press("Shift+Tab");
     await expect(menu).toBeFocused();
-    await page.keyboard.press("Shift+Tab");
-    await expect(skip).toBeFocused();
-    await page.keyboard.press("Tab");
     await page.keyboard.press("Enter");
-    await expect(overview).toBeVisible();
-    await page.keyboard.press("Tab");
-    await expect(overview).toBeFocused();
+    const stockLink = page.getByRole("link", { name: "Stock" });
+    await expect(stockLink).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(menu).toBeFocused();
-    await expect(overview).toBeHidden();
+    await expect(stockLink).toBeHidden();
   } else {
-    await page.keyboard.press("Shift+Tab");
-    await expect(overview).toBeFocused();
-    await page.keyboard.press("Shift+Tab");
-    await expect(skip).toBeFocused();
+    await skip.focus();
     await page.keyboard.press("Tab");
-    await expect(overview).toBeFocused();
+    await expect(page.getByRole("link", { name: "EVE Companion" })).toBeFocused();
     await page.keyboard.press("Tab");
-    await expect(signOut).toBeFocused();
+    const logistics = page.getByRole("button", { name: "Logistics" });
+    await expect(logistics).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("link", { name: /Stock/ })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(logistics).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(page.getByRole("link", { name: "Settings" })).toBeFocused();
   }
 });
 
@@ -103,8 +110,9 @@ test("the skip link moves focus past the navigation", async ({ page }) => {
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/#main$/);
   await page.keyboard.press("Tab");
-  // The first focusable thing after #main is inside the page, not the navigation.
-  await expect(page.getByRole("button", { name: "Sign out" })).toBeFocused();
+  // The first focusable thing after #main is inside the page, not the top menubar.
+  const inMain = await page.evaluate(() => Boolean(document.activeElement?.closest("#main")));
+  expect(inMain).toBe(true);
 });
 
 test("focus is visible: a 3px Signal Blue ring on controls", async ({ page }) => {
@@ -125,20 +133,20 @@ test("focus is visible: a 3px Signal Blue ring on controls", async ({ page }) =>
 test("layout: no horizontal scroll at 1280 and 375 for every view", async ({ page }) => {
   await api(page, 200, me);
   await page.goto("/app/");
-  await expect(page.getByRole("heading", { name: "Your workspace" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
   await noHorizontalScroll(page);
   await page.goto("/app/missing");
   await noHorizontalScroll(page);
 });
 
-test("the desktop rail is visible at 1280 and the menu button is not", async ({ page }, info) => {
+test("the desktop top menubar is visible at 1280 and the menu button is not", async ({ page }, info) => {
   test.skip(info.project.name !== "desktop", "desktop layout");
   await api(page, 200, me);
   await page.goto("/app/");
   await expect(page.getByRole("navigation", { name: "Main" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Menu" })).toBeHidden();
-  const width = await page.getByRole("navigation", { name: "Main" }).evaluate((el) => el.getBoundingClientRect().width);
-  expect(width).toBe(240);
+  const top = await page.getByRole("banner").evaluate((el) => el.getBoundingClientRect().top);
+  expect(top).toBe(0);
 });
 
 test("uses the self-hosted Overpass font", async ({ page }) => {
@@ -207,7 +215,7 @@ test("axe: unavailable Discord details notice", async ({ page }) => {
 
 test("axe: stock with shortfall, unresolved stock, manual entries and floors", async ({ page }) => {
   await api(page, 200, me, undefined, stock);
-  await page.goto("/app/");
+  await page.goto("/app/logistics/stock");
   await expect(page.getByRole("table", { name: "Stock by place and item" })).toBeVisible();
   await scan(page);
   await noHorizontalScroll(page);
@@ -215,7 +223,7 @@ test("axe: stock with shortfall, unresolved stock, manual entries and floors", a
 
 test("axe: stock empty state", async ({ page }) => {
   await api(page, 200, me, undefined, { ...stock, lines: [], snapshots: [], manual: [], floors: [] });
-  await page.goto("/app/");
+  await page.goto("/app/logistics/stock");
   await expect(page.getByText("No stock yet.")).toBeVisible();
   await scan(page);
 });

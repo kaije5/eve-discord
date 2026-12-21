@@ -4,7 +4,7 @@ import { api, me, noHorizontalScroll, obligations } from "./helpers";
 
 test("obligations: words for state, estimate limits and manual review, in a screen-width table", async ({ page }) => {
   await api(page, 200, me, undefined, undefined, obligations);
-  await page.goto("/app/");
+  await page.goto("/app/logistics/obligations");
   const table = page.getByRole("table", { name: "Obligations" });
   await expect(table.locator("tbody tr")).toHaveCount(2);
   await expect(table).toContainText("In progress");
@@ -17,11 +17,11 @@ test("obligations: words for state, estimate limits and manual review, in a scre
   await noHorizontalScroll(page);
 });
 
-test("obligations: nothing is shown when the module is off", async ({ page }) => {
+test("obligations: shows a clear notice when the module is off", async ({ page }) => {
   await api(page, 200, me);
-  await page.goto("/app/");
-  await expect(page.getByRole("heading", { name: "Your workspace" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Contracts and obligations" })).toHaveCount(0);
+  await page.goto("/app/logistics/obligations");
+  await expect(page.getByRole("heading", { name: "Contracts and obligations" })).toBeVisible();
+  await expect(page.getByRole("status")).toContainText("turned off on this server");
 });
 
 test("obligations: review is sent with the token and the version that was shown", async ({ page }) => {
@@ -31,7 +31,7 @@ test("obligations: review is sent with the token and the version that was shown"
     sent = { token: route.request().headers()["x-csrf-token"], body: route.request().postData() ?? "" };
     return route.fulfill({ status: 204 });
   });
-  await page.goto("/app/");
+  await page.goto("/app/logistics/obligations");
   await page.getByRole("button", { name: "Mark reviewed: hand-off" }).click();
   await expect.poll(() => sent.token).toBe(me.csrf_token);
   expect(JSON.parse(sent.body ?? "{}")).toEqual({ version: 2 });
@@ -44,7 +44,7 @@ test("obligations: the form is checked in the browser, then sent, and works by k
     sent = route.request().postData() ?? "";
     return route.fulfill({ status: 200, contentType: "application/json", body: "{}" });
   });
-  await page.goto("/app/");
+  await page.goto("/app/logistics/obligations");
   const form = page.getByRole("form", { name: "Add a manual obligation" });
   await form.getByRole("button", { name: "Add obligation" }).click();
   await expect(form.getByRole("alert")).toContainText("title");
@@ -59,7 +59,7 @@ test("obligations: the form is checked in the browser, then sent, and works by k
 
 test("axe: obligations with data and the form", async ({ page }) => {
   await api(page, 200, me, undefined, undefined, obligations);
-  await page.goto("/app/");
+  await page.goto("/app/logistics/obligations");
   await expect(page.getByRole("table", { name: "Obligations" })).toBeVisible();
   const { violations } = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
@@ -69,7 +69,7 @@ test("axe: obligations with data and the form", async ({ page }) => {
 
 test("axe: the item exchange form with an item row", async ({ page }) => {
   await api(page, 200, me, undefined, undefined, { ...obligations, obligations: [] });
-  await page.goto("/app/");
+  await page.goto("/app/logistics/obligations");
   await page.getByLabel("Kind").selectOption("item_exchange");
   await expect(page.getByLabel("Item type id 1")).toBeVisible();
   const { violations } = await new AxeBuilder({ page })

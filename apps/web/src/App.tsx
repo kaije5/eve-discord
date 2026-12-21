@@ -1,84 +1,192 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  Outlet,
+  RouterProvider,
+  createBrowserHistory,
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  useRouter,
+  useRouterState,
+} from "@tanstack/react-router";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type Ref } from "react";
 import { Button, ButtonLink, DataTable, Notice, Shell, StatusChip, StatusItem, StatusList } from "./components";
 import { GrantsPanel } from "./Grants";
 import { ObligationsPanel } from "./Obligations";
 import { StockPanel } from "./Stock";
 import { TripsPanel } from "./Trips";
-import { fetchDashboard, fetchMe, logout, signInUrl, type Dashboard, type DiscordDetails, type Me } from "./api";
+import {
+  fetchDashboard,
+  fetchMe,
+  logout,
+  signInUrl,
+  type Dashboard,
+  type DashboardResult,
+  type DiscordDetails,
+  type Me,
+  type MeResult,
+} from "./api";
+import { createAppQueryClient } from "./queryClient";
 
-type View =
-  | { kind: "loading" }
-  | {
-      kind: "signed-in";
-      me: Me;
-      /** The Discord details load after the workspace and may fail without hiding it. */
-      details: Dashboard | "loading" | "unavailable";
-      problem?: "sign-out-failed";
+interface WorkspaceContextValue {
+  me: Me;
+  details: Dashboard | "loading" | "unavailable";
+  problem?: "sign-out-failed";
+  activeCharacterId: string | null;
+  setActiveCharacterId: (id: string) => void;
+  headingRef: Ref<HTMLHeadingElement>;
+  onSignOut: () => void;
+  onExpired: () => void;
+}
+
+const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
+
+function useWorkspace(): WorkspaceContextValue {
+  const ctx = useContext(WorkspaceContext);
+  if (!ctx) throw new Error("WorkspaceContext is not mounted");
+  return ctx;
+}
+
+const KNOWN_ROUTES = new Set(["/", "/settings", "/logistics/stock", "/logistics/obligations", "/logistics/trips"]);
+
+function normalizeAppPath(pathname: string): string {
+  const stripped = pathname.startsWith("/app") ? pathname.slice(4) || "/" : pathname || "/";
+  return stripped.length > 1 ? stripped.replace(/\/+$/, "") : stripped;
+}
+
+function RootLayout() {
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const relativePath = normalizeAppPath(pathname);
+  const isKnownRoute = KNOWN_ROUTES.has(relativePath);
+  const lastFocusedHeading = useRef<HTMLHeadingElement | null>(null);
+  // Focus each page's heading as soon as it mounts, including after async route transitions.
+  const headingRef = useCallback((node: HTMLHeadingElement | null) => {
+    if (node && node !== lastFocusedHeading.current) {
+      lastFocusedHeading.current = node;
+      node.focus();
+    } else if (!node) {
+      lastFocusedHeading.current = null;
     }
-  | { kind: "signed-out"; notice?: "signed-out" | "expired" }
-  | { kind: "unavailable" };
-
-const isHome = (path: string) => path === "/app" || path === "/app/";
-
-export function App({ path }: { path: string }) {
-  const [view, setView] = useState<View>({ kind: "loading" });
-  const heading = useRef<HTMLHeadingElement>(null);
-  const home = isHome(path);
-  // Counts loads and sign-outs; an answer that belongs to an older number is ignored.
-  const generation = useRef(0);
-
-  const load = useCallback(async () => {
-    setView({ kind: "loading" });
-    const mine = ++generation.current;
-    const result = await fetchMe();
-    if (mine !== generation.current) return;
-    if (result.kind !== "signed-in") {
-      setView(result);
-      return;
-    }
-    const { me } = result;
-    setView({ kind: "signed-in", me, details: "loading" });
-    const dashboard = await fetchDashboard();
-    // A newer load, or a sign-out that finished meanwhile, makes this answer stale.
-    if (mine !== generation.current) return;
-    if (dashboard.kind === "signed-out") {
-      setView({ kind: "signed-out", notice: "expired" });
-      return;
-    }
-    const details = dashboard.kind === "ok" ? dashboard.dashboard : "unavailable";
-    setView((current) => (current.kind === "signed-in" ? { ...current, details } : current));
   }, []);
 
-  useEffect(() => {
-    if (home) void load();
-  }, [home, load]);
+  const [signedOutNotice, setSignedOutNotice] = useState<"signed-out" | "expired" | null>(null);
+  const [signOutProblem, setSignOutProblem] = useState(false);
+  const [selectedCharacterId, setSelectedCharacterId] = useState<string | null>(null);
 
-  // Move focus to the page heading when the view changes, so keyboard and screen-reader users land
-  // on the new content instead of on a control that has just disappeared.
-  useEffect(() => {
-    if (view.kind !== "loading") heading.current?.focus();
-  }, [view.kind]);
+  const meQuery = useQuery<MeResult>({
+    queryKey: ["me"],
+    queryFn: fetchMe,
+    enabled: isKnownRoute && signedOutNotice === null,
+  });
 
-  const signOut = async (me: Me, details: Dashboard | "loading" | "unavailable") => {
+  const me = signedOutNotice === null && meQuery.data?.kind === "signed-in" ? meQuery.data.me : null;
+
+  const dashboardQuery = useQuery<DashboardResult>({
+    queryKey: ["dashboard", me?.workspace.id],
+    queryFn: fetchDashboard,
+    enabled: isKnownRoute && me !== null,
+  });
+
+  const onExpired = useCallback(() => {
+    setSignOutProblem(false);
+    setSignedOutNotice("expired");
+    void queryClient.cancelQueries();
+    queryClient.clear();
+  }, [queryClient]);
+
+  useEffect(() => {
+    if (dashboardQuery.data?.kind === "signed-out") {
+      onExpired();
+    }
+  }, [dashboardQuery.data, onExpired]);
+
+  const activeCharacterId = useMemo(() => {
+    if (!me || me.characters.length === 0) return null;
+    if (selectedCharacterId && me.characters.some((c) => c.id === selectedCharacterId)) {
+      return selectedCharacterId;
+    }
+    return me.characters.find((c) => c.primary)?.id ?? me.characters[0]?.id ?? null;
+  }, [me, selectedCharacterId]);
+
+  const activeCharacterName = useMemo(
+    () => me?.characters.find((c) => c.id === activeCharacterId)?.name ?? null,
+    [me, activeCharacterId],
+  );
+
+  const viewKind = !isKnownRoute
+    ? "not-found"
+    : signedOutNotice !== null
+      ? "signed-out"
+      : meQuery.isPending
+        ? "loading"
+        : meQuery.data?.kind ?? "unavailable";
+
+  const onSignOut = useCallback(async () => {
+    if (!me) return;
+    setSignOutProblem(false);
     const outcome = await logout(me.csrf_token);
-    if (outcome !== "failed") generation.current += 1;
-    if (outcome === "done") setView({ kind: "signed-out", notice: "signed-out" });
-    else if (outcome === "expired") setView({ kind: "signed-out", notice: "expired" });
-    else setView({ kind: "signed-in", me, details, problem: "sign-out-failed" });
-  };
+    if (outcome === "done") {
+      setSignedOutNotice("signed-out");
+      void queryClient.cancelQueries();
+      queryClient.clear();
+    } else if (outcome === "expired") {
+      onExpired();
+    } else {
+      setSignOutProblem(true);
+    }
+  }, [me, onExpired, queryClient]);
 
-  // A session that ended while a request ran: back to sign-in, and answers still in flight stop
-  // counting.
-  const expired = useCallback(() => {
-    generation.current += 1;
-    setView({ kind: "signed-out", notice: "expired" });
-  }, []);
+  const onRetry = useCallback(() => {
+    setSignedOutNotice(null);
+    void queryClient.invalidateQueries({ queryKey: ["me"] });
+  }, [queryClient]);
+
+  const onNavigate = useCallback(
+    (to: string) => {
+      void router.navigate({ to });
+    },
+    [router],
+  );
+
+  const details: Dashboard | "loading" | "unavailable" =
+    dashboardQuery.isPending
+      ? "loading"
+      : dashboardQuery.data?.kind === "ok"
+        ? dashboardQuery.data.dashboard
+        : "unavailable";
+
+  const workspaceValue = useMemo<WorkspaceContextValue | null>(
+    () =>
+      me
+        ? {
+            me,
+            details,
+            problem: signOutProblem ? "sign-out-failed" : undefined,
+            activeCharacterId,
+            setActiveCharacterId: setSelectedCharacterId,
+            headingRef,
+            onSignOut: () => void onSignOut(),
+            onExpired,
+          }
+        : null,
+    [me, details, signOutProblem, activeCharacterId, onSignOut, onExpired],
+  );
+
+  const fullPath = relativePath === "/" ? "/app/" : `/app${relativePath}`;
 
   return (
-    <Shell withNav={home && view.kind === "signed-in"}>
-      {!home ? (
+    <Shell
+      withNav={isKnownRoute && me !== null}
+      currentPath={relativePath === "/" ? "/settings" : relativePath}
+      activeCharacterName={activeCharacterName}
+      onNavigate={onNavigate}
+    >
+      {!isKnownRoute ? (
         <section className="page page--centered">
-          <h1 ref={heading} tabIndex={-1}>
+          <h1 ref={headingRef} tabIndex={-1}>
             Page not found
           </h1>
           <p>There is nothing at this address.</p>
@@ -86,115 +194,107 @@ export function App({ path }: { path: string }) {
             <ButtonLink href="/app/">Back to start</ButtonLink>
           </p>
         </section>
-      ) : (
-        <HomeView view={view} path={path} heading={heading} onRetry={load} onSignOut={signOut} onExpired={expired} />
-      )}
-    </Shell>
-  );
-}
-
-function HomeView(props: {
-  view: View;
-  path: string;
-  heading: React.RefObject<HTMLHeadingElement | null>;
-  onRetry: () => void;
-  onSignOut: (me: Me, details: Dashboard | "loading" | "unavailable") => void;
-  onExpired: () => void;
-}) {
-  const { view, path, heading } = props;
-  switch (view.kind) {
-    case "loading":
-      return (
+      ) : viewKind === "loading" ? (
         <div className="page page--centered">
           <p role="status" className="muted">
             Checking your session…
           </p>
         </div>
-      );
-    case "unavailable":
-      return (
+      ) : viewKind === "unavailable" ? (
         <section className="page page--centered">
-          <h1 ref={heading} tabIndex={-1}>
+          <h1 ref={headingRef} tabIndex={-1}>
             Sign-in is unavailable
           </h1>
           <Notice role="alert" tone="problem">
             EVE Companion is temporarily unavailable. Nothing was changed.
           </Notice>
           <p>
-            <Button onClick={props.onRetry}>Try again</Button>
+            <Button onClick={onRetry}>Try again</Button>
           </p>
         </section>
-      );
-    case "signed-out":
-      return (
+      ) : viewKind === "signed-out" ? (
         <section className="page page--centered">
-          <h1 ref={heading} tabIndex={-1} className="headline-welcome">
+          <h1 ref={headingRef} tabIndex={-1} className="headline-welcome">
             Welcome to EVE Companion
           </h1>
-          {view.notice === "signed-out" && (
+          {signedOutNotice === "signed-out" && (
             <Notice role="status" tone="good">
               You are signed out.
             </Notice>
           )}
-          {view.notice === "expired" && (
+          {signedOutNotice === "expired" && (
             <Notice role="alert" tone="caution">
               Your session ended. Sign in again to continue.
             </Notice>
           )}
           <p>Sign in with your EVE Online character to open your private workspace.</p>
           <p>
-            <ButtonLink variant="primary" href={signInUrl(path)}>
+            <ButtonLink variant="primary" href={signInUrl(fullPath)}>
               Sign in with EVE Online
             </ButtonLink>
           </p>
         </section>
-      );
-    case "signed-in":
-      return (
-        <Workspace
-          me={view.me}
-          details={view.details}
-          problem={view.problem}
-          heading={heading}
-          onSignOut={props.onSignOut}
-          onExpired={props.onExpired}
-        />
-      );
-  }
+      ) : workspaceValue ? (
+        <WorkspaceContext.Provider value={workspaceValue}>
+          <Outlet />
+        </WorkspaceContext.Provider>
+      ) : null}
+    </Shell>
+  );
 }
 
-function Workspace(props: {
-  me: Me;
-  details: Dashboard | "loading" | "unavailable";
-  problem?: "sign-out-failed";
-  heading: React.RefObject<HTMLHeadingElement | null>;
-  onSignOut: (me: Me, details: Dashboard | "loading" | "unavailable") => void;
-  onExpired: () => void;
-}) {
-  const { me } = props;
+function SettingsPage() {
+  const { me, details, problem, activeCharacterId, setActiveCharacterId, headingRef, onSignOut, onExpired } =
+    useWorkspace();
   const created = new Date(Number(me.workspace.created_at_unix_ms));
   const createdText = Number.isNaN(created.getTime()) ? null : created.toISOString().slice(0, 10);
+
   return (
     <section className="page">
-      <h1 ref={props.heading} tabIndex={-1}>
-        Your workspace
+      <h1 ref={headingRef} tabIndex={-1}>
+        Settings
       </h1>
-      {createdText && <p className="muted">Created {createdText}</p>}
-      {props.problem && (
+      {createdText && <p className="muted">Workspace created {createdText}</p>}
+      {problem && (
         <Notice role="alert" tone="problem">
           Could not sign out. Check your connection and try again.
         </Notice>
       )}
+
       <h2>Characters</h2>
+      <p className="muted">
+        Select your active character for this workspace. Your selection highlights the pilot in the top bar and filters
+        logistics views.
+      </p>
       <DataTable
         caption="Characters"
         rows={me.characters}
         rowKey={(c) => c.id}
         columns={[
-          { header: "Character", cell: (c) => c.name },
-          { header: "Role", cell: (c) => (c.primary ? <StatusChip>Primary</StatusChip> : null) },
+          {
+            header: "Character",
+            sortValue: (c) => c.name,
+            cell: (c) => c.name,
+          },
+          {
+            header: "Role",
+            sortValue: (c) => (c.primary ? "Primary" : "Alt"),
+            cell: (c) => (c.primary ? <StatusChip>Primary</StatusChip> : <span className="muted">Alt</span>),
+          },
+          {
+            header: "Active",
+            cell: (c) =>
+              c.id === activeCharacterId ? (
+                <StatusChip tone="good">Selected</StatusChip>
+              ) : (
+                <Button aria-label={`Select ${c.name}`} onClick={() => setActiveCharacterId(c.id)}>
+                  Select
+                </Button>
+              ),
+          },
         ]}
       />
+
       <h2>Discord</h2>
       <p>{me.discord_connected ? "Discord is connected." : "Discord is not connected."}</p>
       {!me.discord_connected && (
@@ -203,15 +303,85 @@ function Workspace(props: {
           it adds commands and private notifications.
         </p>
       )}
-      <DiscordPanel connected={me.discord_connected} details={props.details} />
-      <GrantsPanel me={me} onExpired={props.onExpired} />
-      <StockPanel me={me} onExpired={props.onExpired} />
-      <ObligationsPanel me={me} onExpired={props.onExpired} />
-      <TripsPanel me={me} onExpired={props.onExpired} />
+      <DiscordPanel connected={me.discord_connected} details={details} />
+
+      <GrantsPanel me={me} onExpired={onExpired} />
+
       <div className="actions">
-        <Button onClick={() => props.onSignOut(me, props.details)}>Sign out</Button>
+        <Button onClick={onSignOut}>Sign out</Button>
       </div>
     </section>
+  );
+}
+
+function StockPage() {
+  const { me, activeCharacterId, headingRef, onExpired } = useWorkspace();
+  return <StockPanel me={me} onExpired={onExpired} asPage headingRef={headingRef} activeCharacterId={activeCharacterId} />;
+}
+
+function ObligationsPage() {
+  const { me, headingRef, onExpired } = useWorkspace();
+  return <ObligationsPanel me={me} onExpired={onExpired} asPage headingRef={headingRef} />;
+}
+
+function TripsPage() {
+  const { me, headingRef, onExpired } = useWorkspace();
+  return <TripsPanel me={me} onExpired={onExpired} asPage headingRef={headingRef} />;
+}
+
+const rootRoute = createRootRoute({
+  component: RootLayout,
+  notFoundComponent: () => null,
+});
+
+const indexRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/",
+  component: SettingsPage,
+});
+
+const settingsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/settings",
+  component: SettingsPage,
+});
+
+const stockRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/logistics/stock",
+  component: StockPage,
+});
+
+const obligationsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/logistics/obligations",
+  component: ObligationsPage,
+});
+
+const tripsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/logistics/trips",
+  component: TripsPage,
+});
+
+const routeTree = rootRoute.addChildren([indexRoute, settingsRoute, stockRoute, obligationsRoute, tripsRoute]);
+
+export function App({ path, queryClient }: { path?: string; queryClient?: QueryClient }) {
+  const [client] = useState(() => queryClient ?? createAppQueryClient());
+  const [router] = useState(() => {
+    const history = path !== undefined ? createMemoryHistory({ initialEntries: [path] }) : createBrowserHistory();
+    return createRouter({
+      routeTree,
+      basepath: "/app",
+      history,
+      defaultPreload: "intent",
+    });
+  });
+
+  return (
+    <QueryClientProvider client={client}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>
   );
 }
 

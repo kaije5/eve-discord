@@ -35,10 +35,10 @@ function script(steps: Record<string, Step[]>) {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("App", () => {
-  it("shows a loading status first", () => {
+  it("shows a loading status first", async () => {
     script({ "/api/v1/me": [{ status: 200, body: me }] });
     render(<App path="/app/" />);
-    expect(screen.getByRole("status")).toHaveTextContent(/checking/i);
+    expect(await screen.findByRole("status")).toHaveTextContent(/checking/i);
   });
 
   it("offers EVE sign-in when signed out, as a link that returns to this page", async () => {
@@ -52,7 +52,7 @@ describe("App", () => {
   it("lists the characters of the signed-in workspace and marks the primary", async () => {
     script({ "/api/v1/me": [{ status: 200, body: me }], "/api/v1/dashboard": [quiet] });
     render(<App path="/app/" />);
-    expect(await screen.findByRole("heading", { name: /your workspace/i })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /^settings$/i })).toBeInTheDocument();
     expect(screen.getByRole("table", { name: /characters/i })).toBeInTheDocument();
     const rows = screen.getAllByRole("row").slice(1);
     expect(rows).toHaveLength(2);
@@ -114,7 +114,7 @@ describe("App", () => {
     });
     render(<App path="/app/" />);
     expect(await screen.findByText(/discord details are unavailable/i)).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: /your workspace/i })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /^settings$/i })).toBeInTheDocument();
   });
 
   it("returns to sign-in when the session ends while the dashboard loads", async () => {
@@ -158,7 +158,7 @@ describe("App", () => {
     expect(await screen.findByRole("link", { name: /sign in with eve online/i })).toBeInTheDocument();
     release(new Response(JSON.stringify({ discord: null }), { status: 200 }));
     await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(screen.queryByRole("heading", { name: /your workspace/i })).toBeNull();
+    expect(screen.queryByRole("heading", { name: /^settings$/i })).toBeNull();
     expect(screen.getByRole("link", { name: /sign in with eve online/i })).toBeInTheDocument();
   });
 
@@ -183,7 +183,7 @@ describe("App", () => {
     render(<App path="/app/" />);
     await userEvent.click(await screen.findByRole("button", { name: /sign out/i }));
     expect(await screen.findByRole("alert")).toHaveTextContent(/could not sign out/i);
-    expect(screen.getByRole("heading", { name: /your workspace/i })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /^settings$/i })).toBeInTheDocument();
   });
 
   it("shows an unavailable state with a retry that works", async () => {
@@ -197,13 +197,13 @@ describe("App", () => {
     render(<App path="/app/" />);
     expect(await screen.findByRole("alert")).toHaveTextContent(/temporarily unavailable/i);
     await userEvent.click(screen.getByRole("button", { name: /try again/i }));
-    await waitFor(() => expect(screen.getByRole("heading", { name: /your workspace/i })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole("heading", { name: /^settings$/i })).toBeInTheDocument());
   });
 
-  it("shows a not-found page for unknown app paths without calling the API", () => {
+  it("shows a not-found page for unknown app paths without calling the API", async () => {
     const f = script({});
     render(<App path="/app/nope" />);
-    expect(screen.getByRole("heading", { name: /page not found/i })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /page not found/i })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /back to start/i })).toHaveAttribute("href", "/app/");
     expect(f).not.toHaveBeenCalled();
   });
@@ -227,15 +227,89 @@ describe("App", () => {
       expect(screen.queryByRole("button", { name: /menu/i })).toBeNull();
     });
 
-    it("lists only the module that exists and marks the current page", async () => {
+    it("renders the top menubar with Logistics submenu and Settings", async () => {
       signedIn();
       render(<App path="/app/" />);
-      await screen.findByRole("heading", { name: /your workspace/i });
-      const nav = screen.getByRole("navigation", { name: /main/i });
-      const links = within(nav).getAllByRole("link");
-      expect(links).toHaveLength(1);
-      expect(links[0]).toHaveAccessibleName("Overview");
-      expect(links[0]).toHaveAttribute("aria-current", "page");
+      await screen.findByRole("heading", { name: /^settings$/i });
+      const nav = screen.getByRole("navigation", { name: /^main$/i });
+      const settingsLink = within(nav).getByRole("link", { name: "Settings" });
+      expect(settingsLink).toHaveAttribute("aria-current", "page");
+      const logisticsButton = within(nav).getByRole("button", { name: "Logistics" });
+      expect(logisticsButton).toHaveAttribute("aria-expanded", "false");
+      await userEvent.click(logisticsButton);
+      expect(logisticsButton).toHaveAttribute("aria-expanded", "true");
+      expect(within(nav).getByRole("link", { name: /stock/i })).toHaveAttribute("href", "/app/logistics/stock");
+      expect(within(nav).getByRole("link", { name: /obligations/i })).toHaveAttribute("href", "/app/logistics/obligations");
+      expect(within(nav).getByRole("link", { name: /trips/i })).toHaveAttribute("href", "/app/logistics/trips");
+    });
+
+    it("selects an active character in Settings and updates the top bar", async () => {
+      signedIn();
+      render(<App path="/app/settings" />);
+      await screen.findByRole("heading", { name: /^settings$/i });
+      await userEvent.click(screen.getByRole("button", { name: "Select Alt Pilot" }));
+      expect(screen.getByRole("button", { name: "Select Main Pilot" })).toBeInTheDocument();
+      expect(screen.getByTitle("Active character: Alt Pilot")).toBeInTheDocument();
+    });
+
+    it("navigates via Logistics -> Stock and shows a clear notice when a module is off", async () => {
+      const meWithModules: Me = {
+        ...me,
+        modules: { grants: false, inventory: false, contracts: false, logistics: false },
+      };
+      const f = script({ "/api/v1/me": [{ status: 200, body: meWithModules }], "/api/v1/dashboard": [quiet] });
+      render(<App path="/app/settings" />);
+      await screen.findByRole("heading", { name: /^settings$/i });
+      const nav = screen.getByRole("navigation", { name: /^main$/i });
+      await userEvent.click(within(nav).getByRole("button", { name: "Logistics" }));
+      await userEvent.click(within(nav).getByRole("link", { name: /stock/i }));
+      expect(await screen.findByRole("heading", { name: /^stock$/i })).toBeInTheDocument();
+      expect(screen.getByRole("status")).toHaveTextContent(/turned off on this server/i);
+      // Because /api/v1/me reported inventory: false, no 404 fetch was made to /api/v1/stock.
+      expect(f.mock.calls.some(([url]) => url === "/api/v1/stock")).toBe(false);
+    });
+
+    it("focuses the Logistics page heading while loading and keeps focus after data arrives", async () => {
+      let releaseStock: (r: Response) => void = () => {};
+      const pendingStock = new Promise<Response>((resolve) => (releaseStock = resolve));
+      const meWithStock: Me = {
+        ...me,
+        modules: { grants: false, inventory: true, contracts: true, logistics: true },
+      };
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (url: string) => {
+          if (url === "/api/v1/me") return new Response(JSON.stringify(meWithStock), { status: 200 });
+          if (url === "/api/v1/dashboard") return new Response(JSON.stringify({ discord: null }), { status: 200 });
+          if (url === "/api/v1/stock") return pendingStock;
+          throw new Error(`unexpected request ${url}`);
+        }),
+      );
+
+      render(<App path="/app/settings" />);
+      await screen.findByRole("heading", { name: /^settings$/i });
+      const nav = screen.getByRole("navigation", { name: /^main$/i });
+      await userEvent.click(within(nav).getByRole("button", { name: "Logistics" }));
+      await userEvent.click(within(nav).getByRole("link", { name: /stock/i }));
+
+      const heading = await screen.findByRole("heading", { name: /^stock$/i });
+      expect(screen.getByRole("status")).toHaveTextContent(/loading stock/i);
+      expect(heading).toHaveFocus();
+
+      releaseStock(
+        new Response(
+          JSON.stringify({
+            lines: [],
+            snapshots: [],
+            manual: [],
+            floors: [],
+            reservations_enabled: false,
+          }),
+          { status: 200 },
+        ),
+      );
+      expect(await screen.findByText(/no stock yet/i)).toBeInTheDocument();
+      expect(screen.getByRole("heading", { name: /^stock$/i })).toHaveFocus();
     });
 
     it("opens and closes the menu sheet with the button and Escape, returning focus", async () => {
@@ -255,10 +329,8 @@ describe("App", () => {
       render(<App path="/app/" />);
       const button = await screen.findByRole("button", { name: /menu/i });
       await userEvent.click(button);
-      // jsdom cannot navigate; the click handler still runs.
-      const nav = screen.getByRole("navigation", { name: /main/i });
-      nav.addEventListener("click", (e) => e.preventDefault());
-      await userEvent.click(within(nav).getByRole("link"));
+      const mobileNav = screen.getByRole("navigation", { name: /main navigation/i });
+      await userEvent.click(within(mobileNav).getByRole("link", { name: "Settings" }));
       expect(button).toHaveAttribute("aria-expanded", "false");
     });
   });
@@ -410,7 +482,7 @@ describe("EVE permissions panel", () => {
     signedInWithGrants({ status: 503 });
     render(<App path="/app/" />);
     expect(await screen.findByText(/permissions are unavailable right now/i)).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: /your workspace/i })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /^settings$/i })).toBeInTheDocument();
   });
 
   it("reconnect_is_offered_when_a_grant_needs_it", async () => {
@@ -422,7 +494,7 @@ describe("EVE permissions panel", () => {
   it("the_panel_is_absent_when_grants_are_off", async () => {
     script({ "/api/v1/me": [{ status: 200, body: me }], "/api/v1/dashboard": [quiet] });
     render(<App path="/app/" />);
-    await screen.findByRole("heading", { name: /your workspace/i });
+    await screen.findByRole("heading", { name: /^settings$/i });
     await waitFor(() => expect(screen.queryByText(/loading permissions/i)).toBeNull());
     expect(screen.queryByRole("region", { name: /eve permissions/i })).toBeNull();
   });
