@@ -58,15 +58,13 @@ mod tests {
 
     #[test]
     fn the_removed_db_commands_are_refused_not_started() {
-        let message =
-            unexpected_arguments(&args(&["db", "backup", "a", "b"])).expect("db is refused");
-        assert!(message.contains("removed"), "{message}");
+        let refused = unexpected_arguments(&args(&["db", "backup", "a", "b"]));
+        assert!(refused.is_some_and(|m| m.contains("removed")));
     }
 
     #[test]
     fn any_other_argument_is_refused() {
-        assert!(unexpected_arguments(&args(&["--help"]))
-            .unwrap()
-            .contains("--help"));
+        let refused = unexpected_arguments(&args(&["--help"]));
+        assert!(refused.is_some_and(|m| m.contains("--help")));
     }
 }
