@@ -103,7 +103,7 @@ struct RawItem {
 }
 
 /// `2026-12-15T05:58:09Z` as a timestamp.
-fn parse_iso(text: &str) -> Option<UnixMillis> {
+pub(super) fn parse_iso(text: &str) -> Option<UnixMillis> {
     let bytes = text.as_bytes();
     if bytes.len() != 20
         || bytes[4] != b'-'
