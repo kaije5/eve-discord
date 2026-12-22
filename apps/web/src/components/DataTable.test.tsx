@@ -127,4 +127,46 @@ describe("DataTable (TanStack Table)", () => {
     expect(screen.getAllByRole("row").slice(1)).toHaveLength(1);
     expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
   });
+
+  it("sorts BigInt values above Number.MAX_SAFE_INTEGER exactly", async () => {
+    const bigRows = [
+      { id: "a", label: "Mid", value: 9007199254740992n },
+      { id: "b", label: "High", value: 9007199254740993n },
+      { id: "c", label: "Unknown", value: null as bigint | null },
+    ];
+    render(
+      <DataTable
+        caption="Big figures"
+        rows={bigRows}
+        rowKey={(r) => r.id}
+        columns={[
+          { header: "Name", cell: (r) => r.label },
+          {
+            header: "Amount",
+            numeric: true,
+            sortValue: (r) => r.value,
+            cell: (r) => (r.value === null ? "Unknown" : r.value.toString()),
+          },
+        ]}
+      />,
+    );
+
+    const amountBtn = within(screen.getByRole("columnheader", { name: "Amount" })).getByRole("button", {
+      name: "Amount",
+    });
+    // Numeric columns sort descending first, placing High (..93) strictly before Mid (..92) and Unknown last.
+    await userEvent.click(amountBtn);
+    expect(screen.getAllByRole("row").slice(1).map((r) => r.textContent)).toEqual([
+      "High9007199254740993",
+      "Mid9007199254740992",
+      "UnknownUnknown",
+    ]);
+
+    await userEvent.click(amountBtn);
+    expect(screen.getAllByRole("row").slice(1).map((r) => r.textContent)).toEqual([
+      "UnknownUnknown",
+      "Mid9007199254740992",
+      "High9007199254740993",
+    ]);
+  });
 });

@@ -1,7 +1,7 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { FinancePanel, formatCount, formatIsk } from "./Finance";
+import { FinancePanel, formatCount, formatIsk, parseUtcDateTime } from "./Finance";
 import type { FinanceLot, FinanceOverview, FinanceSale, FinanceTransfer, Me } from "./api";
 
 const me: Me = {
@@ -134,6 +134,14 @@ describe("formatIsk and formatCount", () => {
     expect(formatCount("0")).toBe("0");
     expect(formatCount("1000000000000")).toBe("1,000,000,000,000");
     expect(formatCount("bad")).toBe("unknown");
+  });
+
+  it("parses UTC date and time inputs without collapsing to midnight", () => {
+    expect(parseUtcDateTime("")).toBeNull();
+    expect(parseUtcDateTime("2026-12-21T14:30")).toBe(String(Date.UTC(2026, 11, 21, 14, 30, 0, 0)));
+    expect(parseUtcDateTime("2026-12-21T14:30:45")).toBe(String(Date.UTC(2026, 11, 21, 14, 30, 45, 0)));
+    expect(parseUtcDateTime("2026-02-30T10:00")).toBe("invalid");
+    expect(parseUtcDateTime("2026-12-21")).toBe("invalid");
   });
 });
 
@@ -289,6 +297,7 @@ describe("FinancePanel", () => {
     await userEvent.type(within(saleForm).getByLabelText("Item type id"), "34");
     await userEvent.type(within(saleForm).getByLabelText("Quantity"), "40");
     await userEvent.type(within(saleForm).getByLabelText("Unit price (ISK)"), "8.50");
+    await userEvent.type(within(saleForm).getByLabelText("Sold date & time (UTC), optional"), "2026-12-21T14:30");
     await userEvent.click(within(saleForm).getByRole("button", { name: "Add sale" }));
     await waitFor(() => expect(f).toHaveBeenCalledTimes(3));
     expect(call(f, 1)[0]).toBe("/api/v1/finance/sales");
@@ -297,6 +306,7 @@ describe("FinancePanel", () => {
       quantity: 40,
       unit_price: "8.50",
       fees: null,
+      sold_at_unix_ms: String(Date.UTC(2026, 11, 21, 14, 30, 0, 0)),
       category: "unclassified",
     });
 
@@ -330,5 +340,70 @@ describe("FinancePanel", () => {
       quantity: 50,
       amount: null,
     });
+  });
+
+  it("keeps the last loaded overview and unfinished form entries when a refresh fails", async () => {
+    script([
+      { status: 200, body: overview() },
+      { status: 204 },
+      { status: 500 },
+    ]);
+    render(<FinancePanel me={me} onExpired={vi.fn()} asPage />);
+    const saleForm = await screen.findByRole("form", { name: "Add a manual sale" });
+    const typeInput = within(saleForm).getByLabelText("Item type id");
+    await userEvent.type(typeInput, "999");
+
+    const lotsTable = screen.getByRole("table", { name: "Purchases" });
+    await userEvent.selectOptions(within(lotsTable).getByLabelText(/activity for purchase of type 34/i), "hauling");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/may be out of date/i);
+    expect(screen.getByRole("table", { name: "Realized sales" })).toBeInTheDocument();
+    expect(typeInput).toHaveValue("999");
+  });
+
+  it("preserves keyboard focus on the activity select after saving and incrementing version", async () => {
+    script([
+      { status: 200, body: overview() },
+      { status: 204 },
+      { status: 200, body: overview({ sales: [realizedSale({ category: "hauling", version: 4 }), unresolvedSale()] }) },
+    ]);
+    render(<FinancePanel me={me} onExpired={vi.fn()} asPage />);
+    const realizedTable = await screen.findByRole("table", { name: "Realized sales" });
+    const select = within(realizedTable).getByLabelText(/activity for sale of type 34/i);
+    select.focus();
+    expect(select).toHaveFocus();
+
+    await userEvent.selectOptions(select, "hauling");
+    await waitFor(() => expect(select).toHaveValue("hauling"));
+    expect(select).toHaveFocus();
+  });
+
+  it("sorts large money amounts above Number.MAX_SAFE_INTEGER exactly", async () => {
+    script([
+      {
+        status: 200,
+        body: overview({
+          sales: [
+            realizedSale({ id: "1".repeat(32), type_id: 101, gross: "9007199254740992", profit: "9007199254740992" }),
+            realizedSale({ id: "2".repeat(32), type_id: 102, gross: "9007199254740993", profit: "9007199254740993" }),
+          ],
+        }),
+      },
+    ]);
+    render(<FinancePanel me={me} onExpired={vi.fn()} asPage />);
+    const realizedTable = await screen.findByRole("table", { name: "Realized sales" });
+    const proceedsBtn = within(realizedTable).getByRole("button", { name: "Proceeds" });
+
+    // Descending first: Type 102 (..93) must precede Type 101 (..92).
+    await userEvent.click(proceedsBtn);
+    let rows = within(realizedTable).getAllByRole("row").slice(1);
+    expect(rows[0]).toHaveTextContent("Type 102");
+    expect(rows[1]).toHaveTextContent("Type 101");
+
+    // Ascending second: Type 101 (..92) must precede Type 102 (..93).
+    await userEvent.click(proceedsBtn);
+    rows = within(realizedTable).getAllByRole("row").slice(1);
+    expect(rows[0]).toHaveTextContent("Type 101");
+    expect(rows[1]).toHaveTextContent("Type 102");
   });
 });

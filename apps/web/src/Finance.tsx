@@ -88,13 +88,35 @@ function whole(text: string, min: number, max: number): number | null {
   return Number.isSafeInteger(n) && n >= min && n <= max ? n : null;
 }
 
-function parseUtcDate(dateText: string): string | null | "invalid" {
-  if (dateText === "") return null;
-  const parts = dateText.split("-").map(Number);
-  if (parts.length !== 3 || parts.some((p) => !Number.isInteger(p))) return "invalid";
-  const [y, m, d] = parts;
-  const at = Date.UTC(y ?? 0, (m ?? 1) - 1, d ?? 1, 0, 0, 0, 0);
-  return Number.isNaN(at) ? "invalid" : String(at);
+function toBigInt(raw: string | null): bigint | null {
+  if (raw === null) return null;
+  try {
+    return BigInt(raw);
+  } catch {
+    return null;
+  }
+}
+
+/** Parses an optional UTC date-time string (`YYYY-MM-DDTHH:MM[:SS]`) into unix milliseconds text. */
+export function parseUtcDateTime(text: string): string | null | "invalid" {
+  const trimmed = text.trim();
+  if (trimmed === "") return null;
+  const match = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?$/.exec(trimmed);
+  if (!match) return "invalid";
+  const y = Number(match[1]);
+  const m = Number(match[2]);
+  const d = Number(match[3]);
+  const hh = Number(match[4]);
+  const mm = Number(match[5]);
+  const ss = match[6] ? Number(match[6]) : 0;
+  if (m < 1 || m > 12 || d < 1 || d > 31 || hh > 23 || mm > 59 || ss > 59) return "invalid";
+  const at = Date.UTC(y, m - 1, d, hh, mm, ss, 0);
+  if (Number.isNaN(at)) return "invalid";
+  const check = new Date(at);
+  if (check.getUTCFullYear() !== y || check.getUTCMonth() !== m - 1 || check.getUTCDate() !== d) {
+    return "invalid";
+  }
+  return String(at);
 }
 
 const CATEGORY_LABEL: Record<FinanceCategory, string> = {
@@ -161,9 +183,23 @@ function FinancePanelInner({
 }) {
   const queryClient = useQueryClient();
   const moduleOff = me.modules?.finance === false;
+  const [refreshFailed, setRefreshFailed] = useState(false);
   const query = useQuery<FinanceResult>({
     queryKey: ["finance", me.workspace.id],
-    queryFn: fetchFinance,
+    queryFn: async () => {
+      const next = await fetchFinance();
+      if (next.kind === "unavailable") {
+        // Keep the last loaded overview on a refresh failure so unfinished form entries stay intact.
+        const prev = queryClient.getQueryData<FinanceResult>(["finance", me.workspace.id]);
+        if (prev?.kind === "ok") {
+          setRefreshFailed(true);
+          return prev;
+        }
+      } else {
+        setRefreshFailed(false);
+      }
+      return next;
+    },
     enabled: !moduleOff,
   });
   const [problem, setProblem] = useState<string | null>(null);
@@ -272,6 +308,12 @@ function FinancePanelInner({
         </Notice>
       )}
 
+      {refreshFailed && (
+        <Notice role="alert" tone="caution">
+          Could not refresh finance data. What you see may be out of date.
+        </Notice>
+      )}
+
       {problem && (
         <Notice role="alert" tone="problem">
           {problem}
@@ -317,13 +359,13 @@ function FinancePanelInner({
             {
               header: "Qty",
               numeric: true,
-              sortValue: (s) => Number(s.quantity),
+              sortValue: (s) => toBigInt(s.quantity),
               cell: (s) => formatCount(s.quantity),
             },
             {
               header: "Proceeds",
               numeric: true,
-              sortValue: (s) => Number(s.gross),
+              sortValue: (s) => toBigInt(s.gross),
               cell: (s) => (
                 <>
                   <span className="figure">{`${formatIsk(s.gross)} ISK`}</span>
@@ -334,7 +376,7 @@ function FinancePanelInner({
             {
               header: "Cost basis",
               numeric: true,
-              sortValue: (s) => Number(s.basis),
+              sortValue: (s) => toBigInt(s.basis),
               cell: (s) => (
                 <>
                   <span className="figure">{`${formatIsk(s.basis)} ISK`}</span>
@@ -348,6 +390,8 @@ function FinancePanelInner({
             },
             {
               header: "Fees",
+              numeric: true,
+              sortValue: (s) => toBigInt(s.fees),
               cell: (s) => (
                 <SaleFeesControl
                   key={`${s.id}:${s.version}`}
@@ -376,7 +420,6 @@ function FinancePanelInner({
               sortValue: (s) => CATEGORY_LABEL[s.category],
               cell: (s) => (
                 <CategorySelect
-                  key={`${s.id}:${s.version}`}
                   label={`Activity for sale of Type ${s.type_id}`}
                   value={s.category}
                   onChange={(category) => run(classifyFinanceRecord("sales", s.id, category, s.version, csrf))}
@@ -433,13 +476,13 @@ function FinancePanelInner({
             {
               header: "Qty",
               numeric: true,
-              sortValue: (s) => Number(s.quantity),
+              sortValue: (s) => toBigInt(s.quantity),
               cell: (s) => formatCount(s.quantity),
             },
             {
               header: "Proceeds",
               numeric: true,
-              sortValue: (s) => Number(s.gross),
+              sortValue: (s) => toBigInt(s.gross),
               cell: (s) => (
                 <>
                   <span className="figure">{`${formatIsk(s.gross)} ISK`}</span>
@@ -450,11 +493,13 @@ function FinancePanelInner({
             {
               header: "Cost basis",
               numeric: true,
-              sortValue: (s) => Number(s.basis),
+              sortValue: (s) => toBigInt(s.basis),
               cell: (s) => `${formatIsk(s.basis)} ISK`,
             },
             {
               header: "Fees",
+              numeric: true,
+              sortValue: (s) => toBigInt(s.fees),
               cell: (s) => (
                 <SaleFeesControl
                   key={`${s.id}:${s.version}`}
@@ -466,7 +511,7 @@ function FinancePanelInner({
             {
               header: "Result",
               numeric: true,
-              sortValue: (s) => (s.profit !== null ? Number(s.profit) : 0),
+              sortValue: (s) => toBigInt(s.profit),
               cell: (s) => (
                 <>
                   <StatusChip tone="good">Realized</StatusChip>{" "}
@@ -481,7 +526,6 @@ function FinancePanelInner({
               sortValue: (s) => CATEGORY_LABEL[s.category],
               cell: (s) => (
                 <CategorySelect
-                  key={`${s.id}:${s.version}`}
                   label={`Activity for sale of Type ${s.type_id}`}
                   value={s.category}
                   onChange={(category) => run(classifyFinanceRecord("sales", s.id, category, s.version, csrf))}
@@ -545,13 +589,13 @@ function FinancePanelInner({
             {
               header: "Remaining / Qty",
               numeric: true,
-              sortValue: (l) => Number(l.remaining),
+              sortValue: (l) => toBigInt(l.remaining),
               cell: (l) => `${formatCount(l.remaining)} / ${formatCount(l.quantity)}`,
             },
             {
               header: "Unit cost",
               numeric: true,
-              sortValue: (l) => (l.unit_cost !== null ? Number(l.unit_cost) : -1),
+              sortValue: (l) => toBigInt(l.unit_cost),
               cell: (l) =>
                 l.unit_cost !== null ? (
                   `${formatIsk(l.unit_cost)} ISK`
@@ -562,7 +606,7 @@ function FinancePanelInner({
             {
               header: "Fees",
               numeric: true,
-              sortValue: (l) => Number(l.fees),
+              sortValue: (l) => toBigInt(l.fees),
               cell: (l) => `${formatIsk(l.fees)} ISK`,
             },
             {
@@ -570,7 +614,6 @@ function FinancePanelInner({
               sortValue: (l) => CATEGORY_LABEL[l.category],
               cell: (l) => (
                 <CategorySelect
-                  key={`${l.id}:${l.version}`}
                   label={`Activity for purchase of Type ${l.type_id}`}
                   value={l.category}
                   onChange={(category) => run(classifyFinanceRecord("lots", l.id, category, l.version, csrf))}
@@ -615,7 +658,7 @@ function FinancePanelInner({
           columns={[
             {
               header: "When",
-              sortValue: (t) => Number(t.moved_at_unix_ms),
+              sortValue: (t) => toBigInt(t.moved_at_unix_ms),
               cell: (t) => stamp(t.moved_at_unix_ms) ?? "Unknown time",
             },
             {
@@ -753,8 +796,9 @@ function CategorySelect(props: {
       aria-label={props.label}
       className="finance-select"
       value={props.value}
-      disabled={busy}
+      aria-busy={busy}
       onChange={(e) => {
+        if (busy) return;
         const next = e.target.value as FinanceCategory;
         setBusy(true);
         void props.onChange(next).then(() => setBusy(false));
@@ -912,8 +956,8 @@ function AddSaleForm(props: {
     if (fees.trim() !== "" && !ISK_INPUT.test(fees.trim())) {
       return setError("Enter fees as a plain number with at most two decimals, or leave blank if unconfirmed.");
     }
-    const parsedDate = parseUtcDate(soldDate);
-    if (parsedDate === "invalid") return setError("Enter the sale date as a valid date.");
+    const parsedDate = parseUtcDateTime(soldDate);
+    if (parsedDate === "invalid") return setError("Enter the sale date and UTC time.");
     if (note.trim().length > MAX_NOTE) return setError(`Keep the note under ${MAX_NOTE} characters.`);
 
     setError(null);
@@ -988,8 +1032,8 @@ function AddSaleForm(props: {
         </label>
       )}
       <label>
-        Sold date (UTC), optional
-        <input type="date" value={soldDate} onChange={(e) => setSoldDate(e.target.value)} />
+        Sold date & time (UTC), optional
+        <input type="datetime-local" value={soldDate} onChange={(e) => setSoldDate(e.target.value)} />
       </label>
       <label>
         Note, optional
@@ -1035,8 +1079,8 @@ function AddLotForm(props: {
     if (!ISK_INPUT.test(feeText)) {
       return setError("Enter fees as a plain number with at most two decimals, like 0.");
     }
-    const parsedDate = parseUtcDate(acquiredDate);
-    if (parsedDate === "invalid") return setError("Enter the purchase date as a valid date.");
+    const parsedDate = parseUtcDateTime(acquiredDate);
+    if (parsedDate === "invalid") return setError("Enter the purchase date and UTC time.");
     if (note.trim().length > MAX_NOTE) return setError(`Keep the note under ${MAX_NOTE} characters.`);
 
     setError(null);
@@ -1111,8 +1155,8 @@ function AddLotForm(props: {
         </label>
       )}
       <label>
-        Acquired date (UTC), optional
-        <input type="date" value={acquiredDate} onChange={(e) => setAcquiredDate(e.target.value)} />
+        Acquired date & time (UTC), optional
+        <input type="datetime-local" value={acquiredDate} onChange={(e) => setAcquiredDate(e.target.value)} />
       </label>
       <label>
         Note, optional
@@ -1170,8 +1214,8 @@ function AddTransferForm(props: {
       if (parsedType === null) return setError("Enter the numeric type id of the item.");
       if (parsedQty === null) return setError("Enter a whole quantity of at least 1.");
     }
-    const parsedDate = parseUtcDate(movedDate);
-    if (parsedDate === "invalid") return setError("Enter the transfer date as a valid date.");
+    const parsedDate = parseUtcDateTime(movedDate);
+    if (parsedDate === "invalid") return setError("Enter the transfer date and UTC time.");
     if (note.trim().length > MAX_NOTE) return setError(`Keep the note under ${MAX_NOTE} characters.`);
 
     setError(null);
@@ -1263,8 +1307,8 @@ function AddTransferForm(props: {
         </>
       )}
       <label>
-        Transfer date (UTC), optional
-        <input type="date" value={movedDate} onChange={(e) => setMovedDate(e.target.value)} />
+        Transfer date & time (UTC), optional
+        <input type="datetime-local" value={movedDate} onChange={(e) => setMovedDate(e.target.value)} />
       </label>
       <label>
         Note, optional
