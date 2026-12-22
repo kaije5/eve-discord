@@ -25,7 +25,7 @@ const discordStatus = {
 type Step = { status: number; body?: unknown };
 function script(steps: Record<string, Step[]>) {
   const f = vi.fn(async (url: string, _init?: RequestInit) => {
-    const next = steps[url]?.shift() ?? (url === "/api/v1/grants" || url === "/api/v1/stock" || url === "/api/v1/obligations" || url === "/api/v1/trips" ? { status: 404 } : undefined);
+    const next = steps[url]?.shift() ?? (url === "/api/v1/grants" || url === "/api/v1/stock" || url === "/api/v1/obligations" || url === "/api/v1/trips" || url === "/api/v1/finance" ? { status: 404 } : undefined);
     if (!next) throw new Error(`unexpected request ${url}`);
     return new Response(next.body === undefined ? null : JSON.stringify(next.body), { status: next.status });
   });

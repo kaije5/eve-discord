@@ -6,6 +6,7 @@ export interface EnabledModules {
   inventory: boolean;
   contracts: boolean;
   logistics: boolean;
+  finance?: boolean;
 }
 
 export interface Me {
@@ -48,7 +49,8 @@ function isEnabledModules(value: unknown): value is EnabledModules {
     typeof m.grants === "boolean" &&
     typeof m.inventory === "boolean" &&
     typeof m.contracts === "boolean" &&
-    typeof m.logistics === "boolean"
+    typeof m.logistics === "boolean" &&
+    (m.finance === undefined || typeof m.finance === "boolean")
   );
 }
 
@@ -964,3 +966,263 @@ export const confirmLine = (
 
 export const resolveLine = (lineId: string, expected: number, target: number, lost: boolean, csrf: string) =>
   tripChange("POST", `/api/v1/trip-lines/${lineId}/resolve`, csrf, { expected, target, lost });
+
+// --- Finance (P09, docs/integrations/web-api.md) ---
+// ISK is integer hundredths as text; quantities, ids and times travel as text so nothing rounds them.
+
+export type FinanceOrigin = "manual" | "wallet";
+
+export const FINANCE_CATEGORIES = [
+  "unclassified",
+  "gas",
+  "pi",
+  "manufacturing",
+  "ratting",
+  "hauling",
+  "trading",
+  "other",
+] as const;
+
+export type FinanceCategory = (typeof FINANCE_CATEGORIES)[number];
+
+export type FinanceSaleStatus = "realized" | "unresolved";
+export type FinanceUnresolvedReason = "basis_unknown" | "fees_unreconciled" | "journal_mismatch";
+export type FinanceTransferKind = "isk" | "goods";
+
+export interface FinanceSale {
+  id: string;
+  origin: FinanceOrigin;
+  type_id: number;
+  quantity: string;
+  unit_price: string;
+  gross: string;
+  fees: string | null;
+  basis: string;
+  unknown_quantity: string;
+  status: FinanceSaleStatus;
+  reason: FinanceUnresolvedReason | null;
+  profit: string | null;
+  category: FinanceCategory;
+  character_id: string | null;
+  sold_at_unix_ms: string;
+  version: number;
+}
+
+export interface FinanceLot {
+  id: string;
+  origin: FinanceOrigin;
+  type_id: number;
+  quantity: string;
+  remaining: string;
+  unit_cost: string | null;
+  fees: string;
+  category: FinanceCategory;
+  character_id: string | null;
+  acquired_at_unix_ms: string;
+  version: number;
+}
+
+export interface FinanceTransfer {
+  id: string;
+  kind: FinanceTransferKind;
+  from_character: string;
+  to_character: string;
+  type_id: number | null;
+  quantity: string | null;
+  amount: string | null;
+  moved_at_unix_ms: string;
+}
+
+export interface FinanceSource {
+  character_id: string;
+  committed_at_unix_ms: string;
+  observed_at_unix_ms: string | null;
+  skipped_invalid: number;
+  skipped_other: number;
+}
+
+export interface FinanceOverview {
+  sales: FinanceSale[];
+  lots: FinanceLot[];
+  transfers: FinanceTransfer[];
+  sources: FinanceSource[];
+  realized_total: string;
+  unresolved_gross: string;
+  unresolved_sales: number;
+  unsold_cost: string;
+  unsold_cost_unknown_quantity: string;
+  imports_enabled: boolean;
+}
+
+/** `off` is a server where the finance module is not enabled. */
+export type FinanceResult =
+  | { kind: "ok"; finance: FinanceOverview }
+  | { kind: "off" }
+  | { kind: "signed-out" }
+  | { kind: "unavailable" };
+
+export type FinanceChange = StockChange;
+
+const FINANCE_REASONS: readonly string[] = ["basis_unknown", "fees_unreconciled", "journal_mismatch"];
+
+const isFinanceCategory = (v: unknown): v is FinanceCategory =>
+  isText(v) && (FINANCE_CATEGORIES as readonly string[]).includes(v);
+
+const isFinanceOrigin = (v: unknown): v is FinanceOrigin => v === "manual" || v === "wallet";
+
+function isFinanceSale(v: unknown): v is FinanceSale {
+  if (!isRecord(v)) return false;
+  const statusOk =
+    (v.status === "realized" && isText(v.profit) && v.reason === null) ||
+    (v.status === "unresolved" && v.profit === null && isText(v.reason) && FINANCE_REASONS.includes(v.reason));
+  return (
+    isText(v.id) &&
+    isFinanceOrigin(v.origin) &&
+    isQuantity(v.type_id) &&
+    isText(v.quantity) &&
+    isText(v.unit_price) &&
+    isText(v.gross) &&
+    isOptionalText(v.fees) &&
+    isText(v.basis) &&
+    isText(v.unknown_quantity) &&
+    statusOk &&
+    isFinanceCategory(v.category) &&
+    isOptionalText(v.character_id) &&
+    isText(v.sold_at_unix_ms) &&
+    isQuantity(v.version)
+  );
+}
+
+function isFinanceLot(v: unknown): v is FinanceLot {
+  return (
+    isRecord(v) &&
+    isText(v.id) &&
+    isFinanceOrigin(v.origin) &&
+    isQuantity(v.type_id) &&
+    isText(v.quantity) &&
+    isText(v.remaining) &&
+    isOptionalText(v.unit_cost) &&
+    isText(v.fees) &&
+    isFinanceCategory(v.category) &&
+    isOptionalText(v.character_id) &&
+    isText(v.acquired_at_unix_ms) &&
+    isQuantity(v.version)
+  );
+}
+
+function isFinanceTransfer(v: unknown): v is FinanceTransfer {
+  return (
+    isRecord(v) &&
+    isText(v.id) &&
+    (v.kind === "isk" || v.kind === "goods") &&
+    isText(v.from_character) &&
+    isText(v.to_character) &&
+    (v.type_id === null || isQuantity(v.type_id)) &&
+    isOptionalText(v.quantity) &&
+    isOptionalText(v.amount) &&
+    isText(v.moved_at_unix_ms)
+  );
+}
+
+function isFinanceOverview(v: unknown): v is FinanceOverview {
+  return (
+    isRecord(v) &&
+    Array.isArray(v.sales) &&
+    v.sales.every(isFinanceSale) &&
+    Array.isArray(v.lots) &&
+    v.lots.every(isFinanceLot) &&
+    Array.isArray(v.transfers) &&
+    v.transfers.every(isFinanceTransfer) &&
+    Array.isArray(v.sources) &&
+    v.sources.every(
+      (s) =>
+        isRecord(s) &&
+        isText(s.character_id) &&
+        isText(s.committed_at_unix_ms) &&
+        isOptionalText(s.observed_at_unix_ms) &&
+        isQuantity(s.skipped_invalid) &&
+        isQuantity(s.skipped_other),
+    ) &&
+    isText(v.realized_total) &&
+    isText(v.unresolved_gross) &&
+    isQuantity(v.unresolved_sales) &&
+    isText(v.unsold_cost) &&
+    isText(v.unsold_cost_unknown_quantity) &&
+    typeof v.imports_enabled === "boolean"
+  );
+}
+
+export async function fetchFinance(): Promise<FinanceResult> {
+  try {
+    const response = await fetch("/api/v1/finance", {
+      credentials: "same-origin",
+      headers: { Accept: "application/json" },
+    });
+    if (response.status === 404) return { kind: "off" };
+    if (response.status === 401) return { kind: "signed-out" };
+    if (response.status !== 200) return { kind: "unavailable" };
+    const body: unknown = await response.json();
+    return isFinanceOverview(body) ? { kind: "ok", finance: body } : { kind: "unavailable" };
+  } catch {
+    return { kind: "unavailable" };
+  }
+}
+
+const financeChange = (method: "POST" | "PUT" | "DELETE", path: string, csrfToken: string, body?: unknown) =>
+  apiChange("/api/v1/finance", method, path, csrfToken, body);
+
+export interface FinanceLotInput {
+  type_id: number;
+  quantity: number;
+  unit_cost: string | null;
+  fees: string;
+  character_id: string | null;
+  acquired_at_unix_ms: string | null;
+  category: FinanceCategory;
+  note: string;
+}
+
+export interface FinanceSaleInput {
+  type_id: number;
+  quantity: number;
+  unit_price: string;
+  fees: string | null;
+  character_id: string | null;
+  sold_at_unix_ms: string | null;
+  category: FinanceCategory;
+  note: string;
+}
+
+export interface FinanceTransferInput {
+  kind: FinanceTransferKind;
+  from_character: string;
+  to_character: string;
+  type_id: number | null;
+  quantity: number | null;
+  amount: string | null;
+  moved_at_unix_ms: string | null;
+  note: string;
+}
+
+export const addFinanceLot = (input: FinanceLotInput, csrf: string) =>
+  financeChange("POST", "/lots", csrf, input);
+
+export const addFinanceSale = (input: FinanceSaleInput, csrf: string) =>
+  financeChange("POST", "/sales", csrf, input);
+
+export const addFinanceTransfer = (input: FinanceTransferInput, csrf: string) =>
+  financeChange("POST", "/transfers", csrf, input);
+
+export const setFinanceSaleFees = (id: string, fees: string, version: number, csrf: string) =>
+  financeChange("PUT", `/sales/${encodeURIComponent(id)}/fees`, csrf, { fees, version });
+
+export const classifyFinanceRecord = (
+  kind: "lots" | "sales",
+  id: string,
+  category: FinanceCategory,
+  version: number,
+  csrf: string,
+) => financeChange("PUT", `/${kind}/${encodeURIComponent(id)}/category`, csrf, { category, version });
+
+export const deleteFinanceRecord = (kind: "lots" | "sales" | "transfers", id: string, csrf: string) =>
+  financeChange("DELETE", `/${kind}/${encodeURIComponent(id)}`, csrf);

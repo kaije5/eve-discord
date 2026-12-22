@@ -12,6 +12,7 @@ import {
 } from "@tanstack/react-router";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type Ref } from "react";
 import { Button, ButtonLink, DataTable, Notice, Shell, StatusChip, StatusItem, StatusList } from "./components";
+import { FinancePanel } from "./Finance";
 import { GrantsPanel } from "./Grants";
 import { ObligationsPanel } from "./Obligations";
 import { StockPanel } from "./Stock";
@@ -48,7 +49,7 @@ function useWorkspace(): WorkspaceContextValue {
   return ctx;
 }
 
-const KNOWN_ROUTES = new Set(["/", "/settings", "/logistics/stock", "/logistics/obligations", "/logistics/trips"]);
+const KNOWN_ROUTES = new Set(["/", "/settings", "/logistics/stock", "/logistics/obligations", "/logistics/trips", "/finance"]);
 
 function normalizeAppPath(pathname: string): string {
   const stripped = pathname.startsWith("/app") ? pathname.slice(4) || "/" : pathname || "/";
@@ -329,6 +330,11 @@ function TripsPage() {
   return <TripsPanel me={me} onExpired={onExpired} asPage headingRef={headingRef} />;
 }
 
+function FinancePage() {
+  const { me, headingRef, onExpired } = useWorkspace();
+  return <FinancePanel me={me} onExpired={onExpired} asPage headingRef={headingRef} />;
+}
+
 const rootRoute = createRootRoute({
   component: RootLayout,
   notFoundComponent: () => null,
@@ -364,7 +370,13 @@ const tripsRoute = createRoute({
   component: TripsPage,
 });
 
-const routeTree = rootRoute.addChildren([indexRoute, settingsRoute, stockRoute, obligationsRoute, tripsRoute]);
+const financeRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/finance",
+  component: FinancePage,
+});
+
+const routeTree = rootRoute.addChildren([indexRoute, settingsRoute, stockRoute, obligationsRoute, tripsRoute, financeRoute]);
 
 export function App({ path, queryClient }: { path?: string; queryClient?: QueryClient }) {
   const [client] = useState(() => queryClient ?? createAppQueryClient());

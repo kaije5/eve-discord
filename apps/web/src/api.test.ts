@@ -1,5 +1,22 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { disconnectGrant, fetchDashboard, fetchGrants, fetchMe, fetchObligations, logout, signInUrl, startGrant, type Me } from "./api";
+import {
+  addFinanceLot,
+  addFinanceSale,
+  addFinanceTransfer,
+  classifyFinanceRecord,
+  deleteFinanceRecord,
+  disconnectGrant,
+  fetchDashboard,
+  fetchFinance,
+  fetchGrants,
+  fetchMe,
+  fetchObligations,
+  logout,
+  setFinanceSaleFees,
+  signInUrl,
+  startGrant,
+  type Me,
+} from "./api";
 
 const me: Me = {
   workspace: { id: "0".repeat(32), created_at_unix_ms: "1765000000000" },
@@ -204,5 +221,150 @@ describe("fetchObligations", () => {
     expect(await fetchObligations()).toEqual({ kind: "unavailable" });
     reply(200, base);
     expect((await fetchObligations()).kind).toBe("ok");
+  });
+});
+
+describe("finance api", () => {
+  const validSale = {
+    id: "a".repeat(32),
+    origin: "wallet",
+    type_id: 34,
+    quantity: "40",
+    unit_price: "800",
+    gross: "32000",
+    fees: "1000",
+    basis: "20000",
+    unknown_quantity: "0",
+    status: "realized",
+    reason: null,
+    profit: "11000",
+    category: "gas",
+    character_id: "1",
+    sold_at_unix_ms: "1700000000000",
+    version: 3,
+  };
+  const baseOverview = {
+    sales: [validSale],
+    lots: [
+      {
+        id: "b".repeat(32),
+        origin: "manual",
+        type_id: 34,
+        quantity: "100",
+        remaining: "60",
+        unit_cost: "500",
+        fees: "0",
+        category: "unclassified",
+        character_id: null,
+        acquired_at_unix_ms: "1700000000000",
+        version: 1,
+      },
+    ],
+    transfers: [
+      {
+        id: "c".repeat(32),
+        kind: "isk",
+        from_character: "1",
+        to_character: "2",
+        type_id: null,
+        quantity: null,
+        amount: "50000",
+        moved_at_unix_ms: "1700000000000",
+      },
+    ],
+    sources: [
+      {
+        character_id: "1",
+        committed_at_unix_ms: "1700000000000",
+        observed_at_unix_ms: "1700000000000",
+        skipped_invalid: 0,
+        skipped_other: 2,
+      },
+    ],
+    realized_total: "11000",
+    unresolved_gross: "0",
+    unresolved_sales: 0,
+    unsold_cost: "30000",
+    unsold_cost_unknown_quantity: "0",
+    imports_enabled: true,
+  };
+
+  it("fetchFinance reads a valid overview and maps 404/401/5xx/network", async () => {
+    const f = vi.fn().mockResolvedValue(reply(200, baseOverview));
+    vi.stubGlobal("fetch", f);
+    expect(await fetchFinance()).toEqual({ kind: "ok", finance: baseOverview });
+    expect(f).toHaveBeenCalledWith("/api/v1/finance", expect.objectContaining({ credentials: "same-origin" }));
+    for (const [status, kind] of [
+      [404, "off"],
+      [401, "signed-out"],
+      [503, "unavailable"],
+      [500, "unavailable"],
+    ] as const) {
+      vi.stubGlobal("fetch", vi.fn().mockResolvedValue(reply(status)));
+      expect(await fetchFinance()).toEqual({ kind });
+    }
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("offline")));
+    expect(await fetchFinance()).toEqual({ kind: "unavailable" });
+  });
+
+  it("fetchFinance rejects malformed or inconsistent sale states", async () => {
+    const cases = [
+      { ...baseOverview, realized_total: 11000 },
+      { ...baseOverview, sales: [{ ...validSale, status: "unresolved", reason: "basis_unknown", profit: "100" }] },
+      { ...baseOverview, sales: [{ ...validSale, status: "realized", profit: null }] },
+      { ...baseOverview, sales: [{ ...validSale, category: "mining" }] },
+      { ...baseOverview, sales: [{ ...validSale, status: "unresolved", reason: "mystery", profit: null }] },
+    ];
+    for (const bad of cases) {
+      vi.stubGlobal("fetch", vi.fn().mockResolvedValue(reply(200, bad)));
+      expect(await fetchFinance()).toEqual({ kind: "unavailable" });
+    }
+  });
+
+  it("sends CSRF token and handles 200/204, 400 rejected, 409 conflict, and 401 expired", async () => {
+    const f = vi.fn().mockResolvedValue(reply(200, { id: "a".repeat(32) }));
+    vi.stubGlobal("fetch", f);
+    expect(
+      await addFinanceLot(
+        { type_id: 34, quantity: 100, unit_cost: "5.25", fees: "1", character_id: null, acquired_at_unix_ms: null, category: "gas", note: "" },
+        "tok",
+      ),
+    ).toEqual({ kind: "ok" });
+    expect(f.mock.calls[0]?.[0]).toBe("/api/v1/finance/lots");
+    expect((f.mock.calls[0]?.[1]?.headers as Record<string, string>)["X-CSRF-Token"]).toBe("tok");
+
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(reply(200, { id: "a".repeat(32) })));
+    expect(
+      await addFinanceSale(
+        { type_id: 34, quantity: 10, unit_price: "8", fees: null, character_id: null, sold_at_unix_ms: null, category: "unclassified", note: "" },
+        "tok",
+      ),
+    ).toEqual({ kind: "ok" });
+
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(reply(200, { id: "a".repeat(32) })));
+    expect(
+      await addFinanceTransfer(
+        { kind: "isk", from_character: "1", to_character: "2", type_id: null, quantity: null, amount: "500", moved_at_unix_ms: null, note: "" },
+        "tok",
+      ),
+    ).toEqual({ kind: "ok" });
+
+    const feeFetch = vi.fn().mockResolvedValue(reply(204));
+    vi.stubGlobal("fetch", feeFetch);
+    expect(await setFinanceSaleFees("a".repeat(32), "3.20", 3, "tok")).toEqual({ kind: "ok" });
+    expect(feeFetch.mock.calls[0]?.[0]).toBe(`/api/v1/finance/sales/${"a".repeat(32)}/fees`);
+    expect(JSON.parse(String(feeFetch.mock.calls[0]?.[1]?.body))).toEqual({ fees: "3.20", version: 3 });
+
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(reply(409, { error: "conflict" })));
+    expect(await classifyFinanceRecord("sales", "a".repeat(32), "hauling", 2, "tok")).toEqual({ kind: "conflict" });
+
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(reply(400, { error: "rejected", message: "Imported records cannot be deleted." })));
+    expect(await deleteFinanceRecord("lots", "a".repeat(32), "tok")).toEqual({
+      kind: "rejected",
+      message: "Imported records cannot be deleted.",
+    });
+
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(reply(401)));
+    expect(await deleteFinanceRecord("transfers", "c".repeat(32), "tok")).toEqual({ kind: "expired" });
   });
 });

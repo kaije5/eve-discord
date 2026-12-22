@@ -171,6 +171,89 @@ export const obligations = {
   committed_volume_micro_m3: "5000500000",
 };
 
+export const finance = {
+  sales: [
+    {
+      id: "a".repeat(32),
+      origin: "wallet",
+      type_id: 34,
+      quantity: "40",
+      unit_price: "800",
+      gross: "32000",
+      fees: "1000",
+      basis: "20000",
+      unknown_quantity: "0",
+      status: "realized",
+      reason: null,
+      profit: "11000",
+      category: "gas",
+      character_id: "1",
+      sold_at_unix_ms: "1765000000000",
+      version: 3,
+    },
+    {
+      id: "b".repeat(32),
+      origin: "manual",
+      type_id: 35,
+      quantity: "100",
+      unit_price: "1000",
+      gross: "100000",
+      fees: null,
+      basis: "0",
+      unknown_quantity: "100",
+      status: "unresolved",
+      reason: "fees_unreconciled",
+      profit: null,
+      category: "unclassified",
+      character_id: "1",
+      sold_at_unix_ms: "1765000000000",
+      version: 1,
+    },
+  ],
+  lots: [
+    {
+      id: "d".repeat(32),
+      origin: "manual",
+      type_id: 34,
+      quantity: "100",
+      remaining: "60",
+      unit_cost: "500",
+      fees: "100",
+      category: "trading",
+      character_id: "1",
+      acquired_at_unix_ms: "1764000000000",
+      version: 2,
+    },
+  ],
+  transfers: [
+    {
+      id: "e".repeat(32),
+      kind: "isk",
+      from_character: "1",
+      to_character: "2",
+      type_id: null,
+      quantity: null,
+      amount: "50000000",
+      moved_at_unix_ms: "1765000000000",
+    },
+  ],
+  sources: [
+    {
+      character_id: "1",
+      committed_at_unix_ms: "1765000000000",
+      observed_at_unix_ms: "1765000000000",
+      skipped_invalid: 1,
+      skipped_other: 2,
+    },
+  ],
+  realized_total: "11000",
+  unresolved_gross: "100000",
+  unresolved_sales: 1,
+  unsold_cost: "30000",
+  unsold_cost_unknown_quantity: "5",
+  imports_enabled: true,
+};
+
 export async function api(
   page: Page,
   status: number,
@@ -178,7 +261,13 @@ export async function api(
   grantsBody?: unknown,
   stockBody?: unknown,
   obligationsBody?: unknown,
+  financeBody?: unknown,
 ) {
+  await page.route("**/api/v1/finance", (route) =>
+    financeBody === undefined
+      ? route.fulfill({ status: 404, contentType: "application/json", body: '{"error":"not_found"}' })
+      : route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(financeBody) }),
+  );
   await page.route("**/api/v1/obligations", (route) =>
     obligationsBody === undefined
       ? route.fulfill({ status: 404, contentType: "application/json", body: '{"error":"not_found"}' })
