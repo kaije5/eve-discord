@@ -216,6 +216,8 @@ impl SyncSource for WalletSource {
                 .map_err(|e| match e {
                     // The workspace is gone: retrying cannot help and must not recreate anything.
                     FinanceError::NotFound => SyncError::Permanent("workspace is gone".into()),
+                    // Retrying cannot make room; surface it instead of looping.
+                    FinanceError::Invalid(text) => SyncError::Permanent(text.to_owned()),
                     other => SyncError::Transient(other.to_string()),
                 })?;
             let next_eligible_in = staged

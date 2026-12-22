@@ -16,7 +16,8 @@ type FeeKey = (EveCharacterId, u64);
 #[derive(Default)]
 struct Fees {
     tax: Option<i64>,
-    broker: i64,
+    /// `None` until a broker fee row is seen: a transaction row alone proves nothing about it.
+    broker: Option<i64>,
 }
 
 fn fee_index(journal: &[JournalRow]) -> HashMap<FeeKey, Fees> {
@@ -36,7 +37,9 @@ fn fee_index(journal: &[JournalRow]) -> HashMap<FeeKey, Fees> {
             JournalKind::TransactionTax => {
                 entry.tax = Some(entry.tax.unwrap_or(0).saturating_add(paid));
             }
-            JournalKind::BrokersFee => entry.broker = entry.broker.saturating_add(paid),
+            JournalKind::BrokersFee => {
+                entry.broker = Some(entry.broker.unwrap_or(0).saturating_add(paid));
+            }
             JournalKind::MarketTransaction => {}
         }
     }
@@ -58,7 +61,7 @@ pub fn rows(snap: &Snapshot) -> (Vec<LotRow>, Vec<SaleRow>) {
         .iter()
         .map(|lot| {
             let broker = match (lot.origin, lot.character, lot.source_ref) {
-                (Origin::Wallet, Some(c), Some(t)) => fees.get(&(c, t)).map(|f| f.broker),
+                (Origin::Wallet, Some(c), Some(t)) => fees.get(&(c, t)).and_then(|f| f.broker),
                 _ => None,
             };
             LotRow {
@@ -86,7 +89,7 @@ pub fn rows(snap: &Snapshot) -> (Vec<LotRow>, Vec<SaleRow>) {
                 .is_some_and(|amount| i128::from(*amount) != gross);
             let journal_fees = wallet
                 .and_then(|key| fees.get(&key))
-                .and_then(|f| f.tax.map(|tax| tax.saturating_add(f.broker)));
+                .and_then(|f| f.tax.map(|tax| tax.saturating_add(f.broker.unwrap_or(0))));
             SaleRow {
                 id: sale.id.clone(),
                 type_id: sale.type_id,
@@ -150,6 +153,56 @@ mod tests {
             context_id_type: ctx.map(|_| "market_transaction_id".to_owned()),
             entry_at: UnixMillis(10),
         }
+    }
+
+    fn wallet_lot(tx_id: u64, fees: i64) -> crate::Lot {
+        crate::Lot {
+            id: format!("l{tx_id}"),
+            origin: Origin::Wallet,
+            adopted: true,
+            character: Some(EveCharacterId::new(C)),
+            source_ref: Some(tx_id),
+            type_id: 34,
+            quantity: 100,
+            unit_cost: Some(500),
+            fees,
+            location_id: None,
+            acquired_at: UnixMillis(10),
+            category: Category::Unclassified,
+            note: String::new(),
+            version: 2,
+            author: "pilot".into(),
+        }
+    }
+
+    fn lot_fees(snap: &Snapshot) -> i64 {
+        rows(snap).0[0].fees
+    }
+
+    #[test]
+    fn an_adopted_purchase_keeps_the_pilots_fees_when_the_journal_has_no_broker_row() {
+        let snap = Snapshot {
+            lots: vec![wallet_lot(900, 250)],
+            journal: vec![row(
+                C,
+                5,
+                JournalKind::MarketTransaction,
+                -50_000,
+                Some(900),
+            )],
+            ..Snapshot::default()
+        };
+        assert_eq!(lot_fees(&snap), 250);
+    }
+
+    #[test]
+    fn a_broker_row_replaces_the_pilots_purchase_fees() {
+        let snap = Snapshot {
+            lots: vec![wallet_lot(900, 250)],
+            journal: vec![row(C, 6, JournalKind::BrokersFee, -300, Some(900))],
+            ..Snapshot::default()
+        };
+        assert_eq!(lot_fees(&snap), 300);
     }
 
     fn fees_of(snap: &Snapshot) -> (Option<i64>, bool) {

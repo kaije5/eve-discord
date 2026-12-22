@@ -161,6 +161,9 @@ impl FinanceService {
                 version: raw.version,
             });
         }
+        // The fees settlement used, so the lot row explains the totals above it.
+        let effective_fees: HashMap<&str, i64> =
+            lot_rows.iter().map(|l| (l.id.as_str(), l.fees)).collect();
         let lots = snap
             .lots
             .iter()
@@ -171,7 +174,7 @@ impl FinanceService {
                 quantity: l.quantity,
                 remaining: remaining.get(l.id.as_str()).copied().unwrap_or(0),
                 unit_cost: l.unit_cost,
-                fees: l.fees,
+                fees: effective_fees.get(l.id.as_str()).copied().unwrap_or(l.fees),
                 category: l.category.as_str(),
                 character_id: l.character.map(|c| c.get().to_string()),
                 acquired_at: l.acquired_at,

@@ -16,7 +16,79 @@ use crate::{
 pub const MAX_RECORDS: i64 = 5_000;
 /// A manual record and a wallet row are the same event when they are at most a day apart.
 const ADOPT_WINDOW_MS: i64 = 86_400_000;
+const IMPORT_LIMIT: &str = "the wallet import would pass the record limit; nothing was imported";
 const IMPORTED: &str = "imported records cannot be deleted; disconnect the wallet instead";
+
+#[derive(Clone, Copy)]
+enum Side {
+    Purchase,
+    Sale,
+}
+
+/// How many wallet trades could be the manual record `owner`/`at` describes: the ones in this
+/// read plus the ones already stored (adopted or not). An adoption needs exactly one, which is
+/// the transaction being committed; two identical trades never pick a winner.
+async fn twins(
+    tx: &mut PgConnection,
+    side: Side,
+    w: &str,
+    c: &WalletCommit,
+    t: &crate::WalletTransaction,
+    owner: Option<i64>,
+    at: i64,
+) -> Result<usize, FinanceError> {
+    let character = to_db(c.character)?;
+    let quantity = int(t.quantity, "quantity")?;
+    let stored: Vec<(i64, i64)> = match side {
+        Side::Purchase => {
+            sqlx::query_as(
+                "SELECT character_id, source_ref FROM finance_lots
+                 WHERE workspace_id = $1 AND origin = 'wallet' AND type_id = $2 AND quantity = $3
+                   AND unit_cost = $4 AND ($5::BIGINT IS NULL OR character_id = $5)
+                   AND abs(acquired_at - $6) <= $7",
+            )
+            .bind(w)
+            .bind(i64::from(t.type_id))
+            .bind(quantity)
+            .bind(t.unit_price)
+            .bind(owner)
+            .bind(at)
+            .bind(ADOPT_WINDOW_MS)
+            .fetch_all(&mut *tx)
+            .await?
+        }
+        Side::Sale => {
+            sqlx::query_as(
+                "SELECT character_id, source_ref FROM finance_sales
+                 WHERE workspace_id = $1 AND origin = 'wallet' AND type_id = $2 AND quantity = $3
+                   AND unit_price = $4 AND ($5::BIGINT IS NULL OR character_id = $5)
+                   AND abs(sold_at - $6) <= $7",
+            )
+            .bind(w)
+            .bind(i64::from(t.type_id))
+            .bind(quantity)
+            .bind(t.unit_price)
+            .bind(owner)
+            .bind(at)
+            .bind(ADOPT_WINDOW_MS)
+            .fetch_all(&mut *tx)
+            .await?
+        }
+    };
+    let mut seen: std::collections::HashSet<(i64, i64)> = stored.into_iter().collect();
+    for other in &c.transactions {
+        let same = other.is_buy == t.is_buy
+            && other.type_id == t.type_id
+            && other.quantity == t.quantity
+            && other.unit_price == t.unit_price
+            && (other.date.as_i64() - at).abs() <= ADOPT_WINDOW_MS
+            && owner.is_none_or(|o| o == character);
+        if same {
+            seen.insert((character, int(other.transaction_id, "transaction id")?));
+        }
+    }
+    Ok(seen.len())
+}
 
 fn int(value: u64, what: &'static str) -> Result<i64, FinanceError> {
     i64::try_from(value).map_err(|_| FinanceError::Range(what))
@@ -314,6 +386,16 @@ impl PgFinanceStore {
         if !lock_workspace(&mut tx, w).await? {
             return Err(FinanceError::NotFound);
         }
+        let mut lots_held: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM finance_lots WHERE workspace_id = $1")
+                .bind(w)
+                .fetch_one(&mut *tx)
+                .await?;
+        let mut sales_held: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM finance_sales WHERE workspace_id = $1")
+                .bind(w)
+                .fetch_one(&mut *tx)
+                .await?;
         for row in &c.journal {
             let inserted = sqlx::query(
                 "INSERT INTO finance_journal (workspace_id, character_id, journal_id, ref_type, amount,
@@ -358,8 +440,8 @@ impl PgFinanceStore {
                     report.duplicates += 1;
                     continue;
                 }
-                let candidates: Vec<String> = sqlx::query_scalar(
-                    "SELECT lot_id FROM finance_lots
+                let candidates: Vec<(String, Option<i64>, i64)> = sqlx::query_as(
+                    "SELECT lot_id, character_id, acquired_at FROM finance_lots
                      WHERE workspace_id = $1 AND origin = 'manual' AND type_id = $2 AND quantity = $3
                        AND unit_cost = $4 AND (character_id IS NULL OR character_id = $5)
                        AND abs(acquired_at - $6) <= $7
@@ -374,7 +456,15 @@ impl PgFinanceStore {
                 .bind(ADOPT_WINDOW_MS)
                 .fetch_all(&mut *tx)
                 .await?;
-                if let [only] = candidates.as_slice() {
+                let only = match candidates.as_slice() {
+                    [(id, owner, at)]
+                        if twins(&mut tx, Side::Purchase, w, c, t, *owner, *at).await? == 1 =>
+                    {
+                        Some(id.clone())
+                    }
+                    _ => None,
+                };
+                if let Some(only) = &only {
                     sqlx::query(
                         "UPDATE finance_lots
                          SET origin = 'wallet', adopted = 1, character_id = $1, source_ref = $2,
@@ -394,6 +484,10 @@ impl PgFinanceStore {
                     .await?;
                     report.adopted += 1;
                 } else {
+                    if lots_held >= MAX_RECORDS {
+                        return Err(FinanceError::Invalid(IMPORT_LIMIT));
+                    }
+                    lots_held += 1;
                     sqlx::query(
                         "INSERT INTO finance_lots (lot_id, workspace_id, origin, character_id, source_ref,
                              journal_ref, type_id, quantity, unit_cost, fees, location_id, acquired_at,
@@ -429,8 +523,8 @@ impl PgFinanceStore {
                     report.duplicates += 1;
                     continue;
                 }
-                let candidates: Vec<String> = sqlx::query_scalar(
-                    "SELECT sale_id FROM finance_sales
+                let candidates: Vec<(String, Option<i64>, i64)> = sqlx::query_as(
+                    "SELECT sale_id, character_id, sold_at FROM finance_sales
                      WHERE workspace_id = $1 AND origin = 'manual' AND type_id = $2 AND quantity = $3
                        AND unit_price = $4 AND (character_id IS NULL OR character_id = $5)
                        AND abs(sold_at - $6) <= $7
@@ -445,7 +539,15 @@ impl PgFinanceStore {
                 .bind(ADOPT_WINDOW_MS)
                 .fetch_all(&mut *tx)
                 .await?;
-                if let [only] = candidates.as_slice() {
+                let only = match candidates.as_slice() {
+                    [(id, owner, at)]
+                        if twins(&mut tx, Side::Sale, w, c, t, *owner, *at).await? == 1 =>
+                    {
+                        Some(id.clone())
+                    }
+                    _ => None,
+                };
+                if let Some(only) = &only {
                     sqlx::query(
                         "UPDATE finance_sales
                          SET origin = 'wallet', adopted = 1, character_id = $1, source_ref = $2,
@@ -465,6 +567,10 @@ impl PgFinanceStore {
                     .await?;
                     report.adopted += 1;
                 } else {
+                    if sales_held >= MAX_RECORDS {
+                        return Err(FinanceError::Invalid(IMPORT_LIMIT));
+                    }
+                    sales_held += 1;
                     sqlx::query(
                         "INSERT INTO finance_sales (sale_id, workspace_id, origin, character_id, source_ref,
                              journal_ref, type_id, quantity, unit_price, location_id, sold_at,

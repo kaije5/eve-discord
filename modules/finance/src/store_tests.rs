@@ -254,3 +254,116 @@ async fn erasing_a_workspace_removes_everything_it_owned() {
         assert_eq!(count(&t, table).await, 0);
     }
 }
+
+#[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
+async fn two_wallet_sales_for_one_manual_sale_do_not_pick_a_winner() {
+    let (t, store) = store().await;
+    let mut manual = sale(NOW - DAY);
+    manual.fees = Some(80);
+    store.add_sale(&manual).await.unwrap();
+    // Two identical trades in one read: either could be the pilot's record.
+    let batch = commit(
+        NOW,
+        vec![
+            transaction(777, 5, false, NOW - DAY),
+            transaction(778, 6, false, NOW - DAY),
+        ],
+        vec![],
+    );
+    let report = store.commit_wallet(&batch).await.unwrap();
+    assert_eq!((report.adopted, report.sales_new), (0, 2));
+    assert_eq!(count(&t, "SELECT count(*) FROM finance_sales").await, 3);
+    let snap = store.snapshot(&ws(WS)).await.unwrap();
+    assert!(snap.sales.iter().filter(|s| s.adopted).count() == 0);
+}
+
+#[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
+async fn a_later_twin_in_another_read_also_blocks_adoption() {
+    let (t, store) = store().await;
+    // The first twin arrives before the pilot records anything.
+    store
+        .commit_wallet(&commit(
+            NOW,
+            vec![transaction(777, 5, false, NOW - DAY)],
+            vec![],
+        ))
+        .await
+        .unwrap();
+    store.add_sale(&sale(NOW - DAY)).await.unwrap();
+    let report = store
+        .commit_wallet(&commit(
+            NOW,
+            vec![transaction(778, 6, false, NOW - DAY)],
+            vec![],
+        ))
+        .await
+        .unwrap();
+    assert_eq!((report.adopted, report.sales_new), (0, 1));
+    assert_eq!(count(&t, "SELECT count(*) FROM finance_sales").await, 3);
+}
+
+#[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
+async fn two_wallet_purchases_for_one_manual_purchase_do_not_pick_a_winner() {
+    let (t, store) = store().await;
+    let mut manual = lot(NOW - DAY);
+    manual.quantity = 40;
+    manual.unit_cost = Some(800);
+    manual.fees = 250;
+    store.add_lot(&manual).await.unwrap();
+    let report = store
+        .commit_wallet(&commit(
+            NOW,
+            vec![
+                transaction(900, 5, true, NOW - DAY),
+                transaction(901, 6, true, NOW - DAY),
+            ],
+            vec![],
+        ))
+        .await
+        .unwrap();
+    assert_eq!((report.adopted, report.lots_new), (0, 2));
+    assert_eq!(count(&t, "SELECT count(*) FROM finance_lots").await, 3);
+}
+
+#[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
+async fn an_import_that_would_pass_the_record_limit_is_refused_whole() {
+    let (t, store) = store().await;
+    sqlx::query(
+        "INSERT INTO finance_sales (sale_id, workspace_id, origin, type_id, quantity, unit_price,
+             sold_at, version, author, created_at, updated_at)
+         SELECT lpad(to_hex(n), 32, '0'), $1, 'manual', 34, 1, 1, 0, 1, 'pilot', 0, 0
+         FROM generate_series(1, $2) AS n",
+    )
+    .bind(WS)
+    .bind(crate::pg::MAX_RECORDS - 1)
+    .execute(t.db.pool())
+    .await
+    .unwrap();
+    let batch = commit(
+        NOW,
+        vec![
+            transaction(777, 5, false, NOW - DAY),
+            transaction(778, 6, false, NOW - 2 * DAY),
+        ],
+        vec![],
+    );
+    let err = store.commit_wallet(&batch).await.unwrap_err();
+    assert!(matches!(err, FinanceError::Invalid(_)), "{err:?}");
+    // All or nothing: no half batch, no journal rows, no source marker.
+    assert_eq!(
+        count(
+            &t,
+            "SELECT count(*) FROM finance_sales WHERE origin = 'wallet'"
+        )
+        .await,
+        0
+    );
+    assert_eq!(count(&t, "SELECT count(*) FROM finance_sources").await, 0);
+    // A batch that fits is still accepted.
+    let fits = commit(NOW, vec![transaction(777, 5, false, NOW - DAY)], vec![]);
+    assert_eq!(store.commit_wallet(&fits).await.unwrap().sales_new, 1);
+}

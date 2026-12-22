@@ -357,3 +357,53 @@ async fn the_pilot_classifies_an_activity_and_a_stale_edit_is_refused() {
     ));
     assert_eq!(svc.overview(&w).await.unwrap().sales[0].category, "gas");
 }
+
+#[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
+async fn the_purchase_row_shows_the_fees_that_settlement_used() {
+    let (_t, store, svc) = setup(true).await;
+    let w = ws(WS);
+    // Imported purchase: stored fees are 0, the journal carries a 3.00 broker fee.
+    store
+        .commit_wallet(&commit(
+            NOW,
+            vec![transaction(900, 5, true, NOW - 3 * DAY)],
+            vec![journal(6, JournalKind::BrokersFee, -300, Some(900))],
+        ))
+        .await
+        .unwrap();
+    let o = svc.overview(&w).await.unwrap();
+    assert_eq!(o.lots[0].fees, 300);
+    // Sell it all with known fees; the realized result carries the same 3.00 in its basis.
+    svc.add_sale(&w, sale_request(40, "8", Some("0")))
+        .await
+        .unwrap();
+    let o = svc.overview(&w).await.unwrap();
+    assert_eq!(o.sales[0].basis, 40 * 800 + 300);
+}
+
+#[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
+async fn an_adopted_purchase_keeps_the_pilots_fees_without_a_broker_row() {
+    let (_t, store, svc) = setup(true).await;
+    let w = ws(WS);
+    let mut request = lot_request(40, Some("8"));
+    request.fees = "2.50".into();
+    request.acquired_at = Some(UnixMillis(NOW - 3 * DAY));
+    svc.add_lot(&w, request).await.unwrap();
+    store
+        .commit_wallet(&commit(
+            NOW,
+            vec![transaction(900, 5, true, NOW - 3 * DAY)],
+            vec![journal(
+                5,
+                JournalKind::MarketTransaction,
+                -32_000,
+                Some(900),
+            )],
+        ))
+        .await
+        .unwrap();
+    let o = svc.overview(&w).await.unwrap();
+    assert_eq!((o.lots.len(), o.lots[0].fees), (1, 250));
+}
