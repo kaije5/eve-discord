@@ -9,3 +9,12 @@ pub mod model;
 pub mod rules;
 
 pub use model::{BookError, Layout, SchematicBook};
+
+mod store;
+
+pub use store::{ColoniesStore, StoredLayout};
+
+#[cfg(test)]
+mod store_tests;
+#[cfg(test)]
+mod testkit;
