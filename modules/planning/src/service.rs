@@ -367,10 +367,18 @@ impl PlanningService {
                 &mut claimed,
                 now,
             );
-            self.store
+            match self
+                .store
                 .apply_refresh(w, &g.id, g.version, &write, now)
-                .await?;
-            computed.insert(g.id.clone(), c);
+                .await
+            {
+                Ok(()) => {
+                    computed.insert(g.id.clone(), c);
+                }
+                // Another refresh or an edit got there first; its state is what the view shows.
+                Err(PlanningError::Conflict) => {}
+                Err(e) => return Err(e),
+            }
         }
 
         let fresh = self.store.snapshot(w).await?;
@@ -438,7 +446,8 @@ impl PlanningService {
                 continue;
             };
             let merged = merged_receipts(&mine, &write.receipts);
-            let mut have = received_on(&merged, s.line_no, ReceiptKind::Pickup);
+            let mut have = received_on(&merged, s.line_no, ReceiptKind::Pickup)
+                .saturating_sub(s.received_baseline);
             let mut candidates: Vec<&CollectedMovement> = movements
                 .iter()
                 .filter(|m| m.type_id == s.type_id && m.confirmed_at >= since && m.quantity > 0)
@@ -496,7 +505,8 @@ impl PlanningService {
         for s in &g.suggestions {
             let status = match s.status {
                 SuggestionStatus::Committed | SuggestionStatus::Missed => {
-                    let got = received_on(&merged, s.line_no, receipt_kind(s.kind));
+                    let got = received_on(&merged, s.line_no, receipt_kind(s.kind))
+                        .saturating_sub(s.received_baseline);
                     if got >= s.quantity {
                         Some(SuggestionStatus::Fulfilled)
                     } else if s.kind == SuggestionKind::Pickup

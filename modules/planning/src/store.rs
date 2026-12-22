@@ -62,6 +62,8 @@ pub(crate) struct SuggestionRow {
     pub status: SuggestionStatus,
     pub due_at: Option<UnixMillis>,
     pub committed_at: Option<UnixMillis>,
+    /// Receipts of its kind already on the line when it was committed.
+    pub received_baseline: u64,
 }
 
 #[derive(Debug, Clone)]
@@ -267,31 +269,75 @@ async fn supersede_open(
     goal: &str,
     lines: Option<&[i64]>,
     now: i64,
-) -> Result<(), sqlx::Error> {
-    match lines {
-        None => {
-            sqlx::query(
-                "UPDATE planning_suggestions SET status = 'superseded', updated_at = $2
+) -> Result<u64, sqlx::Error> {
+    let rows = match lines {
+        None => sqlx::query(
+            "UPDATE planning_suggestions SET status = 'superseded', updated_at = $2
                  WHERE goal_id = $1 AND status = 'open'",
-            )
-            .bind(goal)
-            .bind(now)
-            .execute(&mut *tx)
-            .await?;
-        }
-        Some(lines) => {
-            sqlx::query(
-                "UPDATE planning_suggestions SET status = 'superseded', updated_at = $3
+        )
+        .bind(goal)
+        .bind(now)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected(),
+        Some(lines) => sqlx::query(
+            "UPDATE planning_suggestions SET status = 'superseded', updated_at = $3
                  WHERE goal_id = $1 AND status = 'open' AND line_no = ANY($2)",
-            )
-            .bind(goal)
-            .bind(lines)
-            .bind(now)
-            .execute(&mut *tx)
-            .await?;
-        }
+        )
+        .bind(goal)
+        .bind(lines)
+        .bind(now)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected(),
+    };
+    Ok(rows)
+}
+
+/// Rejects a goal whose product would need itself through the active goals of the workspace.
+/// Runs under the workspace lock, so two concurrent writes cannot each pass on the old graph.
+async fn check_cycle_locked(
+    tx: &mut PgConnection,
+    w: &WorkspaceId,
+    skip: Option<&str>,
+    product: TypeId,
+    lines: &[LineSpec],
+) -> Result<Result<(), PlanningError>, sqlx::Error> {
+    let rows = sqlx::query(
+        "SELECT g.product_type_id AS product, l.type_id AS input
+         FROM planning_goals g JOIN planning_lines l ON l.goal_id = g.goal_id
+         WHERE g.workspace_id = $1 AND g.state = 'active' AND l.active = 1
+           AND g.goal_id <> $2",
+    )
+    .bind(w.as_str())
+    .bind(skip.unwrap_or(""))
+    .fetch_all(&mut *tx)
+    .await?;
+    let mut edges: std::collections::HashMap<TypeId, Vec<TypeId>> =
+        std::collections::HashMap::new();
+    for r in &rows {
+        let (Ok(from), Ok(to)) = (
+            u32::try_from(r.get::<i64, _>("product")),
+            u32::try_from(r.get::<i64, _>("input")),
+        ) else {
+            continue;
+        };
+        edges
+            .entry(TypeId::new(from))
+            .or_default()
+            .push(TypeId::new(to));
     }
-    Ok(())
+    edges
+        .entry(product)
+        .or_default()
+        .extend(lines.iter().map(|l| l.type_id));
+    Ok(if rules::creates_cycle(&edges, product) {
+        Err(PlanningError::Invalid(
+            "that would make a product need itself through another goal",
+        ))
+    } else {
+        Ok(())
+    })
 }
 
 async fn bump(tx: &mut PgConnection, goal: &str, now: UnixMillis) -> Result<(), sqlx::Error> {
@@ -368,6 +414,9 @@ impl PlanningStore {
             .bind(w.as_str())
             .fetch_one(&mut *tx)
             .await?;
+            if let Err(e) = check_cycle_locked(&mut tx, w, None, g.product, g.lines).await? {
+                return Ok(Err(e));
+            }
             if live >= MAX_ACTIVE_GOALS {
                 return Ok(Err(PlanningError::Invalid(
                     "too many active goals; finish or cancel one first",
@@ -428,7 +477,7 @@ impl PlanningStore {
         .map_err(storage)?;
         let suggestions: Vec<PgRow> = sqlx::query(
             "SELECT suggestion_id, goal_id, line_no, line_revision, kind, type_id, quantity, status,
-                    due_at, committed_at
+                    due_at, committed_at, received_baseline
              FROM planning_suggestions WHERE workspace_id = $1
              ORDER BY goal_id, line_no, line_revision, kind",
         )
@@ -521,6 +570,7 @@ impl PlanningStore {
                     status: status_parse(&s.get::<String, _>("status"))?,
                     due_at: s.get::<Option<i64>, _>("due_at").map(UnixMillis),
                     committed_at: s.get::<Option<i64>, _>("committed_at").map(UnixMillis),
+                    received_baseline: uint(s.get("received_baseline"))?,
                 });
             }
             if let Some(e) = exports.iter().find(|e| e.get::<String, _>("goal_id") == id) {
@@ -556,6 +606,18 @@ impl PlanningStore {
             };
             if stored != version || state != "active" {
                 return Ok(Err(PlanningError::Conflict));
+            }
+            let product: i64 =
+                sqlx::query_scalar("SELECT product_type_id FROM planning_goals WHERE goal_id = $1")
+                    .bind(goal)
+                    .fetch_one(&mut *tx)
+                    .await?;
+            let product = match u32::try_from(product) {
+                Ok(p) => TypeId::new(p),
+                Err(_) => return Ok(Err(PlanningError::Unavailable)),
+            };
+            if let Err(e) = check_cycle_locked(&mut tx, w, Some(goal), product, lines).await? {
+                return Ok(Err(e));
             }
             let existing = sqlx::query(
                 "SELECT line_no, type_id, quantity, policy, revision, active
@@ -705,6 +767,22 @@ impl PlanningStore {
             if stored != version || state != "active" {
                 return Ok(Err(PlanningError::Conflict));
             }
+            // One job backs one goal: its reservation, output and export allowance are not shared.
+            let taken: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM planning_goals
+                 WHERE workspace_id = $1 AND plan_id = $2 AND goal_id <> $3
+                   AND state IN ('active', 'completed')",
+            )
+            .bind(w.as_str())
+            .bind(plan_id)
+            .bind(goal)
+            .fetch_one(&mut *tx)
+            .await?;
+            if taken > 0 {
+                return Ok(Err(PlanningError::Invalid(
+                    "that industry plan already backs another goal",
+                )));
+            }
             sqlx::query("UPDATE planning_goals SET plan_id = $2 WHERE goal_id = $1")
                 .bind(goal)
                 .bind(plan_id)
@@ -774,16 +852,18 @@ impl PlanningStore {
             if stored != version {
                 return Ok(Err(PlanningError::Conflict));
             }
+            let mut changed = 0_u64;
             for (line_no, kind, source_id, quantity) in &write.receipts {
                 // A record already attributed to another goal stays with that goal; the same
                 // goal only ever raises the stored total.
-                sqlx::query(
+                changed += sqlx::query(
                     "INSERT INTO planning_receipts (workspace_id, goal_id, line_no, source_kind,
                         source_id, quantity, created_at)
                      VALUES ($1, $2, $3, $4, $5, $6, $7)
                      ON CONFLICT (workspace_id, source_kind, source_id) DO UPDATE
                      SET quantity = GREATEST(planning_receipts.quantity, EXCLUDED.quantity)
-                     WHERE planning_receipts.goal_id = EXCLUDED.goal_id",
+                     WHERE planning_receipts.goal_id = EXCLUDED.goal_id
+                       AND planning_receipts.quantity < EXCLUDED.quantity",
                 )
                 .bind(w.as_str())
                 .bind(goal)
@@ -793,48 +873,55 @@ impl PlanningStore {
                 .bind(i64::try_from(*quantity).map_err(query_err)?)
                 .bind(now.as_i64())
                 .execute(&mut *tx)
-                .await?;
+                .await?
+                .rows_affected();
             }
             if write.consumed {
-                sqlx::query(
+                changed += sqlx::query(
                     "UPDATE planning_goals SET consumed_at = $2
                      WHERE goal_id = $1 AND consumed_at IS NULL",
                 )
                 .bind(goal)
                 .bind(now.as_i64())
                 .execute(&mut *tx)
-                .await?;
+                .await?
+                .rows_affected();
             }
             if let Some(out) = write.delivered_output {
-                sqlx::query("UPDATE planning_goals SET delivered_output = $2 WHERE goal_id = $1")
+                changed += sqlx::query("UPDATE planning_goals SET delivered_output = $2
+                     WHERE goal_id = $1 AND delivered_output IS DISTINCT FROM $2")
                     .bind(goal)
                     .bind(i64::try_from(out).map_err(query_err)?)
                     .execute(&mut *tx)
-                    .await?;
+                    .await?
+                    .rows_affected();
             }
             if write.completed {
-                sqlx::query(
+                changed += sqlx::query(
                     "UPDATE planning_goals SET state = 'completed'
                      WHERE goal_id = $1 AND state = 'active'",
                 )
                 .bind(goal)
                 .execute(&mut *tx)
-                .await?;
+                .await?
+                .rows_affected();
             }
             if write.clear_plan {
-                sqlx::query("UPDATE planning_goals SET plan_id = NULL WHERE goal_id = $1")
+                changed += sqlx::query("UPDATE planning_goals SET plan_id = NULL
+                     WHERE goal_id = $1 AND plan_id IS NOT NULL")
                     .bind(goal)
                     .execute(&mut *tx)
-                    .await?;
+                    .await?
+                    .rows_affected();
             }
             if write.supersede_open {
-                supersede_open(&mut tx, goal, None, now.as_i64()).await?;
+                changed += supersede_open(&mut tx, goal, None, now.as_i64()).await?;
             }
             for s in &write.suggestions {
                 // Inserts a new suggestion, rewrites one still open or reopens one the planner itself
                 // superseded (suggestions switched back on). A committed, fulfilled, missed or
                 // replanned row is never rewritten.
-                sqlx::query(
+                changed += sqlx::query(
                     "INSERT INTO planning_suggestions (suggestion_id, goal_id, workspace_id, line_no,
                         line_revision, kind, type_id, quantity, status, due_at, created_at, updated_at)
                      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'open', $9, $10, $10)
@@ -857,10 +944,11 @@ impl PlanningStore {
                 .bind(s.due_at.map(UnixMillis::as_i64))
                 .bind(now.as_i64())
                 .execute(&mut *tx)
-                .await?;
+                .await?
+                .rows_affected();
             }
             for c in &write.status_changes {
-                sqlx::query(
+                changed += sqlx::query(
                     "UPDATE planning_suggestions SET status = $3, updated_at = $4
                      WHERE suggestion_id = $1 AND goal_id = $5 AND status = $2",
                 )
@@ -870,7 +958,13 @@ impl PlanningStore {
                 .bind(now.as_i64())
                 .bind(goal)
                 .execute(&mut *tx)
-                .await?;
+                .await?
+                .rows_affected();
+            }
+            // A refresh that wrote something advances the version, so one computed from older
+            // state cannot be applied after it.
+            if changed > 0 {
+                bump(&mut tx, goal, now).await?;
             }
             tx.commit().await.map_err(StorageError::from)?;
             Ok(Ok(()))
@@ -894,7 +988,13 @@ impl PlanningStore {
             }
             let moved: Option<String> = sqlx::query_scalar(
                 "UPDATE planning_suggestions SET status = 'committed', committed_at = $3,
-                    updated_at = $3
+                    updated_at = $3,
+                    received_baseline = COALESCE((
+                        SELECT sum(r.quantity)::BIGINT FROM planning_receipts r
+                        WHERE r.goal_id = planning_suggestions.goal_id
+                          AND r.line_no = planning_suggestions.line_no
+                          AND r.source_kind = CASE planning_suggestions.kind
+                              WHEN 'pickup' THEN 'pickup' ELSE 'trip' END), 0)
                  WHERE suggestion_id = $2 AND workspace_id = $1 AND status = 'open'
                  RETURNING goal_id",
             )

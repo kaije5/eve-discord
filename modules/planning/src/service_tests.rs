@@ -692,3 +692,131 @@ async fn two_racing_exports_of_the_last_unit_let_one_win() {
     let g = rig.service.refresh(&w, &g.id).await.unwrap();
     assert_eq!((g.exported, g.surplus_exportable), (1, 0));
 }
+
+#[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
+async fn an_older_delivery_does_not_finish_a_new_suggestion_for_the_same_line() {
+    let (rig, g) = started().await;
+    let shop = open(&g, SuggestionKind::Shopping).clone();
+    rig.service.commit(&ws(WS), &shop.id).await.unwrap();
+    rig.trips
+        .set("trip-line-1", &shop.requirement_ref, BOUGHT, 50, 50);
+    let g = rig.service.refresh(&ws(WS), &g.id).await.unwrap();
+    assert_eq!(line(&g, BOUGHT).received, 50);
+    // The need grows from 50 to 80: 30 are still to buy and the new suggestion says so.
+    let g = rig
+        .service
+        .edit_goal(
+            &ws(WS),
+            &g.id,
+            g.version,
+            kernel::GoalEdit {
+                name: "Renamed".into(),
+                units: 2,
+                lines: vec![
+                    LineSpec {
+                        type_id: TypeId::new(PI),
+                        quantity: 100,
+                        policy: LinePolicy::Wait,
+                    },
+                    LineSpec {
+                        type_id: TypeId::new(BOUGHT),
+                        quantity: 80,
+                        policy: LinePolicy::Buy,
+                    },
+                ],
+            },
+        )
+        .await
+        .unwrap();
+    let next = open(&g, SuggestionKind::Shopping).clone();
+    assert_eq!(next.quantity, 30);
+    rig.service.commit(&ws(WS), &next.id).await.unwrap();
+    let g = rig.service.refresh(&ws(WS), &g.id).await.unwrap();
+    let still = g.suggestions.iter().find(|s| s.id == next.id).unwrap();
+    assert_eq!(still.status, SuggestionStatus::Committed);
+    rig.trips
+        .set("trip-line-2", &next.requirement_ref, BOUGHT, 30, 30);
+    let g = rig.service.refresh(&ws(WS), &g.id).await.unwrap();
+    let done = g.suggestions.iter().find(|s| s.id == next.id).unwrap();
+    assert_eq!(done.status, SuggestionStatus::Fulfilled);
+    assert_eq!(line(&g, BOUGHT).received, 80);
+}
+
+#[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
+async fn one_industry_plan_backs_one_goal() {
+    let (rig, g) = started().await;
+    rig.industry
+        .set("plan-1", JobStatus::Delivered, &[], Some(10));
+    rig.service
+        .link_plan(&ws(WS), &g.id, g.version, "plan-1")
+        .await
+        .unwrap();
+    rig.clock.advance(Duration::from_millis(5));
+    let second = rig.service.create_goal(&ws(WS), goal()).await.unwrap();
+    let err = rig
+        .service
+        .link_plan(&ws(WS), &second.id, second.version, "plan-1")
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(err, PlanningError::Invalid(m) if m.contains("another goal")),
+        "{err:?}"
+    );
+}
+
+#[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
+async fn concurrent_goals_cannot_close_a_recipe_cycle() {
+    let rig = rig().await;
+    let w = ws(WS);
+    let service = std::sync::Arc::new(rig.service_with(true));
+    let mut a = goal();
+    a.product_type_id = TypeId::new(PRODUCT);
+    a.lines = vec![LineSpec {
+        type_id: TypeId::new(PI),
+        quantity: 1,
+        policy: LinePolicy::Buy,
+    }];
+    let mut b = goal();
+    b.product_type_id = TypeId::new(PI);
+    b.lines = vec![LineSpec {
+        type_id: TypeId::new(PRODUCT),
+        quantity: 1,
+        policy: LinePolicy::Buy,
+    }];
+    let (x, y) = tokio::join!(service.create_goal(&w, a), service.create_goal(&w, b));
+    assert_eq!(x.is_ok() as u8 + y.is_ok() as u8, 1, "{x:?} {y:?}");
+}
+
+#[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
+async fn a_refresh_computed_from_older_state_is_rejected_once_a_newer_one_wrote() {
+    use crate::store::{PlanningStore, RefreshWrite};
+    let (rig, g) = started().await;
+    let store = PlanningStore::new(rig.t.db.clone());
+    let w = ws(WS);
+    let now = kernel::UnixMillis(START);
+    let write = RefreshWrite {
+        delivered_output: Some(4),
+        ..RefreshWrite::default()
+    };
+    store
+        .apply_refresh(&w, &g.id, g.version, &write, now)
+        .await
+        .unwrap();
+    let again = store
+        .apply_refresh(&w, &g.id, g.version, &write, now)
+        .await
+        .unwrap_err();
+    assert_eq!(again, PlanningError::Conflict);
+    // A refresh that writes nothing leaves the version where it was.
+    let snap = store.snapshot(&w).await.unwrap();
+    let v = snap.goals[0].version;
+    store
+        .apply_refresh(&w, &g.id, v, &RefreshWrite::default(), now)
+        .await
+        .unwrap();
+    assert_eq!(store.snapshot(&w).await.unwrap().goals[0].version, v);
+}

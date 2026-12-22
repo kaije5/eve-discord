@@ -60,6 +60,7 @@ pub struct Position {
 ///
 /// Goods received but not yet in stock, and the same goods once stock shows them, would be
 /// counted twice by a sum; the larger of the two counts instead, which can only under-promise.
+/// The covered units are taken from the stock pool in both cases.
 pub fn partition(pools: &mut Pools, goal: &GoalInput) -> Vec<Position> {
     goal.lines
         .iter()
@@ -81,11 +82,11 @@ pub fn partition(pools: &mut Pools, goal: &GoalInput) -> Vec<Position> {
             let free = pools.stock.get(&key).copied().unwrap_or(0);
             let in_stock = free.saturating_add(line.reserved_by_plan);
             let covered = line.quantity.min(line.received.max(in_stock));
-            if in_stock > line.received {
-                let claim = covered.saturating_sub(line.reserved_by_plan).min(free);
-                if let Some(entry) = pools.stock.get_mut(&key) {
-                    *entry = entry.saturating_sub(claim);
-                }
+            // Received goods that already show in stock are the same units: claim them from the
+            // pool either way, so a later goal cannot count them again.
+            let claim = covered.saturating_sub(line.reserved_by_plan).min(free);
+            if let Some(entry) = pools.stock.get_mut(&key) {
+                *entry = entry.saturating_sub(claim);
             }
             let remaining = line.quantity - covered;
             let (expected, due_at) = match pools.forecast.get_mut(&line.type_id) {
@@ -206,6 +207,17 @@ mod tests {
             (30, 50, 20)
         );
         assert_eq!(out[0].due_at, Some(UnixMillis(900)));
+    }
+
+    #[test]
+    fn received_goods_that_show_in_stock_are_not_counted_by_the_next_goal() {
+        let mut p = pools(&[(10, 50)], &[]);
+        let mut first = line(1, 10, 50, LinePolicy::Buy);
+        first.received = 50;
+        let one = partition(&mut p, &goal("a", vec![first]));
+        assert_eq!(one[0].needed_now, 50);
+        let two = partition(&mut p, &goal("b", vec![line(1, 10, 50, LinePolicy::Buy)]));
+        assert_eq!((two[0].needed_now, two[0].still_to_buy), (0, 50));
     }
 
     #[test]
