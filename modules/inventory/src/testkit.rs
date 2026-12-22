@@ -1,7 +1,10 @@
 //! A migrated temporary PostgreSQL database and sample data for the inventory tests.
 #![allow(dead_code)]
 
-use kernel::{EveCharacterId, TypeId, WorkspaceId};
+use std::collections::HashMap;
+
+use futures_util::future::BoxFuture;
+use kernel::{EveCharacterId, PortError, TypeCategories, TypeId, WorkspaceId};
 use platform_storage::Database;
 
 use crate::{RootKind, StockGroup};
@@ -60,5 +63,41 @@ pub fn group(location: u64, type_id: u32, eligible: u64) -> StockGroup {
         hold: 0,
         non_transferable: 0,
         unresolved: 0,
+    }
+}
+
+/// A type-category lookup with fixed answers; `failing` makes every call fail.
+#[derive(Default)]
+pub struct FakeCategories {
+    pub map: HashMap<TypeId, u32>,
+    pub failing: bool,
+}
+
+impl FakeCategories {
+    pub fn of(pairs: &[(u32, u32)]) -> Self {
+        Self {
+            map: pairs.iter().map(|(t, c)| (TypeId::new(*t), *c)).collect(),
+            failing: false,
+        }
+    }
+}
+
+impl TypeCategories for FakeCategories {
+    fn categories<'a>(
+        &'a self,
+        type_ids: &'a [TypeId],
+    ) -> BoxFuture<'a, Result<HashMap<TypeId, u32>, PortError>> {
+        Box::pin(async move {
+            if self.failing {
+                return Err(PortError::new(
+                    kernel::ErrorCategory::TransientInfra,
+                    "catalog unavailable",
+                ));
+            }
+            Ok(type_ids
+                .iter()
+                .filter_map(|t| self.map.get(t).map(|c| (*t, *c)))
+                .collect())
+        })
     }
 }

@@ -708,6 +708,7 @@ mod tests {
             market_group_id: Some(1857),
             published: true,
             volume_micro_m3: Some(1_000),
+            category_id: None,
         });
         CatalogImporter::new(t.db.clone(), FakeSource::new(data), clock())
             .import()
@@ -750,6 +751,7 @@ mod tests {
             market_group_id: Some(1857),
             published: true,
             volume_micro_m3: Some(1_000),
+            category_id: None,
         });
         CatalogImporter::new(t.db.clone(), FakeSource::new(data), clock())
             .import()

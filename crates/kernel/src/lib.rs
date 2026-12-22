@@ -45,7 +45,8 @@ pub use incidents::{
 pub use inventory::{
     Availability, FloorLine, GroupKey, InventoryReservations, LocationClass, ManualLine,
     Reservation, ReservationError, ReservationId, ReservationState, ReserveRequest, SnapshotInfo,
-    StockConsole, StockError, StockLine, StockOverview, StockSource, TypeVolumes, Volume,
+    StockConsole, StockError, StockLine, StockOverview, StockSource, TypeCategories, TypeVolumes,
+    Volume,
 };
 pub use job::{DecodeError, Job, JobEnvelope};
 pub use logistics::{

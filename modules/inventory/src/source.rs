@@ -7,13 +7,13 @@ use std::time::Duration;
 use futures_util::future::BoxFuture;
 use kernel::{
     Clock, EveCharacterId, FeatureSpec, PortError, StagedSync, SyncError, SyncReport, SyncRun,
-    SyncSource, SyncSourceSpec, UnixMillis, WorkspaceId,
+    SyncSource, SyncSourceSpec, TypeCategories, TypeId, UnixMillis, WorkspaceId,
 };
 use platform_eve::{AssetLocationType, EsiClient, EsiError};
 use secrecy::SecretString;
 
 use crate::{
-    group, resolve_counted, AssetRow, InventoryStore, LocationKind, SnapshotCommit, StockGroup,
+    group, resolve_counted_with, AssetRow, InventoryStore, LocationKind, SnapshotCommit, StockGroup,
 };
 
 pub const ASSETS_FEATURE: &str = "assets";
@@ -128,12 +128,23 @@ pub struct AssetsSource {
     api: Arc<dyn AssetsApi>,
     store: InventoryStore,
     clock: Arc<dyn Clock>,
+    categories: Arc<dyn TypeCategories>,
 }
 
 impl AssetsSource {
     #[must_use]
-    pub fn new(api: Arc<dyn AssetsApi>, store: InventoryStore, clock: Arc<dyn Clock>) -> Self {
-        Self { api, store, clock }
+    pub fn new(
+        api: Arc<dyn AssetsApi>,
+        store: InventoryStore,
+        clock: Arc<dyn Clock>,
+        categories: Arc<dyn TypeCategories>,
+    ) -> Self {
+        Self {
+            api,
+            store,
+            clock,
+            categories,
+        }
     }
 
     #[must_use]
@@ -160,7 +171,18 @@ impl SyncSource for AssetsSource {
                 .api
                 .character_assets(run.character, &run.access.token)
                 .await?;
-            let (resolved, stats) = resolve_counted(&fetched.rows);
+            // One lookup for every distinct type, so a sync costs a single query. A failure ends
+            // the run as transient: publishing without categories would silently turn every
+            // loose module and blueprint into "not counted" until the next sync.
+            let mut type_ids: Vec<TypeId> = fetched.rows.iter().map(|r| r.type_id).collect();
+            type_ids.sort_unstable();
+            type_ids.dedup();
+            let categories = self
+                .categories
+                .categories(&type_ids)
+                .await
+                .map_err(|e| SyncError::Transient(e.to_string()))?;
+            let (resolved, stats) = resolve_counted_with(&fetched.rows, &categories);
             tracing::info!(
                 assets = fetched.rows.len(),
                 structure_roots = stats.structure_roots,
@@ -243,7 +265,7 @@ mod tests {
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
     use super::*;
-    use crate::testkit::{character, test_db, ws, CHARACTER, JITA, WS};
+    use crate::testkit::{character, test_db, ws, FakeCategories, CHARACTER, JITA, WS};
     use crate::{AssetRow, InventoryStore, LocationKind};
 
     const LM: &str = "Tue, 15 Dec 2026 14:34:22 GMT";
@@ -307,13 +329,20 @@ mod tests {
     async fn source_with(
         result: Result<FetchedAssets, SyncError>,
     ) -> (crate::testkit::TestDb, InventoryStore, AssetsSource) {
+        source_with_categories(result, FakeCategories::default()).await
+    }
+
+    async fn source_with_categories(
+        result: Result<FetchedAssets, SyncError>,
+        categories: FakeCategories,
+    ) -> (crate::testkit::TestDb, InventoryStore, AssetsSource) {
         let t = test_db().await;
         let store = InventoryStore::new(t.db.clone());
         let api = Arc::new(FakeApi {
             result: Mutex::new(Some(result)),
         });
         let clock = Arc::new(ManualClock::new(UnixMillis(1_000_000)));
-        let source = AssetsSource::new(api, store.clone(), clock);
+        let source = AssetsSource::new(api, store.clone(), clock, Arc::new(categories));
         (t, store, source)
     }
 
@@ -353,6 +382,59 @@ mod tests {
         assert_eq!(meta.observed_at, Some(UnixMillis(900_000)));
         // ESI's cache expiry becomes the next eligible time.
         assert_eq!(report.next_eligible_in, Some(Duration::from_secs(1_800)));
+    }
+
+    fn singleton(mut row: AssetRow, type_id: u32) -> AssetRow {
+        row.type_id = TypeId::new(type_id);
+        row.singleton = true;
+        row
+    }
+
+    #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
+    async fn loose_modules_and_blueprints_count_while_ships_stay_assembled() {
+        let rows = vec![
+            singleton(asset(1, JITA, LocationKind::Station, "Hangar", 1), 100),
+            singleton(asset(2, JITA, LocationKind::Station, "Hangar", 1), 200),
+            singleton(asset(3, JITA, LocationKind::Station, "Hangar", 1), 300),
+        ];
+        // 100 is a module, 200 a blueprint, 300 a ship.
+        let categories = FakeCategories::of(&[(100, 7), (200, 9), (300, 6)]);
+        let (_t, store, source) = source_with_categories(Ok(fetched(rows)), categories).await;
+        let run = run_for(1);
+        let staged = source.run(&run).await.unwrap();
+        source.commit(&run, staged).await.unwrap();
+        let groups = store.current_groups(&ws(WS), character()).await.unwrap();
+        let by_type = |t: u32| {
+            groups
+                .iter()
+                .find(|g| g.type_id == TypeId::new(t))
+                .map(|g| (g.eligible, g.assembled))
+        };
+        assert_eq!(by_type(100), Some((1, 0)));
+        assert_eq!(by_type(200), Some((1, 0)));
+        assert_eq!(by_type(300), Some((0, 1)));
+    }
+
+    #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
+    async fn a_failing_category_lookup_is_transient_and_publishes_nothing() {
+        let rows = vec![singleton(
+            asset(1, JITA, LocationKind::Station, "Hangar", 1),
+            100,
+        )];
+        let categories = FakeCategories {
+            failing: true,
+            ..FakeCategories::default()
+        };
+        let (_t, store, source) = source_with_categories(Ok(fetched(rows)), categories).await;
+        let err = source.run(&run_for(1)).await.unwrap_err();
+        assert!(matches!(err, SyncError::Transient(_)), "{err:?}");
+        assert!(store
+            .current_groups(&ws(WS), character())
+            .await
+            .unwrap()
+            .is_empty());
     }
 
     #[tokio::test]
@@ -449,6 +531,7 @@ mod tests {
             esi(&server),
             store.clone(),
             Arc::new(ManualClock::new(UnixMillis(1_000_000))),
+            Arc::new(FakeCategories::default()),
         );
         let err = source.run(&run_for(1)).await.unwrap_err();
         assert!(matches!(err, SyncError::Transient(_)), "{err:?}");
@@ -483,6 +566,7 @@ mod tests {
                 esi(&server),
                 InventoryStore::new(t.db.clone()),
                 Arc::new(ManualClock::new(UnixMillis(1_000_000))),
+                Arc::new(FakeCategories::default()),
             );
             assert_eq!(source.run(&run_for(1)).await.unwrap_err(), want);
         }
@@ -499,6 +583,7 @@ mod tests {
             esi(&server),
             store.clone(),
             Arc::new(ManualClock::new(UnixMillis(1_000_000))),
+            Arc::new(FakeCategories::default()),
         );
         let run = run_for(1);
         let staged = source.run(&run).await.unwrap();

@@ -184,6 +184,15 @@ impl kernel::CatalogLookup for NoCatalog {
     }
 }
 
+impl kernel::TypeCategories for NoCatalog {
+    fn categories<'a>(
+        &'a self,
+        _t: &'a [kernel::TypeId],
+    ) -> BoxFuture<'a, Result<std::collections::HashMap<kernel::TypeId, u32>, PortError>> {
+        Box::pin(async { Ok(std::collections::HashMap::new()) })
+    }
+}
+
 impl kernel::TypeVolumes for NoCatalog {
     fn volume(
         &self,
@@ -301,6 +310,7 @@ impl Rig {
             assets.clone(),
             inventory_store.clone(),
             clock.clone(),
+            Arc::new(NoCatalog),
         ));
         let console = Arc::new(inventory::StockService::new(
             inventory_store.clone(),

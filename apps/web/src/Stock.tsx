@@ -319,8 +319,9 @@ function StockPanelInner({
         />
       )}
       <p className="muted">
-        “Not counted” is stock that is assembled, fitted, in a ship hold, or in a place that cannot
-        be used. “Unresolved” is stock whose place could not be worked out from the asset list.
+        “Not counted” is stock that is an assembled ship or container, fitted, in a ship hold, or in a
+        place that cannot be used. “Unresolved” is stock whose place could not be worked out from the
+        asset list.
       </p>
 
       {namable.length > 0 && (

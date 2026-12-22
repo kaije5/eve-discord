@@ -205,15 +205,39 @@ struct WalkOutcome<'a> {
 }
 
 /// Like [`resolve`], and counts the rows whose chain ended at a missing parent or unknown flag.
+/// Without type categories every singleton in a hangar is `Assembled`.
 #[must_use]
 pub fn resolve_counted(rows: &[AssetRow]) -> (Vec<ResolvedAsset>, ResolveStats) {
+    resolve_counted_with(rows, &HashMap::new())
+}
+
+/// SDE categories whose singletons in a hangar can be used as they are: modules, charges,
+/// blueprints, drones, subsystems and fighters. A module is a singleton only because it was
+/// unfitted or unpacked, and repackaging it is free; a blueprint cannot be packaged at all and
+/// moves like any other item. Ships, deployables, structures and containers stay assembled: they
+/// have to be repackaged or emptied first. See ADR 0030, "Assembled modules and blueprints".
+const USABLE_AS_IS: [u32; 6] = [7, 8, 9, 18, 32, 87];
+
+fn usable_as_is(categories: &HashMap<TypeId, u32>, type_id: TypeId) -> bool {
+    categories
+        .get(&type_id)
+        .is_some_and(|category| USABLE_AS_IS.contains(category))
+}
+
+/// Like [`resolve_counted`], with the SDE category of each type. A type missing from
+/// `categories` is unknown and counts as assembled, never as usable.
+#[must_use]
+pub fn resolve_counted_with(
+    rows: &[AssetRow],
+    categories: &HashMap<TypeId, u32>,
+) -> (Vec<ResolvedAsset>, ResolveStats) {
     let mut index: HashMap<u64, usize> = HashMap::with_capacity(rows.len());
     for (i, row) in rows.iter().enumerate() {
         index.entry(row.item_id).or_insert(i);
     }
     let walks: Vec<WalkOutcome<'_>> = rows
         .iter()
-        .map(|row| resolve_one(rows, &index, row))
+        .map(|row| resolve_one(rows, &index, categories, row))
         .collect();
     // An id accepted as a structure is one place: orphans under it join its group, still
     // unresolved and so never available.
@@ -261,12 +285,14 @@ pub fn resolve_counted(rows: &[AssetRow]) -> (Vec<ResolvedAsset>, ResolveStats) 
 fn resolve_one<'a>(
     rows: &'a [AssetRow],
     index: &HashMap<u64, usize>,
+    categories: &HashMap<TypeId, u32>,
     start: &'a AssetRow,
 ) -> WalkOutcome<'a> {
     let mut category = flag_category(&start.flag);
     let mut unknown_flag = (category == Category::Unresolved(UnresolvedReason::UnknownFlag))
         .then_some(start.flag.as_str());
-    if category == Category::Eligible && start.singleton {
+    if category == Category::Eligible && start.singleton && !usable_as_is(categories, start.type_id)
+    {
         category = Category::Assembled;
     }
     let mut seen = vec![start.item_id];
@@ -443,6 +469,92 @@ mod tests {
         assert_eq!(resolved[0].root_kind, RootKind::Other);
         assert_eq!(resolved[0].category, Category::Eligible);
         assert_eq!(resolved[0].quantity, 40);
+    }
+
+    const SHIP: u32 = 6;
+    const MODULE: u32 = 7;
+    const BLUEPRINT: u32 = 9;
+    const CELESTIAL: u32 = 2;
+
+    fn typed(mut row: AssetRow, type_id: u32) -> AssetRow {
+        row.type_id = TypeId::new(type_id);
+        row.singleton = true;
+        row
+    }
+
+    fn categories(pairs: &[(u32, u32)]) -> HashMap<TypeId, u32> {
+        pairs.iter().map(|(t, c)| (TypeId::new(*t), *c)).collect()
+    }
+
+    fn category_of(rows: &[AssetRow], types: &HashMap<TypeId, u32>, item: u64) -> Category {
+        let (resolved, _) = resolve_counted_with(rows, types);
+        by_item(&resolved, item).category
+    }
+
+    #[test]
+    fn loose_module_and_blueprint_in_a_hangar_are_eligible() {
+        let types = categories(&[(100, MODULE), (200, BLUEPRINT)]);
+        let rows = [
+            typed(row(1, JITA, LocationKind::Station, "Hangar", 1), 100),
+            typed(row(2, JITA, LocationKind::Station, "Hangar", 1), 200),
+        ];
+        assert_eq!(category_of(&rows, &types, 1), Category::Eligible);
+        assert_eq!(category_of(&rows, &types, 2), Category::Eligible);
+    }
+
+    #[test]
+    fn ships_containers_and_unknown_types_stay_assembled() {
+        let types = categories(&[(300, SHIP), (400, CELESTIAL)]);
+        let rows = [
+            typed(row(1, JITA, LocationKind::Station, "Hangar", 1), 300),
+            typed(row(2, JITA, LocationKind::Station, "Hangar", 1), 400),
+            // Not in the map at all: an unknown type is never assumed usable.
+            typed(row(3, JITA, LocationKind::Station, "Hangar", 1), 999),
+        ];
+        for item in 1..=3 {
+            assert_eq!(category_of(&rows, &types, item), Category::Assembled);
+        }
+    }
+
+    #[test]
+    fn without_categories_every_singleton_stays_assembled() {
+        let rows = [typed(row(1, JITA, LocationKind::Station, "Hangar", 1), 100)];
+        assert_eq!(resolve(&rows)[0].category, Category::Assembled);
+    }
+
+    #[test]
+    fn the_flag_still_decides_for_a_module_that_is_fitted_or_in_a_hold() {
+        let types = categories(&[(100, MODULE), (300, SHIP)]);
+        let rows = [
+            typed(row(1, JITA, LocationKind::Station, "Hangar", 1), 300),
+            typed(row(2, 1, LocationKind::Item, "HiSlot0", 1), 100),
+            typed(row(3, 1, LocationKind::Item, "Cargo", 1), 100),
+            typed(row(4, JITA, LocationKind::Station, "Deliveries", 1), 100),
+        ];
+        assert_eq!(category_of(&rows, &types, 2), Category::Fitted);
+        assert_eq!(category_of(&rows, &types, 3), Category::Hold);
+        assert_eq!(category_of(&rows, &types, 4), Category::NonTransferable);
+    }
+
+    #[test]
+    fn a_loose_module_inside_a_container_follows_the_container() {
+        let types = categories(&[(100, MODULE), (400, CELESTIAL)]);
+        let rows = [
+            typed(row(1, JITA, LocationKind::Station, "Hangar", 1), 400),
+            typed(row(2, 1, LocationKind::Item, "Unlocked", 1), 100),
+        ];
+        assert_eq!(category_of(&rows, &types, 1), Category::Assembled);
+        assert_eq!(category_of(&rows, &types, 2), Category::Eligible);
+    }
+
+    #[test]
+    fn a_loose_module_in_a_structure_hangar_is_eligible() {
+        let types = categories(&[(100, MODULE)]);
+        let rows = [typed(
+            row(1, MISSING_STRUCTURE, LocationKind::Item, "Hangar", 1),
+            100,
+        )];
+        assert_eq!(category_of(&rows, &types, 1), Category::Eligible);
     }
 
     #[test]

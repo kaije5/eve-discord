@@ -16,8 +16,9 @@ use crate::body::{read_limited, BodyError};
 const LATEST_PATH: &str = "tranquility/latest/";
 const INDEX_MAX_BYTES: usize = 8 * 1024 * 1024;
 /// Tables read from the export.
-const TABLES: [&str; 6] = [
+const TABLES: [&str; 7] = [
     "types",
+    "groups",
     "mapRegions",
     "mapSolarSystems",
     "npcStations",
@@ -68,6 +69,9 @@ pub struct SdeType {
     pub published: bool,
     /// Unpackaged volume in micro cubic metres; `None` when the SDE has none or it is unusable.
     pub volume_micro_m3: Option<u64>,
+    /// The SDE category of the type's group (ship, module, blueprint, ...); `None` when the
+    /// type has no group or the group is not in the export.
+    pub category_id: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -109,6 +113,16 @@ struct RawType {
     #[serde(default)]
     published: bool,
     volume: Option<f64>,
+    #[serde(rename = "groupID")]
+    group_id: Option<u32>,
+}
+
+#[derive(Deserialize)]
+struct RawGroup {
+    #[serde(rename = "groupID")]
+    group_id: u32,
+    #[serde(rename = "categoryID")]
+    category_id: Option<u32>,
 }
 
 /// Largest volume kept, in m³: far above any real item, below where `f64` loses integers.
@@ -292,6 +306,12 @@ impl SdeClient {
     pub async fn fetch_catalog(&self, release: SdeRelease) -> Result<SdeCatalog, SdeError> {
         let mut skipped = 0;
         let mut types = Vec::new();
+        let categories: HashMap<u32, u32> = self
+            .rows::<RawGroup>(&release, "groups")
+            .await?
+            .into_iter()
+            .filter_map(|g| g.category_id.map(|c| (g.group_id, c)))
+            .collect();
         for row in self.rows::<RawType>(&release, "types").await? {
             match english(row.name) {
                 Some(name) => types.push(SdeType {
@@ -300,6 +320,7 @@ impl SdeClient {
                     market_group_id: row.market_group_id,
                     published: row.published,
                     volume_micro_m3: row.volume.and_then(micro_m3),
+                    category_id: row.group_id.and_then(|g| categories.get(&g).copied()),
                 }),
                 None => skipped += 1,
             }
@@ -480,6 +501,38 @@ mod tests {
         assert_eq!(jita.name, "Jita - Caldari Navy Assembly Plant");
         assert_eq!(jita.region_id, RegionId::new(10_000_002));
         assert_eq!(catalog.skipped, 0);
+    }
+
+    #[tokio::test]
+    async fn types_carry_the_category_of_their_group() {
+        let server = MockServer::start().await;
+        let types = concat!(
+            r#"{"typeID":34,"groupID":18,"name":{"en":"Tritanium"},"published":true}"#,
+            "\n",
+            r#"{"typeID":25,"groupID":14,"name":{"en":"Corpse"},"published":true}"#,
+            "\n",
+            r#"{"typeID":99,"groupID":9999,"name":{"en":"Orphan"},"published":true}"#,
+            "\n",
+            r#"{"typeID":98,"name":{"en":"No group"},"published":true}"#,
+            "\n",
+        );
+        serve_with(&server, Some(("types", gzip(types.as_bytes())))).await;
+        let client = SdeClient::new(config(&server, 1 << 20)).unwrap();
+        let release = client.release().await.unwrap();
+        let catalog = client.fetch_catalog(release).await.unwrap();
+        let category = |id: u32| {
+            catalog
+                .types
+                .iter()
+                .find(|t| t.type_id.get() == id)
+                .unwrap()
+                .category_id
+        };
+        assert_eq!(category(34), Some(4));
+        assert_eq!(category(25), Some(2));
+        // A group the export does not list, or no group at all, stays unknown, never guessed.
+        assert_eq!(category(99), None);
+        assert_eq!(category(98), None);
     }
 
     #[tokio::test]

@@ -253,7 +253,7 @@ const DYNAMIC: &[Dynamic] = &[
             "DELETE FROM market_data_types",
             "DELETE FROM market_data_regions",
             "DELETE FROM market_data_stations",
-            "INSERT INTO market_data_types (type_id, name, name_lower, market_group_id, marketable, volume_micro_m3) VALUES ($1, $2, $3, $4, $5, $6)",
+            "INSERT INTO market_data_types (type_id, name, name_lower, market_group_id, marketable, volume_micro_m3, category_id) VALUES ($1, $2, $3, $4, $5, $6, $7)",
             "INSERT INTO market_data_regions (region_id, name, name_lower) VALUES ($1, $2, $3)",
             "INSERT INTO market_data_stations (station_id, name, name_lower, region_id) VALUES ($1, $2, $3, $4)",
         ],

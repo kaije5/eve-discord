@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use kernel::{ItemHit, RegionHit, RegionId, StationHit, TypeId};
 use platform_storage::Database;
 
@@ -141,6 +143,30 @@ pub(crate) async fn volume_micro_m3(
             .await?;
     // A row with a NULL volume and no row at all both mean "unknown".
     Ok(raw.flatten().and_then(|v| u64::try_from(v).ok()))
+}
+
+/// The stored SDE category of each of `type_ids`. A type with no row or no category is left out.
+pub(crate) async fn categories(
+    db: &Database,
+    type_ids: &[TypeId],
+) -> Result<HashMap<TypeId, u32>, MarketError> {
+    let ids: Vec<i64> = type_ids.iter().map(|t| i64::from(t.get())).collect();
+    let rows: Vec<(i64, i64)> = sqlx::query_as(
+        "SELECT type_id, category_id FROM market_data_types
+         WHERE type_id = ANY($1) AND category_id IS NOT NULL",
+    )
+    .bind(ids)
+    .fetch_all(db.pool())
+    .await?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|(type_id, category)| {
+            Some((
+                TypeId::new(u32::try_from(type_id).ok()?),
+                u32::try_from(category).ok()?,
+            ))
+        })
+        .collect())
 }
 
 pub(crate) async fn region_name(

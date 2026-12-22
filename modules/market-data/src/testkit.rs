@@ -32,6 +32,7 @@ pub fn catalog(release: &str) -> CatalogData {
                 market_group_id: Some(1857),
                 published: true,
                 volume_micro_m3: Some(10_000),
+                category_id: Some(4),
             },
             CatalogType {
                 type_id: TypeId::new(25),
@@ -39,6 +40,7 @@ pub fn catalog(release: &str) -> CatalogData {
                 market_group_id: None,
                 published: true,
                 volume_micro_m3: None,
+                category_id: None,
             },
             CatalogType {
                 type_id: TypeId::new(2),
@@ -46,6 +48,7 @@ pub fn catalog(release: &str) -> CatalogData {
                 market_group_id: None,
                 published: false,
                 volume_micro_m3: Some(1),
+                category_id: Some(1),
             },
         ],
         regions: vec![CatalogRegion {
