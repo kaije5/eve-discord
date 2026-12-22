@@ -1,0 +1,11 @@
+//! Colonies module (P06): observed Planetary Industry layouts, labeled forecasts, extractor
+//! reminders and confirmed pickups. Stock is reached through nothing: a forecast is never stock,
+//! and this crate imports no other module (ADR 0034). Domain rules (`rules`) know no PostgreSQL,
+//! ESI or Discord types.
+
+#![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
+
+pub mod model;
+pub mod rules;
+
+pub use model::{BookError, Layout, SchematicBook};
