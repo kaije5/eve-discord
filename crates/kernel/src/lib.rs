@@ -11,6 +11,7 @@ mod event;
 mod grants;
 mod ids;
 mod incidents;
+mod industry;
 mod inventory;
 mod job;
 mod logistics;
@@ -41,6 +42,10 @@ pub use ids::{DiscordUserId, EveCharacterId, IdError, RegionId, TypeId, Workspac
 pub use incidents::{
     incident_report, stage_component, IncidentReport, IncidentSignal,
     PLATFORM as PLATFORM_COMPONENT,
+};
+pub use industry::{
+    BlueprintKind, BlueprintView, IndustryConsole, IndustryError, IndustryOverview, JobStatus,
+    NewBlueprint, NewPlan, PlanInputView, PlanView, PreviewDiff, PreviewLine, ShortfallLine,
 };
 pub use inventory::{
     Availability, FloorLine, GroupKey, InventoryReservations, LocationClass, ManualLine,

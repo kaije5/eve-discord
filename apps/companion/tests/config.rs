@@ -994,6 +994,34 @@ fn logistics_switches_and_minutes_are_validated() {
 }
 
 #[test]
+fn industry_is_off_by_default_with_planning_open() {
+    let cfg = AppConfig::from_pairs(required()).unwrap();
+    assert!(!cfg.industry.enabled);
+    assert!(cfg.industry.plans_enabled);
+}
+
+#[test]
+fn industry_needs_inventory_and_its_switches_are_validated() {
+    let on = with(required(), &k("INDUSTRY", "ENABLED"), "true");
+    let err = AppConfig::from_pairs(on.clone()).unwrap_err();
+    assert!(
+        matches!(err, ConfigError::Invalid { ref key, .. } if *key == k("INDUSTRY", "ENABLED")),
+        "{err}"
+    );
+    assert!(err.to_string().contains("INVENTORY__ENABLED"), "{err}");
+    let ok = with(web_on(on), &k("INVENTORY", "ENABLED"), "true");
+    let cfg = AppConfig::from_pairs(with(ok, &k("INDUSTRY", "PLANS_ENABLED"), "false")).unwrap();
+    assert!(cfg.industry.enabled && !cfg.industry.plans_enabled);
+    for name in ["ENABLED", "PLANS_ENABLED"] {
+        let err = AppConfig::from_pairs(with(required(), &k("INDUSTRY", name), "yes")).unwrap_err();
+        assert!(
+            matches!(err, ConfigError::Invalid { ref key, .. } if *key == k("INDUSTRY", name)),
+            "{err}"
+        );
+    }
+}
+
+#[test]
 fn database_settings_have_bounded_defaults() {
     let cfg = AppConfig::from_pairs(required()).unwrap();
     let d = &cfg.database;

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["apps/companion", "crates/kernel", "crates/observability", "crates/platform-discord", "crates/platform-eve", "crates/platform-jobs", "crates/platform-storage", "modules/accounts", "modules/contracts", "modules/grants", "modules/inventory", "modules/market-data", "modules/market-alerts", "modules/logistics"]
+members = ["apps/companion", "crates/kernel", "crates/observability", "crates/platform-discord", "crates/platform-eve", "crates/platform-jobs", "crates/platform-storage", "modules/accounts", "modules/contracts", "modules/grants", "modules/inventory", "modules/market-data", "modules/market-alerts", "modules/logistics", "modules/industry"]
 exclude = ["vendor"]
 
 [workspace.package]

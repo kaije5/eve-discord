@@ -42,6 +42,9 @@ graph TD
     logistics --> kernel
     logistics --> platform-storage
     logistics --> platform-discord
+    companion --> industry[modules/industry]
+    industry --> kernel
+    industry --> platform-storage
     companion --> market-alerts[modules/market-alerts]
     market-alerts --> kernel
     market-alerts --> platform-storage

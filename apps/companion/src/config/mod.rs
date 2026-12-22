@@ -10,6 +10,7 @@ mod discord;
 mod error;
 mod eve;
 mod grants;
+mod industry;
 mod inventory;
 mod logistics;
 mod market;
@@ -31,6 +32,7 @@ pub use discord::DiscordSection;
 pub use error::ConfigError;
 pub use eve::EveSection;
 pub use grants::GrantsSection;
+pub use industry::IndustrySection;
 pub use inventory::InventorySection;
 pub use logistics::LogisticsSection;
 pub use market::MarketSection;
@@ -110,6 +112,8 @@ pub const KNOWN_KEYS: &[&str] = &[
     "EVE_COMPANION__LOGISTICS__ENABLED",
     "EVE_COMPANION__LOGISTICS__DISPATCH_ENABLED",
     "EVE_COMPANION__LOGISTICS__EXIT_STALE_AFTER_MINUTES",
+    "EVE_COMPANION__INDUSTRY__ENABLED",
+    "EVE_COMPANION__INDUSTRY__PLANS_ENABLED",
     "EVE_COMPANION__WEB__SIGN_IN_PER_ADDRESS_PER_MINUTE",
     "EVE_COMPANION__WEB__TRUSTED_PROXIES",
 ];
@@ -142,6 +146,8 @@ pub struct AppConfig {
     pub contracts: ContractsSection,
     /// Trips and custody.
     pub logistics: LogisticsSection,
+    /// Manufacturing plans.
+    pub industry: IndustrySection,
 }
 
 impl AppConfig {
@@ -213,6 +219,13 @@ impl AppConfig {
                 "requires INVENTORY__ENABLED=true: an outbound line reserves stock",
             ));
         }
+        let industry = IndustrySection::load(&env)?;
+        if industry.enabled && !inventory.enabled {
+            return Err(ConfigError::invalid(
+                Env::key("INDUSTRY", "ENABLED"),
+                "requires INVENTORY__ENABLED=true: a plan reserves its inputs",
+            ));
+        }
         if web.enabled {
             // The login cookie is set when the browser starts a sign-in and must come back with
             // EVE's redirect, so both happen on one origin; the API prefix stays free of it.
@@ -258,6 +271,7 @@ impl AppConfig {
             inventory,
             contracts,
             logistics,
+            industry,
         })
     }
 }

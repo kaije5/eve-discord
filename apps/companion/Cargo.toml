@@ -27,6 +27,7 @@ grants = { path = "../../modules/grants" }
 inventory = { path = "../../modules/inventory" }
 kernel = { path = "../../crates/kernel" }
 logistics = { path = "../../modules/logistics" }
+industry = { path = "../../modules/industry" }
 market-alerts = { path = "../../modules/market-alerts" }
 market-data = { path = "../../modules/market-data" }
 observability = { path = "../../crates/observability" }

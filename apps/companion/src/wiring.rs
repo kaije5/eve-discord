@@ -483,6 +483,47 @@ pub fn attach_logistics(
     }
 }
 
+/// The industry module (P07): manufacturing plans. Built only when industry is enabled.
+pub struct IndustryServices {
+    pub console: Arc<industry::IndustryService>,
+}
+
+/// Builds the industry service over inventory's reservations.
+#[must_use]
+pub fn industry_services(
+    config: &AppConfig,
+    db: &Database,
+    inventory: Option<&InventoryServices>,
+    clock: Arc<dyn Clock>,
+) -> Option<IndustryServices> {
+    if !config.industry.enabled {
+        return None;
+    }
+    // Configuration guarantees inventory is on whenever industry is; staying off is safer than
+    // building plans that cannot reserve stock.
+    let inventory = inventory?;
+    Some(IndustryServices {
+        console: Arc::new(industry::IndustryService::new(
+            industry::IndustryStore::new(db.clone()),
+            inventory.reservations.clone(),
+            clock,
+            industry::IndustrySettings {
+                plans_enabled: config.industry.plans_enabled,
+            },
+        )),
+    })
+}
+
+/// Connects the accounts service to industry. The deletion hooks are always set, even with
+/// industry switched off: plans saved earlier must still go when a workspace is deleted.
+#[must_use]
+pub fn attach_industry(service: AccountsService, db: &Database) -> AccountsService {
+    let eraser = Arc::new(industry::IndustryEraser::new(industry::IndustryStore::new(
+        db.clone(),
+    )));
+    service.also_workspace_modules(vec![eraser.clone()], vec![eraser])
+}
+
 /// The market data module and the ports other modules use: demand, prices and the catalog.
 pub struct MarketServices {
     pub module: MarketDataModule,
