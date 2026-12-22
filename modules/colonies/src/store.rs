@@ -32,6 +32,28 @@ fn type_id(value: i64) -> Result<TypeId, ColonyError> {
     Ok(TypeId::new(u32::try_from(value).map_err(storage)?))
 }
 
+/// Values of a pickup about to be recorded.
+pub(crate) struct NewPickup<'a> {
+    pub id: &'a str,
+    pub type_id: i64,
+    pub quantity: i64,
+    pub now: i64,
+}
+
+/// A pickup row as the service reads it.
+pub(crate) type PickupRow = (
+    String,
+    i64,
+    i64,
+    i64,
+    i64,
+    String,
+    String,
+    Option<i64>,
+    i64,
+    Option<i64>,
+);
+
 /// A stored layout and when ESI was read for it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StoredLayout {
@@ -120,107 +142,122 @@ impl ColoniesStore {
         }
     }
 
-    /// Every stored colony of the workspace, with its pins, contents and routes.
+    /// Every stored colony of the workspace, with its pins, contents and routes. All four tables
+    /// are read in one repeatable-read snapshot, so a sync that replaces a colony meanwhile is
+    /// seen whole or not at all.
     pub async fn layouts(&self, w: &WorkspaceId) -> Result<Vec<StoredLayout>, ColonyError> {
-        type Key = (i64, i64);
-        let pool = self.db.pool();
-        let heads: Vec<(i64, i64, String, i64, i64, i64, i64)> = sqlx::query_as(
-            "SELECT character_id, planet_id, planet_type, solar_system_id, upgrade_level,
-                    last_update, observed_at
-             FROM colonies_layouts WHERE workspace_id = $1 ORDER BY character_id, planet_id",
-        )
-        .bind(w.as_str())
-        .fetch_all(pool)
-        .await
-        .map_err(storage)?;
-        let pins: Vec<PinRow> = sqlx::query_as(
-            "SELECT character_id, planet_id, pin_id, type_id, role, schematic_id, product_type_id,
-                    cycle_secs, qty_per_cycle, heads, install_at, expiry_at, contents_observed
-             FROM colonies_pins WHERE workspace_id = $1 ORDER BY pin_id",
-        )
-        .bind(w.as_str())
-        .fetch_all(pool)
-        .await
-        .map_err(storage)?;
-        let contents: Vec<(i64, i64, i64, i64, i64)> = sqlx::query_as(
-            "SELECT character_id, planet_id, pin_id, type_id, amount
-             FROM colonies_pin_contents WHERE workspace_id = $1 ORDER BY type_id",
-        )
-        .bind(w.as_str())
-        .fetch_all(pool)
-        .await
-        .map_err(storage)?;
-        let routes: Vec<(i64, i64, i64, i64, i64, i64, i64)> = sqlx::query_as(
-            "SELECT character_id, planet_id, route_id, source_pin, destination_pin, content_type,
-                    quantity
-             FROM colonies_routes WHERE workspace_id = $1 ORDER BY route_id",
-        )
-        .bind(w.as_str())
-        .fetch_all(pool)
-        .await
-        .map_err(storage)?;
-
-        let mut by_pin: BTreeMap<(i64, i64, i64), Vec<(TypeId, u64)>> = BTreeMap::new();
-        for (c, p, pin, ty, amount) in contents {
-            by_pin
-                .entry((c, p, pin))
-                .or_default()
-                .push((type_id(ty)?, uint(amount)?));
-        }
-        let mut out: BTreeMap<Key, StoredLayout> = BTreeMap::new();
-        for (c, p, planet_type, system, level, last_update, observed) in heads {
-            out.insert(
-                (c, p),
-                StoredLayout {
-                    layout: Layout {
-                        character: EveCharacterId::from_db(c).map_err(storage)?,
-                        planet_id: uint(p)?,
-                        planet_type,
-                        solar_system_id: uint(system)?,
-                        upgrade_level: u8::try_from(level).map_err(storage)?,
-                        last_update: UnixMillis(last_update),
-                        pins: Vec::new(),
-                        routes: Vec::new(),
-                    },
-                    observed_at: UnixMillis(observed),
-                },
-            );
-        }
-        for row in pins {
-            let key = (row.0, row.1);
-            let contents = if row.12 == 1 {
-                Some(by_pin.remove(&(row.0, row.1, row.2)).unwrap_or_default())
-            } else {
-                None
-            };
-            if let Some(stored) = out.get_mut(&key) {
-                stored.layout.pins.push(pin_from(&row, contents)?);
-            }
-        }
-        for (c, p, route_id, source, destination, content, quantity) in routes {
-            if let Some(stored) = out.get_mut(&(c, p)) {
-                stored.layout.routes.push(Route {
-                    route_id: uint(route_id)?,
-                    source: uint(source)?,
-                    destination: uint(destination)?,
-                    content_type: type_id(content)?,
-                    quantity: uint(quantity)?,
-                });
-            }
-        }
-        Ok(out.into_values().collect())
+        let mut tx = self.db.begin().await.map_err(storage)?;
+        sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+            .execute(&mut *tx)
+            .await
+            .map_err(storage)?;
+        let layouts = read_layouts(&mut tx, w).await?;
+        tx.commit().await.map_err(storage)?;
+        Ok(layouts)
     }
 
+    /// Records a proposed pickup for a colony of `character`, or `NotFound` when that colony is
+    /// not stored. The workspace row is locked first, as in `commit_layouts` and
+    /// `purge_character`, so the check and the insert cannot interleave with a character removal
+    /// or a sync. `decide` sees the stable layout and returns `(basis, amount)` or an error.
+    pub(crate) async fn insert_pickup<F>(
+        &self,
+        w: &WorkspaceId,
+        character: EveCharacterId,
+        planet_id: u64,
+        pickup: NewPickup<'_>,
+        decide: F,
+    ) -> Result<PickupRow, ColonyError>
+    where
+        F: Fn(&StoredLayout) -> Result<&'static str, ColonyError>,
+    {
+        let c = character.to_db().map_err(storage)?;
+        let planet = int(planet_id)?;
+        let outcome = retry_transaction(&self.db, 4, || async {
+            let mut tx = self.db.begin().await?;
+            if !lock_workspace(&mut tx, w).await? {
+                return Ok(Err(ColonyError::NotFound));
+            }
+            let layouts = match read_layouts(&mut tx, w).await {
+                Ok(layouts) => layouts,
+                Err(e) => return Ok(Err(e)),
+            };
+            let Some(stored) = layouts
+                .iter()
+                .find(|l| l.layout.character == character && l.layout.planet_id == planet_id)
+            else {
+                return Ok(Err(ColonyError::NotFound));
+            };
+            let basis = match decide(stored) {
+                Ok(basis) => basis,
+                Err(e) => return Ok(Err(e)),
+            };
+            let row: PickupRow = sqlx::query_as(
+                "INSERT INTO colonies_pickups (pickup_id, workspace_id, character_id, planet_id,
+                     type_id, proposed_amount, proposed_basis, state, proposed_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, 'proposed', $8)
+                 RETURNING pickup_id, character_id, planet_id, type_id, proposed_amount,
+                     proposed_basis, state, collected, proposed_at, confirmed_at",
+            )
+            .bind(pickup.id)
+            .bind(w.as_str())
+            .bind(c)
+            .bind(planet)
+            .bind(pickup.type_id)
+            .bind(pickup.quantity)
+            .bind(basis)
+            .bind(pickup.now)
+            .fetch_one(&mut *tx)
+            .await?;
+            tx.commit().await.map_err(StorageError::from)?;
+            Ok(Ok(row))
+        })
+        .await
+        .map_err(storage)?;
+        outcome
+    }
     /// Removes a character's layouts, observation and reminders. Confirmed pickups stay: they are
-    /// the pilot's own record and cannot be derived again.
+    /// the pilot's own record and cannot be derived again. Unconfirmed proposals stay too.
     pub async fn purge_character(
         &self,
         w: &WorkspaceId,
         character: EveCharacterId,
     ) -> Result<(), ColonyError> {
+        self.purge(w, character, false).await
+    }
+
+    /// Removes everything of a removed character, pickups included, under the same workspace lock
+    /// that `insert_pickup` takes: a proposal is either recorded before the removal and removed
+    /// with it, or finds no colony and is refused.
+    pub async fn purge_removed_character(
+        &self,
+        w: &WorkspaceId,
+        character: EveCharacterId,
+    ) -> Result<(), ColonyError> {
+        self.purge(w, character, true).await
+    }
+
+    async fn purge(
+        &self,
+        w: &WorkspaceId,
+        character: EveCharacterId,
+        with_pickups: bool,
+    ) -> Result<(), ColonyError> {
         let c = character.to_db().map_err(storage)?;
         retry_transaction(&self.db, 4, || async {
             let mut tx = self.db.begin().await?;
+            if !lock_workspace(&mut tx, w).await? {
+                return Ok(());
+            }
+            if with_pickups {
+                sqlx::query(
+                    "DELETE FROM colonies_pickups WHERE workspace_id = $1 AND character_id = $2",
+                )
+                .bind(w.as_str())
+                .bind(c)
+                .execute(&mut *tx)
+                .await?;
+            }
             sqlx::query(
                 "DELETE FROM colonies_layouts WHERE workspace_id = $1 AND character_id = $2",
             )
@@ -248,6 +285,109 @@ impl ColoniesStore {
         .await
         .map_err(storage)
     }
+}
+
+type LayoutKey = (i64, i64);
+
+async fn lock_workspace(tx: &mut PgConnection, w: &WorkspaceId) -> Result<bool, sqlx::Error> {
+    let owner: Option<i64> = sqlx::query_scalar(
+        "SELECT 1::BIGINT FROM accounts_workspaces WHERE workspace_id = $1 FOR NO KEY UPDATE",
+    )
+    .bind(w.as_str())
+    .fetch_optional(&mut *tx)
+    .await?;
+    Ok(owner.is_some())
+}
+
+async fn read_layouts(
+    conn: &mut PgConnection,
+    w: &WorkspaceId,
+) -> Result<Vec<StoredLayout>, ColonyError> {
+    let heads: Vec<(i64, i64, String, i64, i64, i64, i64)> = sqlx::query_as(
+        "SELECT character_id, planet_id, planet_type, solar_system_id, upgrade_level,
+                last_update, observed_at
+         FROM colonies_layouts WHERE workspace_id = $1 ORDER BY character_id, planet_id",
+    )
+    .bind(w.as_str())
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(storage)?;
+    let pins: Vec<PinRow> = sqlx::query_as(
+        "SELECT character_id, planet_id, pin_id, type_id, role, schematic_id, product_type_id,
+                cycle_secs, qty_per_cycle, heads, install_at, expiry_at, contents_observed
+         FROM colonies_pins WHERE workspace_id = $1 ORDER BY pin_id",
+    )
+    .bind(w.as_str())
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(storage)?;
+    let contents: Vec<(i64, i64, i64, i64, i64)> = sqlx::query_as(
+        "SELECT character_id, planet_id, pin_id, type_id, amount
+         FROM colonies_pin_contents WHERE workspace_id = $1 ORDER BY type_id",
+    )
+    .bind(w.as_str())
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(storage)?;
+    let routes: Vec<(i64, i64, i64, i64, i64, i64, i64)> = sqlx::query_as(
+        "SELECT character_id, planet_id, route_id, source_pin, destination_pin, content_type,
+                quantity
+         FROM colonies_routes WHERE workspace_id = $1 ORDER BY route_id",
+    )
+    .bind(w.as_str())
+    .fetch_all(&mut *conn)
+    .await
+    .map_err(storage)?;
+
+    let mut by_pin: BTreeMap<(i64, i64, i64), Vec<(TypeId, u64)>> = BTreeMap::new();
+    for (c, p, pin, ty, amount) in contents {
+        by_pin
+            .entry((c, p, pin))
+            .or_default()
+            .push((type_id(ty)?, uint(amount)?));
+    }
+    let mut out: BTreeMap<LayoutKey, StoredLayout> = BTreeMap::new();
+    for (c, p, planet_type, system, level, last_update, observed) in heads {
+        out.insert(
+            (c, p),
+            StoredLayout {
+                layout: Layout {
+                    character: EveCharacterId::from_db(c).map_err(storage)?,
+                    planet_id: uint(p)?,
+                    planet_type,
+                    solar_system_id: uint(system)?,
+                    upgrade_level: u8::try_from(level).map_err(storage)?,
+                    last_update: UnixMillis(last_update),
+                    pins: Vec::new(),
+                    routes: Vec::new(),
+                },
+                observed_at: UnixMillis(observed),
+            },
+        );
+    }
+    for row in pins {
+        let key = (row.0, row.1);
+        let contents = if row.12 == 1 {
+            Some(by_pin.remove(&(row.0, row.1, row.2)).unwrap_or_default())
+        } else {
+            None
+        };
+        if let Some(stored) = out.get_mut(&key) {
+            stored.layout.pins.push(pin_from(&row, contents)?);
+        }
+    }
+    for (c, p, route_id, source, destination, content, quantity) in routes {
+        if let Some(stored) = out.get_mut(&(c, p)) {
+            stored.layout.routes.push(Route {
+                route_id: uint(route_id)?,
+                source: uint(source)?,
+                destination: uint(destination)?,
+                content_type: type_id(content)?,
+                quantity: uint(quantity)?,
+            });
+        }
+    }
+    Ok(out.into_values().collect())
 }
 
 type PinRow = (

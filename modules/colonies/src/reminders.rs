@@ -106,7 +106,7 @@ impl ReminderRunner {
         let now = self.clock.now();
         let claimed = self.claim(now).await?;
         for (at, reminder) in claimed.iter().enumerate() {
-            let outcome = match self.handle(reminder, now).await {
+            let outcome = match self.handle(reminder).await {
                 Ok(outcome) => outcome,
                 Err(error) => {
                     // Free this claim and the unprocessed ones, not wait out their lease.
@@ -136,7 +136,10 @@ impl ReminderRunner {
         Ok(report)
     }
 
-    async fn handle(&self, p: &Pending, now: UnixMillis) -> Result<Outcome, ColonyError> {
+    async fn handle(&self, p: &Pending) -> Result<Outcome, ColonyError> {
+        // The clock is read again for every reminder: an earlier send in the batch may have taken
+        // a while.
+        let now = self.clock.now();
         if reminder_state(p.lead, p.expiry, now) != ReminderState::Due {
             return self.close(p, false, now).await;
         }
@@ -151,6 +154,11 @@ impl ReminderRunner {
         let permission = self.policy.permission(user).await.map_err(|e| port(&e))?;
         if permission != NotificationPermission::Allowed {
             return self.close(p, false, now).await;
+        }
+        // A sync may have restarted the extractor and closed this reminder while the lookups above
+        // ran. Send only if it is still pending and still matches the stored extractor.
+        if !self.still_current(p).await? {
+            return Ok(Outcome::Skipped);
         }
         match self.sink.send_direct(user, &message(p)).await {
             Ok(()) => self.close(p, true, now).await,
@@ -172,6 +180,23 @@ impl ReminderRunner {
             Err(DeliveryFailure::RateLimited { .. }) => Ok(Outcome::Deferred { stop: true }),
             Err(DeliveryFailure::Transient(_)) => Ok(Outcome::Deferred { stop: false }),
         }
+    }
+
+    async fn still_current(&self, p: &Pending) -> Result<bool, ColonyError> {
+        let found: Option<i64> = sqlx::query_scalar(
+            "SELECT 1::BIGINT FROM colonies_reminders r
+             WHERE r.reminder_id = $1 AND r.state = 'pending'
+               AND EXISTS (
+                   SELECT 1 FROM colonies_pins x
+                   WHERE x.workspace_id = r.workspace_id AND x.character_id = r.character_id
+                     AND x.planet_id = r.planet_id AND x.pin_id = r.pin_id
+                     AND x.expiry_at = r.expiry_at)",
+        )
+        .bind(&p.id)
+        .fetch_optional(self.store.db().pool())
+        .await
+        .map_err(storage)?;
+        Ok(found.is_some())
     }
 
     async fn close(

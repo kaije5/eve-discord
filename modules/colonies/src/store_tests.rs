@@ -225,3 +225,53 @@ async fn purge_removes_layouts_and_reminders_but_not_pickups() {
         .unwrap();
     assert_eq!(pickups, 1);
 }
+
+#[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
+async fn a_read_never_mixes_two_observations() {
+    use crate::testkit::ORE;
+    use kernel::TypeId;
+    let t = test_db().await;
+    let store = ColoniesStore::new(t.db.clone());
+    let w = ws(WS);
+    // Observation A has a storage pin holding 300 ore; observation B has no storage pin at all.
+    let with_storage = layout(PLANET, Some(at(30 * HOUR)));
+    let mut without_storage = with_storage.clone();
+    without_storage.pins.retain(|p| p.pin_id != 2);
+    store
+        .commit_layouts(
+            &w,
+            character(),
+            std::slice::from_ref(&with_storage),
+            at(0),
+            at(0),
+        )
+        .await
+        .unwrap();
+    let writer = {
+        let store = store.clone();
+        let w = w.clone();
+        tokio::spawn(async move {
+            for i in 0..60 {
+                let l = if i % 2 == 0 {
+                    &without_storage
+                } else {
+                    &with_storage
+                };
+                store
+                    .commit_layouts(&w, character(), std::slice::from_ref(l), at(i), at(0))
+                    .await
+                    .unwrap();
+            }
+        })
+    };
+    for _ in 0..120 {
+        for stored in store.layouts(&w).await.unwrap() {
+            if let Some(pin) = stored.layout.pins.iter().find(|p| p.pin_id == 2) {
+                // Never "observed empty" for a pin ESI reported with contents.
+                assert_eq!(pin.contents, Some(vec![(TypeId::new(ORE), 300)]));
+            }
+        }
+    }
+    writer.await.unwrap();
+}

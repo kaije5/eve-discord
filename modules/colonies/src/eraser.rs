@@ -76,22 +76,13 @@ impl CharacterRemovalListener for ColoniesEraser {
         c: EveCharacterId,
     ) -> BoxFuture<'a, Result<(), PortError>> {
         Box::pin(async move {
-            self.store.purge_character(w, c).await.map_err(|e| {
-                tracing::warn!(error = %e, "colonies character removal failed");
-                port()
-            })?;
-            let character = c.to_db().map_err(|_| port())?;
-            sqlx::query(
-                "DELETE FROM colonies_pickups WHERE workspace_id = $1 AND character_id = $2",
-            )
-            .bind(w.as_str())
-            .bind(character)
-            .execute(self.store.db().pool())
-            .await
-            .map_err(|e| {
-                tracing::warn!(error = %e, "colonies character removal failed");
-                port()
-            })?;
+            self.store
+                .purge_removed_character(w, c)
+                .await
+                .map_err(|e| {
+                    tracing::warn!(error = %e, "colonies character removal failed");
+                    port()
+                })?;
             Ok(())
         })
     }

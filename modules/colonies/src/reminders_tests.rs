@@ -227,3 +227,105 @@ async fn stopping_reminders_keeps_confirmed_pickups() {
             .unwrap();
     assert_eq!(collected, vec![("confirmed".to_owned(), 90)]);
 }
+
+/// Records what it sends and runs `after_first` once, while the first message is "in flight".
+struct HookSink {
+    sent: Mutex<Vec<DirectMessage>>,
+    after_first: Mutex<Option<BoxFuture<'static, ()>>>,
+}
+
+impl NotificationSink for HookSink {
+    fn send_direct(
+        &self,
+        _user: DiscordUserId,
+        message: &DirectMessage,
+    ) -> BoxFuture<'_, Result<(), DeliveryFailure>> {
+        let message = message.clone();
+        Box::pin(async move {
+            self.sent.lock().unwrap().push(message);
+            let hook = self.after_first.lock().unwrap().take();
+            if let Some(hook) = hook {
+                hook.await;
+            }
+            Ok(())
+        })
+    }
+}
+
+/// Two planets, both 2 h reminders due; planet 1 sorts first.
+async fn two_due_planets(r: &Rig) {
+    r.store
+        .commit_layouts(
+            &ws(WS),
+            character(),
+            &[
+                layout(PLANET, Some(at(HOUR))),
+                layout(PLANET + 1, Some(at(HOUR + 1_000))),
+            ],
+            r.clock_now(),
+            r.clock_now(),
+        )
+        .await
+        .unwrap();
+}
+
+fn runner_with(r: &Rig, sink: Arc<HookSink>) -> ReminderRunner {
+    ReminderRunner::new(
+        r.store.clone(),
+        r.clock.clone(),
+        sink,
+        Arc::new(Policy),
+        Arc::new(Discord),
+        true,
+    )
+}
+
+#[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
+async fn a_reminder_closed_during_the_batch_is_not_sent() {
+    let r = Rig::new().await;
+    two_due_planets(&r).await;
+    let store = r.store.clone();
+    let now = r.clock_now();
+    let restart = async move {
+        // While the first message is sent, the pilot restarts the extractor on planet 2.
+        store
+            .commit_layouts(
+                &ws(WS),
+                character(),
+                &[
+                    layout(PLANET, Some(at(HOUR))),
+                    layout(PLANET + 1, Some(at(80 * HOUR))),
+                ],
+                now,
+                now,
+            )
+            .await
+            .unwrap();
+    };
+    let sink = Arc::new(HookSink {
+        sent: Mutex::default(),
+        after_first: Mutex::new(Some(Box::pin(restart))),
+    });
+    let report = runner_with(&r, sink.clone()).run_once().await.unwrap();
+    assert_eq!(sink.sent.lock().unwrap().len(), 1, "{report:?}");
+    assert_eq!(report.sent, 1);
+}
+
+#[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
+async fn the_clock_is_read_again_for_each_reminder() {
+    let r = Rig::new().await;
+    two_due_planets(&r).await;
+    let clock = r.clock.clone();
+    let late = async move {
+        // The first send takes so long that the second extractor has ended by the time it is next.
+        clock.set(at(HOUR + 5_000));
+    };
+    let sink = Arc::new(HookSink {
+        sent: Mutex::default(),
+        after_first: Mutex::new(Some(Box::pin(late))),
+    });
+    let report = runner_with(&r, sink.clone()).run_once().await.unwrap();
+    assert_eq!(sink.sent.lock().unwrap().len(), 1, "{report:?}");
+}

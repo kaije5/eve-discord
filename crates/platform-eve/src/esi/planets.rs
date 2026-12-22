@@ -77,9 +77,9 @@ struct RawSummary {
 
 #[derive(Deserialize)]
 struct RawLayout {
-    #[serde(default)]
+    // Both are required: an object without them is not an empty colony but a malformed response,
+    // and must not replace the last good layout.
     pins: Vec<RawPin>,
-    #[serde(default)]
     routes: Vec<RawRoute>,
 }
 
@@ -319,6 +319,54 @@ mod tests {
             .mount(&server)
             .await;
         assert_eq!(fetch(&server).await, Err(EsiError::Server(503)));
+    }
+
+    #[tokio::test]
+    async fn a_layout_without_pins_or_routes_is_a_protocol_error() {
+        // `{}` is not an empty colony: the caller keeps its last good layout instead.
+        for body in ["{}", r#"{"pins":[]}"#, r#"{"routes":[]}"#] {
+            let server = MockServer::start().await;
+            Mock::given(method("GET"))
+                .and(path(format!("/characters/{CHARACTER}/planets/")))
+                .respond_with(ResponseTemplate::new(200).set_body_string(LIST))
+                .mount(&server)
+                .await;
+            Mock::given(method("GET"))
+                .and(path(format!("/characters/{CHARACTER}/planets/40000001/")))
+                .respond_with(ResponseTemplate::new(200).set_body_string(LAYOUT_1))
+                .mount(&server)
+                .await;
+            Mock::given(method("GET"))
+                .and(path(format!("/characters/{CHARACTER}/planets/40000002/")))
+                .respond_with(ResponseTemplate::new(200).set_body_string(body))
+                .mount(&server)
+                .await;
+            assert!(
+                matches!(fetch(&server).await, Err(EsiError::Protocol(_))),
+                "{body}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn an_explicitly_empty_layout_is_still_an_empty_colony() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path(format!("/characters/{CHARACTER}/planets/")))
+            .respond_with(ResponseTemplate::new(200).set_body_string(LIST))
+            .mount(&server)
+            .await;
+        for id in [40_000_001, 40_000_002] {
+            Mock::given(method("GET"))
+                .and(path(format!("/characters/{CHARACTER}/planets/{id}/")))
+                .respond_with(
+                    ResponseTemplate::new(200).set_body_string(r#"{"pins":[],"routes":[]}"#),
+                )
+                .mount(&server)
+                .await;
+        }
+        let got = fetch(&server).await.unwrap();
+        assert!(got.layouts.iter().all(|l| l.pins.is_empty()));
     }
 
     #[tokio::test]

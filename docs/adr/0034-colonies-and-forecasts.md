@@ -38,10 +38,17 @@ A Planetary Industry colony is a set of pins (extractors, factories, storage), r
 - Confirmed pickups accumulate; no retention rule yet.
 
 ## Consequences
-- Migration `0002_colonies.sql` (range 0002–0009 assigned to P06); configuration keys `COLONIES__ENABLED`, `COLONIES__REMINDERS_ENABLED`, `COLONIES__SCHEMATICS_FILE` and `COLONIES__STALE_AFTER_HOURS`.
+- Migration `0003_colonies.sql` (range 0002–0009 assigned to P06; 0002 was taken by main, so 0003); configuration keys `COLONIES__ENABLED`, `COLONIES__REMINDERS_ENABLED`, `COLONIES__SCHEMATICS_FILE` and `COLONIES__STALE_AFTER_HOURS`.
 - The grants panel offers the `colonies` feature when colonies and grants are on.
 - The shared ESI client gains `character_planets` (one rate budget with market data and assets); the job schedule gains `colonies-reminders`.
 - P08 consumes `ExpectedProduction` (never allocatable) and `CollectedMovements`.
 
 ## Reconsider when
 Verified recipe and capacity data is available in the repository (build the table in); a trip needs to wait for a forecast (P08 defines how, still without allocating it); the pilot needs to confirm from Discord (add a route on `ColoniesConsole`); confirmed pickups grow enough to need a retention rule; or ESI offers extractor yield curves.
+
+## Consistency rules added after review
+
+- A colony read (`layouts`) uses one repeatable-read snapshot, so a sync that replaces a colony is seen whole or not at all.
+- Proposing a pickup locks the workspace row, as a sync and a character removal do, then checks the colony and inserts in the same transaction. A removal that finishes first leaves no colony to propose against; one that starts later deletes the proposal with the rest of the character.
+- The reminder runner rechecks, right before sending, that the reminder is still pending and still matches the stored extractor expiry, and it reads the clock again for each reminder.
+- A planet layout from ESI must contain both `pins` and `routes`. A response without them is a protocol error, so the last good layout and its reminders stay.

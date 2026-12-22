@@ -271,3 +271,26 @@ async fn switched_off_service_refuses_changes_but_keeps_confirmed_pickups_readab
     );
     assert_eq!(off.collected(&ws(WS)).await.unwrap().len(), 1);
 }
+
+#[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
+async fn a_proposal_cannot_outlive_the_removal_of_its_character() {
+    use kernel::CharacterRemovalListener;
+    for _ in 0..10 {
+        let r = rig(true).await;
+        r.colony().await;
+        let eraser = crate::ColoniesEraser::new(ColoniesStore::new(r.t.db.clone()));
+        let w = ws(WS);
+        let (proposal, removal) =
+            tokio::join!(r.propose(10), eraser.character_removed(&w, character()));
+        removal.unwrap();
+        // Either order is fine, but no pickup of the removed character may remain.
+        assert!(matches!(proposal, Ok(_) | Err(ColonyError::NotFound)));
+        let left: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM colonies_pickups")
+            .fetch_one(r.t.db.pool())
+            .await
+            .unwrap();
+        assert_eq!(left, 0);
+        assert_eq!(r.propose(10).await.unwrap_err(), ColonyError::NotFound);
+    }
+}

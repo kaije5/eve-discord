@@ -13,7 +13,7 @@ use kernel::{
 
 use crate::model::{Layout, Role, SchematicBook};
 use crate::rules::{analyze, Analysis};
-use crate::store::{int, storage, uint};
+use crate::store::{int, storage, uint, NewPickup, PickupRow};
 use crate::{ColoniesStore, StoredLayout};
 
 /// A confirmation may not claim more than this many units: a typo guard, far above any colony.
@@ -27,19 +27,6 @@ pub struct ColoniesService {
     enabled: bool,
     stale_after: Duration,
 }
-
-type PickupRow = (
-    String,
-    i64,
-    i64,
-    i64,
-    i64,
-    String,
-    String,
-    Option<i64>,
-    i64,
-    Option<i64>,
-);
 
 fn pickup_view(row: PickupRow) -> Result<PickupView, ColonyError> {
     let (id, character, planet, ty, amount, basis, state, collected, proposed_at, confirmed_at) =
@@ -147,6 +134,40 @@ impl ColoniesService {
         rows.into_iter().map(pickup_view).collect()
     }
 
+    /// What a pickup may hold: observed contents of storage pins plus the forecast, and nothing
+    /// else. Anything above the observed part is `Assumed`.
+    fn pickup_basis(
+        &self,
+        stored: &StoredLayout,
+        type_id: TypeId,
+        quantity: u64,
+    ) -> Result<&'static str, ColonyError> {
+        let observed: u64 = stored
+            .layout
+            .pins
+            .iter()
+            .filter(|p| matches!(p.role, Role::Other))
+            .flat_map(|p| p.contents.iter().flatten())
+            .filter(|(t, _)| *t == type_id)
+            .map(|(_, n)| *n)
+            .fold(0, u64::saturating_add);
+        let forecast: u64 = self
+            .analysis(&stored.layout)
+            .forecasts
+            .iter()
+            .filter(|f| f.type_id == type_id)
+            .map(|f| f.amount)
+            .fold(0, u64::saturating_add);
+        if quantity > observed.saturating_add(forecast) {
+            return Err(ColonyError::Invalid);
+        }
+        Ok(if quantity <= observed {
+            "observed"
+        } else {
+            "assumed"
+        })
+    }
+
     fn guard(&self) -> Result<(), ColonyError> {
         if self.enabled {
             Ok(())
@@ -184,56 +205,22 @@ impl ColoniesConsole for ColoniesService {
             if quantity == 0 || quantity > MAX_COLLECTED {
                 return Err(ColonyError::Invalid);
             }
-            let layouts = self.store.layouts(w).await?;
-            let stored = layouts
-                .iter()
-                .find(|l| l.layout.character == character && l.layout.planet_id == planet_id)
-                .ok_or(ColonyError::NotFound)?;
-            // What a pickup may hold: observed contents of storage pins plus the forecast, and
-            // nothing else. Anything above the observed part is `Assumed`.
-            let observed: u64 = stored
-                .layout
-                .pins
-                .iter()
-                .filter(|p| matches!(p.role, Role::Other))
-                .flat_map(|p| p.contents.iter().flatten())
-                .filter(|(t, _)| *t == type_id)
-                .map(|(_, n)| *n)
-                .fold(0, u64::saturating_add);
-            let forecast: u64 = self
-                .analysis(&stored.layout)
-                .forecasts
-                .iter()
-                .filter(|f| f.type_id == type_id)
-                .map(|f| f.amount)
-                .fold(0, u64::saturating_add);
-            if quantity > observed.saturating_add(forecast) {
-                return Err(ColonyError::Invalid);
-            }
-            let basis = if quantity <= observed {
-                "observed"
-            } else {
-                "assumed"
-            };
             let id = uuid::Uuid::new_v4().simple().to_string();
-            let row: PickupRow = sqlx::query_as(
-                "INSERT INTO colonies_pickups (pickup_id, workspace_id, character_id, planet_id,
-                     type_id, proposed_amount, proposed_basis, state, proposed_at)
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, 'proposed', $8)
-                 RETURNING pickup_id, character_id, planet_id, type_id, proposed_amount,
-                     proposed_basis, state, collected, proposed_at, confirmed_at",
-            )
-            .bind(&id)
-            .bind(w.as_str())
-            .bind(character.to_db().map_err(storage)?)
-            .bind(int(planet_id)?)
-            .bind(i64::from(type_id.get()))
-            .bind(int(quantity)?)
-            .bind(basis)
-            .bind(self.clock.now().as_i64())
-            .fetch_one(self.store.db().pool())
-            .await
-            .map_err(storage)?;
+            let row = self
+                .store
+                .insert_pickup(
+                    w,
+                    character,
+                    planet_id,
+                    NewPickup {
+                        id: &id,
+                        type_id: i64::from(type_id.get()),
+                        quantity: int(quantity)?,
+                        now: self.clock.now().as_i64(),
+                    },
+                    |stored| self.pickup_basis(stored, type_id, quantity),
+                )
+                .await?;
             pickup_view(row)
         })
     }

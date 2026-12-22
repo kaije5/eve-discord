@@ -669,6 +669,15 @@
     ],
     "sql": "DELETE FROM market_data_demand_holders WHERE holder = $1 RETURNING subscription_id"
   },
+  "3871c2c3e6fa024a": {
+    "columns": [
+      "int8:INT8"
+    ],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "SELECT 1::BIGINT FROM colonies_reminders r WHERE r.reminder_id = $1 AND r.state = 'pending"
+  },
   "396a517811c3cad3": {
     "columns": [
       "grant_id:TEXT",
