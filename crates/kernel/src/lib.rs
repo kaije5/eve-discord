@@ -5,6 +5,7 @@
 
 mod carry;
 mod clock;
+mod colonies;
 mod contracts;
 mod error;
 mod event;
@@ -25,6 +26,11 @@ mod queue;
 
 pub use carry::carry_due_since;
 pub use clock::{Clock, ManualClock, SystemClock, UnixMillis};
+pub use colonies::{
+    Basis, CollectedMovement, CollectedMovements, ColoniesConsole, ColoniesOverview, ColonyError,
+    ColonyFlag, ColonyView, ExpectedKind, ExpectedLine, ExpectedProduction, PickupState,
+    PickupView, PinView, Quantity,
+};
 pub use contracts::{
     AppraisalLineView, AppraisalView, ContractSourceView, EvidenceView, ManualItemRequest,
     ManualRequest, ManualStatus, ObligationError, ObligationItemView, ObligationView,

@@ -1083,3 +1083,69 @@ fn the_retired_sqlite_keys_are_rejected_so_a_stale_env_file_cannot_start_the_wro
         );
     }
 }
+
+fn grants_on(pairs: Vec<(String, String)>) -> Vec<(String, String)> {
+    with(web_on(pairs), &k("GRANTS", "ENABLED"), "true")
+}
+
+#[test]
+fn colonies_are_off_by_default() {
+    let cfg = AppConfig::from_pairs(required()).unwrap();
+    assert!(!cfg.colonies.enabled);
+    assert!(cfg.colonies.reminders_enabled);
+    assert!(cfg.colonies.schematics_file.is_none());
+    assert_eq!(
+        cfg.colonies.stale_after,
+        std::time::Duration::from_secs(6 * 3_600)
+    );
+}
+
+#[test]
+fn colonies_enabled_without_grants_is_a_config_error() {
+    let err = AppConfig::from_pairs(with(web_on(required()), &k("COLONIES", "ENABLED"), "true"))
+        .unwrap_err();
+    assert!(
+        matches!(err, ConfigError::Invalid { ref key, .. } if *key == k("COLONIES", "ENABLED")),
+        "{err}"
+    );
+    assert!(err.to_string().contains("GRANTS__ENABLED"), "{err}");
+}
+
+#[test]
+fn colonies_settings_are_read() {
+    let base = with(grants_on(required()), &k("COLONIES", "ENABLED"), "true");
+    let base = with(
+        base,
+        &k("COLONIES", "SCHEMATICS_FILE"),
+        "/etc/eve/schematics.json",
+    );
+    let base = with(base, &k("COLONIES", "STALE_AFTER_HOURS"), "12");
+    let cfg =
+        AppConfig::from_pairs(with(base, &k("COLONIES", "REMINDERS_ENABLED"), "false")).unwrap();
+    assert!(cfg.colonies.enabled && !cfg.colonies.reminders_enabled);
+    assert_eq!(
+        cfg.colonies.schematics_file.as_deref(),
+        Some(std::path::Path::new("/etc/eve/schematics.json"))
+    );
+    assert_eq!(
+        cfg.colonies.stale_after,
+        std::time::Duration::from_secs(12 * 3_600)
+    );
+}
+
+#[test]
+fn colonies_values_must_be_valid() {
+    for (name, bad) in [
+        ("ENABLED", "yes"),
+        ("REMINDERS_ENABLED", "1"),
+        ("STALE_AFTER_HOURS", "0"),
+        ("STALE_AFTER_HOURS", "soon"),
+    ] {
+        let err = AppConfig::from_pairs(with(grants_on(required()), &k("COLONIES", name), bad))
+            .unwrap_err();
+        assert!(
+            matches!(err, ConfigError::Invalid { ref key, .. } if *key == k("COLONIES", name)),
+            "{name} {bad}: {err}"
+        );
+    }
+}

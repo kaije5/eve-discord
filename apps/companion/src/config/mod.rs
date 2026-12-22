@@ -4,6 +4,7 @@
 //! keys with the prefix are all errors. Error messages name keys, never values.
 
 mod app;
+mod colonies;
 mod contracts;
 mod database;
 mod discord;
@@ -26,6 +27,7 @@ use std::time::Duration;
 use secrecy::SecretString;
 
 pub use app::{AppSection, Environment};
+pub use colonies::ColoniesSection;
 pub use contracts::ContractsSection;
 pub use database::DatabaseSection;
 pub use discord::DiscordSection;
@@ -114,6 +116,10 @@ pub const KNOWN_KEYS: &[&str] = &[
     "EVE_COMPANION__LOGISTICS__EXIT_STALE_AFTER_MINUTES",
     "EVE_COMPANION__INDUSTRY__ENABLED",
     "EVE_COMPANION__INDUSTRY__PLANS_ENABLED",
+    "EVE_COMPANION__COLONIES__ENABLED",
+    "EVE_COMPANION__COLONIES__REMINDERS_ENABLED",
+    "EVE_COMPANION__COLONIES__SCHEMATICS_FILE",
+    "EVE_COMPANION__COLONIES__STALE_AFTER_HOURS",
     "EVE_COMPANION__WEB__SIGN_IN_PER_ADDRESS_PER_MINUTE",
     "EVE_COMPANION__WEB__TRUSTED_PROXIES",
 ];
@@ -148,6 +154,8 @@ pub struct AppConfig {
     pub logistics: LogisticsSection,
     /// Manufacturing plans.
     pub industry: IndustrySection,
+    /// Planetary Industry colonies, forecasts and extractor reminders.
+    pub colonies: ColoniesSection,
 }
 
 impl AppConfig {
@@ -226,6 +234,13 @@ impl AppConfig {
                 "requires INVENTORY__ENABLED=true: a plan reserves its inputs",
             ));
         }
+        let colonies = ColoniesSection::load(&env)?;
+        if colonies.enabled && !grants.enabled {
+            return Err(ConfigError::invalid(
+                Env::key("COLONIES", "ENABLED"),
+                "requires GRANTS__ENABLED=true: colonies are read from ESI with the player's consent",
+            ));
+        }
         if web.enabled {
             // The login cookie is set when the browser starts a sign-in and must come back with
             // EVE's redirect, so both happen on one origin; the API prefix stays free of it.
@@ -272,6 +287,7 @@ impl AppConfig {
             contracts,
             logistics,
             industry,
+            colonies,
         })
     }
 }

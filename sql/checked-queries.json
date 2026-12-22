@@ -113,6 +113,15 @@
     "params": [],
     "sql": "SELECT COUNT(*), COUNT(sn.subscription_id), MIN(sn.observed_at) FROM market_data_subscript"
   },
+  "0b28f38ef9db00f1": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "BOOL",
+      "INT8"
+    ],
+    "sql": "UPDATE colonies_reminders SET state = CASE WHEN $2 THEN 'sent' ELSE 'closed' END, closed_a"
+  },
   "0c8869e8283f6906": {
     "columns": [],
     "params": [
@@ -424,6 +433,13 @@
     ],
     "sql": "SELECT pg_advisory_xact_lock(hashtextextended('accounts:character:' || $1::BIGINT::TEXT, 0"
   },
+  "24ad8b6b95b4a52c": {
+    "columns": [],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "DELETE FROM colonies_reminders WHERE workspace_id = $1"
+  },
   "24b91c12c2d3c334": {
     "columns": [],
     "params": [
@@ -546,6 +562,23 @@
     ],
     "sql": "UPDATE industry_plans SET state = 'reserved', version = version + 1, updated_at = $3 WHERE"
   },
+  "2c77b9bcda484f66": {
+    "columns": [
+      "confirm_key:TEXT"
+    ],
+    "params": [
+      "TEXT",
+      "TEXT"
+    ],
+    "sql": "SELECT confirm_key FROM colonies_pickups WHERE workspace_id = $1 AND pickup_id = $2"
+  },
+  "2c94fa78a4a3eba5": {
+    "columns": [],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "UPDATE colonies_reminders SET claimed_until = NULL WHERE reminder_id = $1 AND state = 'pen"
+  },
   "2d0644745b779342": {
     "columns": [],
     "params": [
@@ -651,6 +684,14 @@
     ],
     "sql": "UPDATE contracts_obligations SET vanished = 1, version = version + 1, updated_at = $1 WHER"
   },
+  "3724506e9f7c9e4d": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "DELETE FROM colonies_pickups WHERE workspace_id = $1 AND character_id = $2"
+  },
   "37760c02c05109e2": {
     "columns": [],
     "params": [
@@ -668,6 +709,15 @@
       "TEXT"
     ],
     "sql": "DELETE FROM market_data_demand_holders WHERE holder = $1 RETURNING subscription_id"
+  },
+  "3871c2c3e6fa024a": {
+    "columns": [
+      "int8:INT8"
+    ],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "SELECT 1::BIGINT FROM colonies_reminders r WHERE r.reminder_id = $1 AND r.state = 'pending"
   },
   "396a517811c3cad3": {
     "columns": [
@@ -731,6 +781,13 @@
       "INT8"
     ],
     "sql": "SELECT workspace_id FROM accounts_users WHERE discord_user_id = $1"
+  },
+  "3fcbd5c6cb4e2cbc": {
+    "columns": [],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "DELETE FROM colonies_pickups WHERE workspace_id = $1"
   },
   "41d158206b51a83c": {
     "columns": [],
@@ -1153,6 +1210,25 @@
     ],
     "sql": "UPDATE accounts_users SET delivery_state = $1, delivery_code = $2, delivery_checked_at = $"
   },
+  "5985560162b95d06": {
+    "columns": [
+      "pickup_id:TEXT",
+      "character_id:INT8",
+      "planet_id:INT8",
+      "type_id:INT8",
+      "proposed_amount:INT8",
+      "proposed_basis:TEXT",
+      "state:TEXT",
+      "collected:INT8",
+      "proposed_at:INT8",
+      "confirmed_at:INT8"
+    ],
+    "params": [
+      "TEXT",
+      "TEXT"
+    ],
+    "sql": "SELECT pickup_id, character_id, planet_id, type_id, proposed_amount, proposed_basis, state"
+  },
   "5a9e618fb7ed19c0": {
     "columns": [],
     "params": [
@@ -1246,6 +1322,14 @@
       "TEXT"
     ],
     "sql": "DELETE FROM inventory_snapshots WHERE workspace_id = $1"
+  },
+  "5fa647d88ffc96ec": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "DELETE FROM colonies_layouts WHERE workspace_id = $1 AND character_id = $2"
   },
   "61e9bceebf8e4c22": {
     "columns": [],
@@ -1483,6 +1567,15 @@
     ],
     "sql": "SELECT schedule_key, queue, job_type, schema_version, payload, interval_ms, next_run_at FR"
   },
+  "6b81c0616360314a": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "INSERT INTO colonies_observations (workspace_id, character_id, observed_at) VALUES ($1, $2"
+  },
   "6bbfc4dec6ae4f9a": {
     "columns": [],
     "params": [
@@ -1585,6 +1678,26 @@
     ],
     "sql": "SELECT source_character_id, location_id, type_id, quantity, state, updated_at FROM invento"
   },
+  "7098c170432c91a6": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "TEXT",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "INSERT INTO colonies_pins (workspace_id, character_id, planet_id, pin_id, type_id, role, s"
+  },
   "70d0f11aee6ab405": {
     "columns": [],
     "params": [
@@ -1677,6 +1790,27 @@
       "INT8"
     ],
     "sql": "UPDATE outbox SET attempts = attempts + 1, available_at = $1, last_error = $2, status = CA"
+  },
+  "73b86b9506809438": {
+    "columns": [
+      "character_id:INT8",
+      "planet_id:INT8",
+      "pin_id:INT8",
+      "type_id:INT8",
+      "role:TEXT",
+      "schematic_id:INT8",
+      "product_type_id:INT8",
+      "cycle_secs:INT8",
+      "qty_per_cycle:INT8",
+      "heads:INT8",
+      "install_at:INT8",
+      "expiry_at:INT8",
+      "contents_observed:INT8"
+    ],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "SELECT character_id, planet_id, pin_id, type_id, role, schematic_id, product_type_id, cycl"
   },
   "742f90fe9b528a3b": {
     "columns": [],
@@ -1923,6 +2057,28 @@
     ],
     "sql": "UPDATE logistics_lines SET returned = $1, updated_at = $2 WHERE line_id = $3 AND workspace"
   },
+  "83fd09844f2a313d": {
+    "columns": [
+      "pickup_id:TEXT",
+      "character_id:INT8",
+      "planet_id:INT8",
+      "type_id:INT8",
+      "proposed_amount:INT8",
+      "proposed_basis:TEXT",
+      "state:TEXT",
+      "collected:INT8",
+      "proposed_at:INT8",
+      "confirmed_at:INT8"
+    ],
+    "params": [
+      "TEXT",
+      "TEXT",
+      "INT8",
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "UPDATE colonies_pickups SET state = 'confirmed', collected = $3, confirm_key = $4, confirm"
+  },
   "84009102381a989c": {
     "columns": [],
     "params": [
@@ -2066,6 +2222,20 @@
     ],
     "sql": "INSERT INTO scheduled_jobs (schedule_key, queue, job_type, schema_version, payload, interv"
   },
+  "8d1f3802ba6dce74": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "TEXT",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "INSERT INTO colonies_reminders (reminder_id, workspace_id, character_id, planet_id, pin_id"
+  },
   "8d57f3cb74d202d5": {
     "columns": [
       "count:INT8"
@@ -2115,6 +2285,14 @@
     ],
     "sql": "DELETE FROM accounts_workspaces WHERE workspace_id = $1"
   },
+  "94f581b619ea95f2": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "DELETE FROM colonies_reminders WHERE workspace_id = $1 AND character_id = $2"
+  },
   "9508ac6bb49766c9": {
     "columns": [],
     "params": [
@@ -2161,6 +2339,19 @@
       "INT8"
     ],
     "sql": "SELECT obligation_id, role, status, title, start_location_id, end_location_id, isk_in, isk"
+  },
+  "993e3d5976694d9d": {
+    "columns": [
+      "planet_id:INT8",
+      "pin_id:INT8",
+      "expiry_at:INT8"
+    ],
+    "params": [
+      "TEXT",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "SELECT planet_id, pin_id, expiry_at FROM colonies_pins WHERE workspace_id = $1 AND charact"
   },
   "99428dd76814b0b4": {
     "columns": [],
@@ -2378,6 +2569,32 @@
     ],
     "sql": "SELECT s.character_id, s.is_current, g.root_location_id, g.root_kind, g.type_id, g.eligibl"
   },
+  "a5c8a0b95920e84e": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "INT8",
+      "INT8",
+      "TEXT",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "INSERT INTO colonies_layouts (workspace_id, character_id, planet_id, planet_type, solar_sy"
+  },
+  "a668084dac5064c1": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "INSERT INTO colonies_pin_contents (workspace_id, character_id, planet_id, pin_id, type_id,"
+  },
   "a706ed8322f47812": {
     "columns": [],
     "params": [
@@ -2494,6 +2711,24 @@
     ],
     "sql": "INSERT INTO grants_features (grant_id, feature, enabled_at) VALUES ($1, $2, $3)"
   },
+  "af4be2e7606763f7": {
+    "columns": [
+      "pickup_id:TEXT",
+      "character_id:INT8",
+      "planet_id:INT8",
+      "type_id:INT8",
+      "proposed_amount:INT8",
+      "proposed_basis:TEXT",
+      "state:TEXT",
+      "collected:INT8",
+      "proposed_at:INT8",
+      "confirmed_at:INT8"
+    ],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "SELECT pickup_id, character_id, planet_id, type_id, proposed_amount, proposed_basis, state"
+  },
   "af5615f42347db25": {
     "columns": [
       "workspace_id:TEXT",
@@ -2577,6 +2812,13 @@
     ],
     "params": [],
     "sql": "SELECT region_id, type_id, window_days, covered_observed_at, covered_baseline_revision, co"
+  },
+  "b24f1bcd4b26b977": {
+    "columns": [],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "DELETE FROM colonies_observations WHERE workspace_id = $1"
   },
   "b31a28b0e9444065": {
     "columns": [
@@ -2885,6 +3127,15 @@
     ],
     "sql": "UPDATE monitoring_incidents SET severity = $1, affected = $2, updated_at = $3 WHERE id = $"
   },
+  "cd4cc09d8b3f91de": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "UPDATE colonies_reminders r SET state = 'closed', closed_at = $3, claimed_until = NULL WHE"
+  },
   "cd8248d9037ca4be": {
     "columns": [
       "grant_id:TEXT",
@@ -2932,6 +3183,19 @@
     ],
     "sql": "UPDATE industry_plans SET state = 'delivered', delivered_quantity = $3, version = version "
   },
+  "d03db30a392d44e3": {
+    "columns": [
+      "character_id:INT8",
+      "planet_id:INT8",
+      "pin_id:INT8",
+      "type_id:INT8",
+      "amount:INT8"
+    ],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "SELECT character_id, planet_id, pin_id, type_id, amount FROM colonies_pin_contents WHERE w"
+  },
   "d0a0b4176d73f795": {
     "columns": [
       "subscription_id:INT8"
@@ -2948,6 +3212,13 @@
       "INT8"
     ],
     "sql": "DELETE FROM inventory_snapshots WHERE workspace_id = $1 AND character_id = $2 AND is_curre"
+  },
+  "d0de4feb234cf84f": {
+    "columns": [],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "DELETE FROM colonies_layouts WHERE workspace_id = $1"
   },
   "d15589b82511665b": {
     "columns": [],
@@ -2972,6 +3243,21 @@
     ],
     "params": [],
     "sql": "SELECT key_id FROM grants_grants GROUP BY key_id ORDER BY key_id COLLATE \"C\""
+  },
+  "d2f98a61cb808e50": {
+    "columns": [
+      "character_id:INT8",
+      "planet_id:INT8",
+      "route_id:INT8",
+      "source_pin:INT8",
+      "destination_pin:INT8",
+      "content_type:INT8",
+      "quantity:INT8"
+    ],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "SELECT character_id, planet_id, route_id, source_pin, destination_pin, content_type, quant"
   },
   "d3994386b284103d": {
     "columns": [
@@ -3016,6 +3302,21 @@
       "INT8"
     ],
     "sql": "INSERT INTO inventory_groups (snapshot_id, root_location_id, root_kind, type_id, eligible,"
+  },
+  "d569ad621fc70182": {
+    "columns": [
+      "reminder_id:TEXT",
+      "workspace_id:TEXT",
+      "expiry_at:INT8",
+      "lead_secs:INT8",
+      "planet_type:TEXT"
+    ],
+    "params": [
+      "INT8",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "WITH due AS ( SELECT r.reminder_id FROM colonies_reminders r WHERE r.state = 'pending' AND"
   },
   "d5da5067a41e4fa9": {
     "columns": [],
@@ -3286,6 +3587,21 @@
     ],
     "sql": "UPDATE contracts_reminders SET resolved_at = NULL WHERE reminder_id = $1 AND state = 'pend"
   },
+  "e9b498be94032a26": {
+    "columns": [
+      "character_id:INT8",
+      "planet_id:INT8",
+      "planet_type:TEXT",
+      "solar_system_id:INT8",
+      "upgrade_level:INT8",
+      "last_update:INT8",
+      "observed_at:INT8"
+    ],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "SELECT character_id, planet_id, planet_type, solar_system_id, upgrade_level, last_update, "
+  },
   "ea190f796d9e09eb": {
     "columns": [],
     "params": [
@@ -3314,6 +3630,14 @@
       "INT8"
     ],
     "sql": "UPDATE market_alerts_alerts SET status = $1, version = version + 1, updated_at = $2, phase"
+  },
+  "ebf1119ebd5d7146": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "DELETE FROM colonies_observations WHERE workspace_id = $1 AND character_id = $2"
   },
   "ec328f665cb1f367": {
     "columns": [],
@@ -3495,6 +3819,20 @@
     ],
     "sql": "INSERT INTO market_data_snapshot_levels (subscription_id, location_id, side, rank, price, "
   },
+  "f62d9e14d6761430": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "INSERT INTO colonies_routes (workspace_id, character_id, planet_id, route_id, source_pin, "
+  },
   "f8ea95b607ef9dc1": {
     "columns": [
       "type_id:INT8",
@@ -3521,6 +3859,31 @@
       "INT8"
     ],
     "sql": "UPDATE monitoring_incidents SET resolved_at = $1, updated_at = $2 WHERE id = $3"
+  },
+  "fa5d0a197d9c5f61": {
+    "columns": [
+      "pickup_id:TEXT",
+      "character_id:INT8",
+      "planet_id:INT8",
+      "type_id:INT8",
+      "proposed_amount:INT8",
+      "proposed_basis:TEXT",
+      "state:TEXT",
+      "collected:INT8",
+      "proposed_at:INT8",
+      "confirmed_at:INT8"
+    ],
+    "params": [
+      "TEXT",
+      "TEXT",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "INSERT INTO colonies_pickups (pickup_id, workspace_id, character_id, planet_id, type_id, p"
   },
   "fa9ef02ba12adee2": {
     "columns": [],

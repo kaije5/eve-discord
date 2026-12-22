@@ -157,16 +157,27 @@ pub async fn start_with_admin(
     let inventory = wiring::inventory_services(config, &db, &market, clock.clone());
     let contracts =
         wiring::contracts_services(config, &db, &market, inventory.as_ref(), clock.clone());
+    let colonies = wiring::colonies_services(config, &db, &market, clock.clone())?;
     // The sources are offered to players only when grants are on as well.
     let mut sources: Vec<Arc<dyn kernel::SyncSource>> = inventory
         .iter()
         .map(|i| i.source.clone() as Arc<dyn kernel::SyncSource>)
         .collect();
+    let colonies_off = !config.colonies.enabled;
+    if config.colonies.enabled {
+        sources.push(colonies.source.clone());
+    }
     let grants_registry = if config.contracts.enabled && config.contracts.imports_enabled {
         sources.push(contracts.source.clone());
         grants::FeatureRegistry::new(sources)
     } else {
         grants::FeatureRegistry::new(sources).with_cleanup_only(contracts.source.clone())
+    };
+    // A switched-off module still purges its data when a grant is disconnected.
+    let grants_registry = if colonies_off {
+        grants_registry.with_cleanup_only(colonies.source.clone())
+    } else {
+        grants_registry
     };
     let grants =
         wiring::grant_services(config, &db, &redis, &keys, clock.clone(), grants_registry).await?;
@@ -186,9 +197,12 @@ pub async fn start_with_admin(
     let accounts = wiring::attach_logistics(accounts, &db, logistics.as_ref());
     let industry = wiring::industry_services(config, &db, inventory.as_ref(), clock.clone());
     let accounts = wiring::attach_industry(accounts, &db);
+    let accounts = wiring::attach_colonies(accounts, &colonies);
     let accounts = wiring::attach_grants(accounts, grants.as_ref());
     let reminders =
         wiring::contracts_reminders(config, &db, &accounts, gateway.sink(), clock.clone());
+    let colonies_reminders =
+        wiring::colonies_reminders(config, &db, &accounts, gateway.sink(), clock.clone());
     // Finish any character-removal cleanup an earlier run left pending (a crash, or a listener
     // that was down). A failure only delays it: sign-ins and logouts retry too.
     if let Err(error) = accounts.run_pending_removals().await {
@@ -216,6 +230,9 @@ pub async fn start_with_admin(
     wiring::prepare_retention_schedule(&db, clock.as_ref()).await?;
     if config.contracts.enabled {
         crate::contracts_job::prepare_schedule(&db, clock.as_ref()).await?;
+    }
+    if config.colonies.enabled && config.colonies.reminders_enabled {
+        crate::colonies_job::prepare_schedule(&db, clock.as_ref()).await?;
     }
 
     let gateway_health = Arc::new(platform_discord::GatewayHealth::new());
@@ -284,6 +301,7 @@ pub async fn start_with_admin(
         reminders,
         config.contracts.enabled.then_some(contracts.demand),
     );
+    crate::colonies_job::register_job(&mut registry, colonies_reminders);
     let ready = registry.finish()?;
 
     let supervisor = Supervisor::new(

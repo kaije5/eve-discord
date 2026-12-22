@@ -2,6 +2,7 @@
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
+pub mod colonies_job;
 pub mod config;
 pub mod contracts_job;
 pub mod discord;
