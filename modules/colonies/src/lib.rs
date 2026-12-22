@@ -14,7 +14,13 @@ mod store;
 
 pub use store::{ColoniesStore, StoredLayout};
 
+mod reminders;
 #[cfg(test)]
 mod store_tests;
 #[cfg(test)]
 mod testkit;
+
+pub use reminders::{ReminderReport, ReminderRunner};
+
+#[cfg(test)]
+mod reminders_tests;
