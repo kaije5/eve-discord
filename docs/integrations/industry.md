@@ -50,4 +50,5 @@ The rounding rule is an assumption until a preview agrees with it. To check, for
 - Reactions, invention and research are not modelled.
 - Time efficiency is stored, not used.
 - A plan has one input location.
-- `recover` runs at startup only.
+- `recover` runs at startup only. It reads plans in batches of 100 until none are left, and one plan it cannot finish does not stop the others (it reports `Unavailable` at the end). It also finishes delivered plans whose inputs inventory was never told about.
+- One input may need at most 2,147,483,647 units (inventory's largest stack). A plan above that is refused with a range message before anything is saved.

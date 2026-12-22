@@ -95,6 +95,9 @@ pub struct FakeInventory {
     /// `reserve` answers `Insufficient` for this type although `available` shows it free: a
     /// race lost between the check and the reservation.
     pub lose_race_for: Mutex<Option<u32>>,
+    /// `reserve` stores the reservation for this type, then answers `Unavailable`: the request
+    /// committed but its reply was lost.
+    pub commit_then_fail_for: Mutex<Option<u32>>,
 }
 
 impl FakeInventory {
@@ -192,6 +195,10 @@ impl InventoryReservations for FakeInventory {
                     Err(ReservationError::Conflict)
                 };
             }
+            // The real port rejects what one stack cannot hold.
+            if request.quantity == 0 || request.quantity > 2_147_483_647 {
+                return Err(ReservationError::Invalid);
+            }
             if *self.lose_race_for.lock().unwrap() == Some(request.group.type_id.get()) {
                 return Err(ReservationError::Insufficient { available: 0 });
             }
@@ -221,6 +228,9 @@ impl InventoryReservations for FakeInventory {
                 state: ReservationState::Active,
             };
             all.insert(key, (digest, reservation.clone()));
+            if *self.commit_then_fail_for.lock().unwrap() == Some(request.group.type_id.get()) {
+                return Err(ReservationError::Unavailable);
+            }
             Ok(reservation)
         })
     }

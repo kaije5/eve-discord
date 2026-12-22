@@ -14,13 +14,15 @@ use kernel::{
     TypeId, UnixMillis, WorkspaceId,
 };
 
-use crate::rules::{self, Stored, MAX_BASE_QUANTITY};
+use crate::rules::{self, Stored, MAX_BASE_QUANTITY, MAX_INPUT_QUANTITY};
 use crate::store::{rule_error, BlueprintRow, IndustryStore, Phase, PlanRow};
 
 const MAX_TEXT: usize = 80;
 const MAX_MATERIALS: usize = 50;
 /// A `pending` plan older than this is an abandoned creation and is cancelled by `recover`.
 const PENDING_STALE: Duration = Duration::from_secs(600);
+/// Plans `recover` reads per round trip; it keeps reading until none are left.
+const RECOVER_BATCH: i64 = 100;
 
 /// Behaviour switches of one deployment.
 #[derive(Debug, Clone, Copy)]
@@ -141,6 +143,10 @@ impl IndustryService {
                 continue;
             };
             let Ok(id) = raw.parse::<ReservationId>() else {
+                // Not an id inventory could know: nothing to tell it, so do not retry forever.
+                self.store
+                    .settle_input(&row.workspace, &row.id, input.type_id)
+                    .await?;
                 continue;
             };
             let result = match row.phase {
@@ -178,18 +184,40 @@ impl IndustryService {
                 .saturating_sub(i64::try_from(PENDING_STALE.as_millis()).unwrap_or(i64::MAX)),
         );
         let mut handled = 0;
-        for (w, plan_id) in self.store.unsettled(stale, 100).await? {
-            let Some(row) = self.store.plan(&w, &plan_id).await? else {
-                continue;
+        let mut failed = false;
+        let mut after = String::new();
+        loop {
+            let batch = self.store.unsettled(stale, &after, RECOVER_BATCH).await?;
+            let Some((_, last)) = batch.last() else {
+                break;
             };
-            if row.phase == Phase::Pending {
-                self.abandon_pending(&row).await?;
-            } else {
-                self.settle(&row).await?;
+            after.clone_from(last);
+            let full = i64::try_from(batch.len()).is_ok_and(|n| n == RECOVER_BATCH);
+            for (w, plan_id) in batch {
+                let Some(row) = self.store.plan(&w, &plan_id).await? else {
+                    continue;
+                };
+                let done = if row.phase == Phase::Pending {
+                    self.abandon_pending(&row).await
+                } else {
+                    self.settle(&row).await
+                };
+                // One plan that cannot be finished now must not hold back the others.
+                match done {
+                    Ok(()) => handled += 1,
+                    Err(IndustryError::Unavailable) => failed = true,
+                    Err(other) => return Err(other),
+                }
             }
-            handled += 1;
+            if !full {
+                break;
+            }
         }
-        Ok(handled)
+        if failed {
+            Err(IndustryError::Unavailable)
+        } else {
+            Ok(handled)
+        }
     }
 
     /// A creation that stopped before `mark_reserved`: the reservations it may hold are only
@@ -205,7 +233,12 @@ impl IndustryService {
                         .await
                         .map_err(|_| IndustryError::Unavailable)?;
                 }
-                Err(ReservationError::Insufficient { .. } | ReservationError::Disabled) => {}
+                // These mean the request never made a reservation, so there is nothing to release.
+                Err(
+                    ReservationError::Insufficient { .. }
+                    | ReservationError::Disabled
+                    | ReservationError::Invalid,
+                ) => {}
                 Err(_) => return Err(IndustryError::Unavailable),
             }
         }
@@ -343,6 +376,11 @@ impl IndustryConsole for IndustryService {
                     &plan.facility_modifiers_bp,
                 )
                 .map_err(rule_error)?;
+                if need > MAX_INPUT_QUANTITY {
+                    return Err(IndustryError::Invalid(
+                        "A material quantity is more than stock can hold. Use fewer runs.",
+                    ));
+                }
                 inputs.push((*type_id, need));
             }
             // Read every shortfall first, so the pilot sees the whole list at once and nothing is
@@ -383,6 +421,8 @@ impl IndustryConsole for IndustryService {
                 .ok_or(IndustryError::NotFound)?;
             let mut made: Vec<(TypeId, ReservationId)> = Vec::new();
             let mut failure = None;
+            // True when the failed request may still have created a reservation we never saw.
+            let mut may_have_committed = false;
             for (type_id, quantity) in &inputs {
                 match self
                     .reservations
@@ -391,6 +431,13 @@ impl IndustryConsole for IndustryService {
                 {
                     Ok(r) => made.push((*type_id, r.id)),
                     Err(e) => {
+                        may_have_committed = !matches!(
+                            e,
+                            ReservationError::Insufficient { .. }
+                                | ReservationError::Disabled
+                                | ReservationError::Invalid
+                                | ReservationError::Conflict
+                        );
                         failure = Some((*type_id, *quantity, e));
                         break;
                     }
@@ -403,8 +450,10 @@ impl IndustryConsole for IndustryService {
                         released = false;
                     }
                 }
-                // A release that failed leaves the plan `pending`: `recover` finishes it.
-                if released {
+                // The plan row holds the only copy of the keys. A failed release, or a request
+                // whose reply was lost, leaves it `pending`: `recover` asks for each key again
+                // and releases what comes back.
+                if released && !may_have_committed {
                     self.store.discard_pending(w, &plan_id).await?;
                 }
                 return Err(match error {

@@ -2122,6 +2122,18 @@
     ],
     "sql": "DELETE FROM industry_plans WHERE plan_id = $1"
   },
+  "96528daea87ad3fc": {
+    "columns": [
+      "workspace_id:TEXT",
+      "plan_id:TEXT"
+    ],
+    "params": [
+      "INT8",
+      "INT8",
+      "TEXT"
+    ],
+    "sql": "SELECT DISTINCT p.workspace_id, p.plan_id FROM industry_plans p WHERE p.plan_id > $3 AND ("
+  },
   "973c582c18f63666": {
     "columns": [
       "obligation_id:TEXT",
@@ -2755,17 +2767,6 @@
       "INT8"
     ],
     "sql": "SELECT EXISTS( SELECT 1 FROM market_alerts_notifications n JOIN market_alerts_events e USI"
-  },
-  "c1a9056a8e7e0b78": {
-    "columns": [
-      "workspace_id:TEXT",
-      "plan_id:TEXT"
-    ],
-    "params": [
-      "INT8",
-      "INT8"
-    ],
-    "sql": "SELECT DISTINCT p.workspace_id, p.plan_id FROM industry_plans p WHERE (p.state IN ('instal"
   },
   "c3645fa54cf58384": {
     "columns": [

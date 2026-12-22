@@ -10,6 +10,9 @@ pub const MAX_JOB_RUNS: u64 = 1_000_000;
 pub const MAX_MODIFIERS: usize = 4;
 /// Largest base quantity per run accepted for a recipe line; keeps every product in `u128`.
 pub const MAX_BASE_QUANTITY: u64 = 1_000_000_000;
+/// The most one input may need. Inventory refuses a reservation above this (its `MAX_QUANTITY`,
+/// the largest stack it stores); industry cannot import that module, so the value is repeated.
+pub const MAX_INPUT_QUANTITY: u64 = 2_147_483_647;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum RuleError {

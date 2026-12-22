@@ -422,6 +422,132 @@ async fn an_abandoned_creation_is_cancelled_and_its_stock_returned() {
 
 #[tokio::test]
 #[ignore = "needs TEST_POSTGRES_URL"]
+async fn a_delivered_plan_whose_inputs_were_never_consumed_is_finished_by_recover() {
+    let r = rig(&[(TRITANIUM, 1_000), (PYERITE, 100)], true).await;
+    let w = ws(WS);
+    let bp = r.service.add_blueprint(&w, original()).await.unwrap();
+    let plan = r
+        .service
+        .create_plan(&w, plan_for(&bp.id, 1))
+        .await
+        .unwrap();
+    *r.inventory.fail_settle.lock().unwrap() = true;
+    r.service
+        .install(&w, &plan.id, plan.version, r.clock_plus(60))
+        .await
+        .unwrap();
+    r.clock.advance(Duration::from_secs(61));
+    let view = r.service.deliver(&w, &plan.id, 1).await.unwrap();
+    assert_eq!(view.status, JobStatus::Delivered);
+    assert_eq!(r.inventory.active(TRITANIUM), 100, "still held");
+    *r.inventory.fail_settle.lock().unwrap() = false;
+    assert_eq!(r.service.recover().await.unwrap(), 1);
+    assert_eq!(r.inventory.active(TRITANIUM), 0);
+    assert_eq!(r.inventory.active(PYERITE), 0);
+}
+
+#[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
+async fn a_reservation_that_may_have_committed_keeps_the_plan_for_recovery() {
+    let r = rig(&[(TRITANIUM, 1_000), (PYERITE, 100)], true).await;
+    let w = ws(WS);
+    let bp = r.service.add_blueprint(&w, original()).await.unwrap();
+    *r.inventory.commit_then_fail_for.lock().unwrap() = Some(PYERITE);
+    assert_eq!(
+        r.service
+            .create_plan(&w, plan_for(&bp.id, 1))
+            .await
+            .unwrap_err(),
+        IndustryError::Unavailable
+    );
+    assert_eq!(
+        r.inventory.active(TRITANIUM),
+        0,
+        "the known one is released"
+    );
+    assert_eq!(
+        r.inventory.active(PYERITE),
+        10,
+        "the unseen one still holds stock"
+    );
+    *r.inventory.commit_then_fail_for.lock().unwrap() = None;
+    r.clock.advance(Duration::from_secs(601));
+    assert_eq!(r.service.recover().await.unwrap(), 1);
+    assert_eq!(r.inventory.active(PYERITE), 0);
+    assert!(r.service.create_plan(&w, plan_for(&bp.id, 1)).await.is_ok());
+}
+
+#[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
+async fn recover_drains_more_plans_than_one_batch() {
+    let r = rig(&[(TRITANIUM, 100_000), (PYERITE, 100_000)], true).await;
+    let w = ws(WS);
+    *r.inventory.fail_settle.lock().unwrap() = true;
+    for _ in 0..105 {
+        let bp = r.service.add_blueprint(&w, original()).await.unwrap();
+        let plan = r
+            .service
+            .create_plan(&w, plan_for(&bp.id, 1))
+            .await
+            .unwrap();
+        r.service.cancel(&w, &plan.id).await.unwrap();
+    }
+    assert_eq!(r.inventory.active(TRITANIUM), 10_500);
+    *r.inventory.fail_settle.lock().unwrap() = false;
+    assert_eq!(r.service.recover().await.unwrap(), 105);
+    assert_eq!(r.inventory.active(TRITANIUM), 0);
+    assert_eq!(r.service.recover().await.unwrap(), 0);
+}
+
+#[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
+async fn a_quantity_inventory_cannot_hold_is_refused_before_anything_is_saved() {
+    let r = rig(&[(TRITANIUM, 5_000_000_000), (PYERITE, 100)], true).await;
+    let w = ws(WS);
+    let mut big = original();
+    big.materials = vec![(TypeId::new(TRITANIUM), 1_000_000)];
+    let bp = r.service.add_blueprint(&w, big).await.unwrap();
+    assert!(matches!(
+        r.service
+            .create_plan(&w, plan_for(&bp.id, 3_000))
+            .await
+            .unwrap_err(),
+        IndustryError::Invalid(_)
+    ));
+    r.clock.advance(Duration::from_secs(601));
+    assert_eq!(
+        r.service.recover().await.unwrap(),
+        0,
+        "no pending plan was saved"
+    );
+}
+
+#[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
+async fn an_abandoned_plan_with_an_impossible_quantity_does_not_stop_recovery() {
+    let r = rig(&[(TRITANIUM, 1_000), (PYERITE, 100)], true).await;
+    let w = ws(WS);
+    let store = crate::IndustryStore::new(r.t.db.clone());
+    for (id, quantity) in [("a", 3_000_000_000), ("b", 100)] {
+        let bp = r.service.add_blueprint(&w, original()).await.unwrap();
+        store
+            .insert_pending(
+                &w,
+                id.repeat(32).as_str(),
+                &plan_for(&bp.id, 1),
+                &[(TypeId::new(TRITANIUM), quantity)],
+                super::testkit::START,
+            )
+            .await
+            .unwrap();
+    }
+    r.clock.advance(Duration::from_secs(601));
+    assert_eq!(r.service.recover().await.unwrap(), 2);
+    assert_eq!(r.service.recover().await.unwrap(), 0);
+}
+
+#[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
 async fn another_workspace_sees_nothing_and_cannot_touch_a_plan() {
     let r = rig(&[(TRITANIUM, 1_000), (PYERITE, 100)], true).await;
     let (w, other) = (ws(WS), ws(OTHER_WS));

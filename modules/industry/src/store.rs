@@ -622,23 +622,26 @@ impl IndustryStore {
         Ok(())
     }
 
-    /// Plans that need work: installed or cancelled with an input inventory has not been told
-    /// about, or `pending` for longer than `stale_before`.
+    /// Plans that need work: installed, delivered or cancelled with an input inventory has not
+    /// been told about, or `pending` for longer than `stale_before`. Ordered by plan id; pass the
+    /// last id seen as `after` to read the next batch.
     pub(crate) async fn unsettled(
         &self,
         stale_before: UnixMillis,
+        after: &str,
         limit: i64,
     ) -> Result<Vec<(WorkspaceId, String)>, IndustryError> {
         let rows = sqlx::query(
             "SELECT DISTINCT p.workspace_id, p.plan_id FROM industry_plans p
-             WHERE (p.state IN ('installed', 'cancelled') AND EXISTS (
+             WHERE p.plan_id > $3 AND (p.state IN ('installed', 'delivered', 'cancelled') AND EXISTS (
                         SELECT 1 FROM industry_plan_inputs i
                         WHERE i.plan_id = p.plan_id AND i.settled = 0 AND i.reservation_id IS NOT NULL))
-                OR (p.state = 'pending' AND p.updated_at < $1)
+                OR (p.plan_id > $3 AND p.state = 'pending' AND p.updated_at < $1)
              ORDER BY p.plan_id LIMIT $2",
         )
         .bind(stale_before.as_i64())
         .bind(limit)
+        .bind(after)
         .fetch_all(self.db.pool())
         .await
         .map_err(storage)?;
