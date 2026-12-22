@@ -60,7 +60,7 @@ async fn layout_round_trips_with_unobserved_and_empty_contents() {
     let w = ws(WS);
     let l = layout(PLANET, Some(at(30 * HOUR)));
     store
-        .commit_layouts(&w, character(), &[l.clone()], at(0), at(0))
+        .commit_layouts(&w, character(), std::slice::from_ref(&l), at(0), at(0))
         .await
         .unwrap();
     let got = store.layouts(&w).await.unwrap();

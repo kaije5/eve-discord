@@ -28,5 +28,12 @@ mod service;
 
 pub use service::ColoniesService;
 
+mod eraser;
 #[cfg(test)]
 mod service_tests;
+mod source;
+
+pub use eraser::ColoniesEraser;
+pub use source::{
+    ColoniesApi, ColoniesSource, EsiColoniesApi, FetchedColonies, COLONIES_FEATURE, COLONIES_SCOPE,
+};
