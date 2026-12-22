@@ -12,6 +12,7 @@ import {
   useTable,
   type ColumnDef,
   type PaginationState,
+  type Row as TableRow,
   type RowData,
   type SortingState,
 } from "@tanstack/react-table";
@@ -37,9 +38,9 @@ export interface Column<Row> {
   /** Figures are right-aligned with tabular numerals. */
   numeric?: boolean;
   /** Plain value used by TanStack Table for sorting and, unless `searchValue` is set, global search. */
-  sortValue?: (row: Row) => string | number | null | undefined;
+  sortValue?: (row: Row) => string | number | bigint | null | undefined;
   /** Optional plain value used by TanStack Table for global search without changing sorting. */
-  searchValue?: (row: Row) => string | number | null | undefined;
+  searchValue?: (row: Row) => string | number | bigint | null | undefined;
   /** Whether clicking the header sorts this column. Defaults to true when `sortValue` is set. */
   sortable?: boolean;
   cell: (row: Row) => ReactNode;
@@ -73,6 +74,16 @@ function SortIcon({ direction }: { direction: false | "asc" | "desc" }) {
       />
     </svg>
   );
+}
+
+function compareBigInts(a: unknown, b: unknown): number | null {
+  if (typeof a === "bigint" || typeof b === "bigint") {
+    if (typeof a === "bigint" && typeof b === "bigint") {
+      return a < b ? -1 : a > b ? 1 : 0;
+    }
+    return typeof a === "bigint" ? 1 : -1;
+  }
+  return null;
 }
 
 export function DataTable<Row extends RowData>({
@@ -131,8 +142,14 @@ export function DataTable<Row extends RowData>({
         return {
           id,
           header: c.header,
-          accessorFn: (row) => colMetaRef.current.get(id)?.sortValue?.(row) ?? "",
+          accessorFn: (row) => colMetaRef.current.get(id)?.sortValue?.(row) ?? null,
           enableSorting: canSort,
+          sortDescFirst: c.numeric ? true : undefined,
+          sortingFn: (rowA: TableRow<typeof features, Row>, rowB: TableRow<typeof features, Row>, columnId: string) => {
+            const big = compareBigInts(rowA.getValue(columnId), rowB.getValue(columnId));
+            if (big !== null) return big;
+            return sortFns.alphanumeric(rowA, rowB, columnId);
+          },
           enableGlobalFilter: c.searchValue !== undefined || c.sortValue !== undefined,
           cell: (ctx) => colMetaRef.current.get(id)?.cell(ctx.row.original) ?? null,
         };

@@ -173,6 +173,7 @@ export function Shell({
     }
   };
 
+  const financeActive = isRouteActive(currentPath, "/finance");
   const settingsActive = isRouteActive(currentPath, "/settings");
 
   return (
@@ -267,6 +268,16 @@ export function Shell({
                   })}
                   <li className="menubar__item">
                     <a
+                      className={financeActive ? "menubar__link menubar__link--active" : "menubar__link"}
+                      href={fullHref("/finance")}
+                      aria-current={financeActive ? "page" : undefined}
+                      onClick={(e) => handleLinkClick(e, "/finance")}
+                    >
+                      Finance
+                    </a>
+                  </li>
+                  <li className="menubar__item">
+                    <a
                       className={settingsActive ? "menubar__link menubar__link--active" : "menubar__link"}
                       href={fullHref("/settings")}
                       aria-current={settingsActive ? "page" : undefined}
@@ -335,6 +346,16 @@ export function Shell({
             ))}
             <div className="mobile-nav__group">
               <ul className="mobile-nav__list">
+                <li>
+                  <a
+                    className={financeActive ? "mobile-nav__link mobile-nav__link--active" : "mobile-nav__link"}
+                    href={fullHref("/finance")}
+                    aria-current={financeActive ? "page" : undefined}
+                    onClick={(e) => handleLinkClick(e, "/finance")}
+                  >
+                    Finance
+                  </a>
+                </li>
                 <li>
                   <a
                     className={settingsActive ? "mobile-nav__link mobile-nav__link--active" : "mobile-nav__link"}
