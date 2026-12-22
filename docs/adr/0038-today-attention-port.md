@@ -35,7 +35,7 @@ Each module knows what needs the pilot, and none can see the others. The pilot w
 ## Consequences
 - Migration `0050_today.sql`. `kernel` gains `attention.rs`. Colonies, contracts, logistics, industry, planning and grants each add an `AttentionSource` implementation. `accounts` gains `with_today`, `with_industry`, `with_colonies`, `with_planning` and the routes `/api/v1/today`, `/api/v1/industry`, `/api/v1/colonies`, `/api/v1/planning`. The web app opens on Today.
 - `me.modules` reports `today`, `industry`, `colonies` and `planning`.
-- No new configuration key: Today exists when at least one source is on (`TODAY__ENABLED` defaults to true).
+- No new configuration key: Today exists always and shows whichever sources are on.
 
 ## Reconsider when
 - A Discord digest or push is wanted (read the same port).
