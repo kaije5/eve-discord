@@ -1,4 +1,4 @@
-//! Types and the console port of the finance module (P09, ADR 0035). The web layer reaches the
+//! Types and the console port of the finance module (P09, ADR 0036). The web layer reaches the
 //! module only through [`FinanceConsole`]. Discriminants are stable lowercase tokens
 //! (`&'static str`) because they are shown to the browser as they are. ISK is hundredths.
 

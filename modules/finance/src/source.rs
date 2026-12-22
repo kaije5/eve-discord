@@ -1,6 +1,6 @@
 //! The wallet sync source (feature `finance`): reads a character's wallet journal and market
 //! transactions through the grant's access token, keeps the rows finance needs and publishes them
-//! as one idempotent commit (ADR 0035). Disabling imports leaves manual records untouched.
+//! as one idempotent commit (ADR 0036). Disabling imports leaves manual records untouched.
 
 use std::sync::Arc;
 use std::time::Duration;

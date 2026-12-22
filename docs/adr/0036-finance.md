@@ -1,4 +1,4 @@
-# ADR 0035: Financial review from manual records and an optional wallet import
+# ADR 0036: Financial review from manual records and an optional wallet import
 
 ## Status
 Accepted, 2026-12-22, for P09. Builds on [ADR 0028](0028-web-first-workspaces-and-eve-sign-in.md) (workspace ownership), [ADR 0029](0029-credential-retention-and-grants-module.md) (grants and sync sources), [ADR 0031](0031-contracts-and-obligations.md) (the module pattern) and [ADR 0033](0033-postgresql-and-checked-sql.md) (PostgreSQL and checked SQL). No new infrastructure: PostgreSQL holds everything, Redis holds nothing for finance.

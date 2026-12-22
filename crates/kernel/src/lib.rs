@@ -32,10 +32,6 @@ pub use colonies::{
     ColonyFlag, ColonyView, ExpectedKind, ExpectedLine, ExpectedProduction, PickupState,
     PickupView, PinView, Quantity,
 };
-pub use finance::{
-    FinanceConsole, FinanceError, FinanceOverview, FinanceRecord, LotRequest, LotView, SaleRequest,
-    SaleView, TransferRequest, TransferView, WalletSourceView,
-};
 pub use contracts::{
     AppraisalLineView, AppraisalView, ContractSourceView, EvidenceView, ManualItemRequest,
     ManualRequest, ManualStatus, ObligationError, ObligationItemView, ObligationView,
