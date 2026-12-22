@@ -447,6 +447,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn a_sample_stores_the_assessment_at_the_injected_clock_time() {
         let r = rig().await;
         let recorded = r.sampler.sample(slot(DAY + 60_000)).await.unwrap();
@@ -457,6 +458,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn replaying_a_slot_has_one_effect_and_does_not_count_twice() {
         let r = rig().await;
         r.sampler.sample(slot(DAY + 60_000)).await.unwrap();
@@ -474,6 +476,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn a_restart_continues_the_history_and_records_the_downtime_as_a_gap() {
         let r = rig().await;
         r.sampler.sample(slot(DAY + 60_000)).await.unwrap();
@@ -499,6 +502,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn a_failed_provider_is_recorded_as_unknown_not_healthy() {
         let r = rig().await;
         *r.evaluation_fails.lock().unwrap() = true;
@@ -516,6 +520,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn a_stalled_stage_opens_an_incident_and_recovery_resolves_it() {
         let r = rig().await;
         *r.evaluation.lock().unwrap() = Some((2, 3, ReasonCode::AlertPending, 200));
@@ -538,6 +543,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn a_newer_snapshot_does_not_reset_a_stalled_stage() {
         let r = rig().await;
         *r.evaluation.lock().unwrap() = Some((2, 3, ReasonCode::AlertPending, 200));
@@ -558,6 +564,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn sample_age_grows_with_the_clock_when_the_scheduler_stops() {
         let r = rig().await;
         assert_eq!(sample_age(&r.d.db, r.clock.as_ref()).await.unwrap(), None);
@@ -601,6 +608,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn the_job_is_bounded_and_single() {
         let r = rig().await;
         let mut registrar = Collect::default();
@@ -642,6 +650,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn metrics_use_fixed_labels_and_report_sample_age() {
         let r = rig().await;
         *r.evaluation.lock().unwrap() = Some((2, 3, ReasonCode::AlertPending, 200));
@@ -673,6 +682,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
     async fn a_stale_sample_reads_as_unknown_in_metrics_never_healthy() {
         let r = rig().await;
         let c = current_after_sample(&r).await;

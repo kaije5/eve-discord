@@ -30,6 +30,7 @@ pub struct PlatformMonitor {
     gateway: Arc<GatewayHealth>,
     esi: Arc<EsiStats>,
     timeout: Duration,
+    redis_timeout: Duration,
 }
 
 impl PlatformMonitor {
@@ -51,14 +52,24 @@ impl PlatformMonitor {
             gateway,
             esi,
             timeout,
+            redis_timeout: timeout,
         }
+    }
+
+    /// Gives the Redis probe its own deadline. It defaults to the shared probe timeout; a test
+    /// that needs a hung Redis shortens only this one, so a slow database read under load cannot
+    /// be mistaken for the hung probe.
+    #[must_use]
+    pub fn with_redis_timeout(mut self, redis_timeout: Duration) -> Self {
+        self.redis_timeout = redis_timeout;
+        self
     }
 }
 
 impl PlatformMonitor {
     /// `Some(up)` when the probe answered in time, `None` when it timed out.
-    async fn bounded<Fut: Future<Output = bool>>(&self, probe: Fut) -> Option<bool> {
-        tokio::time::timeout(self.timeout, probe).await.ok()
+    async fn bounded<Fut: Future<Output = bool>>(timeout: Duration, probe: Fut) -> Option<bool> {
+        tokio::time::timeout(timeout, probe).await.ok()
     }
 }
 
@@ -66,8 +77,8 @@ impl PlatformEvidenceProvider for PlatformMonitor {
     fn collect(&self, cutoff: UnixMillis) -> BoxFuture<'_, Result<PlatformEvidence, PortError>> {
         Box::pin(async move {
             let (database, redis, oldest_due) = tokio::join!(
-                self.bounded(async { self.db.ping().await.is_ok() }),
-                self.bounded((self.redis)()),
+                Self::bounded(self.timeout, async { self.db.ping().await.is_ok() }),
+                Self::bounded(self.redis_timeout, (self.redis)()),
                 tokio::time::timeout(self.timeout, due::oldest_due(&self.db, cutoff)),
             );
             // Unreadable due work (query error or timeout) is a platform read failure; the
@@ -177,7 +188,9 @@ mod tests {
     use super::*;
 
     const NOW: i64 = 1_800_000_000_000;
-    const T: Duration = Duration::from_secs(2);
+    /// Probe and provider deadline for tests. Generous on purpose: the real-database tests must
+    /// not race a loaded machine, and the tests that need a deadline to expire use a paused clock.
+    const T: Duration = Duration::from_secs(30);
 
     type Db = TestDb;
 
@@ -274,8 +287,11 @@ mod tests {
             std::future::pending::<bool>,
             connected(),
             Arc::new(EsiStats::default()),
-            Duration::from_millis(250),
-        );
+            // The database probes get a deadline no loaded machine misses; only the hung Redis
+            // probe is cut short, so the test does not race the database against the clock.
+            Duration::from_secs(30),
+        )
+        .with_redis_timeout(Duration::from_millis(50));
         let e = m.collect(UnixMillis(NOW)).await.unwrap();
         assert_eq!(check(&e, Dependency::Redis).available, None);
         assert_eq!(check(&e, Dependency::Database).available, Some(true));
