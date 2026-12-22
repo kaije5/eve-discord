@@ -33,20 +33,28 @@ impl WorkspaceDataEraser for ColoniesEraser {
         Box::pin(async move {
             retry_transaction(self.store.db(), 4, || async {
                 let mut tx = self.store.db().begin().await?;
-                let mut removed = 0;
                 // Layouts cascade to pins, contents and routes.
-                for sql in [
-                    "DELETE FROM colonies_reminders WHERE workspace_id = $1",
-                    "DELETE FROM colonies_pickups WHERE workspace_id = $1",
-                    "DELETE FROM colonies_layouts WHERE workspace_id = $1",
-                    "DELETE FROM colonies_observations WHERE workspace_id = $1",
-                ] {
-                    removed += sqlx::query(sql)
-                        .bind(w.as_str())
-                        .execute(&mut *tx)
-                        .await?
-                        .rows_affected();
-                }
+                let mut removed = 0;
+                removed += sqlx::query("DELETE FROM colonies_reminders WHERE workspace_id = $1")
+                    .bind(w.as_str())
+                    .execute(&mut *tx)
+                    .await?
+                    .rows_affected();
+                removed += sqlx::query("DELETE FROM colonies_pickups WHERE workspace_id = $1")
+                    .bind(w.as_str())
+                    .execute(&mut *tx)
+                    .await?
+                    .rows_affected();
+                removed += sqlx::query("DELETE FROM colonies_layouts WHERE workspace_id = $1")
+                    .bind(w.as_str())
+                    .execute(&mut *tx)
+                    .await?
+                    .rows_affected();
+                removed += sqlx::query("DELETE FROM colonies_observations WHERE workspace_id = $1")
+                    .bind(w.as_str())
+                    .execute(&mut *tx)
+                    .await?
+                    .rows_affected();
                 tx.commit().await.map_err(StorageError::from)?;
                 Ok(removed)
             })
