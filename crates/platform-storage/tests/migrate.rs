@@ -32,8 +32,8 @@ async fn migrate_on_fresh_database_creates_the_baseline_tables() {
 }
 
 #[test]
-fn the_postgres_history_starts_at_one() {
-    assert_eq!(Database::known_migrations(), vec![1]);
+fn the_postgres_history_is_the_baseline_then_the_type_category() {
+    assert_eq!(Database::known_migrations(), vec![1, 2]);
 }
 
 #[tokio::test]
@@ -45,7 +45,7 @@ async fn migrate_twice_is_a_no_op() {
         .fetch_one(t.db.pool())
         .await
         .unwrap();
-    assert_eq!(applied, 1);
+    assert_eq!(applied, 2);
 }
 
 #[tokio::test]

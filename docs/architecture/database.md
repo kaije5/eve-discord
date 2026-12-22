@@ -49,7 +49,7 @@ Migration `0004`: the SDE catalog. Only published types are stored.
 | Table | Purpose |
 |---|---|
 | `market_data_sde_release` | Single row (`id = 1`): `release_id`, `fingerprint` (the per-table SDE `version` hashes joined; an import is skipped when it matches), `imported_at`. |
-| `market_data_types` | `type_id`, `name`, `name_lower`, `market_group_id`, `marketable` (1 when a market group exists). Index on `(marketable, name_lower)`. |
+| `market_data_types` | `type_id`, `name`, `name_lower`, `market_group_id`, `marketable` (1 when a market group exists), `volume_micro_m3` and `category_id` (SDE category, `NULL` when unknown; PostgreSQL migration 0002). Index on `(marketable, name_lower)`. |
 | `market_data_regions` | `region_id`, `name`, `name_lower`. |
 | `market_data_stations` | NPC stations: `station_id`, composed `name`, `name_lower`, `region_id`. |
 The import replaces all four in one transaction. The SQL lives in the market-data module's `sqlite` adapter.

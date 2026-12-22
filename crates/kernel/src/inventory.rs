@@ -1,6 +1,8 @@
 //! Ports and shared types for stock (P03). The `inventory` module decides whether a unit is
 //! available; other modules reach it only through these types.
 
+use std::collections::HashMap;
+
 use futures_util::future::BoxFuture;
 
 use crate::{EveCharacterId, IdError, PortError, TypeId, UnixMillis, WorkspaceId};
@@ -21,6 +23,16 @@ impl Volume {
 pub trait TypeVolumes: Send + Sync {
     /// `None` when the type is unknown or the SDE carries no volume for it: unknown stays unknown.
     fn volume(&self, type_id: TypeId) -> BoxFuture<'_, Result<Option<Volume>, PortError>>;
+}
+
+/// Static SDE categories of item types (ship, module, charge, blueprint, ...). Never calls ESI.
+pub trait TypeCategories: Send + Sync {
+    /// The SDE category id of each type asked for. A type that is unknown, unpublished or has no
+    /// category is absent from the map: unknown stays unknown, and callers must not guess.
+    fn categories<'a>(
+        &'a self,
+        type_ids: &'a [TypeId],
+    ) -> BoxFuture<'a, Result<HashMap<TypeId, u32>, PortError>>;
 }
 
 /// Where a quantity was observed from. Manual entries are a source of their own and are never

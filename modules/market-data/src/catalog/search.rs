@@ -1,8 +1,11 @@
 //! Local autocomplete over the imported catalog. Never calls ESI.
 
+use std::collections::HashMap;
+
 use futures_util::future::BoxFuture;
 use kernel::{
-    CatalogLookup, ItemHit, PortError, RegionHit, RegionId, StationHit, TypeId, TypeVolumes, Volume,
+    CatalogLookup, ItemHit, PortError, RegionHit, RegionId, StationHit, TypeCategories, TypeId,
+    TypeVolumes, Volume,
 };
 use platform_storage::Database;
 
@@ -63,6 +66,15 @@ impl TypeVolumes for CatalogSearch {
     }
 }
 
+impl TypeCategories for CatalogSearch {
+    fn categories<'a>(
+        &'a self,
+        type_ids: &'a [TypeId],
+    ) -> BoxFuture<'a, Result<HashMap<TypeId, u32>, PortError>> {
+        Box::pin(async move { Ok(search::categories(&self.db, type_ids).await?) })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -76,6 +88,7 @@ mod tests {
             market_group_id: group,
             published: true,
             volume_micro_m3: None,
+            category_id: None,
         }
     }
 
@@ -112,6 +125,23 @@ mod tests {
         assert_eq!(s.volume(TypeId::new(25)).await.unwrap(), None);
         assert_eq!(s.volume(TypeId::new(999_999)).await.unwrap(), None);
         assert_eq!(s.volume(TypeId::new(2)).await.unwrap(), None);
+    }
+
+    #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
+    async fn category_port_returns_stored_categories_and_omits_unknown_types() {
+        let (_t, s) = seeded().await;
+        let ids = [
+            TypeId::new(34),
+            TypeId::new(25),
+            TypeId::new(999_999),
+            TypeId::new(2),
+        ];
+        let got = s.categories(&ids).await.unwrap();
+        // Stored with a category. Stored without one, not stored at all, and not published:
+        // all absent, so the caller never mistakes "unknown" for a category.
+        assert_eq!(got, HashMap::from([(TypeId::new(34), 4)]));
+        assert!(s.categories(&[]).await.unwrap().is_empty());
     }
 
     #[tokio::test]

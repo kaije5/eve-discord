@@ -8,6 +8,12 @@ a single file that reproduces SQLite migrations 1 to 23. The SQLite history in `
 is kept unchanged as the record of what the baseline reproduces; no code reads it any more. PostgreSQL
 has its own SQLx history (`_sqlx_migrations`) that starts at version 1.
 
+## Migrations after the baseline
+
+| Version | File | Change |
+|---|---|---|
+| 2 | `0002_market_data_type_category.sql` | `market_data_types.category_id BIGINT NULL` (SDE category of the type's group). Clears `market_data_sde_release` so the next start re-imports the catalog. Used by inventory to count loose modules and blueprints ([ADR 0030](../adr/0030-inventory-and-reservations.md#amendment-assembled-modules-and-blueprints)). |
+
 ## Type mapping
 
 | SQLite | PostgreSQL | Rule |

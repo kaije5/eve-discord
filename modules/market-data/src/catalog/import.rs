@@ -21,6 +21,8 @@ pub struct CatalogType {
     pub published: bool,
     /// Unpackaged volume in micro cubic metres; `None` when the SDE has none.
     pub volume_micro_m3: Option<u64>,
+    /// The SDE category of the type's group; `None` when the SDE has none.
+    pub category_id: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -143,6 +145,20 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(rows, vec![(25, None), (34, Some(10_000))]);
+    }
+
+    #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
+    async fn import_stores_category_and_missing_is_null() {
+        let t = test_db().await;
+        let importer = CatalogImporter::new(t.db.clone(), FakeSource::new(catalog("R1")), clock());
+        importer.import().await.unwrap();
+        let rows: Vec<(i64, Option<i64>)> =
+            sqlx::query_as("SELECT type_id, category_id FROM market_data_types ORDER BY type_id")
+                .fetch_all(t.db.pool())
+                .await
+                .unwrap();
+        assert_eq!(rows, vec![(25, None), (34, Some(4))]);
     }
 
     #[tokio::test]

@@ -31,6 +31,6 @@ pub use source::{
 pub use store::{AllGroups, InventoryStore, SnapshotCommit, SnapshotMeta};
 
 pub use tree::{
-    group, resolve, resolve_counted, AssetRow, Category, LocationKind, ResolveStats, ResolvedAsset,
-    RootKind, StockGroup, UnresolvedReason, MAX_DEPTH,
+    group, resolve, resolve_counted, resolve_counted_with, AssetRow, Category, LocationKind,
+    ResolveStats, ResolvedAsset, RootKind, StockGroup, UnresolvedReason, MAX_DEPTH,
 };

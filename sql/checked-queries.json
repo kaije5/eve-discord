@@ -700,18 +700,6 @@
     ],
     "sql": "SELECT COUNT(*), MIN(e.created_at) FROM market_alerts_events e LEFT JOIN market_alerts_not"
   },
-  "44c1c862614fe5dc": {
-    "columns": [],
-    "params": [
-      "INT8",
-      "TEXT",
-      "TEXT",
-      "INT8",
-      "INT8",
-      "INT8"
-    ],
-    "sql": "INSERT INTO market_data_types (type_id, name, name_lower, market_group_id, marketable, vol"
-  },
   "45b1f60a3ebb73ad": {
     "columns": [
       "count:INT8",
@@ -1736,6 +1724,16 @@
       "INT8"
     ],
     "sql": "SELECT location_id, type_id, quantity, updated_at FROM inventory_manual_stock WHERE worksp"
+  },
+  "80ad44601043f9cc": {
+    "columns": [
+      "type_id:INT8",
+      "category_id:INT8"
+    ],
+    "params": [
+      "INT8[]"
+    ],
+    "sql": "SELECT type_id, category_id FROM market_data_types WHERE type_id = ANY($1) AND category_id"
   },
   "80cd118ebf86dff0": {
     "columns": [
@@ -2878,6 +2876,19 @@
       "INT8"
     ],
     "sql": "UPDATE market_alerts_notifications SET state='failed' WHERE event_id=$1 AND state='blockin"
+  },
+  "da71104a9e6ff462": {
+    "columns": [],
+    "params": [
+      "INT8",
+      "TEXT",
+      "TEXT",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "INSERT INTO market_data_types (type_id, name, name_lower, market_group_id, marketable, vol"
   },
   "dc5e65d8bcc4f5b7": {
     "columns": [],

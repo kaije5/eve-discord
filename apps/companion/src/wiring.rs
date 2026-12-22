@@ -297,6 +297,7 @@ pub fn inventory_services(
             Arc::new(inventory::EsiAssetsApi::new(market.esi.clone())),
             store.clone(),
             clock,
+            market.catalog.clone(),
         )),
         store,
     })

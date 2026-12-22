@@ -64,3 +64,24 @@ Status: accepted 2026-12-20, after the first production asset sync.
 
 ## Reconsider when
 A feature needs item-level paths or per-container stock; structure names are needed often enough to justify the structure scope; reservations must span groups or characters; the reservation table grows large enough to need pruning; or ESI offers a push or ETag-based asset change signal that makes hourly reads wasteful.
+
+## Amendment: assembled modules and blueprints
+Status: accepted 2026-12-22, after the owner saw blueprints, modules and ships all in "Not counted".
+
+**Evidence.** Stock groups in the running development database showed every blueprint (for example `Heron Blueprint`, `1MN Afterburner I Blueprint`) and every loose, unfitted module (`Miner I`) as `assembled`, with no `eligible` units. The resolver turned any singleton in a hangar into `assembled` and never looked at the type. ESI reports blueprints as singletons, and a module that was fitted and removed, or unpacked, is a singleton too. So the one rule that is right for ships and containers also hid stock that can be used as it is.
+
+**Decision.** A singleton in a hangar is `assembled` only when its type's SDE category is not one of module (7), charge (8), blueprint (9), drone (18), subsystem (32) or fighter (87). Those singletons are `eligible`. Ships (6), deployables (22), starbases (23), structures (65), containers and every type whose category is unknown stay `assembled`. The flag still decides first: a singleton module in a slot is `fitted`, in a hold `hold`, in `Deliveries` or `AssetSafety` `non_transferable`, and a restriction of an ancestor still carries down. Blueprint originals and copies are not told apart; the rule treats both as available.
+
+**How the category arrives.** The SDE `groups` table maps `groupID` to `categoryID`. The catalog import joins it to `types` and stores `market_data_types.category_id` (migration 0002, which also clears the stored SDE release so the next start re-imports). `kernel::TypeCategories` is the port; `inventory` reads it once per asset sync for the distinct types and passes the map to the resolver. `inventory` does not depend on `market-data`. A type with no stored category is absent from the answer and stays `assembled`: unknown is never guessed usable. If the lookup itself fails, the sync ends as a transient error and publishes nothing, so a catalog outage cannot silently turn usable stock back into "not counted".
+
+**Alternatives rejected.**
+- *Counting every singleton in a hangar*: ships and containers are not stock a trip can load as it is; a ship has to be repackaged and a container emptied.
+- *Hard-coded type ids or group ids*: breaks with every SDE release; the category comes with the data.
+- *`is_blueprint_copy` from ESI*: the field is not needed for the rule and is not read. Telling originals from copies would matter for a later contract or trade feature.
+- *Storing a flag per asset*: item rows are never stored ([above](#decision)).
+
+**Trade-offs.** A singleton module or blueprint that is in fact not for sale, such as a loaded charge, counts as available. A blueprint that an industry job is using is not checked separately. A new SDE category that deserves the same treatment needs a code change to the allowlist, by design: the safe default is "not counted".
+
+**Consequences.** The next static-data import fills `category_id`, and the next asset sync of each character recomputes the stock; until then the stock overview keeps the earlier numbers. The web "Not counted" help text says ships and containers instead of any assembled item.
+
+**Reconsider when** a category outside the allowlist turns up as usable stock (for example assembled deployables someone wants to haul), a feature needs originals and copies apart, or the SDE changes its `groups` or `categories` tables.

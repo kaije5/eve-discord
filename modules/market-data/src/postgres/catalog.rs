@@ -31,8 +31,9 @@ pub(crate) async fn replace(
     for t in data.types.iter().filter(|t| t.published) {
         sqlx::query(
             "INSERT INTO market_data_types
-                 (type_id, name, name_lower, market_group_id, marketable, volume_micro_m3)
-             VALUES ($1, $2, $3, $4, $5, $6)",
+                 (type_id, name, name_lower, market_group_id, marketable, volume_micro_m3,
+                  category_id)
+             VALUES ($1, $2, $3, $4, $5, $6, $7)",
         )
         .bind(i64::from(t.type_id.get()))
         .bind(&t.name)
@@ -46,6 +47,7 @@ pub(crate) async fn replace(
                 })
                 .transpose()?,
         )
+        .bind(t.category_id.map(i64::from))
         .execute(&mut *tx)
         .await?;
         types += 1;
