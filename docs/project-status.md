@@ -1,6 +1,6 @@
 # Project status
 
-Last updated 2026-12-21. Production runs on PostgreSQL (`v0.1.0-rc.3`, since 2026-12-20); see [PostgreSQL cutover](#postgresql-cutover-2026-12-20). P04 obligations and P05 transport are on main. P03 stock and the P01 web design pass are on main. Phase 9 monitoring (jobs 9.1 to 9.6) is on main (PR #18). Update this file whenever a phase task finishes or a blocker appears. Record only checks that ran as passing.
+Last updated 2026-12-22. Production runs on PostgreSQL (`v0.1.0-rc.3`, since 2026-12-20); see [PostgreSQL cutover](#postgresql-cutover-2026-12-20). P04 obligations and P05 transport are on main. P03 stock and the P01 web design pass are on main. Phase 9 monitoring (jobs 9.1 to 9.6) is on main (PR #18). Update this file whenever a phase task finishes or a blocker appears. Record only checks that ran as passing.
 
 Private release testing uses the [tag workflow](operations/release.md#private-candidates-and-container-publication). Candidate publication does not complete the live release checks.
 
