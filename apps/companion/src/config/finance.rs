@@ -1,6 +1,6 @@
 use super::{ConfigError, Env};
 
-/// Financial review (P09, ADR 0034). Off by default: no finance routes, no wallet source.
+/// Financial review (P09, ADR 0035). Off by default: no finance routes, no wallet source.
 #[derive(Debug)]
 pub struct FinanceSection {
     /// Serves the finance routes and erases finance records with their workspace. Needs web

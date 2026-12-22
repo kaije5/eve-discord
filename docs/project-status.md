@@ -93,7 +93,7 @@ Validated main `9d845a7` with Rust and Cargo 1.99.1. Earlier phase notes describ
 
 ## P09 finance · done on the branch, awaiting owner review (2026-12-22)
 
-[Plan](superpowers/plans/2026-12-22-p09-finance.md) · [ADR 0034](adr/0034-finance.md) · [Web API](integrations/web-api.md#finance-p09) · [Configuration](operations/configuration.md)
+[Plan](superpowers/plans/2026-12-22-p09-finance.md) · [ADR 0035](adr/0035-finance.md) · [Web API](integrations/web-api.md#finance-p09) · [Configuration](operations/configuration.md)
 
 What exists: `modules/finance` records purchases, sales and transfers by hand and, with the player's consent to the `finance` feature (scope `esi-wallet.read_character_wallet.v1`, registered with the grants registry like `assets`), imports the wallet journal and market transactions. Manual records work with no wallet, no grant and imports off. A sale shows a realized result only when its fees are reconciled (a journal `transaction_tax` row, or the player's own figure) and its cost basis is known (FIFO per item type, recomputed on read); otherwise it is an unresolved balance with a reason (`basis_unknown`, `fees_unreconciled`, `journal_mismatch`). Duplicate journal and transaction rows are stored once; a manual record is adopted only when it and one wallet row match each other exclusively (identical twins are never guessed), not doubled; transfers between own characters are never income or cost. Revoked consent or a removed character deletes the imported rows and keeps manual records. Off by default (`EVE_COMPANION__FINANCE__ENABLED`, needs web); imports have their own switch (`FINANCE__IMPORTS_ENABLED`). Migration `0020_finance.sql` (renumber on rebase).
 

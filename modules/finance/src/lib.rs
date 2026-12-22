@@ -1,6 +1,6 @@
 //! Finance module (P09): what the pilot paid, sold and moved, from manual records and an
 //! optional wallet import. A realized result is shown only when the sale's cost basis and fees are
-//! both reconciled; anything else is an unresolved balance (ADR 0034). Nothing here moves ISK or
+//! both reconciled; anything else is an unresolved balance (ADR 0035). Nothing here moves ISK or
 //! goods. Other modules are reached only through `kernel` ports. Domain code knows no ESI,
 //! PostgreSQL or HTTP types.
 
