@@ -21,7 +21,9 @@ Checked afterwards: `/healthz` and `/readyz` 200, `outbox_pending` 0, no errors 
 
 **Upgrade to `v0.1.0-rc.3` (2026-12-20):** deployed the published image (commit `9fd955f`, digest `sha256:ba78898a…`) after a `scripts/backup.sh` backup. It adds the structure-roots inventory fix and no migration. CI on `main` and on the tag passed, including publish. `/readyz` returned `ready` and the first minutes of logs showed no errors or warnings. Rollback is the rc.2 digest above. Not yet confirmed: the log line that counts assets resolved by the structure rule, which appears after the next asset sync.
 
-**Not verified:**
+**Owner confirmation (2026-12-22):** the owner reported that the live Discord integration works after the PostgreSQL cutover: a real Discord command (for example `/eve-profile`), notification sends, the `/eve-trips` buttons, a real EVE SSO sign-in and a real asset sync. This is the owner's statement, not a run I observed, and no log or output was attached. Still open: the log line that counts assets resolved by the structure rule, the remaining live checks in the [release checklist](operations/release.md#2-live-checks) (for example `/eve-delete-account`), and the `0.1.0` tag.
+
+**Not verified (written before the owner confirmation above):**
 - A real Discord command after the switch (for example `/eve-profile`) and notification sends: the owner runs these. A crossing recorded as `pending` in the migrated data may already have reached the user, so one duplicate DM is possible ([backup and restore](operations/backup-restore.md#after-a-restore-what-happens-and-what-to-check)).
 - Time and behaviour at production size. The production database was 4.8 MB, so 1.3 s and 4 s say little about the target of 1,000 users and 10,000 alerts.
 - A protected off-host copy of the backups. The owner waived it; the dumps and the old SQLite volume sit on the same host.
