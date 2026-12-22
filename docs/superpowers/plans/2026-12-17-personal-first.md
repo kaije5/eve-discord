@@ -36,7 +36,7 @@ Use synthetic fixtures in tests. The owner waived the live pilot rehearsal on 20
 
 - [ ] **P06 — colonies.** [Plan](2026-12-22-p06-colonies.md). `modules/colonies`. Test an expiring extractor, restart, unrouted input, uncertain storage and a repeated pickup. Confirm forecasts cannot be allocated. Stop reminder jobs without losing confirmed movements.
 - [ ] **P07 — industry.** Proposed `modules/industry`. Validate BPC run limits, material rounding, missing fees, simultaneous builds and finished-but-undelivered jobs. Compare with an in-game preview. Freeze new plans without freeing installed inputs.
-- [ ] **P08 — planner.** Proposed `modules/planning`. Start with one product requiring a PI input and a purchased input. Prove one pickup and one shopping requirement, not two imports. Simulate a missed pickup, replan explicitly, reconcile the return trip, consume inputs once and export only delivered surplus. Replay events, edit the goal and verify no committed trip was silently cancelled. Disable suggestions independently.
+- [ ] **P08 — planner.** ([Plan](2026-12-22-p08-planner.md), [ADR 0037](../../adr/0037-production-planner.md).) Proposed `modules/planning`. Start with one product requiring a PI input and a purchased input. Prove one pickup and one shopping requirement, not two imports. Simulate a missed pickup, replan explicitly, reconcile the return trip, consume inputs once and export only delivered surplus. Replay events, edit the goal and verify no committed trip was silently cancelled. Disable suggestions independently.
 
 ## Release 3 · explain the economics
 

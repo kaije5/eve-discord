@@ -16,6 +16,7 @@ mod industry;
 mod inventory;
 mod logistics;
 mod market;
+mod planning;
 mod redis;
 mod security;
 mod web;
@@ -40,6 +41,7 @@ pub use industry::IndustrySection;
 pub use inventory::InventorySection;
 pub use logistics::LogisticsSection;
 pub use market::MarketSection;
+pub use planning::PlanningSection;
 pub use redis::RedisSection;
 pub use security::{EncryptionKey, SecuritySection};
 pub use web::WebSection;
@@ -118,6 +120,8 @@ pub const KNOWN_KEYS: &[&str] = &[
     "EVE_COMPANION__LOGISTICS__ENABLED",
     "EVE_COMPANION__LOGISTICS__DISPATCH_ENABLED",
     "EVE_COMPANION__LOGISTICS__EXIT_STALE_AFTER_MINUTES",
+    "EVE_COMPANION__PLANNING__ENABLED",
+    "EVE_COMPANION__PLANNING__SUGGESTIONS_ENABLED",
     "EVE_COMPANION__INDUSTRY__ENABLED",
     "EVE_COMPANION__INDUSTRY__PLANS_ENABLED",
     "EVE_COMPANION__COLONIES__ENABLED",
@@ -162,6 +166,8 @@ pub struct AppConfig {
     pub industry: IndustrySection,
     /// Planetary Industry colonies, forecasts and extractor reminders.
     pub colonies: ColoniesSection,
+    /// Production planner over industry, colonies, inventory and trips.
+    pub planning: PlanningSection,
 }
 
 impl AppConfig {
@@ -254,6 +260,19 @@ impl AppConfig {
                 "requires GRANTS__ENABLED=true: colonies are read from ESI with the player's consent",
             ));
         }
+        let planning = PlanningSection::load(&env)?;
+        if planning.enabled && !industry.enabled {
+            return Err(ConfigError::invalid(
+                Env::key("PLANNING", "ENABLED"),
+                "requires INDUSTRY__ENABLED=true: a goal is linked to an industry plan",
+            ));
+        }
+        if planning.enabled && !colonies.enabled {
+            return Err(ConfigError::invalid(
+                Env::key("PLANNING", "ENABLED"),
+                "requires COLONIES__ENABLED=true: pickups are planned from colony forecasts",
+            ));
+        }
         if web.enabled {
             // The login cookie is set when the browser starts a sign-in and must come back with
             // EVE's redirect, so both happen on one origin; the API prefix stays free of it.
@@ -302,6 +321,7 @@ impl AppConfig {
             logistics,
             industry,
             colonies,
+            planning,
         })
     }
 }

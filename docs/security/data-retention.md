@@ -26,6 +26,9 @@ After the delete the module asks EVE to revoke the token (best effort) and purge
 ## Finance
 [ADR 0036](../adr/0036-finance.md). Purchases, sales and transfers entered by the player stay until the player removes them or the workspace is deleted. With the wallet permission granted, the journal rows that matter to a sale (`market_transaction`, `transaction_tax`, `brokers_fee`), the market transactions and an import record are stored per character; other journal rows are counted and dropped. Disconnecting the wallet grant or removing the character deletes that character's imported rows; a manual record the wallet had taken over becomes manual again. Deleting the account or workspace deletes every finance row, with the module on or off. There is no age pruning in P09: ESI shows about thirty days, rows already stored stay. The wallet balance and the other journal rows are never stored.
 
+## Planning
+[ADR 0037](../adr/0037-production-planner.md). Goals, their input lines, suggestions, receipts and export records belong to a workspace and are kept until the player cancels or the workspace is deleted; cancelling closes open suggestions and keeps committed ones and receipts as history. Receipts store only an external record id (a pickup id or a trip line id) and a quantity. Nothing is logged or used as a metric label. Deleting the workspace removes every planning row, with the module on or off. There is no age pruning in P08.
+
 ## Trips
 [ADR 0032](../adr/0032-trips-and-custody.md). Trips, holds, lines and the custody history belong to a workspace and are kept until the workspace is deleted. No cargo, route or exit text is logged or used as a metric label. Removing a character deletes that character's uncollected outbound lines (their reservations go with the character); goods already collected stay in the trip as custody. Custody events are not pruned. Redis holds nothing for trips.
 
@@ -55,6 +58,7 @@ Redis stream messages can survive indefinitely before acknowledgement. When the 
 | `market-alerts` | Every alert (any status), its crossings and their notification records. The alerts' market-demand holders are released, so a market nobody else wants stops being collected |
 | `grants` | Every EVE grant of the workspace: ciphertext, features, sync state and schedules, then the data of each feature source |
 | `inventory` | Asset snapshots and their groups, manual stock, place names, floors and reservations of the workspace |
+| `planning` | Goals, input lines, suggestions, receipts and export records of the workspace |
 | `finance` | Purchases, sales, transfers, imported wallet journal rows and import records of the workspace |
 | `contracts` | Imported and manual obligations, their items, evidence, reviews, reminders and import records of the workspace. The markets the obligations held for appraisal are released |
 | `logistics` | Every trip of the workspace with its holds, lines and custody history |

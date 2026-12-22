@@ -201,6 +201,18 @@ pub async fn start_with_admin(
     let industry = wiring::industry_services(config, &db, inventory.as_ref(), clock.clone());
     let accounts = wiring::attach_industry(accounts, &db);
     let accounts = wiring::attach_colonies(accounts, &colonies);
+    let accounts = wiring::attach_planning(accounts, &db);
+    // The planner has no route or command yet (ADR 0037); it is built so the console exists for
+    // the web layer that follows. Held here so it lives as long as the process.
+    let _planning = wiring::planning_services(
+        config,
+        &db,
+        inventory.as_ref(),
+        industry.as_ref(),
+        &colonies,
+        logistics.as_ref(),
+        clock.clone(),
+    );
     let accounts = wiring::attach_grants(accounts, grants.as_ref());
     let reminders =
         wiring::contracts_reminders(config, &db, &accounts, gateway.sink(), clock.clone());

@@ -416,6 +416,13 @@
     ],
     "sql": "SELECT character_id, journal_id, ref_type, amount, context_id, context_id_type, entry_at F"
   },
+  "1c4a0b9052cb198e": {
+    "columns": [],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "DELETE FROM planning_goals WHERE workspace_id = $1"
+  },
   "1d50b65513a5519e": {
     "columns": [
       "created_at:INT8",
@@ -555,6 +562,15 @@
       "TEXT"
     ],
     "sql": "DELETE FROM logistics_trips WHERE workspace_id = $1"
+  },
+  "2534b551187facee": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "INT8",
+      "TEXT"
+    ],
+    "sql": "UPDATE planning_lines SET policy = $3, revision = revision + 1 WHERE goal_id = $1 AND line"
   },
   "2558681cdd1ad8cc": {
     "columns": [],
@@ -740,6 +756,31 @@
     ],
     "sql": "SELECT blueprint_id FROM industry_blueprints WHERE workspace_id = $1 ORDER BY created_at, "
   },
+  "2ef5ddd077d9eb35": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "TEXT",
+      "TEXT",
+      "INT8",
+      "TEXT"
+    ],
+    "sql": "UPDATE planning_suggestions SET status = $3, updated_at = $4 WHERE suggestion_id = $1 AND "
+  },
+  "2f453276ddf54a03": {
+    "columns": [
+      "line_no:INT8",
+      "type_id:INT8",
+      "quantity:INT8",
+      "policy:TEXT",
+      "revision:INT8",
+      "active:INT8"
+    ],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "SELECT line_no, type_id, quantity, policy, revision, active FROM planning_lines WHERE goal"
+  },
   "2f888c2f8e8a47b3": {
     "columns": [],
     "params": [
@@ -747,6 +788,17 @@
       "INT8"
     ],
     "sql": "INSERT INTO market_alerts_notifications(event_id,state,updated_at) VALUES ($1,'pending',$2"
+  },
+  "30057c8a5a2f3ade": {
+    "columns": [
+      "state:TEXT",
+      "version:INT8"
+    ],
+    "params": [
+      "TEXT",
+      "TEXT"
+    ],
+    "sql": "SELECT state, version FROM planning_goals WHERE workspace_id = $1 AND goal_id = $2 FOR UPD"
   },
   "31574e171af2ec7e": {
     "columns": [
@@ -803,6 +855,16 @@
       "TEXT"
     ],
     "sql": "DELETE FROM finance_sources WHERE workspace_id = $1"
+  },
+  "34693be7267c2b64": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "INT8",
+      "INT8",
+      "TEXT"
+    ],
+    "sql": "UPDATE planning_lines SET quantity = $3, policy = $4, revision = revision + 1 WHERE goal_i"
   },
   "35fc699acf652787": {
     "columns": [],
@@ -926,6 +988,15 @@
       "INT8"
     ],
     "sql": "DELETE FROM market_alerts_alerts WHERE alert_id IN ( SELECT a.alert_id FROM market_alerts_"
+  },
+  "431ca1afd6f6fd75": {
+    "columns": [
+      "product_type_id:INT8"
+    ],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "SELECT product_type_id FROM planning_goals WHERE goal_id = $1"
   },
   "43c3b42eec3c3497": {
     "columns": [],
@@ -1298,6 +1369,17 @@
     ],
     "sql": "INSERT INTO finance_sources (workspace_id, character_id, committed_at, observed_at, skippe"
   },
+  "535ae387bd6d5117": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "TEXT",
+      "TEXT",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "INSERT INTO planning_exports (goal_id, workspace_id, idempotency_key, quantity, created_at"
+  },
   "536900a16f8e0e3b": {
     "columns": [],
     "params": [],
@@ -1311,6 +1393,26 @@
       "INT8"
     ],
     "sql": "DELETE FROM inventory_manual_stock WHERE stock_id = $1 AND workspace_id = $2 AND version ="
+  },
+  "53e82a1b2e8aed02": {
+    "columns": [
+      "goal_id:TEXT",
+      "name:TEXT",
+      "product_type_id:INT8",
+      "units:INT8",
+      "source_kind:TEXT",
+      "source_character_id:INT8",
+      "location_id:INT8",
+      "state:TEXT",
+      "plan_id:TEXT",
+      "consumed_at:INT8",
+      "delivered_output:INT8",
+      "version:INT8"
+    ],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "SELECT goal_id, name, product_type_id, units, source_kind, source_character_id, location_i"
   },
   "55817e163ebefa37": {
     "columns": [],
@@ -1467,6 +1569,25 @@
       "TEXT"
     ],
     "sql": "UPDATE contracts_obligations SET last_seen_at = $1 WHERE obligation_id = $2"
+  },
+  "5e121771c5f41eb0": {
+    "columns": [
+      "suggestion_id:TEXT",
+      "goal_id:TEXT",
+      "line_no:INT8",
+      "line_revision:INT8",
+      "kind:TEXT",
+      "type_id:INT8",
+      "quantity:INT8",
+      "status:TEXT",
+      "due_at:INT8",
+      "committed_at:INT8",
+      "received_baseline:INT8"
+    ],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "SELECT suggestion_id, goal_id, line_no, line_revision, kind, type_id, quantity, status, du"
   },
   "5e42b228dc29231c": {
     "columns": [
@@ -1779,6 +1900,17 @@
       "INT8"
     ],
     "sql": "UPDATE finance_sales SET fees_manual = $1, fees_author = $2, fees_at = $3, version = versi"
+  },
+  "6a80b40eedcf2795": {
+    "columns": [
+      "goal_id:TEXT",
+      "status:TEXT"
+    ],
+    "params": [
+      "TEXT",
+      "TEXT"
+    ],
+    "sql": "SELECT goal_id, status FROM planning_suggestions WHERE suggestion_id = $2 AND workspace_id"
   },
   "6ab16ea241f773bd": {
     "columns": [],
@@ -2157,6 +2289,35 @@
     ],
     "sql": "SELECT COUNT(*) FROM logistics_holds WHERE trip_id = $1"
   },
+  "7aa8aa3bcbc02dc3": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "TEXT",
+      "INT8",
+      "TEXT",
+      "TEXT",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "INSERT INTO planning_receipts (workspace_id, goal_id, line_no, source_kind, source_id, qua"
+  },
+  "7ada71110c656757": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "TEXT",
+      "TEXT",
+      "INT8",
+      "INT8",
+      "TEXT",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "INSERT INTO planning_goals (goal_id, workspace_id, name, product_type_id, units, source_ki"
+  },
   "7aeda785024958b0": {
     "columns": [],
     "params": [
@@ -2212,6 +2373,16 @@
     ],
     "sql": "UPDATE logistics_lines SET reservation_id = $1, revision = $2, updated_at = $3 WHERE line_"
   },
+  "7cf4899a0f3687d2": {
+    "columns": [
+      "quantity:INT8"
+    ],
+    "params": [
+      "TEXT",
+      "TEXT"
+    ],
+    "sql": "SELECT quantity FROM planning_exports WHERE goal_id = $1 AND idempotency_key = $2"
+  },
   "7d4920c947c8484d": {
     "columns": [
       "state:TEXT",
@@ -2224,6 +2395,14 @@
       "INT8"
     ],
     "sql": "SELECT state, CASE WHEN state = 'pending' THEN COALESCE(next_attempt_at, updated_at) <= $1"
+  },
+  "7e0d292b35a9d663": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "UPDATE planning_goals SET version = version + 1, updated_at = $2 WHERE goal_id = $1"
   },
   "7e1d6b5889511887": {
     "columns": [
@@ -2415,6 +2594,16 @@
     ],
     "sql": "UPDATE industry_plans SET state = 'installed', ends_at = $4, version = version + 1, update"
   },
+  "87c5199c875fe474": {
+    "columns": [
+      "goal_id:TEXT",
+      "total:INT8"
+    ],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "SELECT goal_id, sum(quantity)::BIGINT AS total FROM planning_exports WHERE workspace_id = "
+  },
   "87f01096f4ed1e55": {
     "columns": [],
     "params": [
@@ -2423,6 +2612,19 @@
       "TEXT"
     ],
     "sql": "DELETE FROM logistics_holds WHERE hold_id = $1 AND trip_id = $2 AND workspace_id = $3"
+  },
+  "88d24d9db3b93010": {
+    "columns": [
+      "goal_id:TEXT",
+      "line_no:INT8",
+      "source_kind:TEXT",
+      "source_id:TEXT",
+      "quantity:INT8"
+    ],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "SELECT goal_id, line_no, source_kind, source_id, quantity FROM planning_receipts WHERE wor"
   },
   "8935f5af6be35056": {
     "columns": [],
@@ -2539,6 +2741,13 @@
     ],
     "sql": "INSERT INTO scheduled_jobs (schedule_key, queue, job_type, schema_version, payload, interv"
   },
+  "8cdafc36558bd056": {
+    "columns": [],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "UPDATE planning_goals SET state = 'completed' WHERE goal_id = $1 AND state = 'active'"
+  },
   "8d1f3802ba6dce74": {
     "columns": [],
     "params": [
@@ -2583,6 +2792,15 @@
     ],
     "sql": "UPDATE grants_grants SET owner_hash = $1, scopes = $2, generation = generation + 1, status"
   },
+  "8f4e529e4fd84ef0": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "UPDATE planning_goals SET name = $2, units = $3 WHERE goal_id = $1"
+  },
   "906d5a49dc9b6f9f": {
     "columns": [
       "observed_at:INT8",
@@ -2616,6 +2834,22 @@
       "TEXT"
     ],
     "sql": "DELETE FROM industry_plans WHERE plan_id = $1"
+  },
+  "96208705365a05b2": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "TEXT",
+      "TEXT",
+      "INT8",
+      "INT8",
+      "TEXT",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "INSERT INTO planning_suggestions (suggestion_id, goal_id, workspace_id, line_no, line_revi"
   },
   "96528daea87ad3fc": {
     "columns": [
@@ -2674,6 +2908,18 @@
       "TEXT"
     ],
     "sql": "SELECT transfer_id, kind, from_character, to_character, type_id, quantity, amount, moved_a"
+  },
+  "987fa00460420021": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "TEXT",
+      "INT8",
+      "INT8",
+      "INT8",
+      "TEXT"
+    ],
+    "sql": "INSERT INTO planning_lines (goal_id, workspace_id, line_no, type_id, quantity, policy, rev"
   },
   "993e3d5976694d9d": {
     "columns": [
@@ -2744,6 +2990,17 @@
     ],
     "sql": "UPDATE logistics_lines SET reservation_id = NULL WHERE workspace_id = $1 AND line_id = $2"
   },
+  "9aef50daafdbd57e": {
+    "columns": [
+      "goal_id:TEXT"
+    ],
+    "params": [
+      "TEXT",
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "UPDATE planning_suggestions SET status = 'committed', committed_at = $3, updated_at = $3, "
+  },
   "9cf154c6b0a5889a": {
     "columns": [],
     "params": [
@@ -2803,6 +3060,14 @@
       "INT8"
     ],
     "sql": "UPDATE industry_plans SET state = 'cancelled', version = version + 1 WHERE workspace_id = "
+  },
+  "9fa20a3dd8b0cbc8": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "UPDATE planning_goals SET delivered_output = $2 WHERE goal_id = $1 AND delivered_output IS"
   },
   "9ff5ec2c41c595e3": {
     "columns": [],
@@ -3015,6 +3280,21 @@
       "TEXT"
     ],
     "sql": "INSERT INTO contracts_reviews (obligation_id, acknowledged_version, acknowledged_at, autho"
+  },
+  "a90d374e5ef5d112": {
+    "columns": [
+      "goal_id:TEXT",
+      "line_no:INT8",
+      "type_id:INT8",
+      "quantity:INT8",
+      "policy:TEXT",
+      "revision:INT8",
+      "active:INT8"
+    ],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "SELECT goal_id, line_no, type_id, quantity, policy, revision, active FROM planning_lines W"
   },
   "ab300f9e89b64885": {
     "columns": [],
@@ -3311,6 +3591,15 @@
     ],
     "sql": "DELETE FROM market_data_history WHERE (subscription_id, day) IN (SELECT subscription_id, d"
   },
+  "b857f6ef9be26312": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "UPDATE planning_suggestions SET status = 'replanned', updated_at = $3 WHERE goal_id = $1 A"
+  },
   "b8a5fd5f5c0894c6": {
     "columns": [],
     "params": [
@@ -3330,6 +3619,17 @@
       "INT8"
     ],
     "sql": "SELECT s.id FROM market_data_subscriptions s JOIN market_data_snapshots sn ON sn.subscript"
+  },
+  "b8e19f42a45d0e63": {
+    "columns": [
+      "units:INT8",
+      "delivered_output:INT8"
+    ],
+    "params": [
+      "TEXT",
+      "TEXT"
+    ],
+    "sql": "SELECT units, delivered_output FROM planning_goals WHERE workspace_id = $1 AND goal_id = $"
   },
   "b8eb6b3d958fcd50": {
     "columns": [],
@@ -3476,6 +3776,13 @@
     ],
     "sql": "INSERT INTO market_data_subscriptions (region_id, type_id, demand, created_at) VALUES ($1,"
   },
+  "c7667523bebdba60": {
+    "columns": [],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "UPDATE planning_goals SET plan_id = NULL WHERE goal_id = $1 AND plan_id IS NOT NULL"
+  },
   "c83649def1d05e0a": {
     "columns": [],
     "params": [
@@ -3511,6 +3818,14 @@
     ],
     "sql": "INSERT INTO monitoring_bucket_series (bucket_start, series, last_status, worst_status, exp"
   },
+  "cbbf1ac5dcdffee6": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "TEXT"
+    ],
+    "sql": "UPDATE planning_goals SET plan_id = $2 WHERE goal_id = $1"
+  },
   "ccf0ce7f89c6d5a4": {
     "columns": [
       "schedule_key:TEXT"
@@ -3519,6 +3834,15 @@
       "TEXT"
     ],
     "sql": "SELECT schedule_key FROM scheduled_jobs WHERE left(schedule_key, length($1)) = $1 ORDER BY"
+  },
+  "cd05e28bf0a914ba": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "INT8[]",
+      "INT8"
+    ],
+    "sql": "UPDATE planning_suggestions SET status = 'superseded', updated_at = $3 WHERE goal_id = $1 "
   },
   "cd472b62f3ba5f40": {
     "columns": [],
@@ -3676,6 +4000,15 @@
     "params": [],
     "sql": "SELECT key_id FROM grants_grants GROUP BY key_id ORDER BY key_id COLLATE \"C\""
   },
+  "d2f02ecf3109de43": {
+    "columns": [
+      "coalesce:INT8"
+    ],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "SELECT COALESCE(sum(quantity), 0)::BIGINT FROM planning_exports WHERE goal_id = $1"
+  },
   "d2f98a61cb808e50": {
     "columns": [
       "character_id:INT8",
@@ -3705,6 +4038,15 @@
       "INT8"
     ],
     "sql": "INSERT INTO finance_journal (workspace_id, character_id, journal_id, ref_type, amount, con"
+  },
+  "d34227daac7e6bd1": {
+    "columns": [
+      "?column?:INT8"
+    ],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "UPDATE planning_goals SET next_line_no = next_line_no + 1 WHERE goal_id = $1 RETURNING nex"
   },
   "d3994386b284103d": {
     "columns": [
@@ -3890,6 +4232,28 @@
     ],
     "sql": "INSERT INTO market_data_types (type_id, name, name_lower, market_group_id, marketable, vol"
   },
+  "da8bce1e68ef2f18": {
+    "columns": [
+      "product:INT8",
+      "input:INT8"
+    ],
+    "params": [
+      "TEXT",
+      "TEXT"
+    ],
+    "sql": "SELECT g.product_type_id AS product, l.type_id AS input FROM planning_goals g JOIN plannin"
+  },
+  "db95254a1a7bdd85": {
+    "columns": [
+      "count:INT8"
+    ],
+    "params": [
+      "TEXT",
+      "TEXT",
+      "TEXT"
+    ],
+    "sql": "SELECT count(*) FROM planning_goals WHERE workspace_id = $1 AND plan_id = $2 AND goal_id <"
+  },
   "dc5e65d8bcc4f5b7": {
     "columns": [],
     "params": [
@@ -3944,6 +4308,14 @@
     ],
     "sql": "INSERT INTO inventory_floors (workspace_id, type_id, quantity, updated_at) VALUES ($1, $2,"
   },
+  "df84e0b17da991c5": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "UPDATE planning_lines SET active = 0 WHERE goal_id = $1 AND line_no = $2"
+  },
   "dfdb14da72410e3e": {
     "columns": [
       "reservation_id:TEXT"
@@ -3994,6 +4366,14 @@
       "INT8"
     ],
     "sql": "UPDATE industry_blueprints b SET runs_remaining = b.runs_remaining - p.runs, updated_at = "
+  },
+  "e3d0abbf0a9dd9fe": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "UPDATE planning_goals SET consumed_at = $2 WHERE goal_id = $1 AND consumed_at IS NULL"
   },
   "e44bbfb122299c2e": {
     "columns": [
@@ -4072,6 +4452,14 @@
     ],
     "sql": "DELETE FROM market_alerts_notifications WHERE event_id IN (SELECT event_id FROM market_ale"
   },
+  "ea5e430c1756e8e0": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "TEXT"
+    ],
+    "sql": "UPDATE planning_goals SET state = $2 WHERE goal_id = $1"
+  },
   "eac450279833ce21": {
     "columns": [
       "int8:INT8"
@@ -4080,6 +4468,14 @@
       "TEXT"
     ],
     "sql": "SELECT 1::BIGINT FROM accounts_workspaces WHERE workspace_id = $1 FOR NO KEY UPDATE"
+  },
+  "eaebad5d07b5b5c4": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "UPDATE planning_suggestions SET status = 'superseded', updated_at = $2 WHERE goal_id = $1 "
   },
   "ebc3167ba93d23aa": {
     "columns": [],
@@ -4232,6 +4628,15 @@
       "TEXT"
     ],
     "sql": "SELECT character_id, committed_at, observed_at, skipped_invalid, skipped_other FROM financ"
+  },
+  "f3dd9d65fa4e713c": {
+    "columns": [
+      "count:INT8"
+    ],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "SELECT count(*) FROM planning_goals WHERE workspace_id = $1 AND state = 'active'"
   },
   "f3eeabeb310482d2": {
     "columns": [
