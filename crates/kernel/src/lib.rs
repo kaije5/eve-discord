@@ -7,6 +7,7 @@ mod carry;
 mod clock;
 mod colonies;
 mod contracts;
+mod finance;
 mod error;
 mod event;
 mod grants;
@@ -30,6 +31,10 @@ pub use colonies::{
     Basis, CollectedMovement, CollectedMovements, ColoniesConsole, ColoniesOverview, ColonyError,
     ColonyFlag, ColonyView, ExpectedKind, ExpectedLine, ExpectedProduction, PickupState,
     PickupView, PinView, Quantity,
+};
+pub use finance::{
+    FinanceConsole, FinanceError, FinanceOverview, FinanceRecord, LotRequest, LotView, SaleRequest,
+    SaleView, TransferRequest, TransferView, WalletSourceView,
 };
 pub use contracts::{
     AppraisalLineView, AppraisalView, ContractSourceView, EvidenceView, ManualItemRequest,

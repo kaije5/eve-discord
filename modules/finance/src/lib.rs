@@ -7,9 +7,15 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
 mod domain;
+mod eraser;
 mod error;
 mod model;
 mod pg;
+mod reconcile;
+mod service;
+mod source;
+#[cfg(test)]
+mod service_tests;
 #[cfg(test)]
 mod store_tests;
 #[cfg(test)]
@@ -18,6 +24,7 @@ mod testkit;
 pub use domain::{
     settle, LotRow, Reason, SaleRow, SaleStatus, Settlement, SettledSale, UnsoldLot,
 };
+pub use eraser::FinanceEraser;
 pub use error::FinanceError;
 pub use model::{
     Category, CommitReport, JournalKind, JournalRow, Lot, NewLot, NewSale, NewTransfer, Origin,
@@ -25,3 +32,6 @@ pub use model::{
     WalletTransaction,
 };
 pub use pg::PgFinanceStore;
+pub use reconcile::rows;
+pub use service::{FinanceService, MAX_QUANTITY};
+pub use source::{EsiWalletApi, WalletApi, WalletSource, FINANCE_FEATURE, WALLET_SCOPE};
