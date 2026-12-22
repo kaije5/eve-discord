@@ -103,7 +103,10 @@ impl Open<'_> {
 pub fn settle(lots: &[LotRow], sales: &[SaleRow]) -> Settlement {
     let mut by_type: BTreeMap<u32, Vec<Open<'_>>> = BTreeMap::new();
     for lot in lots.iter().filter(|l| l.quantity > 0) {
-        by_type.entry(lot.type_id).or_default().push(Open { row: lot, consumed: 0 });
+        by_type.entry(lot.type_id).or_default().push(Open {
+            row: lot,
+            consumed: 0,
+        });
     }
     for list in by_type.values_mut() {
         list.sort_by(|a, b| (a.row.acquired_at, &a.row.id).cmp(&(b.row.acquired_at, &b.row.id)));
@@ -117,7 +120,10 @@ pub fn settle(lots: &[LotRow], sales: &[SaleRow]) -> Settlement {
         let mut basis: i128 = 0;
         let mut unknown: u64 = 0;
         if let Some(list) = by_type.get_mut(&sale.type_id) {
-            for open in list.iter_mut().filter(|o| o.row.acquired_at <= sale.sold_at) {
+            for open in list
+                .iter_mut()
+                .filter(|o| o.row.acquired_at <= sale.sold_at)
+            {
                 if need == 0 {
                     break;
                 }
@@ -174,9 +180,7 @@ pub fn settle(lots: &[LotRow], sales: &[SaleRow]) -> Settlement {
                     lot_id: open.row.id.clone(),
                     type_id: open.row.type_id,
                     remaining,
-                    basis: clamp(
-                        open.cost_of(open.row.quantity) - open.cost_of(open.consumed),
-                    ),
+                    basis: clamp(open.cost_of(open.row.quantity) - open.cost_of(open.consumed)),
                     cost_known: open.row.unit_cost.is_some(),
                 });
             }
@@ -232,7 +236,12 @@ mod tests {
         );
         // basis: 40 * 500 + 40% of fees = 20_000 + 400
         assert_eq!(s.sales[0].basis, 20_400);
-        assert_eq!(s.sales[0].status, SaleStatus::Realized { profit: 32_000 - 20_400 });
+        assert_eq!(
+            s.sales[0].status,
+            SaleStatus::Realized {
+                profit: 32_000 - 20_400
+            }
+        );
         assert_eq!(s.unsold.len(), 1);
         assert_eq!(s.unsold[0].remaining, 60);
         assert_eq!(s.unsold[0].basis, 30_600);
@@ -257,7 +266,10 @@ mod tests {
             &[sale("s1", 34, 25, 800, Some(0), 2)],
         );
         assert_eq!(s.sales[0].unknown_quantity, 15);
-        assert_eq!(s.sales[0].status, SaleStatus::Unresolved(Reason::BasisUnknown));
+        assert_eq!(
+            s.sales[0].status,
+            SaleStatus::Unresolved(Reason::BasisUnknown)
+        );
         assert_eq!(s.realized_total, 0);
         assert_eq!(s.unresolved_gross, 25 * 800);
     }
@@ -268,7 +280,10 @@ mod tests {
             &[lot("l1", 34, 10, Some(500), 0, 10)],
             &[sale("s1", 34, 5, 800, Some(0), 2)],
         );
-        assert_eq!(s.sales[0].status, SaleStatus::Unresolved(Reason::BasisUnknown));
+        assert_eq!(
+            s.sales[0].status,
+            SaleStatus::Unresolved(Reason::BasisUnknown)
+        );
         assert_eq!(s.unsold[0].remaining, 10);
     }
 
@@ -278,7 +293,10 @@ mod tests {
             &[lot("l1", 34, 10, None, 0, 1)],
             &[sale("s1", 34, 10, 800, Some(0), 2)],
         );
-        assert_eq!(s.sales[0].status, SaleStatus::Unresolved(Reason::BasisUnknown));
+        assert_eq!(
+            s.sales[0].status,
+            SaleStatus::Unresolved(Reason::BasisUnknown)
+        );
     }
 
     #[test]
@@ -287,7 +305,10 @@ mod tests {
             &[lot("l1", 34, 10, Some(500), 0, 1)],
             &[sale("s1", 34, 10, 800, None, 2)],
         );
-        assert_eq!(s.sales[0].status, SaleStatus::Unresolved(Reason::FeesUnreconciled));
+        assert_eq!(
+            s.sales[0].status,
+            SaleStatus::Unresolved(Reason::FeesUnreconciled)
+        );
         assert_eq!(s.realized_total, 0);
     }
 
@@ -296,7 +317,10 @@ mod tests {
         let mut sold = sale("s1", 34, 10, 800, Some(0), 2);
         sold.journal_mismatch = true;
         let s = settle(&[lot("l1", 34, 10, Some(500), 0, 1)], &[sold]);
-        assert_eq!(s.sales[0].status, SaleStatus::Unresolved(Reason::JournalMismatch));
+        assert_eq!(
+            s.sales[0].status,
+            SaleStatus::Unresolved(Reason::JournalMismatch)
+        );
     }
 
     #[test]
@@ -305,7 +329,10 @@ mod tests {
             &[lot("l1", 35, 10, Some(500), 0, 1)],
             &[sale("s1", 34, 10, 800, Some(0), 2)],
         );
-        assert_eq!(s.sales[0].status, SaleStatus::Unresolved(Reason::BasisUnknown));
+        assert_eq!(
+            s.sales[0].status,
+            SaleStatus::Unresolved(Reason::BasisUnknown)
+        );
     }
 
     proptest::proptest! {

@@ -734,13 +734,14 @@ impl PgFinanceStore {
     }
 
     pub async fn delete_transfer(&self, w: &WorkspaceId, id: &str) -> Result<(), FinanceError> {
-        let removed =
-            sqlx::query("DELETE FROM finance_transfers WHERE workspace_id = $1 AND transfer_id = $2")
-                .bind(w.as_str())
-                .bind(id)
-                .execute(self.db.pool())
-                .await?
-                .rows_affected();
+        let removed = sqlx::query(
+            "DELETE FROM finance_transfers WHERE workspace_id = $1 AND transfer_id = $2",
+        )
+        .bind(w.as_str())
+        .bind(id)
+        .execute(self.db.pool())
+        .await?
+        .rows_affected();
         if removed == 1 {
             Ok(())
         } else {
@@ -797,20 +798,22 @@ impl PgFinanceStore {
         .bind(character)
         .execute(&mut *tx)
         .await?;
-        removed +=
-            sqlx::query("DELETE FROM finance_journal WHERE workspace_id = $1 AND character_id = $2")
-                .bind(w.as_str())
-                .bind(character)
-                .execute(&mut *tx)
-                .await?
-                .rows_affected();
-        removed +=
-            sqlx::query("DELETE FROM finance_sources WHERE workspace_id = $1 AND character_id = $2")
-                .bind(w.as_str())
-                .bind(character)
-                .execute(&mut *tx)
-                .await?
-                .rows_affected();
+        removed += sqlx::query(
+            "DELETE FROM finance_journal WHERE workspace_id = $1 AND character_id = $2",
+        )
+        .bind(w.as_str())
+        .bind(character)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        removed += sqlx::query(
+            "DELETE FROM finance_sources WHERE workspace_id = $1 AND character_id = $2",
+        )
+        .bind(w.as_str())
+        .bind(character)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
         tx.commit()
             .await
             .map_err(platform_storage::StorageError::from)?;

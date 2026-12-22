@@ -53,7 +53,9 @@ async fn manual_records_alone_give_a_realized_result_with_no_wallet() {
     let (_t, _s, svc) = setup(false).await;
     let w = ws(WS);
     svc.add_lot(&w, lot_request(100, Some("5"))).await.unwrap();
-    svc.add_sale(&w, sale_request(100, "8", Some("24"))).await.unwrap();
+    svc.add_sale(&w, sale_request(100, "8", Some("24")))
+        .await
+        .unwrap();
     let o = svc.overview(&w).await.unwrap();
     assert!(!o.imports_enabled && o.sources.is_empty());
     // 100 * 8 = 800 gross, 24 fees, 500 basis.
@@ -69,7 +71,9 @@ async fn a_partial_sale_leaves_the_rest_of_the_purchase_unsold() {
     let (_t, _s, svc) = setup(false).await;
     let w = ws(WS);
     svc.add_lot(&w, lot_request(100, Some("5"))).await.unwrap();
-    svc.add_sale(&w, sale_request(40, "8", Some("0"))).await.unwrap();
+    svc.add_sale(&w, sale_request(40, "8", Some("0")))
+        .await
+        .unwrap();
     let o = svc.overview(&w).await.unwrap();
     assert_eq!(o.realized_total, 40 * 300);
     assert_eq!(o.lots[0].remaining, 60);
@@ -86,9 +90,14 @@ async fn a_sale_without_fees_is_unresolved_until_the_pilot_enters_them() {
     let o = svc.overview(&w).await.unwrap();
     assert_eq!(o.sales[0].status, "unresolved");
     assert_eq!(o.sales[0].reason, Some("fees_unreconciled"));
-    assert_eq!((o.realized_total, o.unresolved_gross, o.unresolved_sales), (0, 32_000, 1));
+    assert_eq!(
+        (o.realized_total, o.unresolved_gross, o.unresolved_sales),
+        (0, 32_000, 1)
+    );
     let sale = &o.sales[0];
-    svc.set_sale_fees(&w, &sale.id, "3.20", sale.version).await.unwrap();
+    svc.set_sale_fees(&w, &sale.id, "3.20", sale.version)
+        .await
+        .unwrap();
     let o = svc.overview(&w).await.unwrap();
     assert_eq!(o.sales[0].profit, Some(32_000 - 320 - 20_000));
 }
@@ -99,10 +108,17 @@ async fn an_unknown_cost_basis_is_never_shown_as_profit() {
     let (_t, _s, svc) = setup(false).await;
     let w = ws(WS);
     svc.add_lot(&w, lot_request(100, None)).await.unwrap();
-    svc.add_sale(&w, sale_request(100, "8", Some("0"))).await.unwrap();
-    svc.add_sale(&w, sale_request(10, "8", Some("0"))).await.unwrap();
+    svc.add_sale(&w, sale_request(100, "8", Some("0")))
+        .await
+        .unwrap();
+    svc.add_sale(&w, sale_request(10, "8", Some("0")))
+        .await
+        .unwrap();
     let o = svc.overview(&w).await.unwrap();
-    assert!(o.sales.iter().all(|s| s.reason == Some("basis_unknown") && s.profit.is_none()));
+    assert!(o
+        .sales
+        .iter()
+        .all(|s| s.reason == Some("basis_unknown") && s.profit.is_none()));
     assert_eq!(o.realized_total, 0);
     assert_eq!(o.unresolved_gross, 110 * 800);
 }
@@ -113,7 +129,9 @@ async fn transfers_between_own_characters_are_neither_income_nor_cost() {
     let (_t, _s, svc) = setup(false).await;
     let w = ws(WS);
     svc.add_lot(&w, lot_request(100, Some("5"))).await.unwrap();
-    svc.add_sale(&w, sale_request(40, "8", Some("0"))).await.unwrap();
+    svc.add_sale(&w, sale_request(40, "8", Some("0")))
+        .await
+        .unwrap();
     let before = svc.overview(&w).await.unwrap();
     let isk = TransferRequest {
         kind: "isk".into(),
@@ -140,10 +158,23 @@ async fn transfers_between_own_characters_are_neither_income_nor_cost() {
     assert_eq!(after.unsold_cost, before.unsold_cost);
     assert_eq!(after.sales, before.sales);
     // To itself is not a transfer; goods need a type and quantity.
-    let same = TransferRequest { to_character: CHARACTER, ..isk.clone() };
-    assert!(matches!(svc.add_transfer(&w, same).await, Err(FinanceError::Invalid(_))));
-    let bare = TransferRequest { kind: "goods".into(), amount: None, ..isk };
-    assert!(matches!(svc.add_transfer(&w, bare).await, Err(FinanceError::Invalid(_))));
+    let same = TransferRequest {
+        to_character: CHARACTER,
+        ..isk.clone()
+    };
+    assert!(matches!(
+        svc.add_transfer(&w, same).await,
+        Err(FinanceError::Invalid(_))
+    ));
+    let bare = TransferRequest {
+        kind: "goods".into(),
+        amount: None,
+        ..isk
+    };
+    assert!(matches!(
+        svc.add_transfer(&w, bare).await,
+        Err(FinanceError::Invalid(_))
+    ));
 }
 
 #[tokio::test]
@@ -158,7 +189,12 @@ async fn one_actual_sale_is_reconciled_with_its_fees_before_a_result_is_shown() 
         .commit_wallet(&commit(
             NOW,
             vec![tx.clone()],
-            vec![journal(5, JournalKind::MarketTransaction, 32_000, Some(777))],
+            vec![journal(
+                5,
+                JournalKind::MarketTransaction,
+                32_000,
+                Some(777),
+            )],
         ))
         .await
         .unwrap();
@@ -217,11 +253,16 @@ async fn revoked_wallet_consent_removes_the_import_and_keeps_manual_records() {
     let (_t, store, svc) = setup(true).await;
     let w = ws(WS);
     svc.add_lot(&w, lot_request(100, Some("5"))).await.unwrap();
-    svc.add_sale(&w, sale_request(10, "9", Some("0"))).await.unwrap();
+    svc.add_sale(&w, sale_request(10, "9", Some("0")))
+        .await
+        .unwrap();
     store
         .commit_wallet(&commit(
             NOW,
-            vec![transaction(777, 5, false, NOW - DAY), transaction(778, 6, true, NOW - DAY)],
+            vec![
+                transaction(777, 5, false, NOW - DAY),
+                transaction(778, 6, true, NOW - DAY),
+            ],
             vec![journal(7, JournalKind::TransactionTax, -800, Some(777))],
         ))
         .await
@@ -245,14 +286,29 @@ async fn bad_input_is_refused_with_a_fixed_message() {
         lot_request(1, Some("-5")),
         lot_request(1, Some("1e3")),
         lot_request(2_000_000_000_000, Some("5")),
-        LotRequest { category: "piracy".into(), ..lot_request(1, Some("5")) },
-        LotRequest { acquired_at: Some(UnixMillis(NOW + 30 * DAY)), ..lot_request(1, Some("5")) },
-        LotRequest { note: "x".repeat(81), ..lot_request(1, Some("5")) },
+        LotRequest {
+            category: "piracy".into(),
+            ..lot_request(1, Some("5"))
+        },
+        LotRequest {
+            acquired_at: Some(UnixMillis(NOW + 30 * DAY)),
+            ..lot_request(1, Some("5"))
+        },
+        LotRequest {
+            note: "x".repeat(81),
+            ..lot_request(1, Some("5"))
+        },
     ] {
-        assert!(matches!(svc.add_lot(&w, request).await, Err(FinanceError::Invalid(_))));
+        assert!(matches!(
+            svc.add_lot(&w, request).await,
+            Err(FinanceError::Invalid(_))
+        ));
     }
     let huge = sale_request(1_000_000_000_000, "90000000000000", None);
-    assert!(matches!(svc.add_sale(&w, huge).await, Err(FinanceError::Invalid(_))));
+    assert!(matches!(
+        svc.add_sale(&w, huge).await,
+        Err(FinanceError::Invalid(_))
+    ));
     assert!(svc.overview(&w).await.unwrap().sales.is_empty());
 }
 
@@ -260,18 +316,25 @@ async fn bad_input_is_refused_with_a_fixed_message() {
 #[ignore = "needs TEST_POSTGRES_URL"]
 async fn another_workspace_cannot_read_edit_or_delete() {
     let (_t, _s, svc) = setup(false).await;
-    let id = svc.add_sale(&ws(WS), sale_request(1, "8", None)).await.unwrap();
+    let id = svc
+        .add_sale(&ws(WS), sale_request(1, "8", None))
+        .await
+        .unwrap();
     let other = ws(OTHER_WS);
     assert!(svc.overview(&other).await.unwrap().sales.is_empty());
     assert_eq!(
-        svc.classify(&other, FinanceRecord::Sale, &id, "gas", 1).await,
+        svc.classify(&other, FinanceRecord::Sale, &id, "gas", 1)
+            .await,
         Err(FinanceError::NotFound)
     );
     assert_eq!(
         svc.delete(&other, FinanceRecord::Sale, &id).await,
         Err(FinanceError::NotFound)
     );
-    assert_eq!(svc.set_sale_fees(&other, &id, "1", 1).await, Err(FinanceError::NotFound));
+    assert_eq!(
+        svc.set_sale_fees(&other, &id, "1", 1).await,
+        Err(FinanceError::NotFound)
+    );
 }
 
 #[tokio::test]
@@ -280,13 +343,16 @@ async fn the_pilot_classifies_an_activity_and_a_stale_edit_is_refused() {
     let (_t, _s, svc) = setup(false).await;
     let w = ws(WS);
     let id = svc.add_sale(&w, sale_request(1, "8", None)).await.unwrap();
-    svc.classify(&w, FinanceRecord::Sale, &id, "gas", 1).await.unwrap();
+    svc.classify(&w, FinanceRecord::Sale, &id, "gas", 1)
+        .await
+        .unwrap();
     assert_eq!(
         svc.classify(&w, FinanceRecord::Sale, &id, "pi", 1).await,
         Err(FinanceError::Conflict)
     );
     assert!(matches!(
-        svc.classify(&w, FinanceRecord::Sale, &id, "nonsense", 2).await,
+        svc.classify(&w, FinanceRecord::Sale, &id, "nonsense", 2)
+            .await,
         Err(FinanceError::Invalid(_))
     ));
     assert_eq!(svc.overview(&w).await.unwrap().sales[0].category, "gas");

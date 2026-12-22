@@ -25,7 +25,9 @@ fn fee_index(journal: &[JournalRow]) -> HashMap<FeeKey, Fees> {
         if row.context_id_type.as_deref() != Some(TRANSACTION_CONTEXT) {
             continue;
         }
-        let Some(context) = row.context_id else { continue };
+        let Some(context) = row.context_id else {
+            continue;
+        };
         // Fees leave the wallet as negative amounts; a positive one is a refund-like oddity and
         // is not counted as a negative fee.
         let paid = row.amount.saturating_neg().max(0);
@@ -132,7 +134,13 @@ mod tests {
         }
     }
 
-    fn row(character: u64, id: u64, kind: JournalKind, amount: i64, ctx: Option<u64>) -> JournalRow {
+    fn row(
+        character: u64,
+        id: u64,
+        kind: JournalKind,
+        amount: i64,
+        ctx: Option<u64>,
+    ) -> JournalRow {
         JournalRow {
             character: EveCharacterId::new(character),
             journal_id: id,

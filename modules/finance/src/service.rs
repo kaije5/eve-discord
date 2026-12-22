@@ -55,7 +55,9 @@ fn quantity(value: u64) -> Result<u64, ConsoleError> {
 }
 
 fn category(text: &str) -> Result<Category, ConsoleError> {
-    Category::parse(text).ok_or(ConsoleError::Invalid("Choose one of the listed activities."))
+    Category::parse(text).ok_or(ConsoleError::Invalid(
+        "Choose one of the listed activities.",
+    ))
 }
 
 fn note(text: &str) -> Result<String, ConsoleError> {
@@ -106,7 +108,10 @@ impl FinanceService {
         let now = self.clock.now();
         match requested {
             None => Ok(now),
-            Some(at) if at.as_i64() <= now.as_i64().saturating_add(FUTURE_SLACK_MS) && at.as_i64() >= 0 => {
+            Some(at)
+                if at.as_i64() <= now.as_i64().saturating_add(FUTURE_SLACK_MS)
+                    && at.as_i64() >= 0 =>
+            {
                 Ok(at)
             }
             Some(_) => Err(ConsoleError::Invalid("The date cannot be in the future.")),
@@ -127,7 +132,9 @@ impl FinanceService {
         let mut sales = Vec::with_capacity(settlement.sales.len());
         let mut unresolved_sales = 0_u32;
         for settled in &settlement.sales {
-            let Some(raw) = by_id.get(settled.id.as_str()) else { continue };
+            let Some(raw) = by_id.get(settled.id.as_str()) else {
+                continue;
+            };
             let (status, why, profit) = match settled.status {
                 SaleStatus::Realized { profit } => ("realized", None, Some(profit)),
                 SaleStatus::Unresolved(r) => {
@@ -238,7 +245,10 @@ impl FinanceConsole for FinanceService {
                 character: r.character_id.map(character).transpose()?,
                 type_id: r.type_id,
                 quantity: quantity(r.quantity)?,
-                unit_cost: optional_isk(r.unit_cost.as_ref(), "Enter the price per unit, for example 5.25.")?,
+                unit_cost: optional_isk(
+                    r.unit_cost.as_ref(),
+                    "Enter the price per unit, for example 5.25.",
+                )?,
                 fees: isk(&r.fees, "Enter the fees as an amount, for example 0.")?,
                 location_id: r.location_id.filter(|id| *id > 0),
                 acquired_at: self.at(r.acquired_at)?,
@@ -274,7 +284,10 @@ impl FinanceConsole for FinanceService {
                 type_id: r.type_id,
                 quantity: qty,
                 unit_price,
-                fees: optional_isk(r.fees.as_ref(), "Enter the fees as an amount, for example 0.")?,
+                fees: optional_isk(
+                    r.fees.as_ref(),
+                    "Enter the fees as an amount, for example 0.",
+                )?,
                 location_id: r.location_id.filter(|id| *id > 0),
                 sold_at: self.at(r.sold_at)?,
                 category: category(&r.category)?,
@@ -304,8 +317,11 @@ impl FinanceConsole for FinanceService {
                     if r.type_id.is_some() || r.quantity.is_some() {
                         return Err(ConsoleError::Invalid("An ISK transfer has no item."));
                     }
-                    let amount = optional_isk(r.amount.as_ref(), "Enter the amount, for example 1000000.")?
-                        .ok_or(ConsoleError::Invalid("Enter the amount, for example 1000000."))?;
+                    let amount =
+                        optional_isk(r.amount.as_ref(), "Enter the amount, for example 1000000.")?
+                            .ok_or(ConsoleError::Invalid(
+                                "Enter the amount, for example 1000000.",
+                            ))?;
                     (None, None, Some(amount))
                 }
                 TransferKind::Goods => {
@@ -315,7 +331,11 @@ impl FinanceConsole for FinanceService {
                     let type_id = r
                         .type_id
                         .ok_or(ConsoleError::Invalid("Choose the item that moved."))?;
-                    (Some(type_id), Some(quantity(r.quantity.unwrap_or(0))?), None)
+                    (
+                        Some(type_id),
+                        Some(quantity(r.quantity.unwrap_or(0))?),
+                        None,
+                    )
                 }
             };
             let new = NewTransfer {

@@ -156,8 +156,10 @@ pub enum FinanceError {
 /// What the web layer calls. Every method takes the workspace of the signed-in session. Nothing
 /// here moves goods or ISK.
 pub trait FinanceConsole: Send + Sync {
-    fn overview<'a>(&'a self, w: &'a WorkspaceId)
-        -> BoxFuture<'a, Result<FinanceOverview, FinanceError>>;
+    fn overview<'a>(
+        &'a self,
+        w: &'a WorkspaceId,
+    ) -> BoxFuture<'a, Result<FinanceOverview, FinanceError>>;
     fn add_lot<'a>(
         &'a self,
         w: &'a WorkspaceId,

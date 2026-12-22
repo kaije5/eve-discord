@@ -73,7 +73,12 @@ impl WalletApi for EsiWalletApi {
         character: EveCharacterId,
         token: &'a SecretString,
     ) -> BoxFuture<'a, Result<JournalFetch, SyncError>> {
-        Box::pin(async move { self.esi.wallet_journal(character, token).await.map_err(sync_error) })
+        Box::pin(async move {
+            self.esi
+                .wallet_journal(character, token)
+                .await
+                .map_err(sync_error)
+        })
     }
 
     fn transactions<'a>(
@@ -324,7 +329,9 @@ mod tests {
 
     fn run_for() -> SyncRun {
         SyncRun {
-            grant_id: "0123456789abcdef0123456789abcdef".parse::<GrantId>().unwrap(),
+            grant_id: "0123456789abcdef0123456789abcdef"
+                .parse::<GrantId>()
+                .unwrap(),
             workspace: ws(WS),
             character: character(),
             generation: GrantGeneration(1),
@@ -353,7 +360,10 @@ mod tests {
     fn the_wallet_scope_is_registered_as_the_finance_feature() {
         let spec = WalletSource::spec_const();
         assert_eq!(spec.feature.id, "finance");
-        assert_eq!(spec.feature.scopes, &["esi-wallet.read_character_wallet.v1"]);
+        assert_eq!(
+            spec.feature.scopes,
+            &["esi-wallet.read_character_wallet.v1"]
+        );
     }
 
     #[tokio::test]
@@ -361,11 +371,23 @@ mod tests {
     async fn a_sync_keeps_transactions_and_their_fee_rows_and_counts_the_rest() {
         let (_t, store, source) = setup(api()).await;
         let report = sync(&source).await;
-        assert_eq!(report.next_eligible_in, Some(Duration::from_millis(3_600_000)));
+        assert_eq!(
+            report.next_eligible_in,
+            Some(Duration::from_millis(3_600_000))
+        );
         let snap = store.snapshot(&ws(WS)).await.unwrap();
-        assert_eq!((snap.sales.len(), snap.lots.len(), snap.journal.len()), (1, 1, 2));
+        assert_eq!(
+            (snap.sales.len(), snap.lots.len(), snap.journal.len()),
+            (1, 1, 2)
+        );
         // One unreadable row from ESI and one journal row of no interest.
-        assert_eq!((snap.sources[0].skipped_invalid, snap.sources[0].skipped_other), (1, 1));
+        assert_eq!(
+            (
+                snap.sources[0].skipped_invalid,
+                snap.sources[0].skipped_other
+            ),
+            (1, 1)
+        );
     }
 
     #[tokio::test]
@@ -390,7 +412,10 @@ mod tests {
         let api = api();
         *api.journal.lock().unwrap() = Err(SyncError::Unauthorized);
         let (_t, store, source) = setup(api).await;
-        assert!(matches!(source.run(&run_for()).await, Err(SyncError::Unauthorized)));
+        assert!(matches!(
+            source.run(&run_for()).await,
+            Err(SyncError::Unauthorized)
+        ));
         assert!(store.snapshot(&ws(WS)).await.unwrap().sales.is_empty());
     }
 

@@ -40,7 +40,7 @@ Use synthetic fixtures in tests. The owner waived the live pilot rehearsal on 20
 
 ## Release 3 · explain the economics
 
-- [ ] **P09 — finance.** Proposed `modules/finance`. Prove manual-only operation, duplicate journal/transaction handling, partial sale, transfers, unknown cost basis and revoked wallet consent. Reconcile one actual sale with fees before presenting a realized result. Stop imports separately from manual records.
+- [ ] **P09 — finance.** ([Plan](2026-12-22-p09-finance.md), [ADR 0034](../../adr/0034-finance.md).) Proposed `modules/finance`. Prove manual-only operation, duplicate journal/transaction handling, partial sale, transfers, unknown cost basis and revoked wallet consent. Reconcile one actual sale with fees before presenting a realized result. Stop imports separately from manual records.
 - [ ] **P10 — recommendations.** Start with a read-only planning projection. Compare a combined trip with separate trips under the same constraints. Test stale prices, excessive exposure, dismissal, changed demand and double acceptance. Disable recommendations without affecting existing plans.
 
 ## Gates for every change

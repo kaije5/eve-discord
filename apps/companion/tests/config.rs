@@ -936,6 +936,45 @@ fn contracts_switches_accept_only_true_or_false() {
 }
 
 #[test]
+fn finance_is_off_by_default_with_imports_on() {
+    let cfg = AppConfig::from_pairs(required()).unwrap();
+    assert!(!cfg.finance.enabled);
+    assert!(cfg.finance.imports_enabled);
+}
+
+#[test]
+fn finance_enabled_without_web_is_a_config_error() {
+    let err =
+        AppConfig::from_pairs(with(required(), &k("FINANCE", "ENABLED"), "true")).unwrap_err();
+    assert!(
+        matches!(err, ConfigError::Invalid { ref key, .. } if *key == k("FINANCE", "ENABLED")),
+        "{err}"
+    );
+    assert!(err.to_string().contains("WEB__ENABLED"), "{err}");
+}
+
+#[test]
+fn finance_imports_switch_off_without_turning_the_module_off() {
+    let base = with(web_on(required()), &k("FINANCE", "ENABLED"), "true");
+    let cfg = AppConfig::from_pairs(with(base, &k("FINANCE", "IMPORTS_ENABLED"), "false")).unwrap();
+    assert!(cfg.finance.enabled && !cfg.finance.imports_enabled);
+}
+
+#[test]
+fn finance_switches_accept_only_true_or_false() {
+    for name in ["ENABLED", "IMPORTS_ENABLED"] {
+        for bad in ["yes", "1", "TRUE"] {
+            let err = AppConfig::from_pairs(with(web_on(required()), &k("FINANCE", name), bad))
+                .unwrap_err();
+            assert!(
+                matches!(err, ConfigError::Invalid { ref key, .. } if *key == k("FINANCE", name)),
+                "{name} {bad}: {err}"
+            );
+        }
+    }
+}
+
+#[test]
 fn logistics_defaults_are_off_with_dispatch_on_and_four_hour_exit() {
     let cfg = AppConfig::from_pairs(required()).unwrap();
     assert!(!cfg.logistics.enabled);

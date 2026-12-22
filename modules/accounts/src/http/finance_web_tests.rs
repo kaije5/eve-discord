@@ -73,7 +73,13 @@ impl FinanceConsole for FakeFinance {
     ) -> BoxFuture<'a, Result<FinanceOverview, FinanceError>> {
         Box::pin(async move {
             Ok(FinanceOverview {
-                sales: self.sales.lock().unwrap().get(w).cloned().unwrap_or_default(),
+                sales: self
+                    .sales
+                    .lock()
+                    .unwrap()
+                    .get(w)
+                    .cloned()
+                    .unwrap_or_default(),
                 lots: Vec::new(),
                 transfers: Vec::new(),
                 sources: Vec::new(),
@@ -92,7 +98,10 @@ impl FinanceConsole for FakeFinance {
         r: LotRequest,
     ) -> BoxFuture<'a, Result<String, FinanceError>> {
         Box::pin(async move {
-            self.note(format!("lot {} {} {:?} {}", r.type_id, r.quantity, r.unit_cost, r.fees))?;
+            self.note(format!(
+                "lot {} {} {:?} {}",
+                r.type_id, r.quantity, r.unit_cost, r.fees
+            ))?;
             Ok(ID.into())
         })
     }
@@ -102,7 +111,10 @@ impl FinanceConsole for FakeFinance {
         r: SaleRequest,
     ) -> BoxFuture<'a, Result<String, FinanceError>> {
         Box::pin(async move {
-            self.note(format!("sale {} {} {} {:?}", r.type_id, r.quantity, r.unit_price, r.fees))?;
+            self.note(format!(
+                "sale {} {} {} {:?}",
+                r.type_id, r.quantity, r.unit_price, r.fees
+            ))?;
             Ok(ID.into())
         })
     }
@@ -112,7 +124,10 @@ impl FinanceConsole for FakeFinance {
         r: TransferRequest,
     ) -> BoxFuture<'a, Result<String, FinanceError>> {
         Box::pin(async move {
-            self.note(format!("transfer {} {} {} {:?}", r.kind, r.from_character, r.to_character, r.amount))?;
+            self.note(format!(
+                "transfer {} {} {} {:?}",
+                r.kind, r.from_character, r.to_character, r.amount
+            ))?;
             Ok(ID.into())
         })
     }
@@ -173,7 +188,11 @@ async fn rig() -> (Router, Harness, Arc<FakeFinance>) {
     let h = harness_configured(100, move |svc| svc.with_finance(inner)).await;
     let settings =
         WebSettings::from_public_url(&url::Url::parse("https://companion.example.test/").unwrap());
-    (callback_router(h.svc.clone(), CALLBACK, Some(settings)), h, fake)
+    (
+        callback_router(h.svc.clone(), CALLBACK, Some(settings)),
+        h,
+        fake,
+    )
 }
 
 async fn browser(h: &Harness, character: u64, owner: &str) -> (String, String, WorkspaceId) {
@@ -196,7 +215,11 @@ async fn browser(h: &Harness, character: u64, owner: &str) -> (String, String, W
         .await
         .unwrap();
     let token = session.token.expose_secret().to_owned();
-    (format!("{SESSION}={token}"), h.svc.csrf_token(&token), session.workspace)
+    (
+        format!("{SESSION}={token}"),
+        h.svc.csrf_token(&token),
+        session.workspace,
+    )
 }
 
 fn get(uri: &str, cookie: Option<&str>) -> Request<Body> {
@@ -207,7 +230,13 @@ fn get(uri: &str, cookie: Option<&str>) -> Request<Body> {
     r.body(Body::empty()).unwrap()
 }
 
-fn change(method: Method, uri: &str, cookie: &str, csrf: &str, body: Option<&str>) -> Request<Body> {
+fn change(
+    method: Method,
+    uri: &str,
+    cookie: &str,
+    csrf: &str,
+    body: Option<&str>,
+) -> Request<Body> {
     let mut r = Request::builder()
         .method(method)
         .uri(uri)
@@ -236,7 +265,10 @@ async fn the_routes_do_not_exist_until_the_module_is_on() {
 #[ignore = "needs TEST_POSTGRES_URL"]
 async fn reading_needs_a_session_and_shows_only_the_own_workspace_with_money_as_text() {
     let (app, h, fake) = rig().await;
-    assert_eq!(send(&app, get("/api/v1/finance", None)).await.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        send(&app, get("/api/v1/finance", None)).await.status,
+        StatusCode::UNAUTHORIZED
+    );
     let (cookie_a, _, a) = browser(&h, 5, "A").await;
     let (cookie_b, _, _) = browser(&h, 7, "B").await;
     fake.sales.lock().unwrap().insert(a, vec![sale_view()]);
@@ -250,10 +282,19 @@ async fn reading_needs_a_session_and_shows_only_the_own_workspace_with_money_as_
     assert_eq!(body["unsold_cost_unknown_quantity"], "5");
     assert_eq!(body["imports_enabled"], true);
     let s = &body["sales"][0];
-    assert_eq!((s["gross"].as_str(), s["fees"].as_str(), s["profit"].as_str()), (Some("32000"), Some("1000"), Some("11000")));
+    assert_eq!(
+        (
+            s["gross"].as_str(),
+            s["fees"].as_str(),
+            s["profit"].as_str()
+        ),
+        (Some("32000"), Some("1000"), Some("11000"))
+    );
     assert_eq!(s["status"], "realized");
     assert_eq!(s["sold_at_unix_ms"], "1700000000000");
-    let theirs = send(&app, get("/api/v1/finance", Some(&cookie_b))).await.json();
+    let theirs = send(&app, get("/api/v1/finance", Some(&cookie_b)))
+        .await
+        .json();
     assert!(theirs["sales"].as_array().unwrap().is_empty());
 }
 
@@ -270,7 +311,13 @@ async fn changes_without_origin_or_token_do_nothing() {
         .body(Body::from(body))
         .unwrap();
     assert_eq!(send(&app, no_origin).await.status, StatusCode::FORBIDDEN);
-    let bad_token = change(Method::POST, "/api/v1/finance/sales", &cookie, "nope", Some(body));
+    let bad_token = change(
+        Method::POST,
+        "/api/v1/finance/sales",
+        &cookie,
+        "nope",
+        Some(body),
+    );
     assert!(send(&app, bad_token).await.status.is_client_error());
     assert!(fake.calls().is_empty());
 }
@@ -281,17 +328,51 @@ async fn records_are_added_classified_priced_and_deleted() {
     let (app, h, fake) = rig().await;
     let (cookie, csrf, _) = browser(&h, 5, "A").await;
     let add = |uri: &str, body: &str| change(Method::POST, uri, &cookie, &csrf, Some(body));
-    let lot = send(&app, add("/api/v1/finance/lots", r#"{"type_id":34,"quantity":100,"unit_cost":"5.25","fees":"1"}"#)).await;
-    assert_eq!((lot.status, lot.json()["id"].as_str().map(str::to_owned)), (StatusCode::OK, Some(ID.to_owned())));
-    let sale = send(&app, add("/api/v1/finance/sales", r#"{"type_id":34,"quantity":40,"unit_price":"8","sold_at_unix_ms":"1700000000000"}"#)).await;
+    let lot = send(
+        &app,
+        add(
+            "/api/v1/finance/lots",
+            r#"{"type_id":34,"quantity":100,"unit_cost":"5.25","fees":"1"}"#,
+        ),
+    )
+    .await;
+    assert_eq!(
+        (lot.status, lot.json()["id"].as_str().map(str::to_owned)),
+        (StatusCode::OK, Some(ID.to_owned()))
+    );
+    let sale = send(
+        &app,
+        add(
+            "/api/v1/finance/sales",
+            r#"{"type_id":34,"quantity":40,"unit_price":"8","sold_at_unix_ms":"1700000000000"}"#,
+        ),
+    )
+    .await;
     assert_eq!(sale.status, StatusCode::OK);
-    let transfer = send(&app, add("/api/v1/finance/transfers", r#"{"kind":"isk","from_character":"1","to_character":"2","amount":"500"}"#)).await;
+    let transfer = send(
+        &app,
+        add(
+            "/api/v1/finance/transfers",
+            r#"{"kind":"isk","from_character":"1","to_character":"2","amount":"500"}"#,
+        ),
+    )
+    .await;
     assert_eq!(transfer.status, StatusCode::OK);
     let uri = format!("/api/v1/finance/sales/{ID}/category");
     let put = |uri: &str, body: &str| change(Method::PUT, uri, &cookie, &csrf, Some(body));
-    assert_eq!(send(&app, put(&uri, r#"{"category":"gas","version":2}"#)).await.status, StatusCode::NO_CONTENT);
+    assert_eq!(
+        send(&app, put(&uri, r#"{"category":"gas","version":2}"#))
+            .await
+            .status,
+        StatusCode::NO_CONTENT
+    );
     let uri = format!("/api/v1/finance/sales/{ID}/fees");
-    assert_eq!(send(&app, put(&uri, r#"{"fees":"3.20","version":3}"#)).await.status, StatusCode::NO_CONTENT);
+    assert_eq!(
+        send(&app, put(&uri, r#"{"fees":"3.20","version":3}"#))
+            .await
+            .status,
+        StatusCode::NO_CONTENT
+    );
     let uri = format!("/api/v1/finance/lots/{ID}");
     let del = send(&app, change(Method::DELETE, &uri, &cookie, &csrf, None)).await;
     assert_eq!(del.status, StatusCode::NO_CONTENT);
@@ -320,20 +401,47 @@ async fn bad_bodies_ids_and_failures_get_fixed_answers() {
         r#"{"type_id":"x","quantity":1,"unit_price":"8"}"#,
         r#"{"type_id":34,"quantity":1,"unit_price":"8","sold_at_unix_ms":"soon"}"#,
     ] {
-        assert_eq!(send(&app, post("/api/v1/finance/sales", body)).await.status, StatusCode::BAD_REQUEST);
+        assert_eq!(
+            send(&app, post("/api/v1/finance/sales", body)).await.status,
+            StatusCode::BAD_REQUEST
+        );
     }
     assert!(fake.calls().is_empty());
     let bad_id = format!("/api/v1/finance/sales/{}/category", "x".repeat(32));
-    let put = change(Method::PUT, &bad_id, &cookie, &csrf, Some(r#"{"category":"gas","version":1}"#));
+    let put = change(
+        Method::PUT,
+        &bad_id,
+        &cookie,
+        &csrf,
+        Some(r#"{"category":"gas","version":1}"#),
+    );
     assert_eq!(send(&app, put).await.status, StatusCode::NOT_FOUND);
     // The console's own refusals: its fixed text and the right status codes.
-    *fake.next_error.lock().unwrap() = Some(FinanceError::Invalid("Enter a quantity of at least 1."));
-    let res = send(&app, post("/api/v1/finance/sales", r#"{"type_id":34,"quantity":0,"unit_price":"8"}"#)).await;
+    *fake.next_error.lock().unwrap() =
+        Some(FinanceError::Invalid("Enter a quantity of at least 1."));
+    let res = send(
+        &app,
+        post(
+            "/api/v1/finance/sales",
+            r#"{"type_id":34,"quantity":0,"unit_price":"8"}"#,
+        ),
+    )
+    .await;
     assert_eq!(res.status, StatusCode::BAD_REQUEST);
     assert_eq!(res.json()["message"], "Enter a quantity of at least 1.");
     *fake.next_error.lock().unwrap() = Some(FinanceError::Conflict);
     let uri = format!("/api/v1/finance/sales/{ID}/category");
-    let res = send(&app, change(Method::PUT, &uri, &cookie, &csrf, Some(r#"{"category":"gas","version":1}"#))).await;
+    let res = send(
+        &app,
+        change(
+            Method::PUT,
+            &uri,
+            &cookie,
+            &csrf,
+            Some(r#"{"category":"gas","version":1}"#),
+        ),
+    )
+    .await;
     assert_eq!(res.status, StatusCode::CONFLICT);
     *fake.next_error.lock().unwrap() = Some(FinanceError::NotFound);
     let uri = format!("/api/v1/finance/transfers/{ID}");

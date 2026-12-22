@@ -12,13 +12,19 @@ async fn store() -> (TestDb, PgFinanceStore) {
 }
 
 async fn count(t: &TestDb, query: &'static str) -> i64 {
-    sqlx::query_scalar(query).fetch_one(t.db.pool()).await.unwrap()
+    sqlx::query_scalar(query)
+        .fetch_one(t.db.pool())
+        .await
+        .unwrap()
 }
 
 fn wallet_batch() -> crate::WalletCommit {
     commit(
         NOW,
-        vec![transaction(777, 5, false, NOW - DAY), transaction(778, 6, true, NOW - 2 * DAY)],
+        vec![
+            transaction(777, 5, false, NOW - DAY),
+            transaction(778, 6, true, NOW - 2 * DAY),
+        ],
         vec![
             journal(5, JournalKind::MarketTransaction, 3_200, Some(777)),
             journal(7, JournalKind::TransactionTax, -80, Some(777)),
@@ -33,7 +39,10 @@ async fn manual_records_round_trip_without_any_wallet() {
     let lot_id = store.add_lot(&lot(NOW - 3 * DAY)).await.unwrap();
     let sale_id = store.add_sale(&sale(NOW - DAY)).await.unwrap();
     let snap = store.snapshot(&ws(WS)).await.unwrap();
-    assert_eq!((snap.lots.len(), snap.sales.len(), snap.sources.len()), (1, 1, 0));
+    assert_eq!(
+        (snap.lots.len(), snap.sales.len(), snap.sources.len()),
+        (1, 1, 0)
+    );
     assert_eq!(snap.lots[0].id, lot_id);
     assert_eq!(snap.lots[0].origin, Origin::Manual);
     assert_eq!(snap.sales[0].id, sale_id);
@@ -45,9 +54,20 @@ async fn manual_records_round_trip_without_any_wallet() {
 async fn the_same_wallet_batch_twice_is_stored_once() {
     let (t, store) = store().await;
     let first = store.commit_wallet(&wallet_batch()).await.unwrap();
-    assert_eq!((first.sales_new, first.lots_new, first.journal_new, first.duplicates), (1, 1, 2, 0));
+    assert_eq!(
+        (
+            first.sales_new,
+            first.lots_new,
+            first.journal_new,
+            first.duplicates
+        ),
+        (1, 1, 2, 0)
+    );
     let second = store.commit_wallet(&wallet_batch()).await.unwrap();
-    assert_eq!((second.sales_new, second.lots_new, second.journal_new), (0, 0, 0));
+    assert_eq!(
+        (second.sales_new, second.lots_new, second.journal_new),
+        (0, 0, 0)
+    );
     assert_eq!(second.duplicates, 4);
     assert_eq!(count(&t, "SELECT count(*) FROM finance_sales").await, 1);
     assert_eq!(count(&t, "SELECT count(*) FROM finance_lots").await, 1);
@@ -79,7 +99,10 @@ async fn a_wallet_sale_that_matches_one_manual_sale_takes_it_over() {
     let snap = store.snapshot(&ws(WS)).await.unwrap();
     assert_eq!(snap.sales.len(), 1);
     let s = &snap.sales[0];
-    assert_eq!((s.id.as_str(), s.origin, s.adopted), (id.as_str(), Origin::Wallet, true));
+    assert_eq!(
+        (s.id.as_str(), s.origin, s.adopted),
+        (id.as_str(), Origin::Wallet, true)
+    );
     assert_eq!(s.category, Category::Gas);
     assert_eq!(s.fees_manual, Some(80));
     assert_eq!(s.source_ref, Some(777));
@@ -108,13 +131,23 @@ async fn purging_a_character_removes_imports_but_keeps_manual_records() {
     store.commit_wallet(&wallet_batch()).await.unwrap();
     store.purge_character(&ws(WS), character()).await.unwrap();
     let snap = store.snapshot(&ws(WS)).await.unwrap();
-    assert_eq!((snap.lots.len(), snap.journal.len(), snap.sources.len()), (1, 0, 0));
+    assert_eq!(
+        (snap.lots.len(), snap.journal.len(), snap.sources.len()),
+        (1, 0, 0)
+    );
     // The manual sale the wallet had taken over is manual again, with its classification.
     assert_eq!(snap.sales.len(), 1);
     assert_eq!(snap.sales[0].origin, Origin::Manual);
     assert_eq!(snap.sales[0].source_ref, None);
     assert_eq!(snap.sales[0].category, Category::Hauling);
-    assert_eq!(count(&t, "SELECT count(*) FROM finance_lots WHERE origin = 'wallet'").await, 0);
+    assert_eq!(
+        count(
+            &t,
+            "SELECT count(*) FROM finance_lots WHERE origin = 'wallet'"
+        )
+        .await,
+        0
+    );
 }
 
 #[tokio::test]
@@ -128,7 +161,10 @@ async fn purging_one_character_leaves_another_characters_import() {
     store.purge_character(&ws(WS), character()).await.unwrap();
     let snap = store.snapshot(&ws(WS)).await.unwrap();
     assert_eq!(snap.sales.len(), 1);
-    assert_eq!(snap.sales[0].character, Some(EveCharacterId::new(OTHER_CHARACTER)));
+    assert_eq!(
+        snap.sales[0].character,
+        Some(EveCharacterId::new(OTHER_CHARACTER))
+    );
 }
 
 #[tokio::test]
@@ -136,12 +172,20 @@ async fn purging_one_character_leaves_another_characters_import() {
 async fn another_workspace_sees_nothing_and_cannot_touch_it() {
     let (_t, store) = store().await;
     let id = store.add_sale(&sale(NOW - DAY)).await.unwrap();
-    assert!(store.snapshot(&ws(OTHER_WS)).await.unwrap().sales.is_empty());
+    assert!(store
+        .snapshot(&ws(OTHER_WS))
+        .await
+        .unwrap()
+        .sales
+        .is_empty());
     let r = store
         .classify_sale(&ws(OTHER_WS), &id, Category::Gas, 1, UnixMillis(NOW))
         .await;
     assert_eq!(r, Err(FinanceError::NotFound));
-    assert_eq!(store.delete_sale(&ws(OTHER_WS), &id).await, Err(FinanceError::NotFound));
+    assert_eq!(
+        store.delete_sale(&ws(OTHER_WS), &id).await,
+        Err(FinanceError::NotFound)
+    );
 }
 
 #[tokio::test]
@@ -175,7 +219,9 @@ async fn an_imported_record_cannot_be_deleted_by_hand() {
     let snap = store.snapshot(&ws(WS)).await.unwrap();
     assert_eq!(
         store.delete_sale(&ws(WS), &snap.sales[0].id).await,
-        Err(FinanceError::Invalid("imported records cannot be deleted; disconnect the wallet instead"))
+        Err(FinanceError::Invalid(
+            "imported records cannot be deleted; disconnect the wallet instead"
+        ))
     );
 }
 
@@ -184,7 +230,10 @@ async fn an_imported_record_cannot_be_deleted_by_hand() {
 async fn a_late_import_for_a_deleted_workspace_restores_nothing() {
     let (t, store) = store().await;
     delete_workspace_row(&t.db, WS).await;
-    assert_eq!(store.commit_wallet(&wallet_batch()).await, Err(FinanceError::NotFound));
+    assert_eq!(
+        store.commit_wallet(&wallet_batch()).await,
+        Err(FinanceError::NotFound)
+    );
     assert_eq!(count(&t, "SELECT count(*) FROM finance_sales").await, 0);
 }
 

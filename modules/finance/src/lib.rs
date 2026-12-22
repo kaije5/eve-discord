@@ -13,17 +13,15 @@ mod model;
 mod pg;
 mod reconcile;
 mod service;
-mod source;
 #[cfg(test)]
 mod service_tests;
+mod source;
 #[cfg(test)]
 mod store_tests;
 #[cfg(test)]
 mod testkit;
 
-pub use domain::{
-    settle, LotRow, Reason, SaleRow, SaleStatus, Settlement, SettledSale, UnsoldLot,
-};
+pub use domain::{settle, LotRow, Reason, SaleRow, SaleStatus, SettledSale, Settlement, UnsoldLot};
 pub use eraser::FinanceEraser;
 pub use error::FinanceError;
 pub use model::{

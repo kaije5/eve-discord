@@ -24,6 +24,14 @@ impl FeatureRegistry {
         &self.sources
     }
 
+    /// Adds a source after construction, so a module wired later in the composition root can
+    /// register without the caller rebuilding the list.
+    #[must_use]
+    pub fn with_source(mut self, source: Arc<dyn SyncSource>) -> Self {
+        self.sources.push(source);
+        self
+    }
+
     /// Keeps cleanup available for a feature that cannot offer consent or run syncs.
     #[must_use]
     pub fn with_cleanup_only(mut self, source: Arc<dyn SyncSource>) -> Self {

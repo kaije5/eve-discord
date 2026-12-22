@@ -37,6 +37,10 @@ graph TD
     contracts --> kernel
     contracts --> platform-storage
     contracts --> platform-eve
+    companion --> finance[modules/finance]
+    finance --> kernel
+    finance --> platform-storage
+    finance --> platform-eve
 
     companion --> logistics[modules/logistics]
     logistics --> kernel

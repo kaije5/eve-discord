@@ -128,7 +128,8 @@ impl EsiClient {
         character: EveCharacterId,
         token: &SecretString,
     ) -> Result<JournalFetch, EsiError> {
-        let path = |page: u32| format!("/characters/{}/wallet/journal?page={page}", character.get());
+        let path =
+            |page: u32| format!("/characters/{}/wallet/journal?page={page}", character.get());
         let first = self.get_authed(&path(1), JOURNAL_GROUP, token).await?;
         let last_modified = first.last_modified.clone();
         let pages = first.pages.unwrap_or(1);
@@ -205,7 +206,6 @@ mod tests {
     use wiremock::matchers::{header, method, path, query_param};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
-    use super::*;
     use crate::{EsiClient, EsiConfig, EsiError};
 
     const LM: &str = "Tue, 15 Dec 2026 14:34:22 GMT";
@@ -259,10 +259,7 @@ mod tests {
                 ResponseTemplate::new(200)
                     .insert_header("x-pages", "2")
                     .insert_header("last-modified", LM)
-                    .set_body_string(format!(
-                        "[{}]",
-                        entry(1, "transaction_tax", "-1500.55")
-                    )),
+                    .set_body_string(format!("[{}]", entry(1, "transaction_tax", "-1500.55"))),
             )
             .mount(&server)
             .await;
@@ -277,7 +274,10 @@ mod tests {
         assert_eq!(got.entries[0].amount, -150_055);
         assert_eq!(got.entries[0].ref_type, "transaction_tax");
         assert_eq!(got.entries[0].context_id, Some(777));
-        assert_eq!(got.entries[0].context_id_type.as_deref(), Some("market_transaction_id"));
+        assert_eq!(
+            got.entries[0].context_id_type.as_deref(),
+            Some("market_transaction_id")
+        );
         assert_eq!(got.entries[1].amount, 25_000_000);
         assert!(got.observed_at.is_some());
     }
@@ -288,9 +288,14 @@ mod tests {
         journal_page(1, 2, LM, &[entry(1, "transaction_tax", "-1")])
             .mount(&server)
             .await;
-        journal_page(2, 2, "Tue, 15 Dec 2026 14:39:22 GMT", &[entry(2, "brokers_fee", "-1")])
-            .mount(&server)
-            .await;
+        journal_page(
+            2,
+            2,
+            "Tue, 15 Dec 2026 14:39:22 GMT",
+            &[entry(2, "brokers_fee", "-1")],
+        )
+        .mount(&server)
+        .await;
         let got = client(&server)
             .wallet_journal(EveCharacterId::new(CHARACTER), &token())
             .await;
@@ -339,7 +344,10 @@ mod tests {
             .unwrap();
         assert_eq!((got.transactions.len(), got.skipped_invalid), (1, 1));
         let t = &got.transactions[0];
-        assert_eq!((t.transaction_id, t.journal_ref_id, t.quantity), (777, 5, 40));
+        assert_eq!(
+            (t.transaction_id, t.journal_ref_id, t.quantity),
+            (777, 5, 40)
+        );
         assert_eq!(t.unit_price, 525);
         assert!(!t.is_buy);
         assert_eq!(t.location_id, 60_003_760);
