@@ -99,6 +99,8 @@ test("keyboard order: skip link, top menubar, then the page", async ({ page }, i
     await page.keyboard.press("Escape");
     await expect(logistics).toBeFocused();
     await page.keyboard.press("Tab");
+    await expect(page.getByRole("link", { name: "Finance" })).toBeFocused();
+    await page.keyboard.press("Tab");
     await expect(page.getByRole("link", { name: "Settings" })).toBeFocused();
   }
 });
