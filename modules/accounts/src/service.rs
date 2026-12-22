@@ -177,6 +177,7 @@ pub struct AccountsService {
     stock: Option<Arc<dyn StockConsole>>,
     obligations: Option<Arc<dyn kernel::ObligationsConsole>>,
     trips: Option<Arc<dyn TripConsole>>,
+    finance: Option<Arc<dyn kernel::FinanceConsole>>,
     workspace_modules: WorkspaceModules,
     store: Arc<dyn AccountStore>,
     one_time: Arc<dyn OneTimeStore>,
@@ -280,6 +281,7 @@ impl AccountsService {
             stock: None,
             obligations: None,
             trips: None,
+            finance: None,
             workspace_modules: WorkspaceModules::default(),
             limiter: RateLimiter::new(config.rate_limit_per_minute),
             web_login_limiter: RateLimiter::new(WEB_LOGIN_STARTS_PER_MINUTE),
@@ -329,6 +331,19 @@ impl AccountsService {
     pub fn with_obligations(mut self, console: Arc<dyn kernel::ObligationsConsole>) -> Self {
         self.obligations = Some(console);
         self
+    }
+
+    /// Turns the finance routes on (`/api/v1/finance`). Without this call they answer 404.
+    #[must_use]
+    pub fn with_finance(mut self, console: Arc<dyn kernel::FinanceConsole>) -> Self {
+        self.finance = Some(console);
+        self
+    }
+
+    /// The finance console, when the finance module is on.
+    #[must_use]
+    pub fn finance(&self) -> Option<&Arc<dyn kernel::FinanceConsole>> {
+        self.finance.as_ref()
     }
 
     /// The obligations console, when the contracts module is on.

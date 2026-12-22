@@ -179,6 +179,8 @@ pub async fn start_with_admin(
     } else {
         grants_registry
     };
+    let finance = wiring::finance_services(config, &db, &market, clock.clone());
+    let grants_registry = wiring::register_finance(grants_registry, &finance, config);
     let grants =
         wiring::grant_services(config, &db, &redis, &keys, clock.clone(), grants_registry).await?;
     let accounts = wiring::accounts_service(
@@ -192,6 +194,7 @@ pub async fn start_with_admin(
     )?;
     let accounts = wiring::attach_inventory(accounts, &db, inventory.as_ref());
     let accounts = wiring::attach_contracts(accounts, &contracts, config.contracts.enabled);
+    let accounts = wiring::attach_finance(accounts, &finance, config.finance.enabled);
     let logistics =
         wiring::logistics_services(config, &db, &market, inventory.as_ref(), clock.clone());
     let accounts = wiring::attach_logistics(accounts, &db, logistics.as_ref());

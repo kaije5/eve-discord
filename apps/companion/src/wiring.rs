@@ -424,6 +424,71 @@ pub fn attach_contracts(
     }
 }
 
+/// The finance module (P09): the finance console, the wallet sync source and the deletion
+/// hooks. Built even when the module is switched off, because the hooks must exist for records
+/// left from an earlier run.
+pub struct FinanceServices {
+    pub console: Arc<finance::FinanceService>,
+    pub source: Arc<finance::WalletSource>,
+    pub eraser: Arc<finance::FinanceEraser>,
+}
+
+#[must_use]
+pub fn finance_services(
+    config: &AppConfig,
+    db: &Database,
+    market: &MarketServices,
+    clock: Arc<dyn Clock>,
+) -> FinanceServices {
+    let store = finance::PgFinanceStore::new(db.clone());
+    FinanceServices {
+        console: Arc::new(finance::FinanceService::new(
+            store.clone(),
+            clock.clone(),
+            config.finance.imports_enabled,
+        )),
+        source: Arc::new(finance::WalletSource::new(
+            Arc::new(finance::EsiWalletApi::new(market.esi.clone())),
+            store.clone(),
+            clock,
+        )),
+        eraser: Arc::new(finance::FinanceEraser::new(store)),
+    }
+}
+
+/// Offers the wallet permission to players only when the module and its imports are on;
+/// otherwise the source stays registered for cleanup alone, so disconnecting a grant saved
+/// earlier still purges what it imported.
+#[must_use]
+pub fn register_finance(
+    registry: grants::FeatureRegistry,
+    finance: &FinanceServices,
+    config: &AppConfig,
+) -> grants::FeatureRegistry {
+    if config.finance.enabled && config.finance.imports_enabled {
+        registry.with_source(finance.source.clone())
+    } else {
+        registry.with_cleanup_only(finance.source.clone())
+    }
+}
+
+/// Connects the accounts service to finance: the deletion hooks always, the routes only when
+/// the module is on.
+#[must_use]
+pub fn attach_finance(
+    service: AccountsService,
+    finance: &FinanceServices,
+    enabled: bool,
+) -> AccountsService {
+    let service =
+        service.also_workspace_modules(vec![finance.eraser.clone()], vec![finance.eraser.clone()]);
+    if enabled {
+        service.with_finance(finance.console.clone())
+    } else {
+        service
+    }
+}
+
 /// The logistics module (P05): trips, custody and their Discord buttons. Built only when
 /// logistics is enabled.
 pub struct LogisticsServices {

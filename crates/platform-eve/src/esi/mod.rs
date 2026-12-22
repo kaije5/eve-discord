@@ -9,6 +9,7 @@ mod error;
 mod market;
 mod planets;
 mod stats;
+mod wallet;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -28,6 +29,7 @@ pub use error::EsiError;
 pub use market::{EsiOrder, HistoryDay, HistoryResult, OrderRange, OrdersFetch, OrdersResult};
 pub use planets::{EsiExtractor, EsiLayout, EsiPin, EsiPlanetSummary, EsiRoute, PlanetsFetch};
 pub use stats::{EsiOutcome, EsiStats};
+pub use wallet::{EsiJournalEntry, EsiWalletTransaction, JournalFetch, TransactionsFetch};
 
 /// Settings for [`EsiClient`].
 #[derive(Debug, Clone)]

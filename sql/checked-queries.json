@@ -60,6 +60,24 @@
     ],
     "sql": "SELECT id, component, reason, severity, affected, opened_at, updated_at, resolved_at FROM "
   },
+  "04711e91cbf1f2dd": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "TEXT",
+      "TEXT",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "TEXT",
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "INSERT INTO finance_transfers (transfer_id, workspace_id, kind, from_character, to_charact"
+  },
   "04ec5b14757f2e66": {
     "columns": [
       "character_id:INT8",
@@ -168,6 +186,14 @@
     "params": [],
     "sql": "SELECT sampled_at, assessment FROM monitoring_state WHERE id = 1"
   },
+  "0e5ca684d45c035f": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "DELETE FROM finance_sources WHERE workspace_id = $1 AND character_id = $2"
+  },
   "0fdff439d6a0edc7": {
     "columns": [],
     "params": [
@@ -187,6 +213,23 @@
       "INT8"
     ],
     "sql": "UPDATE logistics_lines SET lost = $1, updated_at = $2 WHERE line_id = $3 AND workspace_id "
+  },
+  "1146bbe1dc5dc4dc": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "TEXT",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "INSERT INTO finance_sales (sale_id, workspace_id, origin, character_id, source_ref, journa"
   },
   "122d734713eb7b94": {
     "columns": [],
@@ -265,6 +308,22 @@
     ],
     "sql": "UPDATE grants_grants SET status = $1, updated_at = $2 WHERE grant_id = $3"
   },
+  "141da8900e6c65a1": {
+    "columns": [
+      "character_id:INT8",
+      "source_ref:INT8"
+    ],
+    "params": [
+      "TEXT",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "SELECT character_id, source_ref FROM finance_lots WHERE workspace_id = $1 AND origin = 'wa"
+  },
   "15605144cc591e61": {
     "columns": [
       "character_id:INT8",
@@ -342,6 +401,21 @@
     ],
     "sql": "INSERT INTO market_alerts_alerts (demand_key, owner_id, region_id, type_id, scope, locatio"
   },
+  "1b79f2740dd4b727": {
+    "columns": [
+      "character_id:INT8",
+      "journal_id:INT8",
+      "ref_type:TEXT",
+      "amount:INT8",
+      "context_id:INT8",
+      "context_id_type:TEXT",
+      "entry_at:INT8"
+    ],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "SELECT character_id, journal_id, ref_type, amount, context_id, context_id_type, entry_at F"
+  },
   "1d50b65513a5519e": {
     "columns": [
       "created_at:INT8",
@@ -408,6 +482,15 @@
     ],
     "sql": "SELECT MIN(due) FROM ( SELECT MIN(available_at) AS due FROM outbox WHERE status = 'pending"
   },
+  "220df9e2fb8c82b9": {
+    "columns": [
+      "count:INT8"
+    ],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "SELECT count(*) FROM finance_sales WHERE workspace_id = $1"
+  },
   "22b1ac1126f2fbb3": {
     "columns": [
       "holder:TEXT"
@@ -423,6 +506,14 @@
       "TEXT"
     ],
     "sql": "DELETE FROM logistics_pending_releases WHERE workspace_id = $1"
+  },
+  "2324c25598f39758": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "UPDATE finance_sales SET origin = 'manual', adopted = 0, character_id = NULL, source_ref ="
   },
   "2492e744086fd53a": {
     "columns": [
@@ -545,6 +636,15 @@
     ],
     "sql": "SELECT bucket_start, series, last_status, worst_status, expected, current, outstanding, ol"
   },
+  "2988103fd3cb9a69": {
+    "columns": [
+      "count:INT8"
+    ],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "SELECT count(*) FROM finance_transfers WHERE workspace_id = $1"
+  },
   "29bdb25e19bac6f2": {
     "columns": [],
     "params": [
@@ -552,6 +652,22 @@
       "INT8"
     ],
     "sql": "UPDATE industry_blueprints SET owner_character_id = NULL WHERE workspace_id = $1 AND owner"
+  },
+  "2ad429c7970012a9": {
+    "columns": [
+      "character_id:INT8",
+      "source_ref:INT8"
+    ],
+    "params": [
+      "TEXT",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "SELECT character_id, source_ref FROM finance_sales WHERE workspace_id = $1 AND origin = 'w"
   },
   "2c47e693aa25056c": {
     "columns": [],
@@ -673,6 +789,20 @@
       "INT8"
     ],
     "sql": "INSERT INTO market_data_snapshot_locations (subscription_id, location_id, best_sell, sell_"
+  },
+  "32d9941fdbd9ee45": {
+    "columns": [],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "DELETE FROM finance_lots WHERE workspace_id = $1"
+  },
+  "3376c3a1ec3e9ca0": {
+    "columns": [],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "DELETE FROM finance_sources WHERE workspace_id = $1"
   },
   "35fc699acf652787": {
     "columns": [],
@@ -865,6 +995,17 @@
     ],
     "params": [],
     "sql": "SELECT version, success, checksum FROM _sqlx_migrations ORDER BY version"
+  },
+  "468a083ff10cea75": {
+    "columns": [
+      "int8:INT8"
+    ],
+    "params": [
+      "TEXT",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "SELECT 1::BIGINT FROM finance_sales WHERE workspace_id = $1 AND character_id = $2 AND sour"
   },
   "468c1d868550bb06": {
     "columns": [
@@ -1082,6 +1223,23 @@
     ],
     "sql": "UPDATE outbox SET available_at = $1 WHERE id = $2 AND status = 'pending' AND available_at "
   },
+  "4f74338500a168c1": {
+    "columns": [
+      "sale_id:TEXT",
+      "character_id:INT8",
+      "sold_at:INT8"
+    ],
+    "params": [
+      "TEXT",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "SELECT sale_id, character_id, sold_at FROM finance_sales WHERE workspace_id = $1 AND origi"
+  },
   "507c8ccc9f55cb87": {
     "columns": [],
     "params": [
@@ -1127,6 +1285,18 @@
       "TEXT"
     ],
     "sql": "SELECT b.kind FROM industry_plans p JOIN industry_blueprints b ON b.blueprint_id = p.bluep"
+  },
+  "53204c52e5512430": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "INSERT INTO finance_sources (workspace_id, character_id, committed_at, observed_at, skippe"
   },
   "536900a16f8e0e3b": {
     "columns": [],
@@ -1273,6 +1443,23 @@
     ],
     "sql": "SELECT COUNT(*) FROM market_alerts_events WHERE created_at >= $1 AND delivery IN ('suppres"
   },
+  "5d1916e8a6c63df2": {
+    "columns": [
+      "lot_id:TEXT",
+      "character_id:INT8",
+      "acquired_at:INT8"
+    ],
+    "params": [
+      "TEXT",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "SELECT lot_id, character_id, acquired_at FROM finance_lots WHERE workspace_id = $1 AND ori"
+  },
   "5d4b86913e193f53": {
     "columns": [],
     "params": [
@@ -1330,6 +1517,43 @@
       "INT8"
     ],
     "sql": "DELETE FROM colonies_layouts WHERE workspace_id = $1 AND character_id = $2"
+  },
+  "60b06819df539400": {
+    "columns": [],
+    "params": [
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "TEXT",
+      "TEXT"
+    ],
+    "sql": "UPDATE finance_lots SET origin = 'wallet', adopted = 1, character_id = $1, source_ref = $2"
+  },
+  "6114bb15482aea6f": {
+    "columns": [
+      "lot_id:TEXT",
+      "origin:TEXT",
+      "adopted:INT8",
+      "character_id:INT8",
+      "source_ref:INT8",
+      "type_id:INT8",
+      "quantity:INT8",
+      "unit_cost:INT8",
+      "fees:INT8",
+      "location_id:INT8",
+      "acquired_at:INT8",
+      "category:TEXT",
+      "note:TEXT",
+      "version:INT8",
+      "author:TEXT"
+    ],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "SELECT lot_id, origin, adopted, character_id, source_ref, type_id, quantity, unit_cost, fe"
   },
   "61e9bceebf8e4c22": {
     "columns": [],
@@ -1544,6 +1768,18 @@
     ],
     "sql": "INSERT INTO contracts_reminders (reminder_id, workspace_id, obligation_id, deadline_at, th"
   },
+  "6a0758dc5df787da": {
+    "columns": [],
+    "params": [
+      "INT8",
+      "TEXT",
+      "INT8",
+      "TEXT",
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "UPDATE finance_sales SET fees_manual = $1, fees_author = $2, fees_at = $3, version = versi"
+  },
   "6ab16ea241f773bd": {
     "columns": [],
     "params": [
@@ -1606,6 +1842,17 @@
       "INT8"
     ],
     "sql": "UPDATE industry_plan_inputs SET settled = 1 WHERE workspace_id = $1 AND plan_id IN ( SELEC"
+  },
+  "6df72fefafaca91e": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "INT8",
+      "TEXT",
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "UPDATE finance_sales SET category = $1, version = version + 1, updated_at = $2 WHERE works"
   },
   "6ee0b78e9671ceb4": {
     "columns": [],
@@ -1780,6 +2027,14 @@
     ],
     "sql": "SELECT 1::BIGINT FROM grants_grants WHERE grant_id = $1 AND generation = $2"
   },
+  "734866a33d357634": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "TEXT"
+    ],
+    "sql": "DELETE FROM finance_sales WHERE workspace_id = $1 AND sale_id = $2 AND origin = 'manual'"
+  },
   "7358764cd2815dd4": {
     "columns": [],
     "params": [
@@ -1885,6 +2140,13 @@
       "INT8"
     ],
     "sql": "INSERT INTO market_data_history (subscription_id, day, average, volume, order_count) VALUE"
+  },
+  "796e87e85708c0a7": {
+    "columns": [],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "DELETE FROM finance_sales WHERE workspace_id = $1"
   },
   "798bba95a8cbeda3": {
     "columns": [
@@ -2035,6 +2297,32 @@
     ],
     "sql": "DELETE FROM inventory_reservations WHERE workspace_id = $1"
   },
+  "828aa685f9cb7188": {
+    "columns": [],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "DELETE FROM finance_transfers WHERE workspace_id = $1"
+  },
+  "82d2fa16c5d24975": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "TEXT",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "TEXT",
+      "TEXT",
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "INSERT INTO finance_lots (lot_id, workspace_id, origin, character_id, type_id, quantity, u"
+  },
   "82de71eae406d010": {
     "columns": [
       "region_id:INT8",
@@ -2146,6 +2434,17 @@
     ],
     "sql": "INSERT INTO grants_pending_purges (workspace_id, character_id, features, seq) VALUES ($1, "
   },
+  "89ffea51e2b8eeb4": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "INT8",
+      "TEXT",
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "UPDATE finance_lots SET category = $1, version = version + 1, updated_at = $2 WHERE worksp"
+  },
   "8a448345b3d7b635": {
     "columns": [],
     "params": [
@@ -2154,6 +2453,14 @@
       "INT8"
     ],
     "sql": "INSERT INTO market_data_demand_holders (holder, subscription_id, created_at) VALUES ($1, $"
+  },
+  "8a61450a8bd0d5ea": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "DELETE FROM finance_journal WHERE workspace_id = $1 AND character_id = $2"
   },
   "8a98813e04c540ba": {
     "columns": [
@@ -2169,6 +2476,16 @@
       "TEXT[]"
     ],
     "sql": "SELECT r.reminder_id, r.workspace_id, r.deadline_at, r.threshold_secs, o.title, CASE WHEN "
+  },
+  "8a9abee0a89bff03": {
+    "columns": [
+      "int8:INT8"
+    ],
+    "params": [
+      "TEXT",
+      "TEXT"
+    ],
+    "sql": "SELECT 1::BIGINT FROM finance_lots WHERE workspace_id = $1 AND lot_id = $2"
   },
   "8b1b116c00edc4c6": {
     "columns": [
@@ -2339,6 +2656,24 @@
       "INT8"
     ],
     "sql": "SELECT obligation_id, role, status, title, start_location_id, end_location_id, isk_in, isk"
+  },
+  "97e6f4884d2d12e2": {
+    "columns": [
+      "transfer_id:TEXT",
+      "kind:TEXT",
+      "from_character:INT8",
+      "to_character:INT8",
+      "type_id:INT8",
+      "quantity:INT8",
+      "amount:INT8",
+      "moved_at:INT8",
+      "note:TEXT",
+      "author:TEXT"
+    ],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "SELECT transfer_id, kind, from_character, to_character, type_id, quantity, amount, moved_a"
   },
   "993e3d5976694d9d": {
     "columns": [
@@ -2569,6 +2904,25 @@
     ],
     "sql": "SELECT s.character_id, s.is_current, g.root_location_id, g.root_kind, g.type_id, g.eligibl"
   },
+  "a522a66d664934b3": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "DELETE FROM finance_sales WHERE workspace_id = $1 AND character_id = $2 AND origin = 'wall"
+  },
+  "a57cdf2eb1ce0a18": {
+    "columns": [
+      "int8:INT8"
+    ],
+    "params": [
+      "TEXT",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "SELECT 1::BIGINT FROM finance_lots WHERE workspace_id = $1 AND character_id = $2 AND sourc"
+  },
   "a5c8a0b95920e84e": {
     "columns": [],
     "params": [
@@ -2643,6 +2997,14 @@
       "TEXT"
     ],
     "sql": "SELECT pg_advisory_xact_lock(hashtextextended('market-alerts:owner:' || $1::text, 0))"
+  },
+  "a85c0e4392813c6b": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "TEXT"
+    ],
+    "sql": "DELETE FROM finance_transfers WHERE workspace_id = $1 AND transfer_id = $2"
   },
   "a88ca3c854080e93": {
     "columns": [],
@@ -2798,6 +3160,16 @@
     "params": [],
     "sql": "SELECT DISTINCT workspace_id FROM logistics_pending_releases"
   },
+  "b1a391bd79c090ae": {
+    "columns": [
+      "int8:INT8"
+    ],
+    "params": [
+      "TEXT",
+      "TEXT"
+    ],
+    "sql": "SELECT 1::BIGINT FROM finance_sales WHERE workspace_id = $1 AND sale_id = $2"
+  },
   "b1abd658b6437b17": {
     "columns": [
       "region_id:INT8",
@@ -2908,6 +3280,20 @@
     ],
     "sql": "SELECT status FROM market_alerts_alerts WHERE alert_id = $1 AND owner_id = $2 AND status <"
   },
+  "b7368169672096ef": {
+    "columns": [],
+    "params": [
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "TEXT",
+      "TEXT"
+    ],
+    "sql": "UPDATE finance_sales SET origin = 'wallet', adopted = 1, character_id = $1, source_ref = $"
+  },
   "b75a1c60cc353753": {
     "columns": [
       "last_test_at:INT8"
@@ -3009,6 +3395,23 @@
       "INT8"
     ],
     "sql": "SELECT EXISTS( SELECT 1 FROM market_alerts_notifications n JOIN market_alerts_events e USI"
+  },
+  "bfad614fd31a7510": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "TEXT",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "INSERT INTO finance_lots (lot_id, workspace_id, origin, character_id, source_ref, journal_"
   },
   "c3645fa54cf58384": {
     "columns": [
@@ -3196,6 +3599,14 @@
     ],
     "sql": "SELECT character_id, planet_id, pin_id, type_id, amount FROM colonies_pin_contents WHERE w"
   },
+  "d0932f67b37b484e": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "DELETE FROM finance_lots WHERE workspace_id = $1 AND character_id = $2 AND origin = 'walle"
+  },
   "d0a0b4176d73f795": {
     "columns": [
       "subscription_id:INT8"
@@ -3237,6 +3648,27 @@
     ],
     "sql": "DELETE FROM accounts_characters WHERE workspace_id = (SELECT workspace_id FROM accounts_us"
   },
+  "d1ead869b0e122e0": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "TEXT",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "TEXT",
+      "INT8",
+      "INT8",
+      "INT8",
+      "TEXT",
+      "TEXT",
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "INSERT INTO finance_sales (sale_id, workspace_id, origin, character_id, type_id, quantity,"
+  },
   "d241bb46081eaff9": {
     "columns": [
       "key_id:TEXT"
@@ -3258,6 +3690,21 @@
       "TEXT"
     ],
     "sql": "SELECT character_id, planet_id, route_id, source_pin, destination_pin, content_type, quant"
+  },
+  "d31c89dd2d0f061a": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "INT8",
+      "INT8",
+      "TEXT",
+      "INT8",
+      "INT8",
+      "TEXT",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "INSERT INTO finance_journal (workspace_id, character_id, journal_id, ref_type, amount, con"
   },
   "d3994386b284103d": {
     "columns": [
@@ -3380,6 +3827,15 @@
     "params": [],
     "sql": "SELECT severity, count(*) AS n FROM monitoring_incidents WHERE resolved_at IS NULL GROUP B"
   },
+  "d7aab9d7e24d4e07": {
+    "columns": [
+      "count:INT8"
+    ],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "SELECT count(*) FROM finance_lots WHERE workspace_id = $1"
+  },
   "d813a706c96f05e2": {
     "columns": [
       "int8:INT8"
@@ -3458,6 +3914,13 @@
       "INT8"
     ],
     "sql": "UPDATE logistics_lines SET collected = $1, updated_at = $2 WHERE line_id = $3 AND workspac"
+  },
+  "ddff823f215bb9d5": {
+    "columns": [],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "DELETE FROM finance_journal WHERE workspace_id = $1"
   },
   "de23934682bfd24a": {
     "columns": [],
@@ -3731,6 +4194,14 @@
     "params": [],
     "sql": "SELECT pg_advisory_xact_lock_shared(hashtextextended('market-data:subscriptions', 0))"
   },
+  "f236286b222b6065": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "TEXT"
+    ],
+    "sql": "DELETE FROM finance_lots WHERE workspace_id = $1 AND lot_id = $2 AND origin = 'manual'"
+  },
   "f2ef4ff913a9d738": {
     "columns": [
       "event_id:INT8"
@@ -3748,6 +4219,19 @@
       "INT8"
     ],
     "sql": "INSERT INTO market_alerts_events (event_key, alert_id, owner_id, outcome, price, baseline,"
+  },
+  "f34bfaa2c4cce911": {
+    "columns": [
+      "character_id:INT8",
+      "committed_at:INT8",
+      "observed_at:INT8",
+      "skipped_invalid:INT8",
+      "skipped_other:INT8"
+    ],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "SELECT character_id, committed_at, observed_at, skipped_invalid, skipped_other FROM financ"
   },
   "f3eeabeb310482d2": {
     "columns": [
@@ -3807,6 +4291,32 @@
     "params": [],
     "sql": "SELECT subscription_id, window_days, computed_at FROM market_data_baselines WHERE subscrip"
   },
+  "f5b690a45dfde6d1": {
+    "columns": [
+      "sale_id:TEXT",
+      "origin:TEXT",
+      "adopted:INT8",
+      "character_id:INT8",
+      "source_ref:INT8",
+      "journal_ref:INT8",
+      "type_id:INT8",
+      "quantity:INT8",
+      "unit_price:INT8",
+      "fees_manual:INT8",
+      "fees_author:TEXT",
+      "fees_at:INT8",
+      "location_id:INT8",
+      "sold_at:INT8",
+      "category:TEXT",
+      "note:TEXT",
+      "version:INT8",
+      "author:TEXT"
+    ],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "SELECT sale_id, origin, adopted, character_id, source_ref, journal_ref, type_id, quantity,"
+  },
   "f62b9ca5c1cbc324": {
     "columns": [],
     "params": [
@@ -3832,6 +4342,14 @@
       "INT8"
     ],
     "sql": "INSERT INTO colonies_routes (workspace_id, character_id, planet_id, route_id, source_pin, "
+  },
+  "f8491694eb629152": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "UPDATE finance_lots SET origin = 'manual', adopted = 0, character_id = NULL, source_ref = "
   },
   "f8ea95b607ef9dc1": {
     "columns": [

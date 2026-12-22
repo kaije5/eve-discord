@@ -10,6 +10,7 @@ mod database;
 mod discord;
 mod error;
 mod eve;
+mod finance;
 mod grants;
 mod industry;
 mod inventory;
@@ -33,6 +34,7 @@ pub use database::DatabaseSection;
 pub use discord::DiscordSection;
 pub use error::ConfigError;
 pub use eve::EveSection;
+pub use finance::FinanceSection;
 pub use grants::GrantsSection;
 pub use industry::IndustrySection;
 pub use inventory::InventorySection;
@@ -111,6 +113,8 @@ pub const KNOWN_KEYS: &[&str] = &[
     "EVE_COMPANION__CONTRACTS__ENABLED",
     "EVE_COMPANION__CONTRACTS__IMPORTS_ENABLED",
     "EVE_COMPANION__CONTRACTS__REMINDERS_ENABLED",
+    "EVE_COMPANION__FINANCE__ENABLED",
+    "EVE_COMPANION__FINANCE__IMPORTS_ENABLED",
     "EVE_COMPANION__LOGISTICS__ENABLED",
     "EVE_COMPANION__LOGISTICS__DISPATCH_ENABLED",
     "EVE_COMPANION__LOGISTICS__EXIT_STALE_AFTER_MINUTES",
@@ -150,6 +154,8 @@ pub struct AppConfig {
     pub inventory: InventorySection,
     /// Obligations from contracts and manual entries.
     pub contracts: ContractsSection,
+    /// Financial review from manual records and an optional wallet import.
+    pub finance: FinanceSection,
     /// Trips and custody.
     pub logistics: LogisticsSection,
     /// Manufacturing plans.
@@ -212,6 +218,13 @@ impl AppConfig {
             return Err(ConfigError::invalid(
                 Env::key("CONTRACTS", "ENABLED"),
                 "requires WEB__ENABLED=true: obligations are managed from a signed-in browser",
+            ));
+        }
+        let finance = FinanceSection::load(&env)?;
+        if finance.enabled && !web.enabled {
+            return Err(ConfigError::invalid(
+                Env::key("FINANCE", "ENABLED"),
+                "requires WEB__ENABLED=true: finance records are managed from a signed-in browser",
             ));
         }
         let logistics = LogisticsSection::load(&env)?;
@@ -285,6 +298,7 @@ impl AppConfig {
             grants,
             inventory,
             contracts,
+            finance,
             logistics,
             industry,
             colonies,

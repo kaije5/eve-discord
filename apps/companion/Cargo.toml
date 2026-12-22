@@ -23,6 +23,7 @@ base64.workspace = true
 dotenvy.workspace = true
 colonies = { path = "../../modules/colonies" }
 contracts = { path = "../../modules/contracts" }
+finance = { path = "../../modules/finance" }
 futures-util.workspace = true
 grants = { path = "../../modules/grants" }
 inventory = { path = "../../modules/inventory" }

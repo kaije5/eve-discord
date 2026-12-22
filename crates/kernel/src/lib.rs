@@ -9,6 +9,7 @@ mod colonies;
 mod contracts;
 mod error;
 mod event;
+mod finance;
 mod grants;
 mod ids;
 mod incidents;
@@ -38,6 +39,10 @@ pub use contracts::{
 };
 pub use error::{ErrorCategory, RetryClass};
 pub use event::DomainEvent;
+pub use finance::{
+    FinanceConsole, FinanceError, FinanceOverview, FinanceRecord, LotRequest, LotView, SaleRequest,
+    SaleView, TransferRequest, TransferView, WalletSourceView,
+};
 pub use grants::{
     AccessToken, AccessTokens, CharacterRemovalListener, FeatureOffer, FeatureSpec, GrantCallback,
     GrantConsole, GrantError, GrantGeneration, GrantId, GrantStatus, GrantView, SourceStatusView,
