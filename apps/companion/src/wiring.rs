@@ -524,6 +524,78 @@ pub fn attach_industry(service: AccountsService, db: &Database) -> AccountsServi
     service.also_workspace_modules(vec![eraser.clone()], vec![eraser])
 }
 
+/// The colonies module (P06): colony layouts, forecasts, pickups, the colonies sync source and
+/// the deletion hooks. Built even when the module is switched off, because the hooks and the
+/// source's cleanup must exist for data left from an earlier run.
+pub struct ColoniesServices {
+    pub service: Arc<colonies::ColoniesService>,
+    pub source: Arc<colonies::ColoniesSource>,
+    pub eraser: Arc<colonies::ColoniesEraser>,
+}
+
+/// Builds the colonies services. With the module on, an unreadable or invalid recipe file stops
+/// start-up: forecasting from half-read data would be worse than not starting.
+pub fn colonies_services(
+    config: &AppConfig,
+    db: &Database,
+    market: &MarketServices,
+    clock: Arc<dyn Clock>,
+) -> Result<ColoniesServices, RunError> {
+    let book = match (&config.colonies.schematics_file, config.colonies.enabled) {
+        (Some(path), true) => {
+            let text = std::fs::read_to_string(path)
+                .map_err(|e| RunError::Colonies(format!("cannot read the schematics file: {e}")))?;
+            colonies::SchematicBook::from_json(&text)
+                .map_err(|e| RunError::Colonies(e.to_string()))?
+        }
+        _ => colonies::SchematicBook::default(),
+    };
+    let store = colonies::ColoniesStore::new(db.clone());
+    Ok(ColoniesServices {
+        service: Arc::new(colonies::ColoniesService::new(
+            store.clone(),
+            Arc::new(book),
+            clock.clone(),
+            config.colonies.enabled,
+            config.colonies.stale_after,
+        )),
+        source: Arc::new(colonies::ColoniesSource::new(
+            Arc::new(colonies::EsiColoniesApi::new(market.esi.clone())),
+            store.clone(),
+            clock,
+        )),
+        eraser: Arc::new(colonies::ColoniesEraser::new(store)),
+    })
+}
+
+/// Connects the accounts service to colonies: the deletion hooks always, so colony data saved
+/// earlier still goes when a workspace is deleted or a character leaves it.
+#[must_use]
+pub fn attach_colonies(service: AccountsService, colonies: &ColoniesServices) -> AccountsService {
+    service.also_workspace_modules(vec![colonies.eraser.clone()], vec![colonies.eraser.clone()])
+}
+
+/// The extractor reminder runner. Built even when the module is off: the job handler must exist
+/// for a schedule left from an earlier run, and a switched-off runner does nothing.
+pub fn colonies_reminders(
+    config: &AppConfig,
+    db: &Database,
+    accounts: &Arc<AccountsService>,
+    sink: Arc<dyn NotificationSink>,
+    clock: Arc<dyn Clock>,
+) -> Arc<colonies::ReminderRunner> {
+    Arc::new(colonies::ReminderRunner::new(
+        colonies::ColoniesStore::new(db.clone()),
+        clock,
+        sink,
+        accounts.clone(),
+        Arc::new(AccountCharacters::new(Arc::new(PgAccountStore::new(
+            db.clone(),
+        )))),
+        config.colonies.enabled && config.colonies.reminders_enabled,
+    ))
+}
+
 /// The market data module and the ports other modules use: demand, prices and the catalog.
 pub struct MarketServices {
     pub module: MarketDataModule,

@@ -42,6 +42,9 @@ pub enum RunError {
     /// The market data module could not be set up.
     #[error("cannot set up market data: {0}")]
     Market(String),
+    /// The colonies module could not be set up (for example an unreadable recipe file).
+    #[error("cannot set up colonies: {0}")]
+    Colonies(String),
     /// The built web shell could not be loaded.
     #[error(transparent)]
     Site(#[from] crate::web_assets::SiteError),
