@@ -22,6 +22,7 @@ mod module;
 mod money;
 mod monitoring;
 mod obligation_ports;
+mod planning;
 mod ports;
 mod queue;
 
@@ -86,6 +87,11 @@ pub use monitoring::{
 };
 pub use obligation_ports::{
     AssetObservations, DepthLevel, DepthQuote, DepthState, MarketDepth, WorkspaceDiscord,
+};
+pub use planning::{
+    DeliveredLine, ExceptionKind, ExceptionView, GoalEdit, GoalState, GoalView, LinePolicy,
+    LinePosition, LineSpec, NewGoal, PlanningConsole, PlanningError, PlanningOverview,
+    SuggestionKind, SuggestionStatus, SuggestionView, TripDeliveries,
 };
 pub use ports::{
     ActiveAlertCount, CommandAdmission, DeliveryBlock, DeliveryFailure, DirectMessage,
