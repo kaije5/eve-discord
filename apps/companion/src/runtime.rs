@@ -184,6 +184,8 @@ pub async fn start_with_admin(
     let logistics =
         wiring::logistics_services(config, &db, &market, inventory.as_ref(), clock.clone());
     let accounts = wiring::attach_logistics(accounts, &db, logistics.as_ref());
+    let industry = wiring::industry_services(config, &db, inventory.as_ref(), clock.clone());
+    let accounts = wiring::attach_industry(accounts, &db);
     let accounts = wiring::attach_grants(accounts, grants.as_ref());
     let reminders =
         wiring::contracts_reminders(config, &db, &accounts, gateway.sink(), clock.clone());
@@ -195,6 +197,11 @@ pub async fn start_with_admin(
     if let Some(logistics) = &logistics {
         if let Err(error) = logistics.console.recover_pending_releases().await {
             tracing::warn!(%error, "pending trip stock releases did not finish");
+        }
+    }
+    if let Some(industry) = &industry {
+        if let Err(error) = industry.console.recover().await {
+            tracing::warn!(%error, "pending industry stock settlements did not finish");
         }
     }
     let alerts = wiring::alert_services(

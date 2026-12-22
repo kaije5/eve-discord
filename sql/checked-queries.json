@@ -113,6 +113,24 @@
     "params": [],
     "sql": "SELECT COUNT(*), COUNT(sn.subscription_id), MIN(sn.observed_at) FROM market_data_subscript"
   },
+  "0c8869e8283f6906": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "TEXT",
+      "INT8",
+      "INT8",
+      "INT8",
+      "TEXT",
+      "INT8",
+      "INT8",
+      "INT8",
+      "INT8",
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "INSERT INTO industry_blueprints (blueprint_id, workspace_id, blueprint_type_id, product_ty"
+  },
   "0d7f7ff28c6cbd70": {
     "columns": [],
     "params": [
@@ -249,6 +267,16 @@
       "TEXT"
     ],
     "sql": "SELECT character_id, character_name, is_primary, linked_at FROM accounts_characters WHERE "
+  },
+  "15b58e7b9b65aae6": {
+    "columns": [
+      "sum:INT8"
+    ],
+    "params": [
+      "TEXT",
+      "TEXT"
+    ],
+    "sql": "SELECT SUM(runs)::BIGINT FROM industry_plans WHERE workspace_id = $1 AND blueprint_id = $2"
   },
   "16e5a21fabc0786f": {
     "columns": [
@@ -396,6 +424,16 @@
     ],
     "sql": "SELECT pg_advisory_xact_lock(hashtextextended('accounts:character:' || $1::BIGINT::TEXT, 0"
   },
+  "24b91c12c2d3c334": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "TEXT",
+      "INT8",
+      "TEXT"
+    ],
+    "sql": "UPDATE industry_plan_inputs SET reservation_id = $4 WHERE plan_id = $1 AND workspace_id = "
+  },
   "24bca4ec1073e96a": {
     "columns": [],
     "params": [
@@ -491,6 +529,23 @@
     ],
     "sql": "SELECT bucket_start, series, last_status, worst_status, expected, current, outstanding, ol"
   },
+  "29bdb25e19bac6f2": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "UPDATE industry_blueprints SET owner_character_id = NULL WHERE workspace_id = $1 AND owner"
+  },
+  "2c47e693aa25056c": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "UPDATE industry_plans SET state = 'reserved', version = version + 1, updated_at = $3 WHERE"
+  },
   "2d0644745b779342": {
     "columns": [],
     "params": [
@@ -527,6 +582,15 @@
     ],
     "sql": "SELECT name FROM market_data_regions WHERE region_id = $1"
   },
+  "2e4d6f4603566163": {
+    "columns": [
+      "blueprint_id:TEXT"
+    ],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "SELECT blueprint_id FROM industry_blueprints WHERE workspace_id = $1 ORDER BY created_at, "
+  },
   "2f888c2f8e8a47b3": {
     "columns": [],
     "params": [
@@ -534,6 +598,25 @@
       "INT8"
     ],
     "sql": "INSERT INTO market_alerts_notifications(event_id,state,updated_at) VALUES ($1,'pending',$2"
+  },
+  "31574e171af2ec7e": {
+    "columns": [
+      "blueprint_id:TEXT",
+      "blueprint_type_id:INT8",
+      "product_type_id:INT8",
+      "product_per_run:INT8",
+      "kind:TEXT",
+      "runs_remaining:INT8",
+      "me_level:INT8",
+      "te_level:INT8",
+      "owner_character_id:INT8",
+      "recipe_version:TEXT"
+    ],
+    "params": [
+      "TEXT",
+      "TEXT"
+    ],
+    "sql": "SELECT blueprint_id, blueprint_type_id, product_type_id, product_per_run, kind, runs_remai"
   },
   "3211716ae70117e3": {
     "columns": [
@@ -878,6 +961,23 @@
     ],
     "sql": "DELETE FROM grants_pending_purges WHERE workspace_id = $1 AND character_id = $2 AND seq = "
   },
+  "4d8e39ed8f6c6d49": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "TEXT",
+      "TEXT",
+      "TEXT",
+      "INT8",
+      "TEXT",
+      "INT8",
+      "TEXT",
+      "INT8",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "INSERT INTO industry_plans (plan_id, workspace_id, blueprint_id, name, runs, modifiers_bp,"
+  },
   "4dd210d82d68960f": {
     "columns": [
       "observed_at:INT8",
@@ -960,6 +1060,16 @@
       "TEXT"
     ],
     "sql": "SELECT COUNT(*) FROM contracts_obligations WHERE workspace_id = $1 AND origin = 'manual'"
+  },
+  "524bece5d1ed27d2": {
+    "columns": [
+      "kind:TEXT"
+    ],
+    "params": [
+      "TEXT",
+      "TEXT"
+    ],
+    "sql": "SELECT b.kind FROM industry_plans p JOIN industry_blueprints b ON b.blueprint_id = p.bluep"
   },
   "536900a16f8e0e3b": {
     "columns": [],
@@ -1179,6 +1289,14 @@
     ],
     "sql": "DELETE FROM logistics_lines WHERE workspace_id = $1"
   },
+  "6346c18cfb772608": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "TEXT"
+    ],
+    "sql": "UPDATE industry_plan_inputs SET settled = 1 WHERE plan_id = $1 AND workspace_id = $2 AND r"
+  },
   "637cd4fa85300b38": {
     "columns": [],
     "params": [
@@ -1270,6 +1388,13 @@
       "INT8"
     ],
     "sql": "DELETE FROM contracts_obligations WHERE workspace_id = $1 AND character_id = $2 AND origin"
+  },
+  "66d04e97751915e6": {
+    "columns": [],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "DELETE FROM industry_plan_inputs WHERE workspace_id = $1"
   },
   "6860e629ce3a3091": {
     "columns": [],
@@ -1381,6 +1506,14 @@
     "params": [],
     "sql": "SELECT e.event_id,a.status FROM market_alerts_events e JOIN market_alerts_alerts a USING(a"
   },
+  "6d570660b013a185": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "UPDATE industry_plan_inputs SET settled = 1 WHERE workspace_id = $1 AND plan_id IN ( SELEC"
+  },
   "6ee0b78e9671ceb4": {
     "columns": [],
     "params": [
@@ -1419,6 +1552,13 @@
       "INT8"
     ],
     "sql": "SELECT * FROM grants_grants WHERE key_id <> $1 ORDER BY created_at, grant_id COLLATE \"C\" L"
+  },
+  "6ff7bbca11b1cadc": {
+    "columns": [],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "DELETE FROM industry_blueprints WHERE workspace_id = $1"
   },
   "7019633586dab74c": {
     "columns": [
@@ -1811,6 +1951,26 @@
     ],
     "sql": "INSERT INTO logistics_lines (line_id, trip_id, workspace_id, leg, hold_id, type_id, quanti"
   },
+  "848dcec1af1018d4": {
+    "columns": [
+      "plan_id:TEXT"
+    ],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "SELECT plan_id FROM industry_plans WHERE workspace_id = $1 AND state <> 'pending' ORDER BY"
+  },
+  "87308a814543958f": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "TEXT",
+      "INT8",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "UPDATE industry_plans SET state = 'installed', ends_at = $4, version = version + 1, update"
+  },
   "87f01096f4ed1e55": {
     "columns": [],
     "params": [
@@ -1955,6 +2115,13 @@
     ],
     "sql": "DELETE FROM accounts_workspaces WHERE workspace_id = $1"
   },
+  "9508ac6bb49766c9": {
+    "columns": [],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "DELETE FROM industry_plans WHERE plan_id = $1"
+  },
   "973c582c18f63666": {
     "columns": [
       "obligation_id:TEXT",
@@ -1982,6 +2149,15 @@
       "INT8"
     ],
     "sql": "SELECT obligation_id, role, status, title, start_location_id, end_location_id, isk_in, isk"
+  },
+  "99428dd76814b0b4": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "UPDATE industry_plan_inputs SET settled = 1 WHERE plan_id = $1 AND workspace_id = $2 AND t"
   },
   "994ca92259ec2d3f": {
     "columns": [],
@@ -2071,6 +2247,24 @@
     ],
     "params": [],
     "sql": "SELECT fingerprint FROM market_data_sde_release WHERE id = 1"
+  },
+  "9e1d26af86e1193e": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "TEXT",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "INSERT INTO industry_recipe_materials (blueprint_id, workspace_id, type_id, base_quantity)"
+  },
+  "9eae10a754d4026c": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "UPDATE industry_plans SET state = 'cancelled', version = version + 1 WHERE workspace_id = "
   },
   "9ff5ec2c41c595e3": {
     "columns": [],
@@ -2443,6 +2637,13 @@
     ],
     "sql": "SELECT name, region_id FROM market_data_stations WHERE station_id = $1"
   },
+  "b5f50707621e5c1e": {
+    "columns": [],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "DELETE FROM industry_plans WHERE workspace_id = $1"
+  },
   "b69bdd6dc73a1a63": {
     "columns": [
       "status:TEXT"
@@ -2506,6 +2707,16 @@
     ],
     "sql": "UPDATE logistics_trips SET version = version + 1 WHERE trip_id = $1 AND workspace_id = $2"
   },
+  "bca58eb0c9ca5c62": {
+    "columns": [
+      "int8:INT8"
+    ],
+    "params": [
+      "TEXT",
+      "TEXT"
+    ],
+    "sql": "SELECT 1::BIGINT FROM industry_blueprints WHERE workspace_id = $1 AND blueprint_id = $2 FO"
+  },
   "bce1209b8c70aa1f": {
     "columns": [],
     "params": [
@@ -2544,6 +2755,17 @@
       "INT8"
     ],
     "sql": "SELECT EXISTS( SELECT 1 FROM market_alerts_notifications n JOIN market_alerts_events e USI"
+  },
+  "c1a9056a8e7e0b78": {
+    "columns": [
+      "workspace_id:TEXT",
+      "plan_id:TEXT"
+    ],
+    "params": [
+      "INT8",
+      "INT8"
+    ],
+    "sql": "SELECT DISTINCT p.workspace_id, p.plan_id FROM industry_plans p WHERE (p.state IN ('instal"
   },
   "c3645fa54cf58384": {
     "columns": [
@@ -2699,6 +2921,16 @@
     ],
     "sql": "DELETE FROM contracts_reminders WHERE workspace_id = $1"
   },
+  "cecb0096cfffec27": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "TEXT",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "UPDATE industry_plans SET state = 'delivered', delivered_quantity = $3, version = version "
+  },
   "d0a0b4176d73f795": {
     "columns": [
       "subscription_id:INT8"
@@ -2715,6 +2947,16 @@
       "INT8"
     ],
     "sql": "DELETE FROM inventory_snapshots WHERE workspace_id = $1 AND character_id = $2 AND is_curre"
+  },
+  "d15589b82511665b": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "TEXT",
+      "INT8",
+      "TEXT[]"
+    ],
+    "sql": "UPDATE industry_plans SET state = 'cancelled', version = version + 1, updated_at = $3 WHER"
   },
   "d1e4c585b263c77c": {
     "columns": [],
@@ -2972,6 +3214,35 @@
     ],
     "sql": "UPDATE outbox SET available_at = $1 WHERE id = $2 AND status = 'pending'"
   },
+  "e0a04f2d210b3fd7": {
+    "columns": [],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "DELETE FROM industry_plan_inputs WHERE plan_id = $1"
+  },
+  "e2840093d336fde3": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "UPDATE industry_blueprints b SET runs_remaining = b.runs_remaining - p.runs, updated_at = "
+  },
+  "e44bbfb122299c2e": {
+    "columns": [
+      "type_id:INT8",
+      "quantity:INT8",
+      "reservation_id:TEXT",
+      "settled:INT8"
+    ],
+    "params": [
+      "TEXT",
+      "TEXT"
+    ],
+    "sql": "SELECT type_id, quantity, reservation_id, settled FROM industry_plan_inputs WHERE workspac"
+  },
   "e63e4a646263b8a1": {
     "columns": [],
     "params": [
@@ -3064,6 +3335,16 @@
     "params": [],
     "sql": "SELECT count(*) FROM scheduled_jobs WHERE enabled = 1"
   },
+  "edba874c500c4d22": {
+    "columns": [
+      "plan_id:TEXT"
+    ],
+    "params": [
+      "TEXT",
+      "TEXT"
+    ],
+    "sql": "SELECT plan_id FROM industry_plans WHERE plan_id = $1 AND workspace_id = $2 AND state = 'p"
+  },
   "ee61bbb095096d5f": {
     "columns": [
       "status:TEXT",
@@ -3108,6 +3389,16 @@
     ],
     "sql": "INSERT INTO outbox (event_id, event_type, queue, envelope, idempotency_key, status, availa"
   },
+  "f168c58b4d9b4717": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "TEXT",
+      "INT8",
+      "INT8"
+    ],
+    "sql": "INSERT INTO industry_plan_inputs (plan_id, workspace_id, type_id, quantity) VALUES ($1, $2"
+  },
   "f207042665aec8bd": {
     "columns": [
       "pg_advisory_xact_lock_shared:VOID"
@@ -3148,6 +3439,31 @@
     ],
     "sql": "SELECT bucket_start, samples, unknown_samples, first_sampled_at, last_sampled_at, max_gap_"
   },
+  "f458c19b82da1b78": {
+    "columns": [
+      "plan_id:TEXT",
+      "workspace_id:TEXT",
+      "blueprint_id:TEXT",
+      "name:TEXT",
+      "runs:INT8",
+      "modifiers_bp:TEXT",
+      "install_fee_hundredths:INT8",
+      "source_kind:TEXT",
+      "source_character_id:INT8",
+      "location_id:INT8",
+      "state:TEXT",
+      "ends_at:INT8",
+      "delivered_quantity:INT8",
+      "version:INT8",
+      "product_type_id:INT8",
+      "product_per_run:INT8"
+    ],
+    "params": [
+      "TEXT",
+      "TEXT"
+    ],
+    "sql": "SELECT p.plan_id, p.workspace_id, p.blueprint_id, p.name, p.runs, p.modifiers_bp, p.instal"
+  },
   "f4e0b0aa899db6f5": {
     "columns": [],
     "params": [
@@ -3177,6 +3493,24 @@
       "INT8"
     ],
     "sql": "INSERT INTO market_data_snapshot_levels (subscription_id, location_id, side, rank, price, "
+  },
+  "f8ea95b607ef9dc1": {
+    "columns": [
+      "type_id:INT8",
+      "base_quantity:INT8"
+    ],
+    "params": [
+      "TEXT",
+      "TEXT"
+    ],
+    "sql": "SELECT type_id, base_quantity FROM industry_recipe_materials WHERE workspace_id = $1 AND b"
+  },
+  "f919cc8d0264b3bd": {
+    "columns": [],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "DELETE FROM industry_recipe_materials WHERE workspace_id = $1"
   },
   "f9d963527a0b6cab": {
     "columns": [],

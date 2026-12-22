@@ -449,6 +449,7 @@ dependencies = [
  "futures-util",
  "grants",
  "http-body-util",
+ "industry",
  "inventory",
  "kernel",
  "logistics",
@@ -1386,6 +1387,21 @@ checksum = "79f7d9f3c5adb32b20c91a75e49ba642d67cf8a0c3df7432e685f2bfefa14b78"
 dependencies = [
  "equivalent",
  "hashbrown 0.17.2",
+]
+
+[[package]]
+name = "industry"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "kernel",
+ "platform-storage",
+ "proptest",
+ "sqlx",
+ "thiserror",
+ "tokio",
+ "tracing",
+ "uuid",
 ]
 
 [[package]]

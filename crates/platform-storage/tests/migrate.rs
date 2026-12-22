@@ -16,8 +16,8 @@ async fn migrate_on_fresh_database_creates_the_baseline_tables() {
     .await
     .unwrap();
     assert_eq!(
-        tables, 50,
-        "the baseline reproduces SQLite migrations 1 to 23"
+        tables, 54,
+        "50 baseline tables (SQLite migrations 1 to 23) plus 4 industry tables (0010)"
     );
     for table in ["outbox", "job_executions", "scheduled_jobs"] {
         let n: i64 = sqlx::query_scalar(
@@ -33,7 +33,7 @@ async fn migrate_on_fresh_database_creates_the_baseline_tables() {
 
 #[test]
 fn the_postgres_history_is_the_baseline_then_the_type_category() {
-    assert_eq!(Database::known_migrations(), vec![1, 2]);
+    assert_eq!(Database::known_migrations(), vec![1, 2, 10]);
 }
 
 #[tokio::test]
@@ -45,7 +45,7 @@ async fn migrate_twice_is_a_no_op() {
         .fetch_one(t.db.pool())
         .await
         .unwrap();
-    assert_eq!(applied, 2);
+    assert_eq!(applied, 3);
 }
 
 #[tokio::test]
