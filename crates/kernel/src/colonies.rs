@@ -1,4 +1,4 @@
-//! Ports and shared types for Planetary Industry colonies (P06, ADR 0034). The `colonies` module
+//! Ports and shared types for Planetary Industry colonies (P06, ADR 0035). The `colonies` module
 //! owns the layouts, forecasts and pickups; other modules and the web layer see only these types.
 //!
 //! Nothing here can be reserved or counted as stock: a forecast is an estimate. Goods enter stock

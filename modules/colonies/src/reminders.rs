@@ -1,4 +1,4 @@
-//! Extractor reminders (ADR 0034). One reminder per extractor, expiry and lead (24 h and 2 h). A
+//! Extractor reminders (ADR 0035). One reminder per extractor, expiry and lead (24 h and 2 h). A
 //! reminder goes only to the workspace's own Discord user, after consent, and is never retried
 //! after a permanent failure. A restarted extractor has a new expiry, so its old reminders no
 //! longer match the layout and are closed unsent. Reminders only tell; nothing is collected.

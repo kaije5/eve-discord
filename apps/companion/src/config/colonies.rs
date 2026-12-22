@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use super::{ConfigError, Env};
 
-/// Colonies (P06, ADR 0034). Off by default: no colony source, no reminders.
+/// Colonies (P06, ADR 0035). Off by default: no colony source, no reminders.
 #[derive(Debug)]
 pub struct ColoniesSection {
     /// Registers the colonies sync source and the console. Needs grants: colonies are read from
@@ -12,7 +12,7 @@ pub struct ColoniesSection {
     pub enabled: bool,
     /// Sends extractor reminders. Independent of the source; stopping them never touches pickups.
     pub reminders_enabled: bool,
-    /// The operator's versioned recipe data (JSON, see ADR 0034). Without it every factory
+    /// The operator's versioned recipe data (JSON, see ADR 0035). Without it every factory
     /// recipe is "unknown" and nothing is forecast for factories.
     pub schematics_file: Option<PathBuf>,
     /// How old a layout may be before it is flagged stale.

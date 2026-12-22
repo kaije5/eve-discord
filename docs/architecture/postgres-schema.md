@@ -13,7 +13,7 @@ has its own SQLx history (`_sqlx_migrations`) that starts at version 1.
 | Version | File | Change |
 |---|---|---|
 | 2 | `0002_market_data_type_category.sql` | `market_data_types.category_id BIGINT NULL` (SDE category of the type's group). Clears `market_data_sde_release` so the next start re-imports the catalog. Used by inventory to count loose modules and blueprints ([ADR 0030](../adr/0030-inventory-and-reservations.md#amendment-assembled-modules-and-blueprints)). |
-| 3 | `0003_colonies.sql` | `colonies_*` tables: observations, layouts, pins, pin contents, routes, reminders and pickups ([ADR 0034](../adr/0034-colonies-and-forecasts.md)). |
+| 3 | `0003_colonies.sql` | `colonies_*` tables: observations, layouts, pins, pin contents, routes, reminders and pickups ([ADR 0035](../adr/0035-colonies-and-forecasts.md)). |
 
 ## Type mapping
 

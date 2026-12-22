@@ -1,4 +1,4 @@
-# ADR 0034: Colonies, forecasts and pickups
+# ADR 0035: Colonies, forecasts and pickups
 
 ## Status
 Accepted, 2026-12-22, for P06. Builds on [ADR 0028](0028-web-first-workspaces-and-eve-sign-in.md) (workspace ownership), [ADR 0029](0029-credential-retention-and-grants-module.md) (grants and sync sources), [ADR 0030](0030-inventory-and-reservations.md) (only inventory decides what is available), [ADR 0025](0025-account-deletion-across-modules.md) (deletion across modules) and [ADR 0033](0033-postgresql-and-checked-sql.md) (PostgreSQL). No new infrastructure: PostgreSQL holds everything, Redis holds nothing for colonies. The number may be renumbered at merge if parallel work took it.
