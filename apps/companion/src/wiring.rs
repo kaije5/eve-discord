@@ -661,6 +661,63 @@ pub fn colonies_reminders(
     ))
 }
 
+/// The planning module (P08): goals, pickup and shopping suggestions. Built only when planning
+/// is enabled and the modules it reads are built.
+pub struct PlanningServices {
+    pub console: Arc<planning::PlanningService>,
+}
+
+/// Builds the planner over inventory's availability, colonies' forecasts and pickups, the
+/// industry console and, when logistics is on, delivered trip lines. Configuration guarantees
+/// industry and colonies are on whenever planning is; staying off is safer than planning
+/// without them.
+#[must_use]
+pub fn planning_services(
+    config: &AppConfig,
+    db: &Database,
+    inventory: Option<&InventoryServices>,
+    industry: Option<&IndustryServices>,
+    colonies: &ColoniesServices,
+    logistics: Option<&LogisticsServices>,
+    clock: Arc<dyn Clock>,
+) -> Option<PlanningServices> {
+    if !config.planning.enabled {
+        return None;
+    }
+    let inventory = inventory?;
+    let industry = industry?;
+    let trips: Arc<dyn kernel::TripDeliveries> = match logistics {
+        Some(l) => Arc::new(crate::planning_adapters::TripDeliveryReader::new(
+            l.console.clone(),
+        )),
+        None => Arc::new(crate::planning_adapters::NoTrips),
+    };
+    Some(PlanningServices {
+        console: Arc::new(planning::PlanningService::new(
+            planning::PlanningStore::new(db.clone()),
+            inventory.reservations.clone(),
+            colonies.service.clone(),
+            colonies.service.clone(),
+            industry.console.clone(),
+            trips,
+            clock,
+            planning::PlanningSettings {
+                suggestions_enabled: config.planning.suggestions_enabled,
+            },
+        )),
+    })
+}
+
+/// Connects the accounts service to planning. The deletion hook is always set, even with
+/// planning switched off: goals saved earlier must still go when a workspace is deleted.
+#[must_use]
+pub fn attach_planning(service: AccountsService, db: &Database) -> AccountsService {
+    let eraser = Arc::new(planning::PlanningEraser::new(planning::PlanningStore::new(
+        db.clone(),
+    )));
+    service.also_workspace_modules(vec![], vec![eraser])
+}
+
 /// The market data module and the ports other modules use: demand, prices and the catalog.
 pub struct MarketServices {
     pub module: MarketDataModule,

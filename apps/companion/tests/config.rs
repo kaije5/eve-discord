@@ -1188,3 +1188,61 @@ fn colonies_values_must_be_valid() {
         );
     }
 }
+
+fn planning_prereqs(pairs: Vec<(String, String)>) -> Vec<(String, String)> {
+    let p = with(grants_on(pairs), &k("INVENTORY", "ENABLED"), "true");
+    let p = with(p, &k("INDUSTRY", "ENABLED"), "true");
+    with(p, &k("COLONIES", "ENABLED"), "true")
+}
+
+#[test]
+fn planning_is_off_by_default_with_suggestions_on() {
+    let cfg = AppConfig::from_pairs(required()).unwrap();
+    assert!(!cfg.planning.enabled);
+    assert!(cfg.planning.suggestions_enabled);
+}
+
+#[test]
+fn planning_needs_industry_and_colonies() {
+    let on = with(
+        planning_prereqs(required()),
+        &k("PLANNING", "ENABLED"),
+        "true",
+    );
+    assert!(AppConfig::from_pairs(on.clone()).unwrap().planning.enabled);
+    for (name, needle) in [
+        ("INDUSTRY", "INDUSTRY__ENABLED"),
+        ("COLONIES", "COLONIES__ENABLED"),
+    ] {
+        let off = with(on.clone(), &k(name, "ENABLED"), "false");
+        let err = AppConfig::from_pairs(off).unwrap_err();
+        assert!(
+            matches!(err, ConfigError::Invalid { ref key, .. } if *key == k("PLANNING", "ENABLED")),
+            "{err}"
+        );
+        assert!(err.to_string().contains(needle), "{err}");
+    }
+}
+
+#[test]
+fn planning_suggestions_switch_is_independent_of_the_module() {
+    let base = with(
+        planning_prereqs(required()),
+        &k("PLANNING", "ENABLED"),
+        "true",
+    );
+    let cfg =
+        AppConfig::from_pairs(with(base, &k("PLANNING", "SUGGESTIONS_ENABLED"), "false")).unwrap();
+    assert!(cfg.planning.enabled && !cfg.planning.suggestions_enabled);
+}
+
+#[test]
+fn planning_switches_accept_only_true_or_false() {
+    for name in ["ENABLED", "SUGGESTIONS_ENABLED"] {
+        let err = AppConfig::from_pairs(with(required(), &k("PLANNING", name), "yes")).unwrap_err();
+        assert!(
+            matches!(err, ConfigError::Invalid { ref key, .. } if *key == k("PLANNING", name)),
+            "{name}: {err}"
+        );
+    }
+}

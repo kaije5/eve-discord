@@ -42,6 +42,10 @@ graph TD
     finance --> platform-storage
     finance --> platform-eve
 
+    companion --> planning[modules/planning]
+    planning --> kernel
+    planning --> platform-storage
+
     companion --> logistics[modules/logistics]
     logistics --> kernel
     logistics --> platform-storage

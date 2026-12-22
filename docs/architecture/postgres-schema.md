@@ -14,6 +14,7 @@ has its own SQLx history (`_sqlx_migrations`) that starts at version 1.
 |---|---|---|
 | 2 | `0002_market_data_type_category.sql` | `market_data_types.category_id BIGINT NULL` (SDE category of the type's group). Clears `market_data_sde_release` so the next start re-imports the catalog. Used by inventory to count loose modules and blueprints ([ADR 0030](../adr/0030-inventory-and-reservations.md#amendment-assembled-modules-and-blueprints)). |
 | 3 | `0003_colonies.sql` | `colonies_*` tables: observations, layouts, pins, pin contents, routes, reminders and pickups ([ADR 0035](../adr/0035-colonies-and-forecasts.md)). |
+| 30 | `0030_planning.sql` | `planning_*` tables: goals, lines, suggestions, receipts and exports ([ADR 0037](../adr/0037-production-planner.md)). |
 | 20 | `0020_finance.sql` | `finance_*` tables: purchases, sales, wallet journal rows, transfers and wallet sources ([ADR 0036](../adr/0036-finance.md)). |
 
 ## Type mapping
