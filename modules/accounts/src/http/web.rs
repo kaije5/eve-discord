@@ -256,6 +256,7 @@ async fn me(State(state): State<WebState>, headers: HeaderMap) -> Response {
             "inventory": service.stock().is_some(),
             "contracts": service.obligations().is_some(),
             "logistics": service.trips().is_some(),
+            "finance": service.finance().is_some(),
         },
     }))
     .into_response()
@@ -859,6 +860,7 @@ pub(super) fn routes(service: Arc<AccountsService>, settings: Arc<WebSettings>) 
         )
         .merge(super::obligations::routes())
         .merge(super::trips::routes())
+        .merge(super::finance::routes())
         .route("/api/{*rest}", any(api_not_found))
         .layer(middleware::map_response(
             |mut response: Response| async move {

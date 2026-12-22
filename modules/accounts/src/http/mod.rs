@@ -2,6 +2,7 @@
 //! enabled, for browser sign-in too. Every reply is a small private page or a redirect; it never
 //! echoes the code, the state or any text from EVE. The browser API lives in [`web`].
 
+mod finance;
 mod obligations;
 mod trips;
 mod web;
@@ -525,6 +526,8 @@ mod tests {
     }
 }
 
+#[cfg(test)]
+mod finance_web_tests;
 #[cfg(test)]
 mod grants_web_tests;
 #[cfg(test)]
