@@ -25,6 +25,7 @@ pub use esi::{
     EsiContractItem, EsiError, EsiExtractor, EsiLayout, EsiOrder, EsiOutcome, EsiPin,
     EsiPlanetSummary, EsiResponse, EsiRoute, EsiStats, HistoryDay, HistoryResult, OrderRange,
     OrdersFetch, OrdersResult, Permit, PlanetsFetch, RateBudget,
+    EsiJournalEntry, EsiWalletTransaction, JournalFetch, TransactionsFetch,
 };
 pub use pkce::{challenge_for, random_state, Pkce};
 pub use sde::{
