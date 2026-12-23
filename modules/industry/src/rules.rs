@@ -1,6 +1,10 @@
 //! Pure manufacturing rules: material rounding, run limits, preview comparison and job status.
 //! No storage, no clock reads: callers pass the time in.
 
+pub mod cost;
+pub mod fees;
+pub mod time;
+
 use kernel::{BlueprintKind, JobStatus, PreviewDiff, PreviewLine, TypeId, UnixMillis};
 
 /// Most runs one job can take (the game's own cap on an original's runs per job is higher, but a
