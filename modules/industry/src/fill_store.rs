@@ -5,7 +5,9 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use kernel::{EveCharacterId, FacilityProfile, IndustryError, TypeId, UnixMillis, WorkspaceId};
+use kernel::{
+    BlueprintKind, EveCharacterId, FacilityProfile, IndustryError, TypeId, UnixMillis, WorkspaceId,
+};
 use platform_eve::{EsiBlueprint, EsiCostIndex, EsiJob, EsiPrice, EsiStanding, SdeRecipe};
 use platform_storage::{retry_transaction, StorageError};
 use sqlx::Row;
@@ -990,4 +992,202 @@ fn profile_of(r: &sqlx::postgres::PgRow) -> Result<FacilityProfile, IndustryErro
         time_modifiers_bp: modifiers_parse(&times)?,
         is_npc_station: r.try_get("is_npc_station").map_err(storage)?,
     })
+}
+
+/// What an adoption writes: the plan-facing blueprint made from one observation and one recipe.
+pub(crate) struct Adoption<'a> {
+    pub character: EveCharacterId,
+    pub item_id: u64,
+    pub blueprint_type_id: TypeId,
+    pub product_type_id: TypeId,
+    pub product_per_run: u64,
+    pub kind: BlueprintKind,
+    pub runs_remaining: Option<u64>,
+    pub me_level: u8,
+    pub te_level: u8,
+    pub recipe_version: &'a str,
+    pub materials: &'a [(TypeId, u64)],
+}
+
+/// A reserved or installed plan whose blueprint was adopted from an observation.
+#[derive(Debug, Clone)]
+pub(crate) struct LiveAdoptedPlan {
+    pub plan_id: String,
+    pub runs: u64,
+    pub character: EveCharacterId,
+    pub item_id: u64,
+}
+
+impl IndustryStore {
+    /// Creates the blueprint for an observation, or refreshes it when no live plan holds it.
+    /// Returns its id either way.
+    pub(crate) async fn adopt_blueprint_row(
+        &self,
+        w: &WorkspaceId,
+        new_id: &str,
+        a: &Adoption<'_>,
+        now: UnixMillis,
+    ) -> Result<String, IndustryError> {
+        let character = db_character(a.character)?;
+        let item = int(a.item_id)?;
+        let runs = a.runs_remaining.map(int).transpose()?;
+        let kind = if a.kind == BlueprintKind::Copy {
+            "copy"
+        } else {
+            "original"
+        };
+        let materials: Vec<(i64, i64)> = a
+            .materials
+            .iter()
+            .map(|(t, q)| Ok((i64::from(t.get()), int(*q)?)))
+            .collect::<Result<_, IndustryError>>()?;
+        let per_run = int(a.product_per_run)?;
+        let outcome: Result<Result<String, IndustryError>, StorageError> =
+            retry_transaction(self.db(), 4, || async {
+                let mut tx = self.db().begin().await?;
+                if !lock_workspace(&mut tx, w).await? {
+                    return Ok(Err(IndustryError::NotFound));
+                }
+                let existing: Option<String> = sqlx::query_scalar(
+                    "SELECT blueprint_id FROM industry_blueprints
+                     WHERE workspace_id = $1 AND source_character_id = $2 AND source_item_id = $3
+                     FOR UPDATE",
+                )
+                .bind(w.as_str())
+                .bind(character)
+                .bind(item)
+                .fetch_optional(&mut *tx)
+                .await?;
+                let id = match existing {
+                    Some(id) => {
+                        let live: Option<i64> = sqlx::query_scalar(
+                            "SELECT 1::BIGINT FROM industry_plans
+                             WHERE blueprint_id = $1 AND state IN ('pending', 'reserved', 'installed')
+                             LIMIT 1",
+                        )
+                        .bind(&id)
+                        .fetch_optional(&mut *tx)
+                        .await?;
+                        if live.is_some() {
+                            return Ok(Ok(id));
+                        }
+                        sqlx::query(
+                            "UPDATE industry_blueprints SET blueprint_type_id = $2,
+                                product_type_id = $3, product_per_run = $4, kind = $5,
+                                runs_remaining = $6, me_level = $7, te_level = $8,
+                                owner_character_id = $9, recipe_version = $10, updated_at = $11
+                             WHERE blueprint_id = $1",
+                        )
+                        .bind(&id)
+                        .bind(i64::from(a.blueprint_type_id.get()))
+                        .bind(i64::from(a.product_type_id.get()))
+                        .bind(per_run)
+                        .bind(kind)
+                        .bind(runs)
+                        .bind(i64::from(a.me_level))
+                        .bind(i64::from(a.te_level))
+                        .bind(character)
+                        .bind(a.recipe_version)
+                        .bind(now.as_i64())
+                        .execute(&mut *tx)
+                        .await?;
+                        sqlx::query("DELETE FROM industry_recipe_materials WHERE blueprint_id = $1")
+                            .bind(&id)
+                            .execute(&mut *tx)
+                            .await?;
+                        id
+                    }
+                    None => {
+                        sqlx::query(
+                            "INSERT INTO industry_blueprints (blueprint_id, workspace_id,
+                                blueprint_type_id, product_type_id, product_per_run, kind,
+                                runs_remaining, me_level, te_level, owner_character_id,
+                                recipe_version, created_at, updated_at, source_character_id,
+                                source_item_id)
+                             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $12, $10, $13)",
+                        )
+                        .bind(new_id)
+                        .bind(w.as_str())
+                        .bind(i64::from(a.blueprint_type_id.get()))
+                        .bind(i64::from(a.product_type_id.get()))
+                        .bind(per_run)
+                        .bind(kind)
+                        .bind(runs)
+                        .bind(i64::from(a.me_level))
+                        .bind(i64::from(a.te_level))
+                        .bind(character)
+                        .bind(a.recipe_version)
+                        .bind(now.as_i64())
+                        .bind(item)
+                        .execute(&mut *tx)
+                        .await?;
+                        new_id.to_owned()
+                    }
+                };
+                for (type_id, quantity) in &materials {
+                    sqlx::query(
+                        "INSERT INTO industry_recipe_materials (blueprint_id, workspace_id, type_id,
+                            base_quantity) VALUES ($1, $2, $3, $4)",
+                    )
+                    .bind(&id)
+                    .bind(w.as_str())
+                    .bind(type_id)
+                    .bind(quantity)
+                    .execute(&mut *tx)
+                    .await?;
+                }
+                tx.commit().await.map_err(StorageError::from)?;
+                Ok(Ok(id))
+            })
+            .await;
+        outcome.map_err(storage)?
+    }
+
+    /// Item ids of `character`'s observed blueprints that already have a plan-facing blueprint.
+    pub(crate) async fn adopted_items(
+        &self,
+        w: &WorkspaceId,
+        character: EveCharacterId,
+    ) -> Result<std::collections::HashSet<u64>, IndustryError> {
+        let rows: Vec<i64> = sqlx::query_scalar(
+            "SELECT source_item_id FROM industry_blueprints
+             WHERE workspace_id = $1 AND source_character_id = $2 AND source_item_id IS NOT NULL",
+        )
+        .bind(w.as_str())
+        .bind(db_character(character)?)
+        .fetch_all(self.db().pool())
+        .await
+        .map_err(storage)?;
+        rows.into_iter().map(uint).collect()
+    }
+
+    pub(crate) async fn live_adopted_plans(
+        &self,
+        w: &WorkspaceId,
+    ) -> Result<Vec<LiveAdoptedPlan>, IndustryError> {
+        let rows = sqlx::query(
+            "SELECT p.plan_id, p.runs, b.source_character_id, b.source_item_id
+             FROM industry_plans p JOIN industry_blueprints b ON b.blueprint_id = p.blueprint_id
+             WHERE p.workspace_id = $1 AND p.state IN ('reserved', 'installed')
+               AND b.source_item_id IS NOT NULL
+             ORDER BY p.created_at, p.plan_id",
+        )
+        .bind(w.as_str())
+        .fetch_all(self.db().pool())
+        .await
+        .map_err(storage)?;
+        rows.iter()
+            .map(|r| {
+                Ok(LiveAdoptedPlan {
+                    plan_id: r.try_get("plan_id").map_err(storage)?,
+                    runs: uint(r.try_get("runs").map_err(storage)?)?,
+                    character: EveCharacterId::from_db(
+                        r.try_get("source_character_id").map_err(storage)?,
+                    )
+                    .map_err(storage)?,
+                    item_id: uint(r.try_get("source_item_id").map_err(storage)?)?,
+                })
+            })
+            .collect()
+    }
 }

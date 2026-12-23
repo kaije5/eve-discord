@@ -54,6 +54,8 @@ pub enum Unknown {
     NoFacilityProfile,
     /// Skills have not been synced for the character.
     NoSkills,
+    /// Industry jobs have not been synced for the character.
+    NoJobs,
     /// The value is too large to compute.
     TooLarge,
 }
@@ -138,6 +140,9 @@ pub struct PlanDraft {
     pub runs: u64,
     pub me_level: u8,
     pub te_level: u8,
+    /// The facility material reductions the quantities used. Empty when no profile was chosen:
+    /// then only ME was applied.
+    pub facility_modifiers_bp: Vec<u32>,
     /// Quantity needed of each material for `runs` runs, by the same rule as a saved plan.
     pub materials: Vec<(TypeId, u64)>,
     /// Estimated item value.

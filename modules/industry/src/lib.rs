@@ -7,11 +7,13 @@
 pub mod rules;
 
 mod eraser;
+mod fill;
 mod fill_store;
 mod service;
 mod store;
 
 pub use eraser::IndustryEraser;
+pub use fill::{FillSettings, IndustryFillService};
 pub use service::{IndustryService, IndustrySettings};
 pub use store::IndustryStore;
 
@@ -19,6 +21,8 @@ pub use store::IndustryStore;
 mod eraser_tests;
 #[cfg(test)]
 mod fill_store_tests;
+#[cfg(test)]
+mod fill_tests;
 #[cfg(test)]
 mod service_tests;
 #[cfg(test)]
