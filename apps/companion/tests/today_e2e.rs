@@ -153,7 +153,9 @@ async fn an_expiring_extractor_shows_with_a_link_and_leaves_after_a_sync_shows_i
 async fn a_snooze_survives_refresh_until_the_evidence_changes() {
     let rig = rig().await;
     sync(&rig, WS, NOW + 2 * HOUR).await;
-    let key = rig.today.overview(&w(WS)).await.unwrap().items[0].key.clone();
+    let key = rig.today.overview(&w(WS)).await.unwrap().items[0]
+        .key
+        .clone();
     rig.today.snooze(&w(WS), &key).await.unwrap();
     for _ in 0..2 {
         let view = rig.today.overview(&w(WS)).await.unwrap();
@@ -172,7 +174,9 @@ async fn a_snooze_survives_refresh_until_the_evidence_changes() {
 async fn another_workspace_sees_nothing_and_cannot_snooze_the_key() {
     let rig = rig().await;
     sync(&rig, WS, NOW + 2 * HOUR).await;
-    let key = rig.today.overview(&w(WS)).await.unwrap().items[0].key.clone();
+    let key = rig.today.overview(&w(WS)).await.unwrap().items[0]
+        .key
+        .clone();
     let theirs = rig.today.overview(&w(OTHER)).await.unwrap();
     assert!(theirs.items.is_empty());
     assert_eq!(

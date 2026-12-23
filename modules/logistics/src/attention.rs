@@ -5,8 +5,7 @@ use std::sync::Arc;
 
 use futures_util::future::BoxFuture;
 use kernel::{
-    AttentionError, AttentionItem, AttentionSource, Band, TripConsole, TripSummary, UnixMillis,
-    WorkspaceId,
+    AttentionError, AttentionItem, AttentionSource, Band, TripConsole, TripSummary, WorkspaceId,
 };
 
 /// Logistics' [`AttentionSource`], over the module's own console.
@@ -65,6 +64,7 @@ pub(crate) fn attention_items(trips: &[TripSummary]) -> Vec<AttentionItem> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use kernel::UnixMillis;
     use kernel::{TripPhase, TripSummary};
 
     fn trip(id: &str, phase: TripPhase, in_custody: u64) -> TripSummary {

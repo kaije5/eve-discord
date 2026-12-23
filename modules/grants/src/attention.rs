@@ -6,7 +6,7 @@ use std::sync::Arc;
 use futures_util::future::BoxFuture;
 use kernel::{
     AttentionError, AttentionItem, AttentionSource, Band, GrantConsole, GrantStatus, GrantView,
-    SyncState, UnixMillis, WorkspaceId,
+    SyncState, WorkspaceId,
 };
 
 /// Grants' [`AttentionSource`], over the module's own console.
@@ -88,6 +88,7 @@ pub(crate) fn attention_items(grants: &[GrantView]) -> Vec<AttentionItem> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use kernel::UnixMillis;
     use kernel::{EveCharacterId, GrantStatus, SourceStatusView};
 
     const GRANT: &str = "0123456789abcdef0123456789abcdef";
