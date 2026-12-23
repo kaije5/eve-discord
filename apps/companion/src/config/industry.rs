@@ -36,7 +36,9 @@ fn flag(env: &Env, key: &str, default: bool) -> Result<bool, ConfigError> {
 
 /// A version label: up to 32 letters, digits, `-` and `.`. Empty means "not checked".
 fn version(env: &Env) -> Result<String, ConfigError> {
-    let text = env.opt("INDUSTRY", "FORMULA_CHECKED_VERSION")?.unwrap_or("");
+    let text = env
+        .opt("INDUSTRY", "FORMULA_CHECKED_VERSION")?
+        .unwrap_or("");
     let ok = text.len() <= 32
         && text
             .chars()
