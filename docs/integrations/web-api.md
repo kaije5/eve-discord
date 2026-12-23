@@ -43,7 +43,12 @@ The routes exist only when `EVE_COMPANION__WEB__ENABLED=true`. When it is off, `
     "grants": false,
     "inventory": false,
     "contracts": false,
-    "logistics": false
+    "logistics": false,
+    "finance": false,
+    "today": false,
+    "industry": false,
+    "colonies": false,
+    "planning": false
   }
 }
 ```

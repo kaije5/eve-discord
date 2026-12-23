@@ -124,7 +124,7 @@ mod tests {
     #[test]
     fn each_exception_is_a_blocked_goal_item_with_a_stable_key() {
         let g = goal(GoalState::Active, vec![missed()], 1);
-        let a = attention_items(&[g.clone()]);
+        let a = attention_items(std::slice::from_ref(&g));
         let b = attention_items(&[g]);
         assert_eq!(a.len(), 1);
         assert_eq!(a[0].band, Band::Blocked);
