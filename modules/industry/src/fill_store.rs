@@ -831,36 +831,73 @@ impl IndustryStore {
             .collect()
     }
 
-    /// Removes everything observed for one character. Profiles and blueprints already adopted
-    /// into plans stay.
-    pub async fn purge_character_observations(
+    /// Removes what was observed for one character, for the given lists only. Profiles and
+    /// blueprints already adopted into plans stay.
+    pub async fn purge_character_sources(
         &self,
         w: &WorkspaceId,
         character: EveCharacterId,
+        sources: &[ObsSource],
     ) -> Result<u64, IndustryError> {
         let c = db_character(character)?;
         let outcome: Result<u64, StorageError> = retry_transaction(self.db(), 4, || async {
             let mut tx = self.db().begin().await?;
             let mut removed = 0;
-            for sql in [
-                "DELETE FROM industry_character_blueprints WHERE workspace_id = $1 AND character_id = $2",
-                "DELETE FROM industry_character_jobs WHERE workspace_id = $1 AND character_id = $2",
-                "DELETE FROM industry_character_skills WHERE workspace_id = $1 AND character_id = $2",
-                "DELETE FROM industry_character_standings WHERE workspace_id = $1 AND character_id = $2",
-                "DELETE FROM industry_observation_state WHERE workspace_id = $1 AND character_id = $2",
-            ] {
+            for source in sources {
+                let sql = match source {
+                    ObsSource::Blueprints => {
+                        "DELETE FROM industry_character_blueprints WHERE workspace_id = $1 AND character_id = $2"
+                    }
+                    ObsSource::Jobs => {
+                        "DELETE FROM industry_character_jobs WHERE workspace_id = $1 AND character_id = $2"
+                    }
+                    ObsSource::Skills => {
+                        "DELETE FROM industry_character_skills WHERE workspace_id = $1 AND character_id = $2"
+                    }
+                    ObsSource::Standings => {
+                        "DELETE FROM industry_character_standings WHERE workspace_id = $1 AND character_id = $2"
+                    }
+                };
                 removed += sqlx::query(sql)
                     .bind(w.as_str())
                     .bind(c)
                     .execute(&mut *tx)
                     .await?
                     .rows_affected();
+                sqlx::query(
+                    "DELETE FROM industry_observation_state
+                     WHERE workspace_id = $1 AND character_id = $2 AND source = $3",
+                )
+                .bind(w.as_str())
+                .bind(c)
+                .bind(source.text())
+                .execute(&mut *tx)
+                .await?;
             }
             tx.commit().await.map_err(StorageError::from)?;
             Ok(removed)
         })
         .await;
         outcome.map_err(storage)
+    }
+
+    /// Removes everything observed for one character.
+    pub async fn purge_character_observations(
+        &self,
+        w: &WorkspaceId,
+        character: EveCharacterId,
+    ) -> Result<u64, IndustryError> {
+        self.purge_character_sources(
+            w,
+            character,
+            &[
+                ObsSource::Blueprints,
+                ObsSource::Jobs,
+                ObsSource::Skills,
+                ObsSource::Standings,
+            ],
+        )
+        .await
     }
 
     // ---- facility profiles ----

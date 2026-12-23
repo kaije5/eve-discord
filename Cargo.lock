@@ -1437,6 +1437,7 @@ dependencies = [
  "platform-eve",
  "platform-storage",
  "proptest",
+ "secrecy 0.10.3",
  "sqlx",
  "thiserror",
  "tokio",

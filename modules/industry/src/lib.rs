@@ -10,11 +10,16 @@ mod eraser;
 mod fill;
 mod fill_store;
 mod service;
+mod sources;
 mod store;
 
 pub use eraser::IndustryEraser;
 pub use fill::{FillSettings, IndustryFillService};
 pub use service::{IndustryService, IndustrySettings};
+pub use sources::{
+    EsiIndustryApi, EsiSkillsApi, IndustryApi, IndustrySource, SkillsApi, SkillsSource,
+    INDUSTRY_FEATURE, SKILLS_FEATURE,
+};
 pub use store::IndustryStore;
 
 #[cfg(test)]
