@@ -197,7 +197,9 @@ fn recipe_of(row: RawBlueprint) -> Option<SdeRecipe> {
     let [product] = m.products.as_slice() else {
         return None;
     };
-    if product.quantity == 0 || m.materials.is_empty() || m.materials.iter().any(|x| x.quantity == 0)
+    if product.quantity == 0
+        || m.materials.is_empty()
+        || m.materials.iter().any(|x| x.quantity == 0)
     {
         return None;
     }
