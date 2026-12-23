@@ -29,7 +29,8 @@ pub use esi::{
 };
 pub use pkce::{challenge_for, random_state, Pkce};
 pub use sde::{
-    SdeCatalog, SdeClient, SdeConfig, SdeError, SdeRegion, SdeRelease, SdeStation, SdeType,
+    SdeBlueprints, SdeCatalog, SdeClient, SdeConfig, SdeError, SdeRecipe, SdeRegion, SdeRelease,
+    SdeStation, SdeType,
 };
 pub use token::{GrantTokens, VerifiedIdentity};
 
