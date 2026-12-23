@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { Button, Notice, StatusChip } from "./components";
+import { Button, InfoTip, Notice, StatusChip } from "./components";
 import { EnsureQueryClient } from "./queryClient";
 import {
   disconnectGrant,
@@ -122,8 +122,16 @@ function GrantsPanelInner({ me, onExpired }: { me: Me; onExpired: () => void }) 
   );
 
   return (
+    <section aria-labelledby="eve-access-heading" className="settings-category">
+    <h2 id="eve-access-heading">EVE access</h2>
     <section aria-labelledby="grants-heading" className="grants">
-      <h2 id="grants-heading">EVE permissions</h2>
+      <h3 id="grants-heading">
+        EVE permissions{" "}
+        <InfoTip label="EVE permissions">
+          Permissions let this app read parts of your EVE data, such as assets or contracts. Signing in alone gives it
+          none. You can remove a permission at any time.
+        </InfoTip>
+      </h3>
       {problem && (
         <Notice role="alert" tone="problem">
           {problem}
@@ -165,6 +173,9 @@ function GrantsPanelInner({ me, onExpired }: { me: Me; onExpired: () => void }) 
                     <Button disabled={busy} aria-label={`Reconnect ${name}`} onClick={() => void connect(grant.character_id, grant.features)}>
                       Reconnect
                     </Button>
+                    <InfoTip label={`reconnecting ${name}`}>
+                      Sends you to EVE to approve the same permissions again. Syncing resumes once you approve.
+                    </InfoTip>
                   </p>
                 )}
                 {confirming === grant.id ? (
@@ -183,9 +194,14 @@ function GrantsPanelInner({ me, onExpired }: { me: Me; onExpired: () => void }) 
                     </div>
                   </div>
                 ) : (
-                  <Button disabled={busy} aria-label={`Disconnect ${name}`} onClick={() => { setConfirming(grant.id); setProblem(null); }}>
-                    Disconnect
-                  </Button>
+                  <>
+                    <Button disabled={busy} aria-label={`Disconnect ${name}`} onClick={() => { setConfirming(grant.id); setProblem(null); }}>
+                      Disconnect
+                    </Button>
+                    <InfoTip label={`disconnecting ${name}`}>
+                      Asks you to confirm first. Disconnecting deletes the stored permission and the data synced with it.
+                    </InfoTip>
+                  </>
                 )}
               </li>
             );
@@ -200,11 +216,15 @@ function GrantsPanelInner({ me, onExpired }: { me: Me; onExpired: () => void }) 
               <Button disabled={busy} onClick={() => void connect(character.id, withExisting(character.id, offer.id))}>
                 Connect {offer.id} for {character.name}
               </Button>
+              <InfoTip label={`connecting ${offer.id} for ${character.name}`}>
+                Sends you to EVE to approve this one permission for {character.name}. Nothing is read until you approve.
+              </InfoTip>
               <span className="muted">Asks EVE for: {offer.scopes.join(", ")}</span>
             </div>
           ))}
         </div>
       )}
+    </section>
     </section>
   );
 }
