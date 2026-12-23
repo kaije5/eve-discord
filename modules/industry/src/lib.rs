@@ -6,10 +6,12 @@
 
 pub mod rules;
 
+mod attention;
 mod eraser;
 mod service;
 mod store;
 
+pub use attention::IndustryAttention;
 pub use eraser::IndustryEraser;
 pub use service::{IndustryService, IndustrySettings};
 pub use store::IndustryStore;

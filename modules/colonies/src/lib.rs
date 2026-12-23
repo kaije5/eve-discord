@@ -22,10 +22,12 @@ mod testkit;
 
 pub use reminders::{ReminderReport, ReminderRunner};
 
+mod attention;
 #[cfg(test)]
 mod reminders_tests;
 mod service;
 
+pub use attention::ColoniesAttention;
 pub use service::ColoniesService;
 
 mod eraser;

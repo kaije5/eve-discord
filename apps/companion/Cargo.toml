@@ -28,6 +28,7 @@ futures-util.workspace = true
 grants = { path = "../../modules/grants" }
 inventory = { path = "../../modules/inventory" }
 planning = { path = "../../modules/planning" }
+today = { path = "../../modules/today" }
 kernel = { path = "../../crates/kernel" }
 logistics = { path = "../../modules/logistics" }
 industry = { path = "../../modules/industry" }

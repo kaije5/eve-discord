@@ -718,6 +718,88 @@ pub fn attach_planning(service: AccountsService, db: &Database) -> AccountsServi
     service.also_workspace_modules(vec![], vec![eraser])
 }
 
+/// The consoles the Today page reads and the web pages show, collected after every module is
+/// built. A module that is switched off is simply absent: its page answers 404 and Today omits
+/// it. Snoozes are stored even when no source is on (the eraser must still exist).
+pub struct TodayParts<'a> {
+    pub colonies: &'a ColoniesServices,
+    pub contracts: &'a ContractsServices,
+    pub logistics: Option<&'a LogisticsServices>,
+    pub industry: Option<&'a IndustryServices>,
+    pub planning: Option<&'a PlanningServices>,
+    pub grants: Option<&'a GrantServices>,
+}
+
+/// Builds the Today service over the sources of the modules that are on.
+#[must_use]
+pub fn today_service(
+    config: &AppConfig,
+    db: &Database,
+    parts: &TodayParts<'_>,
+    clock: Arc<dyn Clock>,
+) -> Arc<today::TodayService> {
+    let mut sources: Vec<Arc<dyn kernel::AttentionSource>> = Vec::new();
+    if config.colonies.enabled {
+        sources.push(Arc::new(colonies::ColoniesAttention::new(
+            parts.colonies.service.clone(),
+            clock.clone(),
+        )));
+    }
+    if config.contracts.enabled {
+        sources.push(Arc::new(contracts::ContractsAttention::new(
+            parts.contracts.console.clone(),
+            clock.clone(),
+        )));
+    }
+    if let Some(l) = parts.logistics {
+        sources.push(Arc::new(logistics::TripsAttention::new(l.console.clone())));
+    }
+    if let Some(i) = parts.industry {
+        sources.push(Arc::new(industry::IndustryAttention::new(
+            i.console.clone(),
+        )));
+    }
+    if let Some(p) = parts.planning {
+        sources.push(Arc::new(planning::PlanningAttention::new(
+            p.console.clone(),
+        )));
+    }
+    if let Some(g) = parts.grants {
+        sources.push(Arc::new(grants::GrantsAttention::new(g.service.clone())));
+    }
+    Arc::new(today::TodayService::new(
+        sources,
+        Arc::new(today::PgSnoozeStore::new(db.clone())),
+        clock,
+    ))
+}
+
+/// Connects the accounts service to the Today routes and the industry, colonies and planning
+/// pages. The snooze eraser is always registered.
+#[must_use]
+pub fn attach_today(
+    service: AccountsService,
+    db: &Database,
+    today: Arc<today::TodayService>,
+    parts: &TodayParts<'_>,
+    config: &AppConfig,
+) -> AccountsService {
+    let eraser = Arc::new(today::TodayEraser::new(db.clone()));
+    let mut service = service
+        .also_workspace_modules(vec![], vec![eraser])
+        .with_today(today);
+    if let Some(i) = parts.industry {
+        service = service.with_industry(i.console.clone());
+    }
+    if config.colonies.enabled {
+        service = service.with_colonies(parts.colonies.service.clone());
+    }
+    if let Some(p) = parts.planning {
+        service = service.with_planning(p.console.clone());
+    }
+    service
+}
+
 /// The market data module and the ports other modules use: demand, prices and the catalog.
 pub struct MarketServices {
     pub module: MarketDataModule,

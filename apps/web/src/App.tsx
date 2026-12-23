@@ -11,9 +11,13 @@ import {
   useRouterState,
 } from "@tanstack/react-router";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type Ref } from "react";
-import { Button, ButtonLink, DataTable, Notice, Shell, StatusChip, StatusItem, StatusList } from "./components";
+import { Button, ButtonLink, DataTable, InfoTip, Notice, Shell, StatusChip, StatusItem, StatusList } from "./components";
 import { FinancePanel } from "./Finance";
 import { GrantsPanel } from "./Grants";
+import { ColoniesPage as ColoniesView } from "./Colonies";
+import { IndustryPage as IndustryView } from "./Industry";
+import { PlanningPage as PlanningView } from "./Planning";
+import { TodayPage as TodayView } from "./Today";
 import { ObligationsPanel } from "./Obligations";
 import { StockPanel } from "./Stock";
 import { TripsPanel } from "./Trips";
@@ -49,7 +53,7 @@ function useWorkspace(): WorkspaceContextValue {
   return ctx;
 }
 
-const KNOWN_ROUTES = new Set(["/", "/settings", "/logistics/stock", "/logistics/obligations", "/logistics/trips", "/finance"]);
+const KNOWN_ROUTES = new Set(["/", "/industry", "/colonies", "/planning", "/settings", "/logistics/stock", "/logistics/obligations", "/logistics/trips", "/finance"]);
 
 function normalizeAppPath(pathname: string): string {
   const stripped = pathname.startsWith("/app") ? pathname.slice(4) || "/" : pathname || "/";
@@ -181,7 +185,7 @@ function RootLayout() {
   return (
     <Shell
       withNav={isKnownRoute && me !== null}
-      currentPath={relativePath === "/" ? "/settings" : relativePath}
+      currentPath={relativePath}
       activeCharacterName={activeCharacterName}
       onNavigate={onNavigate}
     >
@@ -262,57 +266,91 @@ function SettingsPage() {
         </Notice>
       )}
 
-      <h2>Characters</h2>
-      <p className="muted">
-        Select your active character for this workspace. Your selection highlights the pilot in the top bar and filters
-        logistics views.
-      </p>
-      <DataTable
-        caption="Characters"
-        rows={me.characters}
-        rowKey={(c) => c.id}
-        columns={[
-          {
-            header: "Character",
-            sortValue: (c) => c.name,
-            cell: (c) => c.name,
-          },
-          {
-            header: "Role",
-            sortValue: (c) => (c.primary ? "Primary" : "Alt"),
-            cell: (c) => (c.primary ? <StatusChip>Primary</StatusChip> : <span className="muted">Alt</span>),
-          },
-          {
-            header: "Active",
-            cell: (c) =>
-              c.id === activeCharacterId ? (
-                <StatusChip tone="good">Selected</StatusChip>
-              ) : (
-                <Button aria-label={`Select ${c.name}`} onClick={() => setActiveCharacterId(c.id)}>
-                  Select
-                </Button>
-              ),
-          },
-        ]}
-      />
-
-      <h2>Discord</h2>
-      <p>{me.discord_connected ? "Discord is connected." : "Discord is not connected."}</p>
-      {!me.discord_connected && (
-        <p className="muted">
-          Run /eve-login in Discord with one of these characters to connect it. Discord is optional:
-          it adds commands and private notifications.
-        </p>
-      )}
-      <DiscordPanel connected={me.discord_connected} details={details} />
+      <section aria-labelledby="account-heading" className="settings-category">
+        <h2 id="account-heading">Account</h2>
+        <h3>
+          Active character{" "}
+          <InfoTip label="active character">
+            Chooses which pilot is highlighted in the top bar and which character logistics views filter to. It changes
+            nothing in EVE and nothing is sent anywhere.
+          </InfoTip>
+        </h3>
+        <DataTable
+          caption="Characters"
+          rows={me.characters}
+          rowKey={(c) => c.id}
+          columns={[
+            {
+              header: "Character",
+              sortValue: (c) => c.name,
+              cell: (c) => c.name,
+            },
+            {
+              header: "Role",
+              sortValue: (c) => (c.primary ? "Primary" : "Alt"),
+              cell: (c) => (c.primary ? <StatusChip>Primary</StatusChip> : <span className="muted">Alt</span>),
+            },
+            {
+              header: "Active",
+              cell: (c) =>
+                c.id === activeCharacterId ? (
+                  <StatusChip tone="good">Selected</StatusChip>
+                ) : (
+                  <Button aria-label={`Select ${c.name}`} onClick={() => setActiveCharacterId(c.id)}>
+                    Select
+                  </Button>
+                ),
+            },
+          ]}
+        />
+        <div className="actions">
+          <Button onClick={onSignOut}>Sign out</Button>
+          <InfoTip label="signing out">
+            Ends this session on this browser. Your workspace, characters and permissions are kept; you sign in with EVE
+            Online again to come back.
+          </InfoTip>
+        </div>
+      </section>
 
       <GrantsPanel me={me} onExpired={onExpired} />
 
-      <div className="actions">
-        <Button onClick={onSignOut}>Sign out</Button>
-      </div>
+      <section aria-labelledby="notifications-heading" className="settings-category">
+        <h2 id="notifications-heading">Notifications</h2>
+        <h3>
+          Discord{" "}
+          <InfoTip label="Discord">
+            Discord is optional. Once connected it adds commands and private notifications. Connect it by running
+            /eve-login in Discord; there is nothing to switch on here.
+          </InfoTip>
+        </h3>
+        <p>{me.discord_connected ? "Discord is connected." : "Discord is not connected."}</p>
+        {!me.discord_connected && (
+          <p className="muted">Run /eve-login in Discord with one of these characters to connect it.</p>
+        )}
+        <DiscordPanel connected={me.discord_connected} details={details} />
+      </section>
     </section>
   );
+}
+
+function TodayRoute() {
+  const { me, headingRef, onExpired } = useWorkspace();
+  return <TodayView me={me} onExpired={onExpired} headingRef={headingRef} />;
+}
+
+function IndustryRoute() {
+  const { me, headingRef, onExpired } = useWorkspace();
+  return <IndustryView me={me} onExpired={onExpired} headingRef={headingRef} />;
+}
+
+function ColoniesRoute() {
+  const { me, headingRef, onExpired } = useWorkspace();
+  return <ColoniesView me={me} onExpired={onExpired} headingRef={headingRef} />;
+}
+
+function PlanningRoute() {
+  const { me, headingRef, onExpired } = useWorkspace();
+  return <PlanningView me={me} onExpired={onExpired} headingRef={headingRef} />;
 }
 
 function StockPage() {
@@ -343,8 +381,12 @@ const rootRoute = createRootRoute({
 const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/",
-  component: SettingsPage,
+  component: TodayRoute,
 });
+
+const industryRoute = createRoute({ getParentRoute: () => rootRoute, path: "/industry", component: IndustryRoute });
+const coloniesRoute = createRoute({ getParentRoute: () => rootRoute, path: "/colonies", component: ColoniesRoute });
+const planningRoute = createRoute({ getParentRoute: () => rootRoute, path: "/planning", component: PlanningRoute });
 
 const settingsRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -376,7 +418,7 @@ const financeRoute = createRoute({
   component: FinancePage,
 });
 
-const routeTree = rootRoute.addChildren([indexRoute, settingsRoute, stockRoute, obligationsRoute, tripsRoute, financeRoute]);
+const routeTree = rootRoute.addChildren([indexRoute, industryRoute, coloniesRoute, planningRoute, settingsRoute, stockRoute, obligationsRoute, tripsRoute, financeRoute]);
 
 export function App({ path, queryClient }: { path?: string; queryClient?: QueryClient }) {
   const [client] = useState(() => queryClient ?? createAppQueryClient());

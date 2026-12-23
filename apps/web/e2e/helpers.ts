@@ -398,3 +398,117 @@ export async function tripsApi(page: Page, list?: unknown, detail?: unknown) {
     );
   }
 }
+
+const HOUR_MS = 3_600_000;
+const T0 = Date.now();
+
+export const todayBody = {
+  items: [
+    {
+      key: "colonies:extractor:1:2:3",
+      source: "colonies",
+      band: "needs_now",
+      due_unix_ms: String(T0 + 2 * HOUR_MS),
+      title: "An extractor on a barren planet stops soon",
+      detail: "Restart its program in game.",
+      link: "/app/colonies",
+      observed_at_unix_ms: String(T0 - HOUR_MS),
+    },
+    {
+      key: "planning:g1:1:missed",
+      source: "planning",
+      band: "blocked",
+      due_unix_ms: null,
+      title: "Two Hulks is waiting on a missed pickup",
+      detail: null,
+      link: "/app/planning",
+      observed_at_unix_ms: null,
+    },
+    {
+      key: "grants:sync:x:assets",
+      source: "grants",
+      band: "worth_a_look",
+      due_unix_ms: null,
+      title: "The assets data is out of date",
+      detail: null,
+      link: "/app/settings",
+      observed_at_unix_ms: String(T0 - 5 * HOUR_MS),
+    },
+  ],
+  snoozed: [],
+  sources: [
+    { module: "colonies", state: "ok" },
+    { module: "planning", state: "ok" },
+    { module: "grants", state: "ok" },
+  ],
+};
+
+export const industryBody = {
+  plans_enabled: true,
+  blueprints: [],
+  plans: [
+    {
+      id: "p1",
+      name: "Hulks for the fleet",
+      blueprint_id: "b1",
+      product_type_id: 22544,
+      runs: "2",
+      status: "finished",
+      ends_at_unix_ms: String(T0 - HOUR_MS),
+      install_fee: null,
+      expected_output: "2",
+      delivered_output: null,
+      inputs: [],
+      version: 3,
+    },
+  ],
+};
+
+export const coloniesBody = {
+  colonies: [
+    {
+      character_id: "1",
+      planet_id: "40000001",
+      planet_type: "barren",
+      last_update_unix_ms: String(T0 - 2 * HOUR_MS),
+      observed_at_unix_ms: String(T0 - HOUR_MS),
+      pins: [{ pin_id: "9", type_id: 3060, expiry_unix_ms: String(T0 + 2 * HOUR_MS) }],
+      flags: [{ kind: "unrouted_extractor" }],
+      expected: [{ pin_id: "9", type_id: 2268, kind: "extraction", amount: null, basis: "unknown", until_unix_ms: null }],
+    },
+  ],
+  pickups: [],
+};
+
+export const planningBody = {
+  suggestions_enabled: true,
+  goals: [
+    {
+      id: "g1",
+      name: "Two Hulks",
+      product_type_id: 22544,
+      units: "2",
+      state: "active",
+      version: 4,
+      plan_id: null,
+      inputs_consumed: false,
+      delivered_output: null,
+      surplus_exportable: "0",
+      exported: "0",
+      lines: [
+        { line_no: 1, revision: 2, type_id: 2268, quantity: "500", policy: "wait", received: "0", needed_now: "500", expected_locally: "0", still_to_buy: "500", blocked: true },
+      ],
+      suggestions: [],
+      exceptions: [{ line_no: 1, kind: "missed_pickup" }],
+    },
+  ],
+};
+
+/** Answers the Today and module-page endpoints; call after `api`. */
+export async function productionApi(page: Page, today: unknown = todayBody) {
+  const json = (body: unknown) => ({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+  await page.route("**/api/v1/today", (route) => route.fulfill(json(today)));
+  await page.route("**/api/v1/industry", (route) => route.fulfill(json(industryBody)));
+  await page.route("**/api/v1/colonies", (route) => route.fulfill(json(coloniesBody)));
+  await page.route("**/api/v1/planning", (route) => route.fulfill(json(planningBody)));
+}

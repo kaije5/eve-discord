@@ -4,6 +4,8 @@
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
+mod attention;
+
 mod consent;
 mod error;
 mod eve_adapter;
@@ -23,6 +25,7 @@ mod testkit;
 mod tokens;
 mod vault;
 
+pub use attention::GrantsAttention;
 pub use consent::{ConsentSecrets, GrantsDeps, GrantsService};
 pub use error::VaultError;
 pub use eve_adapter::{EveTokenSource, OsConsentSecrets, RedisCharacterLeases};

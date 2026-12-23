@@ -178,6 +178,10 @@ pub struct AccountsService {
     obligations: Option<Arc<dyn kernel::ObligationsConsole>>,
     trips: Option<Arc<dyn TripConsole>>,
     finance: Option<Arc<dyn kernel::FinanceConsole>>,
+    today: Option<Arc<dyn kernel::TodayConsole>>,
+    industry: Option<Arc<dyn kernel::IndustryConsole>>,
+    colonies: Option<Arc<dyn kernel::ColoniesConsole>>,
+    planning: Option<Arc<dyn kernel::PlanningConsole>>,
     workspace_modules: WorkspaceModules,
     store: Arc<dyn AccountStore>,
     one_time: Arc<dyn OneTimeStore>,
@@ -282,6 +286,10 @@ impl AccountsService {
             obligations: None,
             trips: None,
             finance: None,
+            today: None,
+            industry: None,
+            colonies: None,
+            planning: None,
             workspace_modules: WorkspaceModules::default(),
             limiter: RateLimiter::new(config.rate_limit_per_minute),
             web_login_limiter: RateLimiter::new(WEB_LOGIN_STARTS_PER_MINUTE),
@@ -338,6 +346,58 @@ impl AccountsService {
     pub fn with_finance(mut self, console: Arc<dyn kernel::FinanceConsole>) -> Self {
         self.finance = Some(console);
         self
+    }
+
+    /// Turns the Today routes on (`/api/v1/today`). Without this call they answer 404.
+    #[must_use]
+    pub fn with_today(mut self, console: Arc<dyn kernel::TodayConsole>) -> Self {
+        self.today = Some(console);
+        self
+    }
+
+    /// The Today console, when it is on.
+    #[must_use]
+    pub fn today(&self) -> Option<&Arc<dyn kernel::TodayConsole>> {
+        self.today.as_ref()
+    }
+
+    /// Turns the industry page routes on (`/api/v1/industry`). Without this call they answer 404.
+    #[must_use]
+    pub fn with_industry(mut self, console: Arc<dyn kernel::IndustryConsole>) -> Self {
+        self.industry = Some(console);
+        self
+    }
+
+    /// The industry console, when the industry module is on.
+    #[must_use]
+    pub fn industry(&self) -> Option<&Arc<dyn kernel::IndustryConsole>> {
+        self.industry.as_ref()
+    }
+
+    /// Turns the colonies page routes on (`/api/v1/colonies`). Without this call they answer 404.
+    #[must_use]
+    pub fn with_colonies(mut self, console: Arc<dyn kernel::ColoniesConsole>) -> Self {
+        self.colonies = Some(console);
+        self
+    }
+
+    /// The colonies console, when the colonies module is on.
+    #[must_use]
+    pub fn colonies(&self) -> Option<&Arc<dyn kernel::ColoniesConsole>> {
+        self.colonies.as_ref()
+    }
+
+    /// Turns the planning page routes on (`/api/v1/planning`). Without this call they answer 404.
+    #[must_use]
+    pub fn with_planning(mut self, console: Arc<dyn kernel::PlanningConsole>) -> Self {
+        self.planning = Some(console);
+        self
+    }
+
+    /// The planning console, when the planning module is on.
+    #[must_use]
+    pub fn planning(&self) -> Option<&Arc<dyn kernel::PlanningConsole>> {
+        self.planning.as_ref()
     }
 
     /// The finance console, when the finance module is on.

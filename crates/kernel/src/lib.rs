@@ -3,6 +3,7 @@
 
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
+mod attention;
 mod carry;
 mod clock;
 mod colonies;
@@ -26,6 +27,10 @@ mod planning;
 mod ports;
 mod queue;
 
+pub use attention::{
+    AttentionError, AttentionItem, AttentionSource, Band, SourceReport, SourceState, TodayConsole,
+    TodayError, TodayView,
+};
 pub use carry::carry_due_since;
 pub use clock::{Clock, ManualClock, SystemClock, UnixMillis};
 pub use colonies::{

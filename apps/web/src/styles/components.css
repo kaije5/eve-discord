@@ -525,3 +525,101 @@ h3 {
     width: 100%;
   }
 }
+
+/* Today: bands of rows separated by hairlines, never cards. */
+.today-band {
+  margin-top: var(--space-6);
+}
+.today-list,
+.module-list,
+.module-facts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.today-item,
+.module-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-3) 0;
+  border-top: 1px solid var(--color-hairline);
+  max-width: var(--prose-max);
+}
+.module-row--stack {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-2);
+}
+.today-item__title,
+.module-row__title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+}
+.today-item__meta,
+.module-row__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin: var(--space-1) 0 0;
+}
+.today-item__detail {
+  margin: var(--space-1) 0 0;
+}
+.module-facts li {
+  margin-top: var(--space-1);
+}
+.today-snoozed {
+  margin-top: var(--space-6);
+}
+.today-snoozed summary {
+  min-height: var(--control-height);
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+}
+
+/* Information bubble: a 44px target with an inline note, so it never clips. */
+.info-tip {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  vertical-align: middle;
+}
+.info-tip__button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--control-height);
+  min-height: var(--control-height);
+  padding: 0;
+  background: none;
+  border: 0;
+  color: var(--color-signal-blue);
+  cursor: pointer;
+}
+.info-tip__note {
+  display: block;
+  flex-basis: 100%;
+  max-width: var(--prose-max);
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-panel);
+  border-left: 4px solid var(--color-signal-blue);
+  font-size: 0.9375rem;
+  font-weight: 400;
+  line-height: 1.5;
+  color: var(--color-text);
+}
+
+.settings-category {
+  margin-top: var(--space-8);
+}
+.settings-category .actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
