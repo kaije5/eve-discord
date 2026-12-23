@@ -9,12 +9,17 @@ pub mod rules;
 mod eraser;
 mod fill;
 mod fill_store;
+mod reference;
 mod service;
 mod sources;
 mod store;
 
 pub use eraser::IndustryEraser;
 pub use fill::{FillSettings, IndustryFillService};
+pub use reference::{
+    CostFeed, CostOutcome, CostRefresh, EsiCostFeed, RecipeFeed, RecipeOutcome, RecipeSync,
+    SdeRecipeFeed,
+};
 pub use service::{IndustryService, IndustrySettings};
 pub use sources::{
     EsiIndustryApi, EsiSkillsApi, IndustryApi, IndustrySource, SkillsApi, SkillsSource,
