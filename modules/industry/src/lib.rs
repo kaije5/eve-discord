@@ -28,6 +28,8 @@ pub use sources::{
 pub use store::IndustryStore;
 
 #[cfg(test)]
+mod e2e_tests;
+#[cfg(test)]
 mod eraser_tests;
 #[cfg(test)]
 mod fill_store_tests;
