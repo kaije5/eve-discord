@@ -116,7 +116,11 @@ mod tests {
 
     #[test]
     fn error_text_is_safe_to_show() {
-        for e in [TodayError::NotFound, TodayError::TooMany, TodayError::Unavailable] {
+        for e in [
+            TodayError::NotFound,
+            TodayError::TooMany,
+            TodayError::Unavailable,
+        ] {
             assert!(!e.to_string().is_empty());
         }
     }
