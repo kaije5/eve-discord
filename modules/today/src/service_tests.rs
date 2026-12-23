@@ -87,9 +87,9 @@ async fn snooze_of_unknown_key_is_not_found_and_stores_nothing() {
 
 #[tokio::test]
 async fn resolved_item_prunes_its_snooze_but_a_failed_source_does_not() {
-    let s = StubSource::new("m", Ok(vec![item("m", "k", Band::NeedsNow, None, 1)]));
+    let s = StubSource::new("m", Ok(vec![item("m", "m:k", Band::NeedsNow, None, 1)]));
     let (svc, store) = service(vec![s.clone()]);
-    svc.snooze(&ws(), "k").await.unwrap();
+    svc.snooze(&ws(), "m:k").await.unwrap();
 
     s.set(Err(AttentionError::Unavailable));
     svc.overview(&ws()).await.unwrap();
@@ -100,8 +100,8 @@ async fn resolved_item_prunes_its_snooze_but_a_failed_source_does_not() {
     assert!(store.list(&ws()).await.unwrap().is_empty());
 
     // The problem comes back: the old click does not hide it.
-    s.set(Ok(vec![item("m", "k", Band::NeedsNow, None, 1)]));
-    assert_eq!(keys(&svc.overview(&ws()).await.unwrap().items), ["k"]);
+    s.set(Ok(vec![item("m", "m:k", Band::NeedsNow, None, 1)]));
+    assert_eq!(keys(&svc.overview(&ws()).await.unwrap().items), ["m:k"]);
 }
 
 #[tokio::test]
