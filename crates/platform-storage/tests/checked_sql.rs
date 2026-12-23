@@ -85,6 +85,48 @@ const DYNAMIC: &[Dynamic] = &[
         ],
     },
     Dynamic {
+        file: "modules/industry/src/eraser.rs",
+        function: "erase_workspace",
+        sites: 1,
+        tests: &["erasing_a_workspace_also_removes_observations_and_profiles"],
+        ran: &[
+            "DELETE FROM industry_character_blueprints WHERE workspace_id = $1",
+            "DELETE FROM industry_character_jobs WHERE workspace_id = $1",
+            "DELETE FROM industry_character_skills WHERE workspace_id = $1",
+            "DELETE FROM industry_character_standings WHERE workspace_id = $1",
+            "DELETE FROM industry_observation_state WHERE workspace_id = $1",
+            "DELETE FROM industry_facility_profiles WHERE workspace_id = $1",
+        ],
+    },
+    Dynamic {
+        file: "modules/industry/src/eraser.rs",
+        function: "character_removed",
+        sites: 1,
+        tests: &["removing_a_character_drops_its_observations_but_not_profiles"],
+        ran: &[
+            "DELETE FROM industry_character_blueprints WHERE workspace_id = $1 AND character_id = $2",
+            "DELETE FROM industry_character_jobs WHERE workspace_id = $1 AND character_id = $2",
+            "DELETE FROM industry_character_skills WHERE workspace_id = $1 AND character_id = $2",
+            "DELETE FROM industry_character_standings WHERE workspace_id = $1 AND character_id = $2",
+            "DELETE FROM industry_observation_state WHERE workspace_id = $1 AND character_id = $2",
+        ],
+    },
+    Dynamic {
+        file: "modules/industry/src/fill_store.rs",
+        function: "purge_character_sources",
+        sites: 1,
+        tests: &[
+            "skills_and_standings_round_trip_and_purge_is_per_character",
+            "removing_a_character_drops_its_observations_but_not_profiles",
+        ],
+        ran: &[
+            "DELETE FROM industry_character_blueprints WHERE workspace_id = $1 AND character_id = $2",
+            "DELETE FROM industry_character_jobs WHERE workspace_id = $1 AND character_id = $2",
+            "DELETE FROM industry_character_skills WHERE workspace_id = $1 AND character_id = $2",
+            "DELETE FROM industry_character_standings WHERE workspace_id = $1 AND character_id = $2",
+        ],
+    },
+    Dynamic {
         file: "modules/inventory/src/manual.rs",
         function: "list_manual_in",
         sites: 1,
