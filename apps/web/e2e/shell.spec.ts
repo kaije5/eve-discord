@@ -18,7 +18,7 @@ test("signed out: sign-in link, keyboard reachable, fits the screen", async ({ p
 
 test("signed in: characters, Discord state, long names stay inside the screen", async ({ page }) => {
   await api(page, 200, me);
-  await page.goto("/app/");
+  await page.goto("/app/settings");
   await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
   await expect(page.getByRole("table", { name: "Characters" }).locator("tbody tr")).toHaveCount(2);
   await page.getByRole("button", { name: "Select Alt Pilot" }).click();
@@ -37,7 +37,7 @@ test("signing out with the keyboard returns to the signed-out page", async ({ pa
     token = route.request().headers()["x-csrf-token"];
     return route.fulfill({ status: 204 });
   });
-  await page.goto("/app/");
+  await page.goto("/app/settings");
   const button = page.getByRole("button", { name: "Sign out" });
   await button.focus();
   await page.keyboard.press("Enter");
@@ -51,7 +51,7 @@ test("signing out with the keyboard returns to the signed-out page", async ({ pa
 test("an ended session is explained and offers sign-in again", async ({ page }) => {
   await api(page, 200, me);
   await page.route("**/api/v1/session/logout", (route) => route.fulfill({ status: 401 }));
-  await page.goto("/app/");
+  await page.goto("/app/settings");
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page.getByRole("alert")).toContainText("Your session ended");
   await expect(page.getByRole("link", { name: "Sign in with EVE Online" })).toBeVisible();
@@ -67,7 +67,7 @@ test("an unavailable service shows a retry that recovers", async ({ page }) => {
       ? route.fulfill({ status: 503, contentType: "application/json", body: '{"error":"unavailable"}' })
       : route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(me) }),
   );
-  await page.goto("/app/");
+  await page.goto("/app/settings");
   await expect(page.getByRole("alert")).toContainText("temporarily unavailable");
   await noHorizontalScroll(page);
   await page.getByRole("button", { name: "Try again" }).click();
@@ -95,7 +95,7 @@ test("the page loads no external resources and raises no console errors", async 
     (m) => m.type() === "error" && !m.text().includes("status of 401") && errors.push(m.text()),
   );
   await api(page, 401);
-  await page.goto("/app/");
+  await page.goto("/app/settings");
   await expect(page.getByRole("link", { name: "Sign in with EVE Online" })).toBeVisible();
   expect(external).toEqual([]);
   expect(errors).toEqual([]);
@@ -113,7 +113,7 @@ for (const size of [
       deleted = route.request().headers()["x-csrf-token"];
       return route.fulfill({ status: 204 });
     });
-    await page.goto("/app/");
+    await page.goto("/app/settings");
     const panel = page.getByRole("region", { name: "EVE permissions" });
     await expect(panel).toBeVisible();
     await expect(panel).toContainText("esi-wallet.read_character_wallet.v1");
@@ -136,7 +136,7 @@ for (const size of [
 
 test("the permissions panel is absent when the server has grants off", async ({ page }) => {
   await api(page, 200, me);
-  await page.goto("/app/");
+  await page.goto("/app/settings");
   await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
   await expect(page.getByRole("region", { name: "EVE permissions" })).toHaveCount(0);
 });

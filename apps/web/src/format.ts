@@ -9,8 +9,9 @@ function span(ms: number): string {
   const abs = Math.abs(ms);
   if (abs < HOUR) return `${Math.max(1, Math.round(abs / MIN))} min`;
   if (abs < 6 * HOUR) {
-    const h = Math.floor(abs / HOUR);
-    const m = Math.round((abs % HOUR) / MIN);
+    const total = Math.round(abs / MIN);
+    const h = Math.floor(total / 60);
+    const m = total % 60;
     return m === 0 ? `${h} h` : `${h} h ${m} min`;
   }
   if (abs < 2 * DAY) return `${Math.floor(abs / HOUR)} h`;

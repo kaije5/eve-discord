@@ -59,6 +59,8 @@ describe("dueWords and ageWords", () => {
     expect(dueWords(NOW - 3 * HOUR, NOW)).toBe("Overdue by 3 h");
     expect(dueWords(NOW + 3 * 24 * HOUR, NOW)).toBe("Due in 3 d");
     expect(dueWords(NOW + 5_000, NOW)).toBe("Due now");
+    // 1 h 59 min 40 s rounds up to the next hour, never to "1 h 60 min".
+    expect(dueWords(NOW + 2 * HOUR - 20_000, NOW)).toBe("Due in 2 h");
   });
   it("says how old data is", () => {
     expect(ageWords(NOW - HOUR, NOW)).toBe("Read 1 h ago");
@@ -131,7 +133,7 @@ describe("TodayPage", () => {
     expect(put?.[1]?.headers).toMatchObject({ "X-CSRF-Token": "c".repeat(64) });
     const snoozed = await screen.findByText(/snoozed \(1\)/i);
     await user.click(snoozed);
-    await user.click(screen.getByRole("button", { name: /show .* again/i }));
+    await user.click(screen.getByRole("button", { name: /^show again: /i }));
     expect(await screen.findByRole("link", { name: /extractor on a barren planet/i })).toBeInTheDocument();
   });
 

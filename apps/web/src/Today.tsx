@@ -150,7 +150,7 @@ function TodayInner({ me, onExpired, headingRef, now = Date.now }: { me: Me; onE
                       busy={busy}
                       action={{
                         label: "Show again",
-                        aria: `Show ${item.title} again`,
+                        aria: `Show again: ${item.title}`,
                         run: () => void change(() => unsnoozeItem(item.key, me.csrf_token)),
                       }}
                     />

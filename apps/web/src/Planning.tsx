@@ -89,7 +89,7 @@ function PlanningInner({ me, onExpired, headingRef }: PageProps) {
                               aria-label={`${l.policy === "wait" ? "Buy" : "Wait for"} line ${l.line_no} of ${goal.name}`}
                               onClick={() => void replan(goal, l.line_no, l.policy === "wait" ? "buy" : "wait")}
                             >
-                              {l.policy === "wait" ? "Buy instead" : "Wait instead"}
+                              {l.policy === "wait" ? "Buy" : "Wait"}
                             </Button>
                           </>
                         )}
