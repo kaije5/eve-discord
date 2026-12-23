@@ -191,6 +191,8 @@ Flat. Depth comes from tone only: Graphite Ground for the page, Platform Panel f
 - **Do** use standard web controls: buttons, links, inputs, selects, tabs, tables with sortable headers.
 - **Do** keep the visible focus ring (3px Signal Blue, 2px offset) on every interactive element.
 - **Do** label synthetic demonstration data as synthetic.
+- **Do** group settings by category, and give every option and action in them an information bubble: a 44px icon button named "About …" that opens a short note inline, in the page flow, never as a hover tooltip or overlay. A category appears only when it holds a real option. See [frontend](docs/development/frontend.md#settings-rule-categories-and-information-bubbles).
+- **Do** list work to do as hairline-separated rows under a heading in words (Today's bands), not as cards.
 
 ### Don't:
 - **Don't** use CCP logos, EVE game art or the in-game UI's look as branding; the app must not appear official.
