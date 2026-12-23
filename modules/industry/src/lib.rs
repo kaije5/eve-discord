@@ -7,6 +7,7 @@
 pub mod rules;
 
 mod eraser;
+mod fill_store;
 mod service;
 mod store;
 
@@ -16,6 +17,8 @@ pub use store::IndustryStore;
 
 #[cfg(test)]
 mod eraser_tests;
+#[cfg(test)]
+mod fill_store_tests;
 #[cfg(test)]
 mod service_tests;
 #[cfg(test)]

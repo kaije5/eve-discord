@@ -1,0 +1,993 @@
+//! PostgreSQL persistence for L01 (ADR 0038): the shared SDE recipe snapshot and public cost
+//! data, per-character observations from ESI and the pilot's facility profiles. Observations are
+//! replaced whole in one transaction after the rows are validated, so a failed sync leaves the
+//! previous set. Nothing here logs ids, recipes or quantities.
+
+use std::collections::{BTreeMap, HashMap};
+
+use kernel::{EveCharacterId, FacilityProfile, IndustryError, TypeId, UnixMillis, WorkspaceId};
+use platform_eve::{EsiBlueprint, EsiCostIndex, EsiJob, EsiPrice, EsiStanding, SdeRecipe};
+use platform_storage::{retry_transaction, StorageError};
+use sqlx::Row;
+
+use crate::rules::{MAX_JOB_RUNS, MAX_MODIFIERS};
+use crate::store::{int, lock_workspace, modifiers_parse, modifiers_text, storage, uint};
+use crate::IndustryStore;
+
+/// Most blueprints stored for one character.
+pub const MAX_BLUEPRINTS: usize = 20_000;
+/// Most live jobs stored for one character.
+pub const MAX_JOBS: usize = 5_000;
+const MAX_SKILLS: usize = 2_000;
+const MAX_STANDINGS: usize = 10_000;
+/// Facility profiles one workspace can keep.
+pub const MAX_PROFILES: i64 = 20;
+
+/// Which list an observation is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ObsSource {
+    Blueprints,
+    Jobs,
+    Skills,
+    Standings,
+}
+
+impl ObsSource {
+    pub(crate) fn text(self) -> &'static str {
+        match self {
+            Self::Blueprints => "blueprints",
+            Self::Jobs => "jobs",
+            Self::Skills => "skills",
+            Self::Standings => "standings",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SdeState {
+    pub release_id: String,
+    pub table_version: String,
+    pub loaded_at: UnixMillis,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredRecipe {
+    pub blueprint_type_id: TypeId,
+    pub product_type_id: TypeId,
+    pub product_per_run: u64,
+    pub time_seconds: u64,
+    pub materials: Vec<(TypeId, u64)>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CostState {
+    pub indices_observed_at: Option<UnixMillis>,
+    pub prices_observed_at: Option<UnixMillis>,
+    pub loaded_at: UnixMillis,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ObsState {
+    pub observed_at: Option<UnixMillis>,
+    pub synced_at: UnixMillis,
+    pub rows: u64,
+}
+
+fn opt_millis(value: Option<i64>) -> Option<UnixMillis> {
+    value.map(UnixMillis)
+}
+
+fn db_character(c: EveCharacterId) -> Result<i64, IndustryError> {
+    c.to_db().map_err(storage)
+}
+
+fn big(value: u64) -> Result<i64, StorageError> {
+    i64::try_from(value).map_err(|e| StorageError::Query(e.to_string()))
+}
+
+impl IndustryStore {
+    // ---- SDE recipes ----
+
+    /// Replaces the recipe snapshot with `recipes`, unless `table_version` is already loaded.
+    /// `true` when it replaced. A material listed twice in one recipe has its quantities added.
+    pub async fn replace_sde_recipes(
+        &self,
+        release_id: &str,
+        table_version: &str,
+        recipes: &[SdeRecipe],
+        now: UnixMillis,
+    ) -> Result<bool, IndustryError> {
+        let mut blueprint = Vec::with_capacity(recipes.len());
+        let mut product = Vec::with_capacity(recipes.len());
+        let mut per_run = Vec::with_capacity(recipes.len());
+        let mut seconds = Vec::with_capacity(recipes.len());
+        let (mut m_bp, mut m_type, mut m_qty) = (Vec::new(), Vec::new(), Vec::new());
+        for r in recipes {
+            blueprint.push(i64::from(r.blueprint_type_id.get()));
+            product.push(i64::from(r.product_type_id.get()));
+            per_run.push(int(r.product_per_run)?);
+            seconds.push(int(r.time_seconds)?);
+            let mut sums: BTreeMap<u32, u64> = BTreeMap::new();
+            for (type_id, quantity) in &r.materials {
+                let slot = sums.entry(type_id.get()).or_insert(0);
+                *slot = slot.saturating_add(*quantity);
+            }
+            for (type_id, quantity) in sums {
+                m_bp.push(i64::from(r.blueprint_type_id.get()));
+                m_type.push(i64::from(type_id));
+                m_qty.push(int(quantity)?);
+            }
+        }
+        let outcome: Result<bool, StorageError> = retry_transaction(self.db(), 4, || async {
+            let mut tx = self.db().begin().await?;
+            let current: Option<String> = sqlx::query_scalar(
+                "SELECT table_version FROM industry_sde_state WHERE id = 1 FOR UPDATE",
+            )
+            .fetch_optional(&mut *tx)
+            .await?;
+            if current.as_deref() == Some(table_version) {
+                return Ok(false);
+            }
+            sqlx::query("DELETE FROM industry_sde_recipes")
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query(
+                "INSERT INTO industry_sde_recipes (blueprint_type_id, product_type_id,
+                    product_per_run, time_seconds)
+                 SELECT * FROM UNNEST($1::BIGINT[], $2::BIGINT[], $3::BIGINT[], $4::BIGINT[])",
+            )
+            .bind(&blueprint)
+            .bind(&product)
+            .bind(&per_run)
+            .bind(&seconds)
+            .execute(&mut *tx)
+            .await?;
+            sqlx::query(
+                "INSERT INTO industry_sde_recipe_materials (blueprint_type_id, type_id, base_quantity)
+                 SELECT * FROM UNNEST($1::BIGINT[], $2::BIGINT[], $3::BIGINT[])",
+            )
+            .bind(&m_bp)
+            .bind(&m_type)
+            .bind(&m_qty)
+            .execute(&mut *tx)
+            .await?;
+            sqlx::query(
+                "INSERT INTO industry_sde_state (id, release_id, table_version, loaded_at)
+                 VALUES (1, $1, $2, $3)
+                 ON CONFLICT (id) DO UPDATE SET release_id = EXCLUDED.release_id,
+                    table_version = EXCLUDED.table_version, loaded_at = EXCLUDED.loaded_at",
+            )
+            .bind(release_id)
+            .bind(table_version)
+            .bind(now.as_i64())
+            .execute(&mut *tx)
+            .await?;
+            tx.commit().await.map_err(StorageError::from)?;
+            Ok(true)
+        })
+        .await;
+        outcome.map_err(storage)
+    }
+
+    pub async fn sde_state(&self) -> Result<Option<SdeState>, IndustryError> {
+        let row = sqlx::query(
+            "SELECT release_id, table_version, loaded_at FROM industry_sde_state WHERE id = 1",
+        )
+        .fetch_optional(self.db().pool())
+        .await
+        .map_err(storage)?;
+        row.map(|r| {
+            Ok(SdeState {
+                release_id: r.try_get("release_id").map_err(storage)?,
+                table_version: r.try_get("table_version").map_err(storage)?,
+                loaded_at: UnixMillis(r.try_get("loaded_at").map_err(storage)?),
+            })
+        })
+        .transpose()
+    }
+
+    pub async fn sde_recipe(
+        &self,
+        blueprint_type: TypeId,
+    ) -> Result<Option<StoredRecipe>, IndustryError> {
+        let id = i64::from(blueprint_type.get());
+        let head = sqlx::query(
+            "SELECT product_type_id, product_per_run, time_seconds FROM industry_sde_recipes
+             WHERE blueprint_type_id = $1",
+        )
+        .bind(id)
+        .fetch_optional(self.db().pool())
+        .await
+        .map_err(storage)?;
+        let Some(head) = head else {
+            return Ok(None);
+        };
+        let materials = sqlx::query(
+            "SELECT type_id, base_quantity FROM industry_sde_recipe_materials
+             WHERE blueprint_type_id = $1 ORDER BY type_id",
+        )
+        .bind(id)
+        .fetch_all(self.db().pool())
+        .await
+        .map_err(storage)?;
+        let type_id = |v: i64| u32::try_from(v).map(TypeId::new).map_err(storage);
+        Ok(Some(StoredRecipe {
+            blueprint_type_id: blueprint_type,
+            product_type_id: type_id(head.try_get("product_type_id").map_err(storage)?)?,
+            product_per_run: uint(head.try_get("product_per_run").map_err(storage)?)?,
+            time_seconds: uint(head.try_get("time_seconds").map_err(storage)?)?,
+            materials: materials
+                .iter()
+                .map(|r| {
+                    Ok((
+                        type_id(r.try_get("type_id").map_err(storage)?)?,
+                        uint(r.try_get("base_quantity").map_err(storage)?)?,
+                    ))
+                })
+                .collect::<Result<_, IndustryError>>()?,
+        }))
+    }
+
+    // ---- public cost data ----
+
+    /// Replaces the cost indices and adjusted prices with the given lists.
+    pub async fn replace_cost_data(
+        &self,
+        indices: &[EsiCostIndex],
+        prices: &[EsiPrice],
+        indices_observed_at: Option<UnixMillis>,
+        prices_observed_at: Option<UnixMillis>,
+        now: UnixMillis,
+    ) -> Result<(), IndustryError> {
+        let systems: Vec<i64> = indices.iter().map(|i| i64::from(i.system_id)).collect();
+        let ppb = indices
+            .iter()
+            .map(|i| int(i.manufacturing_ppb))
+            .collect::<Result<Vec<_>, _>>()?;
+        let types: Vec<i64> = prices.iter().map(|p| i64::from(p.type_id.get())).collect();
+        let hundredths = prices
+            .iter()
+            .map(|p| p.adjusted_hundredths.map(int).transpose())
+            .collect::<Result<Vec<Option<i64>>, _>>()?;
+        let outcome: Result<(), StorageError> = retry_transaction(self.db(), 4, || async {
+            let mut tx = self.db().begin().await?;
+            sqlx::query("DELETE FROM industry_cost_indices")
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query("DELETE FROM industry_adjusted_prices")
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query(
+                "INSERT INTO industry_cost_indices (system_id, manufacturing_ppb)
+                 SELECT * FROM UNNEST($1::BIGINT[], $2::BIGINT[])",
+            )
+            .bind(&systems)
+            .bind(&ppb)
+            .execute(&mut *tx)
+            .await?;
+            sqlx::query(
+                "INSERT INTO industry_adjusted_prices (type_id, adjusted_hundredths)
+                 SELECT * FROM UNNEST($1::BIGINT[], $2::BIGINT[])",
+            )
+            .bind(&types)
+            .bind(&hundredths)
+            .execute(&mut *tx)
+            .await?;
+            sqlx::query(
+                "INSERT INTO industry_cost_state (id, indices_observed_at, prices_observed_at, loaded_at)
+                 VALUES (1, $1, $2, $3)
+                 ON CONFLICT (id) DO UPDATE SET indices_observed_at = EXCLUDED.indices_observed_at,
+                    prices_observed_at = EXCLUDED.prices_observed_at, loaded_at = EXCLUDED.loaded_at",
+            )
+            .bind(indices_observed_at.map(UnixMillis::as_i64))
+            .bind(prices_observed_at.map(UnixMillis::as_i64))
+            .bind(now.as_i64())
+            .execute(&mut *tx)
+            .await?;
+            tx.commit().await.map_err(StorageError::from)?;
+            Ok(())
+        })
+        .await;
+        outcome.map_err(storage)
+    }
+
+    pub async fn cost_state(&self) -> Result<Option<CostState>, IndustryError> {
+        let row = sqlx::query(
+            "SELECT indices_observed_at, prices_observed_at, loaded_at FROM industry_cost_state
+             WHERE id = 1",
+        )
+        .fetch_optional(self.db().pool())
+        .await
+        .map_err(storage)?;
+        row.map(|r| {
+            Ok(CostState {
+                indices_observed_at: opt_millis(r.try_get("indices_observed_at").map_err(storage)?),
+                prices_observed_at: opt_millis(r.try_get("prices_observed_at").map_err(storage)?),
+                loaded_at: UnixMillis(r.try_get("loaded_at").map_err(storage)?),
+            })
+        })
+        .transpose()
+    }
+
+    /// The manufacturing cost index of `system` in parts per billion; `None` when unknown.
+    pub async fn cost_index(&self, system: u32) -> Result<Option<u64>, IndustryError> {
+        let value: Option<i64> = sqlx::query_scalar(
+            "SELECT manufacturing_ppb FROM industry_cost_indices WHERE system_id = $1",
+        )
+        .bind(i64::from(system))
+        .fetch_optional(self.db().pool())
+        .await
+        .map_err(storage)?;
+        value.map(uint).transpose()
+    }
+
+    /// Adjusted prices of `types`: absent when ESI never listed the type, `None` when it listed
+    /// it without a price.
+    pub async fn adjusted_prices(
+        &self,
+        types: &[TypeId],
+    ) -> Result<HashMap<TypeId, Option<u64>>, IndustryError> {
+        let ids: Vec<i64> = types.iter().map(|t| i64::from(t.get())).collect();
+        let rows = sqlx::query(
+            "SELECT type_id, adjusted_hundredths FROM industry_adjusted_prices
+             WHERE type_id = ANY($1::BIGINT[])",
+        )
+        .bind(&ids)
+        .fetch_all(self.db().pool())
+        .await
+        .map_err(storage)?;
+        rows.iter()
+            .map(|r| {
+                let id: i64 = r.try_get("type_id").map_err(storage)?;
+                let price: Option<i64> = r.try_get("adjusted_hundredths").map_err(storage)?;
+                Ok((
+                    TypeId::new(u32::try_from(id).map_err(storage)?),
+                    price.map(uint).transpose()?,
+                ))
+            })
+            .collect()
+    }
+}
+
+/// Records when a list was observed and how many rows it holds, inside the replacing transaction.
+async fn record_state(
+    tx: &mut sqlx::PgConnection,
+    w: &WorkspaceId,
+    character: i64,
+    source: ObsSource,
+    observed_at: Option<UnixMillis>,
+    now: UnixMillis,
+    rows: usize,
+) -> Result<(), StorageError> {
+    sqlx::query(
+        "INSERT INTO industry_observation_state
+            (workspace_id, character_id, source, observed_at, synced_at, row_count)
+         VALUES ($1, $2, $3, $4, $5, $6)
+         ON CONFLICT (workspace_id, character_id, source) DO UPDATE SET
+            observed_at = EXCLUDED.observed_at, synced_at = EXCLUDED.synced_at,
+            row_count = EXCLUDED.row_count",
+    )
+    .bind(w.as_str())
+    .bind(character)
+    .bind(source.text())
+    .bind(observed_at.map(UnixMillis::as_i64))
+    .bind(now.as_i64())
+    .bind(big(rows as u64)?)
+    .execute(tx)
+    .await?;
+    Ok(())
+}
+
+fn finish(outcome: Result<bool, StorageError>) -> Result<(), IndustryError> {
+    match outcome {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(IndustryError::NotFound),
+        Err(e) => Err(storage(e)),
+    }
+}
+
+impl IndustryStore {
+    pub async fn replace_blueprints(
+        &self,
+        w: &WorkspaceId,
+        character: EveCharacterId,
+        observed_at: Option<UnixMillis>,
+        now: UnixMillis,
+        rows: &[EsiBlueprint],
+    ) -> Result<(), IndustryError> {
+        if rows.len() > MAX_BLUEPRINTS {
+            return Err(IndustryError::Invalid("too many blueprints to store"));
+        }
+        if rows.iter().any(|b| b.me > 10 || b.te > 20) {
+            return Err(IndustryError::Invalid("a blueprint level is out of range"));
+        }
+        let c = db_character(character)?;
+        let item: Vec<i64> = rows
+            .iter()
+            .map(|b| big(b.item_id))
+            .collect::<Result<_, _>>()
+            .map_err(storage)?;
+        let kind: Vec<i64> = rows.iter().map(|b| i64::from(b.type_id.get())).collect();
+        let location: Vec<i64> = rows
+            .iter()
+            .map(|b| big(b.location_id))
+            .collect::<Result<_, _>>()
+            .map_err(storage)?;
+        let flag: Vec<&str> = rows.iter().map(|b| b.location_flag.as_str()).collect();
+        let quantity: Vec<i64> = rows.iter().map(|b| b.quantity).collect();
+        let runs: Vec<i64> = rows.iter().map(|b| b.runs).collect();
+        let me: Vec<i16> = rows.iter().map(|b| i16::from(b.me)).collect();
+        let te: Vec<i16> = rows.iter().map(|b| i16::from(b.te)).collect();
+        finish(
+            retry_transaction(self.db(), 4, || async {
+                let mut tx = self.db().begin().await?;
+                if !lock_workspace(&mut tx, w).await? {
+                    return Ok(false);
+                }
+                sqlx::query(
+                    "DELETE FROM industry_character_blueprints
+                     WHERE workspace_id = $1 AND character_id = $2",
+                )
+                .bind(w.as_str())
+                .bind(c)
+                .execute(&mut *tx)
+                .await?;
+                sqlx::query(
+                    "INSERT INTO industry_character_blueprints (workspace_id, character_id,
+                        item_id, type_id, location_id, location_flag, quantity, runs,
+                        me_level, te_level)
+                     SELECT $1, $2, * FROM UNNEST($3::BIGINT[], $4::BIGINT[], $5::BIGINT[],
+                        $6::TEXT[], $7::BIGINT[], $8::BIGINT[], $9::SMALLINT[], $10::SMALLINT[])",
+                )
+                .bind(w.as_str())
+                .bind(c)
+                .bind(&item)
+                .bind(&kind)
+                .bind(&location)
+                .bind(&flag)
+                .bind(&quantity)
+                .bind(&runs)
+                .bind(&me)
+                .bind(&te)
+                .execute(&mut *tx)
+                .await?;
+                record_state(
+                    &mut tx,
+                    w,
+                    c,
+                    ObsSource::Blueprints,
+                    observed_at,
+                    now,
+                    rows.len(),
+                )
+                .await?;
+                tx.commit().await.map_err(StorageError::from)?;
+                Ok(true)
+            })
+            .await,
+        )
+    }
+
+    pub async fn replace_jobs(
+        &self,
+        w: &WorkspaceId,
+        character: EveCharacterId,
+        observed_at: Option<UnixMillis>,
+        now: UnixMillis,
+        rows: &[EsiJob],
+    ) -> Result<(), IndustryError> {
+        if rows.len() > MAX_JOBS {
+            return Err(IndustryError::Invalid("too many jobs to store"));
+        }
+        if rows.iter().any(|j| j.runs > MAX_JOB_RUNS * 100) {
+            return Err(IndustryError::Invalid("a job run count is out of range"));
+        }
+        let c = db_character(character)?;
+        let job: Vec<i64> = rows
+            .iter()
+            .map(|j| big(j.job_id))
+            .collect::<Result<_, _>>()
+            .map_err(storage)?;
+        let activity: Vec<i64> = rows.iter().map(|j| i64::from(j.activity_id)).collect();
+        let item: Vec<i64> = rows
+            .iter()
+            .map(|j| big(j.blueprint_id))
+            .collect::<Result<_, _>>()
+            .map_err(storage)?;
+        let bp_type: Vec<i64> = rows
+            .iter()
+            .map(|j| i64::from(j.blueprint_type_id.get()))
+            .collect();
+        let product: Vec<Option<i64>> = rows
+            .iter()
+            .map(|j| j.product_type_id.map(|t| i64::from(t.get())))
+            .collect();
+        let runs: Vec<i64> = rows
+            .iter()
+            .map(|j| big(j.runs))
+            .collect::<Result<_, _>>()
+            .map_err(storage)?;
+        let facility: Vec<i64> = rows
+            .iter()
+            .map(|j| big(j.facility_id))
+            .collect::<Result<_, _>>()
+            .map_err(storage)?;
+        let status: Vec<&str> = rows.iter().map(|j| j.status.as_str()).collect();
+        let starts: Vec<i64> = rows.iter().map(|j| j.start_date.as_i64()).collect();
+        let ends: Vec<i64> = rows.iter().map(|j| j.end_date.as_i64()).collect();
+        finish(
+            retry_transaction(self.db(), 4, || async {
+                let mut tx = self.db().begin().await?;
+                if !lock_workspace(&mut tx, w).await? {
+                    return Ok(false);
+                }
+                sqlx::query(
+                    "DELETE FROM industry_character_jobs WHERE workspace_id = $1 AND character_id = $2",
+                )
+                .bind(w.as_str())
+                .bind(c)
+                .execute(&mut *tx)
+                .await?;
+                sqlx::query(
+                    "INSERT INTO industry_character_jobs (workspace_id, character_id, job_id,
+                        activity_id, blueprint_item_id, blueprint_type_id, product_type_id, runs,
+                        facility_id, status, starts_at, ends_at)
+                     SELECT $1, $2, * FROM UNNEST($3::BIGINT[], $4::BIGINT[], $5::BIGINT[],
+                        $6::BIGINT[], $7::BIGINT[], $8::BIGINT[], $9::BIGINT[], $10::TEXT[],
+                        $11::BIGINT[], $12::BIGINT[])",
+                )
+                .bind(w.as_str())
+                .bind(c)
+                .bind(&job)
+                .bind(&activity)
+                .bind(&item)
+                .bind(&bp_type)
+                .bind(&product)
+                .bind(&runs)
+                .bind(&facility)
+                .bind(&status)
+                .bind(&starts)
+                .bind(&ends)
+                .execute(&mut *tx)
+                .await?;
+                record_state(&mut tx, w, c, ObsSource::Jobs, observed_at, now, rows.len()).await?;
+                tx.commit().await.map_err(StorageError::from)?;
+                Ok(true)
+            })
+            .await,
+        )
+    }
+
+    pub async fn replace_skills(
+        &self,
+        w: &WorkspaceId,
+        character: EveCharacterId,
+        observed_at: Option<UnixMillis>,
+        now: UnixMillis,
+        rows: &[(u32, u8)],
+    ) -> Result<(), IndustryError> {
+        if rows.len() > MAX_SKILLS {
+            return Err(IndustryError::Invalid("too many skills to store"));
+        }
+        if rows.iter().any(|(_, level)| *level > 5) {
+            return Err(IndustryError::Invalid("a skill level is out of range"));
+        }
+        let c = db_character(character)?;
+        let ids: Vec<i64> = rows.iter().map(|(id, _)| i64::from(*id)).collect();
+        let levels: Vec<i16> = rows.iter().map(|(_, l)| i16::from(*l)).collect();
+        finish(
+            retry_transaction(self.db(), 4, || async {
+                let mut tx = self.db().begin().await?;
+                if !lock_workspace(&mut tx, w).await? {
+                    return Ok(false);
+                }
+                sqlx::query(
+                    "DELETE FROM industry_character_skills WHERE workspace_id = $1 AND character_id = $2",
+                )
+                .bind(w.as_str())
+                .bind(c)
+                .execute(&mut *tx)
+                .await?;
+                sqlx::query(
+                    "INSERT INTO industry_character_skills (workspace_id, character_id, skill_id, level)
+                     SELECT $1, $2, * FROM UNNEST($3::BIGINT[], $4::SMALLINT[])",
+                )
+                .bind(w.as_str())
+                .bind(c)
+                .bind(&ids)
+                .bind(&levels)
+                .execute(&mut *tx)
+                .await?;
+                record_state(&mut tx, w, c, ObsSource::Skills, observed_at, now, rows.len()).await?;
+                tx.commit().await.map_err(StorageError::from)?;
+                Ok(true)
+            })
+            .await,
+        )
+    }
+
+    pub async fn replace_standings(
+        &self,
+        w: &WorkspaceId,
+        character: EveCharacterId,
+        observed_at: Option<UnixMillis>,
+        now: UnixMillis,
+        rows: &[EsiStanding],
+    ) -> Result<(), IndustryError> {
+        if rows.len() > MAX_STANDINGS {
+            return Err(IndustryError::Invalid("too many standings to store"));
+        }
+        if rows
+            .iter()
+            .any(|s| s.standing_milli.unsigned_abs() > 10_000)
+        {
+            return Err(IndustryError::Invalid("a standing is out of range"));
+        }
+        let c = db_character(character)?;
+        let from: Vec<i64> = rows
+            .iter()
+            .map(|s| big(s.from_id))
+            .collect::<Result<_, _>>()
+            .map_err(storage)?;
+        let kind: Vec<&str> = rows.iter().map(|s| s.from_type.as_str()).collect();
+        let milli: Vec<i64> = rows.iter().map(|s| i64::from(s.standing_milli)).collect();
+        finish(
+            retry_transaction(self.db(), 4, || async {
+                let mut tx = self.db().begin().await?;
+                if !lock_workspace(&mut tx, w).await? {
+                    return Ok(false);
+                }
+                sqlx::query(
+                    "DELETE FROM industry_character_standings WHERE workspace_id = $1 AND character_id = $2",
+                )
+                .bind(w.as_str())
+                .bind(c)
+                .execute(&mut *tx)
+                .await?;
+                sqlx::query(
+                    "INSERT INTO industry_character_standings (workspace_id, character_id, from_id,
+                        from_type, standing_milli)
+                     SELECT $1, $2, * FROM UNNEST($3::BIGINT[], $4::TEXT[], $5::BIGINT[])",
+                )
+                .bind(w.as_str())
+                .bind(c)
+                .bind(&from)
+                .bind(&kind)
+                .bind(&milli)
+                .execute(&mut *tx)
+                .await?;
+                record_state(&mut tx, w, c, ObsSource::Standings, observed_at, now, rows.len()).await?;
+                tx.commit().await.map_err(StorageError::from)?;
+                Ok(true)
+            })
+            .await,
+        )
+    }
+
+    pub async fn observation_state(
+        &self,
+        w: &WorkspaceId,
+        character: EveCharacterId,
+        source: ObsSource,
+    ) -> Result<Option<ObsState>, IndustryError> {
+        let row = sqlx::query(
+            "SELECT observed_at, synced_at, row_count FROM industry_observation_state
+             WHERE workspace_id = $1 AND character_id = $2 AND source = $3",
+        )
+        .bind(w.as_str())
+        .bind(db_character(character)?)
+        .bind(source.text())
+        .fetch_optional(self.db().pool())
+        .await
+        .map_err(storage)?;
+        row.map(|r| {
+            Ok(ObsState {
+                observed_at: opt_millis(r.try_get("observed_at").map_err(storage)?),
+                synced_at: UnixMillis(r.try_get("synced_at").map_err(storage)?),
+                rows: uint(r.try_get("row_count").map_err(storage)?)?,
+            })
+        })
+        .transpose()
+    }
+
+    pub async fn blueprints_of(
+        &self,
+        w: &WorkspaceId,
+        character: EveCharacterId,
+    ) -> Result<Vec<EsiBlueprint>, IndustryError> {
+        let rows = sqlx::query(
+            "SELECT item_id, type_id, location_id, location_flag, quantity, runs, me_level, te_level
+             FROM industry_character_blueprints WHERE workspace_id = $1 AND character_id = $2
+             ORDER BY item_id",
+        )
+        .bind(w.as_str())
+        .bind(db_character(character)?)
+        .fetch_all(self.db().pool())
+        .await
+        .map_err(storage)?;
+        rows.iter()
+            .map(|r| {
+                Ok(EsiBlueprint {
+                    item_id: uint(r.try_get("item_id").map_err(storage)?)?,
+                    type_id: TypeId::new(
+                        u32::try_from(r.try_get::<i64, _>("type_id").map_err(storage)?)
+                            .map_err(storage)?,
+                    ),
+                    location_id: uint(r.try_get("location_id").map_err(storage)?)?,
+                    location_flag: r.try_get("location_flag").map_err(storage)?,
+                    quantity: r.try_get("quantity").map_err(storage)?,
+                    runs: r.try_get("runs").map_err(storage)?,
+                    me: u8::try_from(r.try_get::<i16, _>("me_level").map_err(storage)?)
+                        .map_err(storage)?,
+                    te: u8::try_from(r.try_get::<i16, _>("te_level").map_err(storage)?)
+                        .map_err(storage)?,
+                })
+            })
+            .collect()
+    }
+
+    pub async fn jobs_of(
+        &self,
+        w: &WorkspaceId,
+        character: EveCharacterId,
+    ) -> Result<Vec<EsiJob>, IndustryError> {
+        let rows = sqlx::query(
+            "SELECT job_id, activity_id, blueprint_item_id, blueprint_type_id, product_type_id,
+                runs, facility_id, status, starts_at, ends_at
+             FROM industry_character_jobs WHERE workspace_id = $1 AND character_id = $2
+             ORDER BY job_id",
+        )
+        .bind(w.as_str())
+        .bind(db_character(character)?)
+        .fetch_all(self.db().pool())
+        .await
+        .map_err(storage)?;
+        let type_id = |v: i64| u32::try_from(v).map(TypeId::new).map_err(storage);
+        rows.iter()
+            .map(|r| {
+                let product: Option<i64> = r.try_get("product_type_id").map_err(storage)?;
+                Ok(EsiJob {
+                    job_id: uint(r.try_get("job_id").map_err(storage)?)?,
+                    activity_id: u32::try_from(
+                        r.try_get::<i64, _>("activity_id").map_err(storage)?,
+                    )
+                    .map_err(storage)?,
+                    blueprint_id: uint(r.try_get("blueprint_item_id").map_err(storage)?)?,
+                    blueprint_type_id: type_id(r.try_get("blueprint_type_id").map_err(storage)?)?,
+                    product_type_id: product.map(type_id).transpose()?,
+                    runs: uint(r.try_get("runs").map_err(storage)?)?,
+                    facility_id: uint(r.try_get("facility_id").map_err(storage)?)?,
+                    status: r.try_get("status").map_err(storage)?,
+                    start_date: UnixMillis(r.try_get("starts_at").map_err(storage)?),
+                    end_date: UnixMillis(r.try_get("ends_at").map_err(storage)?),
+                })
+            })
+            .collect()
+    }
+
+    /// The character's skill levels, or `None` when skills were never synced for it. A skill
+    /// the character lacks is absent, which is not the same as not synced.
+    pub async fn skills_of(
+        &self,
+        w: &WorkspaceId,
+        character: EveCharacterId,
+    ) -> Result<Option<Vec<(u32, u8)>>, IndustryError> {
+        if self
+            .observation_state(w, character, ObsSource::Skills)
+            .await?
+            .is_none()
+        {
+            return Ok(None);
+        }
+        let rows = sqlx::query(
+            "SELECT skill_id, level FROM industry_character_skills
+             WHERE workspace_id = $1 AND character_id = $2 ORDER BY skill_id",
+        )
+        .bind(w.as_str())
+        .bind(db_character(character)?)
+        .fetch_all(self.db().pool())
+        .await
+        .map_err(storage)?;
+        rows.iter()
+            .map(|r| {
+                Ok((
+                    u32::try_from(r.try_get::<i64, _>("skill_id").map_err(storage)?)
+                        .map_err(storage)?,
+                    u8::try_from(r.try_get::<i16, _>("level").map_err(storage)?)
+                        .map_err(storage)?,
+                ))
+            })
+            .collect::<Result<Vec<_>, IndustryError>>()
+            .map(Some)
+    }
+
+    pub async fn standings_of(
+        &self,
+        w: &WorkspaceId,
+        character: EveCharacterId,
+    ) -> Result<Vec<EsiStanding>, IndustryError> {
+        let rows = sqlx::query(
+            "SELECT from_id, from_type, standing_milli FROM industry_character_standings
+             WHERE workspace_id = $1 AND character_id = $2 ORDER BY from_id",
+        )
+        .bind(w.as_str())
+        .bind(db_character(character)?)
+        .fetch_all(self.db().pool())
+        .await
+        .map_err(storage)?;
+        rows.iter()
+            .map(|r| {
+                Ok(EsiStanding {
+                    from_id: uint(r.try_get("from_id").map_err(storage)?)?,
+                    from_type: r.try_get("from_type").map_err(storage)?,
+                    standing_milli: i32::try_from(
+                        r.try_get::<i64, _>("standing_milli").map_err(storage)?,
+                    )
+                    .map_err(storage)?,
+                })
+            })
+            .collect()
+    }
+
+    /// Removes everything observed for one character. Profiles and blueprints already adopted
+    /// into plans stay.
+    pub async fn purge_character_observations(
+        &self,
+        w: &WorkspaceId,
+        character: EveCharacterId,
+    ) -> Result<u64, IndustryError> {
+        let c = db_character(character)?;
+        let outcome: Result<u64, StorageError> = retry_transaction(self.db(), 4, || async {
+            let mut tx = self.db().begin().await?;
+            let mut removed = 0;
+            for sql in [
+                "DELETE FROM industry_character_blueprints WHERE workspace_id = $1 AND character_id = $2",
+                "DELETE FROM industry_character_jobs WHERE workspace_id = $1 AND character_id = $2",
+                "DELETE FROM industry_character_skills WHERE workspace_id = $1 AND character_id = $2",
+                "DELETE FROM industry_character_standings WHERE workspace_id = $1 AND character_id = $2",
+                "DELETE FROM industry_observation_state WHERE workspace_id = $1 AND character_id = $2",
+            ] {
+                removed += sqlx::query(sql)
+                    .bind(w.as_str())
+                    .bind(c)
+                    .execute(&mut *tx)
+                    .await?
+                    .rows_affected();
+            }
+            tx.commit().await.map_err(StorageError::from)?;
+            Ok(removed)
+        })
+        .await;
+        outcome.map_err(storage)
+    }
+
+    // ---- facility profiles ----
+
+    pub async fn save_profile(
+        &self,
+        w: &WorkspaceId,
+        p: &FacilityProfile,
+    ) -> Result<(), IndustryError> {
+        let name = p.name.trim();
+        if name.is_empty() || name.chars().count() > 80 {
+            return Err(IndustryError::Invalid(
+                "a profile name is 1 to 80 characters",
+            ));
+        }
+        if p.job_cost_bonus_bp > 10_000 || p.facility_tax_bp > 100_000 || p.surcharge_bp > 100_000 {
+            return Err(IndustryError::Invalid("a percentage is out of range"));
+        }
+        for list in [&p.material_modifiers_bp, &p.time_modifiers_bp] {
+            if list.len() > MAX_MODIFIERS || list.iter().any(|m| *m > 10_000) {
+                return Err(IndustryError::Invalid(
+                    "a facility reduction is out of range",
+                ));
+            }
+        }
+        let materials = modifiers_text(&p.material_modifiers_bp);
+        let times = modifiers_text(&p.time_modifiers_bp);
+        let outcome: Result<Result<(), IndustryError>, StorageError> =
+            retry_transaction(self.db(), 4, || async {
+                let mut tx = self.db().begin().await?;
+                if !lock_workspace(&mut tx, w).await? {
+                    return Ok(Err(IndustryError::NotFound));
+                }
+                let exists: Option<i64> = sqlx::query_scalar(
+                    "SELECT 1::BIGINT FROM industry_facility_profiles
+                     WHERE workspace_id = $1 AND name = $2",
+                )
+                .bind(w.as_str())
+                .bind(name)
+                .fetch_optional(&mut *tx)
+                .await?;
+                if exists.is_none() {
+                    let count: i64 = sqlx::query_scalar(
+                        "SELECT COUNT(*) FROM industry_facility_profiles WHERE workspace_id = $1",
+                    )
+                    .bind(w.as_str())
+                    .fetch_one(&mut *tx)
+                    .await?;
+                    if count >= MAX_PROFILES {
+                        return Ok(Err(IndustryError::Invalid("too many facility profiles")));
+                    }
+                }
+                sqlx::query(
+                    "INSERT INTO industry_facility_profiles (workspace_id, name, system_id,
+                        facility_tax_bp, job_cost_bonus_bp, surcharge_bp, material_modifiers_bp,
+                        time_modifiers_bp, is_npc_station)
+                     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+                     ON CONFLICT (workspace_id, name) DO UPDATE SET system_id = EXCLUDED.system_id,
+                        facility_tax_bp = EXCLUDED.facility_tax_bp,
+                        job_cost_bonus_bp = EXCLUDED.job_cost_bonus_bp,
+                        surcharge_bp = EXCLUDED.surcharge_bp,
+                        material_modifiers_bp = EXCLUDED.material_modifiers_bp,
+                        time_modifiers_bp = EXCLUDED.time_modifiers_bp,
+                        is_npc_station = EXCLUDED.is_npc_station",
+                )
+                .bind(w.as_str())
+                .bind(name)
+                .bind(i64::from(p.system_id))
+                .bind(i64::from(p.facility_tax_bp))
+                .bind(i64::from(p.job_cost_bonus_bp))
+                .bind(i64::from(p.surcharge_bp))
+                .bind(&materials)
+                .bind(&times)
+                .bind(p.is_npc_station)
+                .execute(&mut *tx)
+                .await?;
+                tx.commit().await.map_err(StorageError::from)?;
+                Ok(Ok(()))
+            })
+            .await;
+        outcome.map_err(storage)?
+    }
+
+    pub async fn profiles(&self, w: &WorkspaceId) -> Result<Vec<FacilityProfile>, IndustryError> {
+        let rows = sqlx::query(
+            "SELECT name, system_id, facility_tax_bp, job_cost_bonus_bp, surcharge_bp,
+                material_modifiers_bp, time_modifiers_bp, is_npc_station
+             FROM industry_facility_profiles WHERE workspace_id = $1 ORDER BY name",
+        )
+        .bind(w.as_str())
+        .fetch_all(self.db().pool())
+        .await
+        .map_err(storage)?;
+        rows.iter().map(profile_of).collect()
+    }
+
+    pub async fn profile(
+        &self,
+        w: &WorkspaceId,
+        name: &str,
+    ) -> Result<Option<FacilityProfile>, IndustryError> {
+        let row = sqlx::query(
+            "SELECT name, system_id, facility_tax_bp, job_cost_bonus_bp, surcharge_bp,
+                material_modifiers_bp, time_modifiers_bp, is_npc_station
+             FROM industry_facility_profiles WHERE workspace_id = $1 AND name = $2",
+        )
+        .bind(w.as_str())
+        .bind(name)
+        .fetch_optional(self.db().pool())
+        .await
+        .map_err(storage)?;
+        row.as_ref().map(profile_of).transpose()
+    }
+}
+
+fn profile_of(r: &sqlx::postgres::PgRow) -> Result<FacilityProfile, IndustryError> {
+    let small = |column: &str| -> Result<u32, IndustryError> {
+        u32::try_from(r.try_get::<i64, _>(column).map_err(storage)?).map_err(storage)
+    };
+    let materials: String = r.try_get("material_modifiers_bp").map_err(storage)?;
+    let times: String = r.try_get("time_modifiers_bp").map_err(storage)?;
+    Ok(FacilityProfile {
+        name: r.try_get("name").map_err(storage)?,
+        system_id: small("system_id")?,
+        facility_tax_bp: small("facility_tax_bp")?,
+        job_cost_bonus_bp: small("job_cost_bonus_bp")?,
+        surcharge_bp: small("surcharge_bp")?,
+        material_modifiers_bp: modifiers_parse(&materials)?,
+        time_modifiers_bp: modifiers_parse(&times)?,
+        is_npc_station: r.try_get("is_npc_station").map_err(storage)?,
+    })
+}
