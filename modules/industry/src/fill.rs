@@ -361,14 +361,16 @@ impl IndustryFillService {
         > = HashMap::new();
         let mut out = Vec::with_capacity(plans.len());
         for plan in plans {
-            if !by_character.contains_key(&plan.character) {
+            if let std::collections::hash_map::Entry::Vacant(slot) =
+                by_character.entry(plan.character)
+            {
                 let jobs = self.store.jobs_of(w, plan.character).await?;
                 let observed_at = self
                     .store
                     .observation_state(w, plan.character, ObsSource::Jobs)
                     .await?
                     .and_then(|s| s.observed_at);
-                by_character.insert(plan.character, (jobs, observed_at));
+                slot.insert((jobs, observed_at));
             }
             let (jobs, observed_at) = &by_character[&plan.character];
             let mut candidates = jobs.iter().filter(|j| {
