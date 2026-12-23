@@ -37,7 +37,7 @@ A pilot who builds items needs to know exactly how many materials a job takes, w
 - Later modules (P08 planning) read plans through the port and must not reserve stock for the same inputs a second time.
 
 ## Reconsider when
-- ESI job and blueprint sync lands: observations then need their own table and reconciliation against plans.
+- ESI job and blueprint sync lands: observations then need their own table and reconciliation against plans. (Done in [ADR 0038](0038-fill-in-from-eve.md).)
 - A preview shows that the two-decimal rounding assumption is wrong for some quantities.
-- Recipes come from the SDE import: `recipe_version` then names the SDE build and manual entry becomes an override.
+- Recipes come from the SDE import: `recipe_version` then names the SDE build and manual entry becomes an override. (Done in [ADR 0038](0038-fill-in-from-eve.md).)
 - `recover` needs to run on a schedule rather than at startup.

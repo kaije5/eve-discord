@@ -141,6 +141,16 @@ Local test evidence (Rust 1.99.1, Redis 7.4.12 in a disposable Podman container,
 - Follow-up verification passed with 1,310 Rust tests and 8 ignored using the reduced-debug CI settings and a disposable Redis container. Formatting, Clippy, locked release build, docs and workflow lint passed. The web passed frozen dependency install, typecheck, 92 unit tests, build and 76 browser tests with 2 viewport-specific skips.
 - Pending live checks include an opted-in character granting the contracts scope, real ESI list and item responses, a real private Discord reminder, and migrations on the deployment database. The complete Release 1 rehearsal includes P05 transport and has yet to run with a consenting pilot.
 
+## L01 fill in from EVE · done on the branch, awaiting owner review (2026-12-23)
+
+[Design](superpowers/specs/2026-12-23-l01-fill-in-from-eve-design.md) · [Plan](superpowers/plans/2026-12-23-l01-fill-in-from-eve.md) · [ADR 0038](adr/0038-fill-in-from-eve.md) · [Industry](integrations/industry.md#filling-a-plan-from-eve-data-l01)
+
+What exists: SDE manufacturing recipes with `recipe_version`, ESI blueprints and jobs (feature `industry`) and skills and standings (feature `industry_skills`) as grant sync sources stored per character, public cost indices and adjusted prices, the pilot's facility profile, prefill, adoption of an observed blueprint and read-only job reconciliation. Manual entry stays as override; unknown stays unknown. Off by default behind five `INDUSTRY__*` switches. Migrations `0040` to `0043`.
+
+**Formula not checked in game.** Material and install-cost figures carry "formula not yet checked in game" until the owner runs the [comparison](integrations/industry.md#comparing-an-esi-filled-plan-with-the-install-dialog) and sets `INDUSTRY__FORMULA_CHECKED_VERSION`. Still open.
+
+Open questions for the owner: whether the surcharge and cost-index terms and half-up rounding match the install dialog; whether the NPC fee and skill rates are right; whether no structure presets is acceptable; whether a 30 minute poll for blueprints and jobs is right. No web route or Discord command shows any of this yet (L02). ADR 0038 and migrations 0040 to 0043 may need renumbering at merge.
+
 ## P07 industry · done on the branch, awaiting review (2026-12-22)
 
 [Plan](superpowers/plans/2026-12-22-p07-industry.md) · [ADR 0034](adr/0034-industry-plans.md) · [Industry](integrations/industry.md)

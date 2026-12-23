@@ -43,9 +43,37 @@ The rounding rule is an assumption until a preview agrees with it. To check, for
 | --- | --- | --- | --- | --- | --- |
 | none yet | | | | | The rules are tested against hand-derived values only (see `rules.rs` tests). No game client was available. Owner action: run the procedure above. |
 
+## Filling a plan from EVE data (L01)
+
+[Design](../superpowers/specs/2026-12-23-l01-fill-in-from-eve-design.md) · [ADR 0038](../adr/0038-fill-in-from-eve.md)
+
+Off by default. Switches (all need `INDUSTRY__ENABLED`): `INDUSTRY__SDE_RECIPES_ENABLED` (recipes from the SDE), `INDUSTRY__COST_DATA_ENABLED` (public cost indices and adjusted prices), `INDUSTRY__ESI_SYNC_ENABLED` (blueprints and jobs, scope `esi-characters.read_blueprints.v1` and `esi-industry.read_character_jobs.v1`; needs `GRANTS__ENABLED`), `INDUSTRY__SKILLS_ENABLED` (skills and standings, needs `GRANTS__ENABLED`). Scopes are requested only for an enabled switch.
+
+- A blueprint seen in ESI is stored per character. The pilot adopts it into the normal blueprint list; recipe and ME/TE come from the observation and `recipe_version` becomes `sde:<release>`. Manual entry stays and overrides. A blueprint in a live plan is never changed by a sync.
+- Install cost is `EIV x (cost index x (1 - job cost bonus) + facility tax + surcharge)` with the pilot's facility profile (entered once, no presets). Without an index, an adjusted price, a profile or skills, the figure is unknown, never zero.
+- Jobs reconcile against plans read-only. Installing a plan from an observed job is an explicit pilot action.
+- Until a comparison below passes and the operator sets `INDUSTRY__FORMULA_CHECKED_VERSION` to the formula version shown on the label (now `l01-1`), every material and install-cost figure carries "formula not yet checked in game".
+
+## Comparing an ESI-filled plan with the install dialog
+
+**Status: still open. The owner has not run this comparison.** The label stays until it passes.
+
+1. Pick an owned blueprint seen by the sync and a facility you can open the **Install** dialog at. Do not start the job.
+2. Enter the facility profile once: system, facility tax, job cost bonus, and any surcharge (for example a structure scope tax), each as the dialog shows it.
+3. Prefill a plan for 1 run, then for a run count where reductions cross a whole number.
+4. Record, from the dialog and from the plan: ME, TE, runs, cost index, estimated item value (EIV), install cost and job time.
+5. Compare each pair. The cost index and EIV must agree first; if they differ the data is stale or the adjusted prices are wrong. Then compare the install cost: a difference points at the surcharge (assumed to add on EIV, not on the index term) or at rounding (assumed half-up to ISK hundredths). Then the time: the assumption is 4% per Industry level, 3% per Advanced Industry level, 2% per TE level.
+6. Fix the rule with a test that holds the game's number, bump `FORMULA_VERSION` for any change, and record the row below. Only when every row agrees, set `INDUSTRY__FORMULA_CHECKED_VERSION` to the verified version.
+
+### Recorded ESI-filled comparisons
+
+| Date | Blueprint / facility | Cost index, EIV | Install cost ours / game | Time ours / game | Result |
+| --- | --- | --- | --- | --- | --- |
+| none yet | | | | | Rules are tested against hand-derived values only. Owner action: run the procedure above. |
+
 ## Limits
 
-- No ESI sync of blueprints or jobs, no SDE recipe import.
+- ESI blueprint, job, skill and standing sync and the SDE recipe import are built but off by default (see above). Skill, fee and surcharge rates are unchecked assumptions.
 - Buy-versus-build and the opportunity cost of owned inputs are not computed (P08 and P10).
 - Reactions, invention and research are not modelled.
 - Time efficiency is stored, not used.
