@@ -24,8 +24,10 @@ pub use reminders::{ReminderReport, ReminderRunner};
 
 #[cfg(test)]
 mod reminders_tests;
+mod attention;
 mod service;
 
+pub use attention::ColoniesAttention;
 pub use service::ColoniesService;
 
 mod eraser;
