@@ -7,6 +7,7 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
 mod appraisal;
+mod attention;
 mod demand;
 mod domain;
 mod eraser;
@@ -28,6 +29,7 @@ mod testkit;
 pub use appraisal::{
     appraise, appraise_line, Appraisal, AppraisedLine, Basis, ItemKind, LineInput, LineStatus, Side,
 };
+pub use attention::ContractsAttention;
 pub use demand::{DemandPublisher, MAX_HOLDS};
 pub use domain::{
     deadline, normalize_status, perspective, phase, side_of, ContractKind, Perspective, Phase,
