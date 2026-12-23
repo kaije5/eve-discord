@@ -181,6 +181,8 @@ pub async fn start_with_admin(
     };
     let finance = wiring::finance_services(config, &db, &market, clock.clone());
     let grants_registry = wiring::register_finance(grants_registry, &finance, config);
+    let industry_feeds = wiring::industry_feeds(config, &db, &market, clock.clone())?;
+    let grants_registry = wiring::register_industry_feeds(grants_registry, &industry_feeds, config);
     let grants =
         wiring::grant_services(config, &db, &redis, &keys, clock.clone(), grants_registry).await?;
     let accounts = wiring::accounts_service(
@@ -200,6 +202,10 @@ pub async fn start_with_admin(
     let accounts = wiring::attach_logistics(accounts, &db, logistics.as_ref());
     let industry = wiring::industry_services(config, &db, inventory.as_ref(), clock.clone());
     let accounts = wiring::attach_industry(accounts, &db);
+    // The fill service has no route or command yet (ADR 0038); held so it lives as long as the
+    // process, like the planner below.
+    let _industry_fill =
+        wiring::industry_fill_service(config, &db, industry.as_ref(), clock.clone());
     let accounts = wiring::attach_colonies(accounts, &colonies);
     let accounts = wiring::attach_planning(accounts, &db);
     // The planner has no route or command yet (ADR 0037); it is built so the console exists for
@@ -249,6 +255,13 @@ pub async fn start_with_admin(
     if config.colonies.enabled && config.colonies.reminders_enabled {
         crate::colonies_job::prepare_schedule(&db, clock.as_ref()).await?;
     }
+    crate::industry_job::prepare_schedules(
+        &db,
+        clock.as_ref(),
+        industry_feeds.recipes.is_some(),
+        industry_feeds.costs.is_some(),
+    )
+    .await?;
 
     let gateway_health = Arc::new(platform_discord::GatewayHealth::new());
     // Built here so the providers share the live gateway state; the sampler job owns it.
@@ -317,6 +330,11 @@ pub async fn start_with_admin(
         config.contracts.enabled.then_some(contracts.demand),
     );
     crate::colonies_job::register_job(&mut registry, colonies_reminders);
+    crate::industry_job::register_jobs(
+        &mut registry,
+        industry_feeds.recipes.clone(),
+        industry_feeds.costs.clone(),
+    );
     let ready = registry.finish()?;
 
     let supervisor = Supervisor::new(

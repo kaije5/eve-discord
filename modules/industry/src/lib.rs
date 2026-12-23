@@ -7,15 +7,34 @@
 pub mod rules;
 
 mod eraser;
+mod fill;
+mod fill_store;
+mod reference;
 mod service;
+mod sources;
 mod store;
 
 pub use eraser::IndustryEraser;
+pub use fill::{FillSettings, IndustryFillService};
+pub use reference::{
+    CostFeed, CostOutcome, CostRefresh, EsiCostFeed, RecipeFeed, RecipeOutcome, RecipeSync,
+    SdeRecipeFeed,
+};
 pub use service::{IndustryService, IndustrySettings};
+pub use sources::{
+    EsiIndustryApi, EsiSkillsApi, IndustryApi, IndustrySource, SkillsApi, SkillsSource,
+    INDUSTRY_FEATURE, SKILLS_FEATURE,
+};
 pub use store::IndustryStore;
 
 #[cfg(test)]
+mod e2e_tests;
+#[cfg(test)]
 mod eraser_tests;
+#[cfg(test)]
+mod fill_store_tests;
+#[cfg(test)]
+mod fill_tests;
 #[cfg(test)]
 mod service_tests;
 #[cfg(test)]

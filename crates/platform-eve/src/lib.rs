@@ -21,15 +21,20 @@ use url::Url;
 pub use config::SsoConfig;
 pub use error::SsoError;
 pub use esi::{
-    AssetLocationType, AssetsFetch, ContractsFetch, EsiAsset, EsiClient, EsiConfig, EsiContract,
-    EsiContractItem, EsiError, EsiExtractor, EsiJournalEntry, EsiLayout, EsiOrder, EsiOutcome,
-    EsiPin, EsiPlanetSummary, EsiResponse, EsiRoute, EsiStats, EsiWalletTransaction, HistoryDay,
-    HistoryResult, JournalFetch, OrderRange, OrdersFetch, OrdersResult, Permit, PlanetsFetch,
-    RateBudget, TransactionsFetch,
+    AssetLocationType, AssetsFetch, BlueprintsFetch, ContractsFetch, EsiAsset, EsiBlueprint,
+    EsiClient, EsiConfig, EsiContract, EsiContractItem, EsiError, EsiExtractor, EsiJournalEntry,
+    EsiLayout, EsiOrder, EsiOutcome, EsiPin, EsiPlanetSummary, EsiResponse, EsiRoute, EsiStats,
+    EsiWalletTransaction, HistoryDay, HistoryResult, JournalFetch, OrderRange, OrdersFetch,
+    OrdersResult, Permit, PlanetsFetch, RateBudget, TransactionsFetch,
+};
+pub use esi::{
+    EsiCostIndex, EsiJob, EsiPrice, EsiStanding, JobsFetch, PricesFetch, SkillsFetch,
+    StandingsFetch, SystemsFetch,
 };
 pub use pkce::{challenge_for, random_state, Pkce};
 pub use sde::{
-    SdeCatalog, SdeClient, SdeConfig, SdeError, SdeRegion, SdeRelease, SdeStation, SdeType,
+    SdeBlueprints, SdeCatalog, SdeClient, SdeConfig, SdeError, SdeRecipe, SdeRegion, SdeRelease,
+    SdeStation, SdeType,
 };
 pub use token::{GrantTokens, VerifiedIdentity};
 

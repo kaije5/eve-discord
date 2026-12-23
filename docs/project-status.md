@@ -141,6 +141,21 @@ Local test evidence (Rust 1.99.1, Redis 7.4.12 in a disposable Podman container,
 - Follow-up verification passed with 1,310 Rust tests and 8 ignored using the reduced-debug CI settings and a disposable Redis container. Formatting, Clippy, locked release build, docs and workflow lint passed. The web passed frozen dependency install, typecheck, 92 unit tests, build and 76 browser tests with 2 viewport-specific skips.
 - Pending live checks include an opted-in character granting the contracts scope, real ESI list and item responses, a real private Discord reminder, and migrations on the deployment database. The complete Release 1 rehearsal includes P05 transport and has yet to run with a consenting pilot.
 
+## L01 fill in from EVE · done on the branch, awaiting owner review (2026-12-23)
+
+[Design](superpowers/specs/2026-12-23-l01-fill-in-from-eve-design.md) · [Plan](superpowers/plans/2026-12-23-l01-fill-in-from-eve.md) · [ADR 0038](adr/0038-fill-in-from-eve.md) · [Industry](integrations/industry.md#filling-a-plan-from-eve-data-l01)
+
+What exists: SDE manufacturing recipes with `recipe_version`, ESI blueprints and jobs (feature `industry`) and skills and standings (feature `industry_skills`) as grant sync sources stored per character, public cost indices and adjusted prices, the pilot's facility profile, prefill, adoption of an observed blueprint and read-only job reconciliation. Manual entry stays as override; unknown stays unknown. Off by default behind five `INDUSTRY__*` switches. Migrations `0040` to `0043`.
+
+**Formula not checked in game.** Material and install-cost figures carry "formula not yet checked in game" until the owner runs the [comparison](integrations/industry.md#comparing-an-esi-filled-plan-with-the-install-dialog) and sets `INDUSTRY__FORMULA_CHECKED_VERSION`. Still open.
+
+Test evidence, 2026-12-23 (disposable PostgreSQL 17 and Redis 7.4 in local podman containers; `CARGO_INCREMENTAL=0` because the disk was nearly full):
+- `bash scripts/test-integration.sh`: 1653 passed, 1 failed. The failure was `companion --test runtime redis_outage_makes_readyz_fail_but_metrics_and_healthz_stay_responsive` (`not ready: postgres` under the full parallel load). Alone it passed 3 of 3 times, and the whole `runtime` target passed twice (27 of 27). The script stops at a failed target, so I ran its last two steps by hand: `cargo test -p platform-eve --all-features` (passed) and `checked_sql dynamic_statements_ran_in_the_suite` (passed). An earlier full run stopped at `checked_sql` because two runtime-built statement lists collided with literal statements; the purges were rewritten as literals and the target then passed.
+- `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features -- -D warnings`, `cargo build --workspace --release --locked` and `bash scripts/check-docs.sh` passed. Not run: `cargo audit`, the web checks (no web change), any live ESI or SDE call.
+- Covered: install cost, job time and fee rules (property tests); SDE recipe reading; ESI blueprint, job, skill, standing, cost index and price parsing; the store, adoption, prefill and reconciliation; the sync sources and feeds; erasure of observations; configuration validation; one end-to-end run through the real HTTP adapters against a mocked ESI and SDE host (`industry::e2e_tests`). Some tests were written together with their code rather than seen failing first (kernel label test, the later store and source tests).
+
+Open questions for the owner: whether the surcharge and cost-index terms and half-up rounding match the install dialog; whether the NPC fee and skill rates are right; whether no structure presets is acceptable; whether a 30 minute poll for blueprints and jobs is right. No web route or Discord command shows any of this yet (L02). ADR 0038 and migrations 0040 to 0043 may need renumbering at merge.
+
 ## P07 industry · done on the branch, awaiting review (2026-12-22)
 
 [Plan](superpowers/plans/2026-12-22-p07-industry.md) · [ADR 0034](adr/0034-industry-plans.md) · [Industry](integrations/industry.md)
