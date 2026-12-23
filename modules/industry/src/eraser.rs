@@ -56,20 +56,43 @@ impl WorkspaceDataEraser for IndustryEraser {
                     .execute(&mut *tx)
                     .await?
                     .rows_affected();
-                for sql in [
+                removed += sqlx::query(
                     "DELETE FROM industry_character_blueprints WHERE workspace_id = $1",
-                    "DELETE FROM industry_character_jobs WHERE workspace_id = $1",
-                    "DELETE FROM industry_character_skills WHERE workspace_id = $1",
-                    "DELETE FROM industry_character_standings WHERE workspace_id = $1",
-                    "DELETE FROM industry_observation_state WHERE workspace_id = $1",
-                    "DELETE FROM industry_facility_profiles WHERE workspace_id = $1",
-                ] {
-                    removed += sqlx::query(sql)
+                )
+                .bind(w.as_str())
+                .execute(&mut *tx)
+                .await?
+                .rows_affected();
+                removed +=
+                    sqlx::query("DELETE FROM industry_character_jobs WHERE workspace_id = $1")
                         .bind(w.as_str())
                         .execute(&mut *tx)
                         .await?
                         .rows_affected();
-                }
+                removed +=
+                    sqlx::query("DELETE FROM industry_character_skills WHERE workspace_id = $1")
+                        .bind(w.as_str())
+                        .execute(&mut *tx)
+                        .await?
+                        .rows_affected();
+                removed +=
+                    sqlx::query("DELETE FROM industry_character_standings WHERE workspace_id = $1")
+                        .bind(w.as_str())
+                        .execute(&mut *tx)
+                        .await?
+                        .rows_affected();
+                removed +=
+                    sqlx::query("DELETE FROM industry_observation_state WHERE workspace_id = $1")
+                        .bind(w.as_str())
+                        .execute(&mut *tx)
+                        .await?
+                        .rows_affected();
+                removed +=
+                    sqlx::query("DELETE FROM industry_facility_profiles WHERE workspace_id = $1")
+                        .bind(w.as_str())
+                        .execute(&mut *tx)
+                        .await?
+                        .rows_affected();
                 tx.commit().await.map_err(StorageError::from)?;
                 Ok(removed)
             })
@@ -139,19 +162,41 @@ impl CharacterRemovalListener for IndustryEraser {
                 .bind(character)
                 .execute(&mut *tx)
                 .await?;
-                for sql in [
-                    "DELETE FROM industry_character_blueprints WHERE workspace_id = $1 AND character_id = $2",
-                    "DELETE FROM industry_character_jobs WHERE workspace_id = $1 AND character_id = $2",
-                    "DELETE FROM industry_character_skills WHERE workspace_id = $1 AND character_id = $2",
-                    "DELETE FROM industry_character_standings WHERE workspace_id = $1 AND character_id = $2",
-                    "DELETE FROM industry_observation_state WHERE workspace_id = $1 AND character_id = $2",
-                ] {
-                    sqlx::query(sql)
+                    sqlx::query(
+                        "DELETE FROM industry_character_blueprints WHERE workspace_id = $1 AND character_id = $2",
+                    )
                         .bind(w.as_str())
                         .bind(character)
                         .execute(&mut *tx)
                         .await?;
-                }
+                    sqlx::query(
+                        "DELETE FROM industry_character_jobs WHERE workspace_id = $1 AND character_id = $2",
+                    )
+                        .bind(w.as_str())
+                        .bind(character)
+                        .execute(&mut *tx)
+                        .await?;
+                    sqlx::query(
+                        "DELETE FROM industry_character_skills WHERE workspace_id = $1 AND character_id = $2",
+                    )
+                        .bind(w.as_str())
+                        .bind(character)
+                        .execute(&mut *tx)
+                        .await?;
+                    sqlx::query(
+                        "DELETE FROM industry_character_standings WHERE workspace_id = $1 AND character_id = $2",
+                    )
+                        .bind(w.as_str())
+                        .bind(character)
+                        .execute(&mut *tx)
+                        .await?;
+                    sqlx::query(
+                        "DELETE FROM industry_observation_state WHERE workspace_id = $1 AND character_id = $2",
+                    )
+                        .bind(w.as_str())
+                        .bind(character)
+                        .execute(&mut *tx)
+                        .await?;
                 tx.commit().await.map_err(StorageError::from)?;
                 Ok(())
             })

@@ -844,26 +844,48 @@ impl IndustryStore {
             let mut tx = self.db().begin().await?;
             let mut removed = 0;
             for source in sources {
-                let sql = match source {
+                removed += match source {
                     ObsSource::Blueprints => {
-                        "DELETE FROM industry_character_blueprints WHERE workspace_id = $1 AND character_id = $2"
+                        sqlx::query(
+                            "DELETE FROM industry_character_blueprints WHERE workspace_id = $1 AND character_id = $2",
+                        )
+                        .bind(w.as_str())
+                        .bind(c)
+                        .execute(&mut *tx)
+                        .await?
+                        .rows_affected()
                     }
                     ObsSource::Jobs => {
-                        "DELETE FROM industry_character_jobs WHERE workspace_id = $1 AND character_id = $2"
+                        sqlx::query(
+                            "DELETE FROM industry_character_jobs WHERE workspace_id = $1 AND character_id = $2",
+                        )
+                        .bind(w.as_str())
+                        .bind(c)
+                        .execute(&mut *tx)
+                        .await?
+                        .rows_affected()
                     }
                     ObsSource::Skills => {
-                        "DELETE FROM industry_character_skills WHERE workspace_id = $1 AND character_id = $2"
+                        sqlx::query(
+                            "DELETE FROM industry_character_skills WHERE workspace_id = $1 AND character_id = $2",
+                        )
+                        .bind(w.as_str())
+                        .bind(c)
+                        .execute(&mut *tx)
+                        .await?
+                        .rows_affected()
                     }
                     ObsSource::Standings => {
-                        "DELETE FROM industry_character_standings WHERE workspace_id = $1 AND character_id = $2"
+                        sqlx::query(
+                            "DELETE FROM industry_character_standings WHERE workspace_id = $1 AND character_id = $2",
+                        )
+                        .bind(w.as_str())
+                        .bind(c)
+                        .execute(&mut *tx)
+                        .await?
+                        .rows_affected()
                     }
                 };
-                removed += sqlx::query(sql)
-                    .bind(w.as_str())
-                    .bind(c)
-                    .execute(&mut *tx)
-                    .await?
-                    .rows_affected();
                 sqlx::query(
                     "DELETE FROM industry_observation_state
                      WHERE workspace_id = $1 AND character_id = $2 AND source = $3",
