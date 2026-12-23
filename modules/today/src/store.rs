@@ -1,9 +1,7 @@
 //! Snooze storage. A row binds an item key to the evidence fingerprint it was snoozed at.
 
 use futures_util::future::BoxFuture;
-use kernel::{
-    ErrorCategory, PortError, TodayError, UnixMillis, WorkspaceDataEraser, WorkspaceId,
-};
+use kernel::{ErrorCategory, PortError, TodayError, UnixMillis, WorkspaceDataEraser, WorkspaceId};
 use platform_storage::Database;
 
 pub trait SnoozeStore: Send + Sync {
@@ -95,15 +93,13 @@ impl SnoozeStore for PgSnoozeStore {
             if keys.is_empty() {
                 return Ok(0);
             }
-            sqlx::query(
-                "DELETE FROM today_snoozes WHERE workspace_id = $1 AND item_key = ANY($2)",
-            )
-            .bind(w.as_str())
-            .bind(keys)
-            .execute(self.db.pool())
-            .await
-            .map(|r| r.rows_affected())
-            .map_err(|e| storage(&e))
+            sqlx::query("DELETE FROM today_snoozes WHERE workspace_id = $1 AND item_key = ANY($2)")
+                .bind(w.as_str())
+                .bind(keys)
+                .execute(self.db.pool())
+                .await
+                .map(|r| r.rows_affected())
+                .map_err(|e| storage(&e))
         })
     }
 }

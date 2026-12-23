@@ -22,9 +22,9 @@ mod testkit;
 
 pub use reminders::{ReminderReport, ReminderRunner};
 
+mod attention;
 #[cfg(test)]
 mod reminders_tests;
-mod attention;
 mod service;
 
 pub use attention::ColoniesAttention;

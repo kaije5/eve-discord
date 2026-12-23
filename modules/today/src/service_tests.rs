@@ -39,7 +39,15 @@ async fn ranks_by_band_then_due_then_rank_then_key() {
     let view = svc.overview(&ws()).await.unwrap();
     assert_eq!(
         keys(&view.items),
-        ["overdue", "tie-low-rank", "later", "none-a", "none-b", "blocked", "worth"]
+        [
+            "overdue",
+            "tie-low-rank",
+            "later",
+            "none-a",
+            "none-b",
+            "blocked",
+            "worth"
+        ]
     );
 }
 

@@ -44,12 +44,16 @@ impl AttentionSource for ContractsAttention {
     }
 }
 
-pub(crate) fn attention_items(overview: &ObligationsOverview, now: UnixMillis) -> Vec<AttentionItem> {
+pub(crate) fn attention_items(
+    overview: &ObligationsOverview,
+    now: UnixMillis,
+) -> Vec<AttentionItem> {
     let mut items = Vec::new();
     for o in &overview.obligations {
         let live = matches!(o.phase, "in_progress" | "overdue");
         if let (true, Some(deadline)) = (live, o.deadline_at) {
-            if o.phase == "overdue" || deadline.as_i64() <= now.as_i64().saturating_add(HORIZON_MS) {
+            if o.phase == "overdue" || deadline.as_i64() <= now.as_i64().saturating_add(HORIZON_MS)
+            {
                 items.push(AttentionItem {
                     key: format!("contracts:deadline:{}", o.id),
                     source: "contracts",
@@ -151,7 +155,10 @@ mod tests {
 
     #[test]
     fn deadline_within_a_day_needs_you_now_with_its_due_time() {
-        let items = attention_items(&overview(vec![obligation("a", "in_progress", Some(3 * HOUR))]), NOW);
+        let items = attention_items(
+            &overview(vec![obligation("a", "in_progress", Some(3 * HOUR))]),
+            NOW,
+        );
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].band, Band::NeedsNow);
         assert_eq!(items[0].due, Some(UnixMillis(NOW.0 + 3 * HOUR)));
@@ -169,8 +176,14 @@ mod tests {
 
     #[test]
     fn overdue_is_listed_and_its_evidence_differs_from_in_progress() {
-        let soon = attention_items(&overview(vec![obligation("a", "in_progress", Some(HOUR))]), NOW);
-        let late = attention_items(&overview(vec![obligation("a", "overdue", Some(-HOUR))]), NOW);
+        let soon = attention_items(
+            &overview(vec![obligation("a", "in_progress", Some(HOUR))]),
+            NOW,
+        );
+        let late = attention_items(
+            &overview(vec![obligation("a", "overdue", Some(-HOUR))]),
+            NOW,
+        );
         assert_eq!(late.len(), 1);
         assert_ne!(soon[0].evidence, late[0].evidence);
     }

@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use futures_util::future::BoxFuture;
 use kernel::{
-    AttentionError, AttentionItem, AttentionSource, Clock, SourceReport, SourceState,
-    TodayConsole, TodayError, TodayView, WorkspaceId,
+    AttentionError, AttentionItem, AttentionSource, Clock, SourceReport, SourceState, TodayConsole,
+    TodayError, TodayView, WorkspaceId,
 };
 
 use crate::SnoozeStore;
@@ -72,8 +72,13 @@ impl TodayService {
 /// Band, then due time (none last), then the kind's rank, then the key, so the order is stable.
 fn rank(items: &mut [AttentionItem]) {
     items.sort_by(|a, b| {
-        (a.band, a.due.is_none(), a.due, a.rank, &a.key)
-            .cmp(&(b.band, b.due.is_none(), b.due, b.rank, &b.key))
+        (a.band, a.due.is_none(), a.due, a.rank, &a.key).cmp(&(
+            b.band,
+            b.due.is_none(),
+            b.due,
+            b.rank,
+            &b.key,
+        ))
     });
 }
 
@@ -91,7 +96,9 @@ impl TodayConsole for TodayService {
             // A problem that is gone from a source that answered must not hide its return.
             let resolved: Vec<String> = snoozes
                 .keys()
-                .filter(|k| !current.contains(k.as_str()) && gathered.answered.contains(module_of(k)))
+                .filter(|k| {
+                    !current.contains(k.as_str()) && gathered.answered.contains(module_of(k))
+                })
                 .cloned()
                 .collect();
             if !resolved.is_empty() {

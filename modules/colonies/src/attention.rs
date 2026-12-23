@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use futures_util::future::BoxFuture;
 use kernel::{
-    AttentionError, AttentionItem, AttentionSource, Band, Clock, ColoniesConsole,
-    ColoniesOverview, ColonyError, ColonyFlag, UnixMillis, WorkspaceId,
+    AttentionError, AttentionItem, AttentionSource, Band, Clock, ColoniesConsole, ColoniesOverview,
+    ColonyError, ColonyFlag, UnixMillis, WorkspaceId,
 };
 
 /// An extractor is shown from this long before its program ends.
@@ -48,11 +48,15 @@ impl AttentionSource for ColoniesAttention {
 
 fn flag_sentence(flag: ColonyFlag) -> Option<&'static str> {
     match flag {
-        ColonyFlag::UnroutedExtractor => Some("An extractor has no route out, so its output goes nowhere."),
+        ColonyFlag::UnroutedExtractor => {
+            Some("An extractor has no route out, so its output goes nowhere.")
+        }
         ColonyFlag::MissingInput(_) => Some("A factory is missing an input."),
         ColonyFlag::StaleLayout => Some("The layout is out of date; the next sync refreshes it."),
         // Model limits the pilot cannot act on, and an expiry the extractor item already shows.
-        ColonyFlag::UnknownRecipe | ColonyFlag::StorageUncertain | ColonyFlag::ExtractorExpired => None,
+        ColonyFlag::UnknownRecipe | ColonyFlag::StorageUncertain | ColonyFlag::ExtractorExpired => {
+            None
+        }
     }
 }
 
