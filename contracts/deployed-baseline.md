@@ -48,5 +48,5 @@ Registered from code, not stored elsewhere: `crates/platform-discord/src/service
 
 ## Still open
 
-- Backup file location and last verified restore.
+- Backup: `backups/` in the project checkout (git-ignored, mode 0600). Verified 2026-12-28; off-host copy still open.
 - Confirm the image digest against the release workflow log for `v0.1.0-rc.5`.
