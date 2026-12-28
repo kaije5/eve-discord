@@ -1,10 +1,12 @@
 // Command companion is the EVE Companion Go backend. With no argument it serves. `healthcheck`
-// probes a running server and `migrate` applies the shared migration history once and exits. The
+// probes a running server, `migrate` applies the shared migration history once and exits and
+// `work-report` prints the job system's counts as JSON. The
 // removed `db` commands and any other argument are refused, as in the Rust binary.
 package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -36,6 +38,8 @@ func command(args []string) (string, error) {
 		return "healthcheck", nil
 	case len(args) == 1 && args[0] == "migrate":
 		return "migrate", nil
+	case len(args) == 1 && args[0] == "work-report":
+		return "work-report", nil
 	case args[0] == "db":
 		return "", errors.New("the `companion db` commands were removed; back up and restore PostgreSQL with scripts/backup.sh and scripts/restore.sh")
 	}
@@ -72,6 +76,18 @@ func run(ctx context.Context, args, environ []string, stdout io.Writer, stderr i
 			return 1
 		}
 		fmt.Fprintf(stdout, "migrate: applied %d of %d\n", len(rep.Applied), rep.Total)
+		return 0
+	}
+	if cmd == "work-report" {
+		ev, err := app.WorkReport(ctx, cfg, log)
+		if err != nil {
+			fmt.Fprintln(stderr, "fatal:", err)
+			return 1
+		}
+		if err := json.NewEncoder(stdout).Encode(ev); err != nil {
+			fmt.Fprintln(stderr, "fatal: could not write the report")
+			return 1
+		}
 		return 0
 	}
 	running, err := app.Start(ctx, cfg, log)

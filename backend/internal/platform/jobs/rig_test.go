@@ -46,14 +46,19 @@ type rig struct {
 
 func newRig(t *testing.T) *rig {
 	t.Helper()
-	db := pgtest.Migrated(t)
+	return newRigOn(t, pgtest.Migrated(t), redistest.New(t))
+}
+
+// newRigOn builds the rig over a given database and Redis namespace, so a test can stand up a
+// second deployment over a restored copy.
+func newRigOn(t *testing.T, db pgtest.Database, ns redistest.Namespace) *rig {
+	t.Helper()
 	pool, err := pg.Open(context.Background(), pg.Config{URL: secret.New(db.URL), MaxConns: 8, AcquireTimeout: 5 * time.Second,
 		StatementTimeout: 20 * time.Second, LockTimeout: 5 * time.Second, IdleInTxTimeout: 20 * time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
-	ns := redistest.New(t)
 	rc, err := redisx.Open(context.Background(), redisx.Config{URL: secret.New(ns.URL)})
 	if err != nil {
 		t.Fatal(err)

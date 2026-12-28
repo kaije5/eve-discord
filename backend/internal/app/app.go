@@ -88,6 +88,11 @@ func Migrate(ctx context.Context, cfg *config.Config, log *slog.Logger) (migrate
 // Start connects the dependencies and begins serving. It fails fast, naming the dependency
 // (never its address or credentials), and everything stops when ctx is cancelled.
 func Start(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Running, error) {
+	return StartWith(ctx, cfg, log, Options{})
+}
+
+// StartWith is Start with the job types and test replacements of opts.
+func StartWith(ctx context.Context, cfg *config.Config, log *slog.Logger, opts Options) (*Running, error) {
 	if missing := Unsupported(cfg); len(missing) > 0 {
 		return nil, fmt.Errorf("feature(s) %s are switched on but not provided by this build; switch them off or run the Rust build", strings.Join(missing, ", "))
 	}
@@ -114,6 +119,11 @@ func Start(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Running,
 		return nil, fmt.Errorf("redis: %w", err)
 	}
 	closeAll := func() { db.Close(); _ = rds.Close() }
+	eng, err := newEngine(db, rds, cfg, log, opts)
+	if err != nil {
+		closeAll()
+		return nil, err
+	}
 
 	ops := httpserver.Ops{
 		Timeout: 2 * time.Second,
@@ -124,6 +134,7 @@ func Start(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Running,
 		Metrics: func(ctx context.Context) string {
 			var p observe.Prom
 			db.RenderMetrics(ctx, &p)
+			eng.render(ctx, &p)
 			return p.String()
 		},
 	}
@@ -143,10 +154,20 @@ func Start(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Running,
 		closeAll()
 		return nil, err
 	}
+	engCtx, stopEngine := context.WithCancel(ctx)
+	if err := eng.start(engCtx, cfg.App.ShutdownTimeout); err != nil {
+		stopEngine()
+		_ = ln.Close()
+		closeAll()
+		return nil, err
+	}
 	log.Info("listening", "addr", ln.Addr().String(), "environment", string(cfg.App.Environment))
 	r := &Running{addr: ln.Addr(), done: make(chan struct{})}
 	go func() {
 		err := httpserver.Serve(ctx, ln, handler, cfg.App.ShutdownTimeout)
+		// The loops stop before the connections they use are closed.
+		stopEngine()
+		eng.wait()
 		closeAll()
 		log.Info("stopped")
 		r.err = err

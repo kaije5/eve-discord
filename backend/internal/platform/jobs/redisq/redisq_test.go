@@ -319,3 +319,35 @@ func TestNothingTalksToRedisFromInsideADatabaseTransaction(t *testing.T) {
 		t.Fatalf("depth: %v", err)
 	}
 }
+
+func TestTheCountsOfDeadLettersAndDelayedRetriesAreReadWithoutChangingThem(t *testing.T) {
+	r := setup(t)
+	ctx := context.Background()
+	if n, err := r.q.DeadLetters(ctx); err != nil || n != 0 {
+		t.Fatalf("dead letters %d %v", n, err)
+	}
+	if n, err := r.q.Delayed(ctx); err != nil || n != 0 {
+		t.Fatalf("delayed %d %v", n, err)
+	}
+	if err := r.q.Delay(ctx, jobs.Notifications, env(1), clock.Millis(5_000)); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.q.Publish(ctx, jobs.Notifications, env(2)); err != nil {
+		t.Fatal(err)
+	}
+	ds, err := r.q.Read(ctx, jobs.Notifications, "w", 1)
+	if err != nil || len(ds) != 1 {
+		t.Fatalf("%v %v", ds, err)
+	}
+	if err := r.q.DeadLetter(ctx, ds[0], "permanent_failure", 100); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ { // reading twice changes nothing
+		if n, _ := r.q.DeadLetters(ctx); n != 1 {
+			t.Fatalf("dead letters %d", n)
+		}
+		if n, _ := r.q.Delayed(ctx); n != 1 {
+			t.Fatalf("delayed %d", n)
+		}
+	}
+}

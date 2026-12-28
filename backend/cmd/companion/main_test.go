@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"net"
 	"net/http"
@@ -151,5 +152,60 @@ func TestMigrateFailsNonZeroWithoutLeakingTheURL(t *testing.T) {
 func TestMigrateTakesNoFurtherArguments(t *testing.T) {
 	if _, err := command([]string{"migrate", "--down"}); err == nil {
 		t.Fatal("extra arguments must be refused")
+	}
+}
+
+func TestWorkReportIsAKnownCommandWithoutArguments(t *testing.T) {
+	if cmd, err := command([]string{"work-report"}); err != nil || cmd != "work-report" {
+		t.Fatalf("%q %v", cmd, err)
+	}
+	if _, err := command([]string{"work-report", "--all"}); err == nil {
+		t.Fatal("extra arguments must be refused")
+	}
+}
+
+func TestWorkReportPrintsTheCountsAsJSONAndChangesNothing(t *testing.T) {
+	db, ns := pgtest.NewEmpty(t), redistest.New(t)
+	environ := testEnviron(db, ns)
+	var out, errb bytes.Buffer
+	if code := run(context.Background(), []string{"migrate"}, environ, &out, &errb); code != 0 {
+		t.Fatalf("migrate: %s", errb.String())
+	}
+	out.Reset()
+	if code := run(context.Background(), []string{"work-report"}, environ, &out, &errb); code != 0 {
+		t.Fatalf("exit %d: %s", code, errb.String())
+	}
+	var rep struct {
+		Outbox     []any `json:"outbox"`
+		Executions []any `json:"executions"`
+		Queues     struct {
+			Available bool             `json:"available"`
+			Depth     map[string]int64 `json:"depth"`
+		} `json:"queues"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &rep); err != nil {
+		t.Fatalf("not JSON: %v\n%s", err, out.String())
+	}
+	if rep.Outbox == nil || rep.Executions == nil || !rep.Queues.Available || len(rep.Queues.Depth) != 7 {
+		t.Fatalf("%s", out.String())
+	}
+	if strings.Contains(out.String(), ns.Prefix) || strings.Contains(out.String(), db.Name) {
+		t.Fatalf("the report names the deployment: %s", out.String())
+	}
+}
+
+func TestWorkReportWithoutAReachableRedisStillReportsPostgres(t *testing.T) {
+	db, ns := pgtest.NewEmpty(t), redistest.New(t)
+	environ := append(testEnviron(db, ns), "EVE_COMPANION__REDIS__URL=redis://127.0.0.1:1")
+	var out, errb bytes.Buffer
+	if code := run(context.Background(), []string{"migrate"}, testEnviron(db, ns), &out, &errb); code != 0 {
+		t.Fatal(errb.String())
+	}
+	out.Reset()
+	if code := run(context.Background(), []string{"work-report"}, environ, &out, &errb); code != 0 {
+		t.Fatalf("exit %d: %s", code, errb.String())
+	}
+	if !strings.Contains(out.String(), `"available":false`) || strings.Contains(out.String(), "127.0.0.1") {
+		t.Fatalf("%s", out.String())
 	}
 }

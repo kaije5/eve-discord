@@ -79,6 +79,18 @@ func (q *Queues) Depth(ctx context.Context, queue jobs.Queue) (int64, error) {
 	return n, fail("depth", err)
 }
 
+// DeadLetters is how many dead letters are kept.
+func (q *Queues) DeadLetters(ctx context.Context) (int64, error) {
+	n, err := q.c.XLen(ctx, q.keys.DeadLetter()).Result()
+	return n, fail("dead letters", err)
+}
+
+// Delayed is how many retries wait for their due time.
+func (q *Queues) Delayed(ctx context.Context) (int64, error) {
+	n, err := q.c.ZCard(ctx, q.keys.Delayed()).Result()
+	return n, fail("delayed", err)
+}
+
 // Publish appends the envelope. There is no trimming: it would delete jobs nobody finished.
 // Capacity is enforced by the dispatcher before publishing, and acknowledged entries are deleted.
 func (q *Queues) Publish(ctx context.Context, queue jobs.Queue, env job.Envelope) error {

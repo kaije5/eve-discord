@@ -544,3 +544,5 @@ dyn:modules/market-alerts/src/store.rs::by_owner,dynamic,alerts,unported,alerts,
 dyn:modules/market-alerts/src/store.rs::get,dynamic,alerts,unported,alerts,
 dyn:modules/market-data/src/postgres/catalog.rs::replace,dynamic,marketdata,unported,marketdata,
 dyn:modules/market-data/src/postgres/subscriptions.rs::lock_creation,dynamic,marketdata,unported,marketdata,
+go:jobs.evidence.outbox_counts,new,platform,new,jobs.evidence.outbox_counts,"Counts outbox rows by status and queue for the operator work report (G02.6); the Rust build exposes only the pending count."
+go:jobs.evidence.execution_counts,new,platform,new,jobs.evidence.execution_counts,"Counts job attempts by status and job type for the operator work report (G02.6)."

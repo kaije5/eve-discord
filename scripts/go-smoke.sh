@@ -100,6 +100,42 @@ else
   failed "backup (see tail below)"; tail -5 "$WORK/backup.log"
 fi
 
+# 4b. Work evidence and recovery (G02.6). The running application dispatches an outbox row; no job
+# type is registered in G02, so the message waits in its stream. After a backup and restore into a
+# new database, a new application on a fresh Redis namespace republishes it exactly once.
+report() { compose run --rm --no-deps -T "$@" companion work-report 2>/dev/null; }
+rep=$(report)
+echo "$rep" | grep -q '"available":true' && pass "work-report reads PostgreSQL and Redis" || { failed "work-report"; echo "$rep" | head -3; }
+now=$(date +%s%3N)
+ev='{"job_id":"00000000-0000-4000-8000-000000000001","job_type":"SmokeUnregistered","schema_version":1,"created_at":'"$now"',"scheduled_for":'"$now"',"attempt":0,"correlation_id":"00000000-0000-4000-8000-000000000002","idempotency_key":"smoke-1","payload":{}}'
+psql_app -c "INSERT INTO outbox (event_id, event_type, queue, envelope, idempotency_key, status, available_at, created_at) VALUES ('smoke-event-1', 'smoke.event', 'jobs:maintenance', \$q\$$ev\$q\$, 'smoke-1', 'pending', $now, $now)" >/dev/null 2>&1 \
+  && pass "an outbox event was written" || failed "could not write the outbox event"
+published=0
+for _ in $(seq 1 30); do
+  rep=$(report); echo "$rep" | grep -q '"Maintenance":1' && echo "$rep" | grep -q '"status":"published"' && { published=1; break; }; sleep 1
+done
+[ "$published" = 1 ] && pass "the application published the event once (queue depth 1, outbox row published)" || { failed "the event was not published"; echo "$rep" | head -3; }
+mkdir -p "$WORK/backups2"
+if bash scripts/backup.sh "$WORK/backups2" >"$WORK/backup2.log" 2>&1; then
+  dump2=$(ls "$WORK"/backups2/*.dump | head -1)
+  if bash scripts/restore.sh "$dump2" smoke_recovered >"$WORK/restore3.log" 2>&1; then
+    pass "the database with the unfinished work was restored into smoke_recovered"
+    rcv=(-e EVE_COMPANION__REDIS__KEY_NAMESPACE=recovered)
+    COMPANION_DB_NAME=smoke_recovered compose run -d --no-deps --name "$PROJECT-recovered" "${rcv[@]}" companion >/dev/null 2>&1
+    recovered=0
+    for _ in $(seq 1 60); do
+      rep=$(COMPANION_DB_NAME=smoke_recovered report "${rcv[@]}")
+      echo "$rep" | grep -q '"Maintenance":1' && { recovered=1; break; }; sleep 1
+    done
+    sleep 3
+    rep=$(COMPANION_DB_NAME=smoke_recovered report "${rcv[@]}")
+    if [ "$recovered" = 1 ] && echo "$rep" | grep -q '"Maintenance":1' && echo "$rep" | grep -q '"status":"published"'; then
+      pass "the new deployment republished the interrupted work exactly once on a fresh Redis namespace"
+    else failed "recovery after restore"; echo "$rep" | head -3; fi
+    $ENGINE rm -f "$PROJECT-recovered" >/dev/null 2>&1
+  else failed "restore of the second backup"; tail -5 "$WORK/restore3.log"; fi
+else failed "second backup"; tail -5 "$WORK/backup2.log"; fi
+
 # 5. Database down: the application stops with a storage error that does not leak the password,
 # and is ready again once the database returns.
 compose stop companion >/dev/null 2>&1

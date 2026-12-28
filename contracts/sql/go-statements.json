@@ -1,5 +1,24 @@
 {
  "statements": {
+  "jobs.evidence.execution_counts": {
+   "sql_sha256": "3d7f465038e24d9b05744718e4cc0ae6b1e794d2cc86d31bdbfa65daed7ae8c7",
+   "params": [],
+   "columns": [
+    "status:text",
+    "job_type:text",
+    "count:int8"
+   ]
+  },
+  "jobs.evidence.outbox_counts": {
+   "sql_sha256": "6f0283e0fc9d2716ab592d5e70590cf1f98422237c0b92019f8f14d57b83c17c",
+   "params": [],
+   "columns": [
+    "status:text",
+    "queue:text",
+    "count:int8",
+    "coalesce:int8"
+   ]
+  },
   "jobs.executions.abandon_running": {
    "sql_sha256": "b170d121784d88deeec8ce4c9e282ce7286f95fc0470b2b0a7c54635cb9dc8f6",
    "params": [
