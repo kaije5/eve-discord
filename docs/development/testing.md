@@ -160,3 +160,40 @@ What this says and does not say:
 - The 10,000-alert run is also the first memory measurement at the target population: about 560-574 MiB peak for the whole test process, which includes the mock ESI server, the recording sink and all test bookkeeping, so it overstates the application. It is not a capacity promise.
 - Database size is lower with sampling only because fewer simulated rounds ran; the monitoring history itself is small (400 KiB for 14 days in the sampler-alone run, so about 200 KiB at the seven-day retention).
 - Not measured: real ESI and Discord latency, a multi-day soak, a long-lived process on production hardware.
+
+## Go backend
+
+Run in `backend/` (no Rust toolchain needed):
+
+```
+gofmt -l .                       # must print nothing
+go vet ./...
+go run ./cmd/importcheck .       # package boundaries
+go test -race -count=1 ./...
+```
+
+Tests that need PostgreSQL or Redis read `TEST_POSTGRES_URL` (a server URL with rights to create databases, for example `postgres://postgres:...@127.0.0.1:5432/postgres`) and `TEST_REDIS_URL`. `internal/platform/pgtest` creates one private database per test and drops it afterwards; `internal/platform/redistest` gives each test its own key prefix and wipes it. Use throwaway containers (PostgreSQL 17 with `max_connections=300`, Redis 7); never point these at a real deployment. Locally a test that finds the variable unset **skips** and says why. When `CI` is set, it **fails** instead, so a missing server in the workflow cannot pass silently. Tests inject clocks and never sleep for time to pass.
+
+`bash scripts/go-smoke.sh` builds the Go image and exercises `compose.go.yaml` in a project of its own with fake credentials (migrate once, serve, probes, refusal of an unmigrated database, backup, restore drill, database outage, graceful stop). The `compose-smoke` job in `.github/workflows/go.yml` runs it. It never touches `compose.yaml` or a real deployment.
+
+Changing a migration file or adding one: run `UPDATE_MIGRATION_MANIFEST=1 go test ./internal/platform/migrate -run Manifest` and review the diff. The manifest may only gain rows; a test compares it with the rows the Rust migrator wrote (`contracts/sql/sqlx-migrations.json`).
+
+### SQL checks (Go)
+
+All SQL is declared with `pg.Static` or `pg.NewFamily` and run by `pg.Stmt`; there is no way to run SQL text from a variable ([ADR 0033 amendment](../adr/0033-postgresql-and-checked-sql.md#amendment-the-go-statement-layer-g023)). To add a statement: declare it, write a test that runs it with real values, and regenerate the manifest with `UPDATE_SQL_MANIFEST=1 go test ./internal/app -run Manifest`. Give the package a `TestMain` that calls `sqlcheck.Main(m)`, so a statement or family variant that no test ran fails the package. A statement that returns rows counts as run only when a row was decoded or an empty result was read to the end; a result nobody read, or one whose decoding failed, is no evidence. If a statement ports one from the Rust reference, change its row in `contracts/sql/rust-statements.csv` from `unported` to `go` with the Go statement name; `go test ./internal/app -run Rust` fails on an unmapped, duplicated or unknown row.
+
+### Transactions and the outbox (Go)
+
+Run database work through `pg.Pool.InTx`; write events with `pgstore.Enqueue(ctx, tx, ...)` inside it, never from a second connection. Tests that must see a failure mid-transaction return a `*pgconn.PgError` with code `40001` from the function (a retry) or a duplicate event id (a rollback); see `internal/platform/jobs/pgstore/outbox_test.go` and `internal/platform/pg/tx_test.go`. A package that declares statements has a `TestMain` calling `sqlcheck.Main`; the `pg` package's lives in `main_test.go` of the external test package because `sqlcheck` imports `pg`.
+
+### Job engine and recovery (Go)
+
+The engine is `internal/platform/jobs` with its adapters `jobs/pgstore` (PostgreSQL) and `jobs/redisq` (Redis); [ADR 0042](../adr/0042-go-job-engine.md) records the rules. Tests run against the real adapters on the throwaway servers. Nothing sleeps: time is a `clock.Manual`, loops wait through `SetPacer`, and the supervisor's deadlines, lease heartbeats and shutdown grace go through `SetTimer`, so a test fires them by hand.
+
+- `rig_test.go` builds one deployment (database, Redis namespace, adapters, clock). `newRigOn` builds another over a given database and namespace, which is how a restored deployment is stood up.
+- Each unit of the engine has its own file: `retry_test.go`, `keys_test.go`, `registry_test.go`, `dispatcher_test.go`, `scheduler_test.go`, `supervisor_test.go`; the adapters have theirs. A guard that matters has a test that fails when the guard is removed (these were checked by editing the guard out and running the package: acknowledging before storing the result, ignoring a held lease, dropping the duplicate check, releasing a lease the handler still holds, skipping the Redis-loss repair).
+- `recovery_test.go` is the fault matrix. A "kill" is a store that stops working at the chosen step (`failingExecutions`, `ackLoser`, `diesHolding`) and a worker that is never touched again. The scenarios: killed before the result is stored (the live lease blocks the second worker, then expires, then the effect repeats exactly once), killed after the result is stored (no repeat), a wiped Redis namespace with finished, in-flight, unpublished and waiting-retry jobs, a restored database with a fresh Redis namespace, a replay of the whole outbox, and an unreachable Redis. Every scenario ends with the same check, `assertSettled`: one succeeded execution per key, nothing pending in the outbox, a stream, the delayed set or the dead letters.
+- The database copy in the restore scenario is `CREATE DATABASE ... TEMPLATE`, which gives the same content a restore does but is not `pg_dump`. The real backup and restore scripts are exercised by `scripts/go-smoke.sh` against the Go deployment.
+- `internal/app/engine_test.go` starts the whole process with a registered job type and follows one event from the outbox to a stored result and the `/metrics` counters. `cmd/companion/main_test.go` covers `companion work-report`.
+
+A handler under test must be idempotent by its key: the recovery tests count effects, and a result that was not stored means one repeat, never more and never after a stored result.

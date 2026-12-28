@@ -1,0 +1,177 @@
+// Package app is the composition root: it builds the platform from the validated configuration,
+// wires the modules the build provides, and supervises start-up and shutdown. It contains no
+// business decision. Mandatory wiring that is missing stops start-up; nothing is replaced by a
+// silent empty implementation.
+package app
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"net"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/kaije5/eve-discord/backend/internal/platform/config"
+	"github.com/kaije5/eve-discord/backend/internal/platform/httpserver"
+	"github.com/kaije5/eve-discord/backend/internal/platform/migrate"
+	"github.com/kaije5/eve-discord/backend/internal/platform/observe"
+	"github.com/kaije5/eve-discord/backend/internal/platform/pg"
+	"github.com/kaije5/eve-discord/backend/internal/platform/redisx"
+	"github.com/kaije5/eve-discord/backend/internal/platform/webassets"
+)
+
+// provided lists the feature switches this build can honour. The modules of G03 to G05 add
+// themselves here when they are wired; until then a switch that is on stops start-up.
+var provided = map[string]bool{"web": true}
+
+// Unsupported returns the enabled features this build does not provide, sorted.
+func Unsupported(cfg *config.Config) []string {
+	var out []string
+	for _, f := range cfg.EnabledFeatures() {
+		if !provided[f] {
+			out = append(out, f)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// Running is a started process: listening, with its services supervised in the background.
+type Running struct {
+	addr net.Addr
+	done chan struct{}
+	err  error
+}
+
+// Addr is the address the HTTP server listens on.
+func (r *Running) Addr() net.Addr { return r.addr }
+
+// Wait returns when every service has stopped, with the first failure. It can be called more
+// than once. Cancel the context given to Start to stop the services.
+func (r *Running) Wait() error { <-r.done; return r.err }
+
+// prepareSchema applies the shared migration history when this process is the designated migrator
+// (the default), or checks that the database is complete when another process owns the schema.
+// Either way the files must be the ones this build ships.
+func prepareSchema(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
+	ms, err := migrate.LoadVerified(cfg.Database.MigrationsDir)
+	if err != nil {
+		return fmt.Errorf("migrations: %w", err)
+	}
+	if cfg.Database.MigrateOnStart {
+		if _, err := migrate.Apply(ctx, cfg.Database.URL, ms, log); err != nil {
+			return fmt.Errorf("migrations: %w", err)
+		}
+		return nil
+	}
+	if err := migrate.Verify(ctx, cfg.Database.URL, ms); err != nil {
+		return fmt.Errorf("migrations: %w", err)
+	}
+	return nil
+}
+
+// Migrate is the `companion migrate` command: apply the shared history once and report.
+func Migrate(ctx context.Context, cfg *config.Config, log *slog.Logger) (migrate.Report, error) {
+	ms, err := migrate.LoadVerified(cfg.Database.MigrationsDir)
+	if err != nil {
+		return migrate.Report{}, fmt.Errorf("migrations: %w", err)
+	}
+	rep, err := migrate.Apply(ctx, cfg.Database.URL, ms, log)
+	if err != nil {
+		return rep, fmt.Errorf("migrations: %w", err)
+	}
+	return rep, nil
+}
+
+// Start connects the dependencies and begins serving. It fails fast, naming the dependency
+// (never its address or credentials), and everything stops when ctx is cancelled.
+func Start(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Running, error) {
+	return StartWith(ctx, cfg, log, Options{})
+}
+
+// StartWith is Start with the job types and test replacements of opts.
+func StartWith(ctx context.Context, cfg *config.Config, log *slog.Logger, opts Options) (*Running, error) {
+	if missing := Unsupported(cfg); len(missing) > 0 {
+		return nil, fmt.Errorf("feature(s) %s are switched on but not provided by this build; switch them off or run the Rust build", strings.Join(missing, ", "))
+	}
+	var site *webassets.Site
+	if cfg.Web.Enabled {
+		var err error
+		if site, err = webassets.Load(cfg.Web.AssetsDir); err != nil {
+			return nil, fmt.Errorf("web: %w", err)
+		}
+	}
+	if err := prepareSchema(ctx, cfg, log); err != nil {
+		return nil, err
+	}
+	db, err := pg.Open(ctx, pg.Config{
+		URL: cfg.Database.URL, MaxConns: int32(cfg.Database.MaxConnections), AcquireTimeout: cfg.Database.AcquireTimeout,
+		StatementTimeout: cfg.Database.StatementTimeout, LockTimeout: cfg.Database.LockTimeout, IdleInTxTimeout: cfg.Database.IdleInTxTimeout,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("postgres: %w", err)
+	}
+	rds, err := redisx.Open(ctx, redisx.Config{URL: cfg.Redis.URL, MaxRetries: int(cfg.Redis.RetryMaxAttempts)})
+	if err != nil {
+		db.Close()
+		return nil, fmt.Errorf("redis: %w", err)
+	}
+	closeAll := func() { db.Close(); _ = rds.Close() }
+	eng, err := newEngine(db, rds, cfg, log, opts)
+	if err != nil {
+		closeAll()
+		return nil, err
+	}
+
+	ops := httpserver.Ops{
+		Timeout: 2 * time.Second,
+		Probes: []httpserver.Probe{
+			{Name: "postgres", Check: db.Ping},
+			{Name: "redis", Check: rds.Ping},
+		},
+		Metrics: func(ctx context.Context) string {
+			var p observe.Prom
+			db.RenderMetrics(ctx, &p)
+			eng.render(ctx, &p)
+			return p.String()
+		},
+	}
+	var mounts []httpserver.Mount
+	if site != nil {
+		mounts = append(mounts,
+			httpserver.Mount{Pattern: "GET /app", Aliases: []string{"GET /app/{path...}"}, Handler: site.Handler()},
+			httpserver.APIFallback())
+	}
+	handler, err := httpserver.Build(ops, mounts...)
+	if err != nil {
+		closeAll()
+		return nil, err
+	}
+	ln, err := httpserver.Listen(cfg.App.BindAddr.String())
+	if err != nil {
+		closeAll()
+		return nil, err
+	}
+	engCtx, stopEngine := context.WithCancel(ctx)
+	if err := eng.start(engCtx, cfg.App.ShutdownTimeout); err != nil {
+		stopEngine()
+		_ = ln.Close()
+		closeAll()
+		return nil, err
+	}
+	log.Info("listening", "addr", ln.Addr().String(), "environment", string(cfg.App.Environment))
+	r := &Running{addr: ln.Addr(), done: make(chan struct{})}
+	go func() {
+		err := httpserver.Serve(ctx, ln, handler, cfg.App.ShutdownTimeout)
+		// The loops stop before the connections they use are closed.
+		stopEngine()
+		eng.wait()
+		closeAll()
+		log.Info("stopped")
+		r.err = err
+		close(r.done)
+	}()
+	return r, nil
+}

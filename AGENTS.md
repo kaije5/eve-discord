@@ -36,6 +36,7 @@ go vet ./...
 go run ./cmd/importcheck .       # package boundaries; prints "importcheck: ok"
 go test -race -count=1 ./...     # -count=1: contract tests read files outside the module
 ```
+Database and Redis tests of the Go backend need `TEST_POSTGRES_URL` and `TEST_REDIS_URL` (throwaway containers only, see `docs/development/testing.md`); they skip locally without them and fail under `CI`.
 Contracts live in `contracts/` ([README](contracts/README.md), [ADR 0041](docs/adr/0041-go-contracts-and-wire-forms.md)). A change to a route, job type, shared case or wire shape updates the contract file and both runners in the same commit.
 
 ## Testing requirements

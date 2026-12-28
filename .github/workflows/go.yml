@@ -9,6 +9,10 @@ on:
     paths:
       - "backend/**"
       - "contracts/**"
+      - "migrations/**"
+      - "sql/**"
+      - "compose.go.yaml"
+      - "scripts/go-*"
       - "**/*.rs"
       - ".github/workflows/go.yml"
 
@@ -18,8 +22,25 @@ permissions:
 jobs:
   go:
     runs-on: ubuntu-latest
+    env:
+      # Disposable servers started below; every test creates and drops its own database and uses
+      # its own Redis key prefix. A missing server fails the tests in CI instead of skipping them.
+      TEST_POSTGRES_URL: postgres://postgres:ci-only-disposable@127.0.0.1:5432/postgres
+      TEST_REDIS_URL: redis://127.0.0.1:6379
     steps:
       - uses: actions/checkout@v4
+      - name: Start disposable PostgreSQL and Redis
+        run: |
+          docker run -d --name ci-postgres -p 127.0.0.1:5432:5432 \
+            -e POSTGRES_PASSWORD=ci-only-disposable postgres:17 \
+            postgres -c max_connections=400 -c fsync=off
+          docker run -d --name ci-redis -p 127.0.0.1:6379:6379 redis:7.4
+          for _ in $(seq 1 60); do
+            docker exec ci-postgres pg_isready -U postgres && docker exec ci-redis redis-cli ping && exit 0
+            sleep 1
+          done
+          docker logs ci-postgres; docker logs ci-redis
+          exit 1
       - uses: actions/setup-go@v5
         with:
           go-version-file: backend/go.mod
@@ -43,3 +64,13 @@ jobs:
       - name: no property-test failure files committed
         run: |
           if git ls-files backend | grep -q 'testdata/rapid/'; then echo "rapid failure files are committed"; exit 1; fi
+
+  # The isolated Go deployment (compose.go.yaml) in a project of its own, with fake credentials:
+  # build, migrate once, serve, refuse an unmigrated database, back up, restore, stop gracefully.
+  # The Rust compose smoke test in ci.yml is unchanged.
+  compose-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Go compose smoke test
+        run: bash scripts/go-smoke.sh
