@@ -101,6 +101,14 @@ fn observed(b: &EsiBlueprint, adopted: bool) -> ObservedBlueprint {
     }
 }
 
+/// What reconciliation reads about one character, loaded once per run.
+struct CharacterJobs {
+    jobs: Vec<platform_eve::EsiJob>,
+    observed_at: Option<UnixMillis>,
+    /// Job id to the plan it installed.
+    claimed: HashMap<u64, String>,
+}
+
 impl IndustryFillService {
     #[must_use]
     pub fn new(
@@ -155,13 +163,12 @@ impl IndustryFillService {
     ) -> Result<(crate::fill_store::StoredRecipe, String), IndustryError> {
         const NO_RECIPE: IndustryError =
             IndustryError::Invalid("No manufacturing recipe is loaded for this blueprint.");
-        let recipe = self
+        let (recipe, release) = self
             .store
-            .sde_recipe(blueprint_type)
+            .sde_recipe_versioned(blueprint_type)
             .await?
             .ok_or(NO_RECIPE)?;
-        let state = self.store.sde_state().await?.ok_or(NO_RECIPE)?;
-        Ok((recipe, format!("sde:{}", state.release_id)))
+        Ok((recipe, format!("sde:{release}")))
     }
 
     async fn draft(
@@ -223,14 +230,21 @@ impl IndustryFillService {
         let job_seconds = match (&skills, &profile) {
             (None, _) => Err(vec![Unknown::NoSkills]),
             (Some(_), None) => Err(vec![Unknown::NoFacilityProfile]),
-            (Some(s), Some(p)) => time::job_seconds(
-                recipe.time_seconds,
-                seen.te_level,
-                &p.time_modifiers_bp,
-                level(s, INDUSTRY_SKILL),
-                level(s, ADVANCED_INDUSTRY_SKILL),
-            )
-            .map_err(|_| vec![Unknown::TooLarge]),
+            // The recipe time is for one run; the job takes every requested run.
+            (Some(s), Some(p)) => recipe
+                .time_seconds
+                .checked_mul(req.runs)
+                .ok_or(crate::rules::RuleError::OutOfRange)
+                .and_then(|base| {
+                    time::job_seconds(
+                        base,
+                        seen.te_level,
+                        &p.time_modifiers_bp,
+                        level(s, INDUSTRY_SKILL),
+                        level(s, ADVANCED_INDUSTRY_SKILL),
+                    )
+                })
+                .map_err(|_| vec![Unknown::TooLarge]),
         };
         let free_slots = match (&skills, &jobs_state) {
             (None, _) => Err(vec![Unknown::NoSkills]),
@@ -291,7 +305,7 @@ impl IndustryFillService {
                 DataSource::Recipes,
                 now,
                 None,
-                sde.map(|s| s.loaded_at),
+                sde.map(|s| s.checked_at),
                 RECIPES_STALE,
             ),
         ];
@@ -352,13 +366,15 @@ impl IndustryFillService {
             .and_then(|h| to_isk(u128::from(h)).map_err(|u| vec![u])))
     }
 
-    async fn reconciled(&self, w: &WorkspaceId) -> Result<Vec<PlanJobMatch>, IndustryError> {
+    /// Each live adopted plan with the observed job it matches, if any. A job another plan
+    /// already installed never matches a second plan.
+    async fn matches(
+        &self,
+        w: &WorkspaceId,
+    ) -> Result<Vec<(PlanJobMatch, Option<(EveCharacterId, u64)>)>, IndustryError> {
         let now = self.clock.now();
         let plans = self.store.live_adopted_plans(w).await?;
-        let mut by_character: HashMap<
-            EveCharacterId,
-            (Vec<platform_eve::EsiJob>, Option<UnixMillis>),
-        > = HashMap::new();
+        let mut by_character: HashMap<EveCharacterId, CharacterJobs> = HashMap::new();
         let mut out = Vec::with_capacity(plans.len());
         for plan in plans {
             if let std::collections::hash_map::Entry::Vacant(slot) =
@@ -370,18 +386,30 @@ impl IndustryFillService {
                     .observation_state(w, plan.character, ObsSource::Jobs)
                     .await?
                     .and_then(|s| s.observed_at);
-                slot.insert((jobs, observed_at));
+                let claimed = self.store.claimed_jobs(w, plan.character).await?;
+                slot.insert(CharacterJobs {
+                    jobs,
+                    observed_at,
+                    claimed,
+                });
             }
-            let (jobs, observed_at) = &by_character[&plan.character];
+            let CharacterJobs {
+                jobs,
+                observed_at,
+                claimed,
+            } = &by_character[&plan.character];
             let mut candidates = jobs.iter().filter(|j| {
                 j.activity_id == MANUFACTURING
                     && j.blueprint_id == plan.item_id
                     && j.runs == plan.runs
                     && matches!(j.status.as_str(), "active" | "paused" | "ready")
+                    && claimed
+                        .get(&j.job_id)
+                        .is_none_or(|holder| *holder == plan.plan_id)
             });
-            let matched = match (candidates.next(), candidates.next()) {
+            let (matched, job_id) = match (candidates.next(), candidates.next()) {
                 (Some(job), None) => {
-                    if job.status == "ready" || job.end_date <= now {
+                    let matched = if job.status == "ready" || job.end_date <= now {
                         JobMatch::ReadyToDeliver {
                             ends_at: job.end_date,
                         }
@@ -389,15 +417,19 @@ impl IndustryFillService {
                         JobMatch::Running {
                             ends_at: job.end_date,
                         }
-                    }
+                    };
+                    (matched, Some((plan.character, job.job_id)))
                 }
-                _ => JobMatch::NoJobSeen,
+                _ => (JobMatch::NoJobSeen, None),
             };
-            out.push(PlanJobMatch {
-                plan_id: plan.plan_id,
-                matched,
-                observed_at: *observed_at,
-            });
+            out.push((
+                PlanJobMatch {
+                    plan_id: plan.plan_id,
+                    matched,
+                    observed_at: *observed_at,
+                },
+                job_id,
+            ));
         }
         Ok(out)
     }
@@ -496,7 +528,7 @@ impl IndustryFill for IndustryFillService {
         &'a self,
         w: &'a WorkspaceId,
     ) -> BoxFuture<'a, Result<Vec<PlanJobMatch>, IndustryError>> {
-        Box::pin(async move { self.reconciled(w).await })
+        Box::pin(async move { Ok(self.matches(w).await?.into_iter().map(|(m, _)| m).collect()) })
     }
 
     fn install_from_job<'a>(
@@ -507,20 +539,35 @@ impl IndustryFill for IndustryFillService {
     ) -> BoxFuture<'a, Result<PlanView, IndustryError>> {
         Box::pin(async move {
             let found = self
-                .reconciled(w)
+                .matches(w)
                 .await?
                 .into_iter()
-                .find(|m| m.plan_id == plan_id);
-            match found.map(|m| m.matched) {
-                Some(JobMatch::Running { ends_at } | JobMatch::ReadyToDeliver { ends_at }) => {
-                    self.console
-                        .install(w, plan_id, expected_version, ends_at)
-                        .await
-                }
-                _ => Err(IndustryError::Invalid(
+                .find(|(m, _)| m.plan_id == plan_id);
+            let Some((m, Some((character, job_id)))) = found else {
+                return Err(IndustryError::Invalid(
                     "No matching job was seen for this plan.",
-                )),
+                ));
+            };
+            let (JobMatch::Running { ends_at } | JobMatch::ReadyToDeliver { ends_at }) = m.matched
+            else {
+                return Err(IndustryError::Invalid(
+                    "No matching job was seen for this plan.",
+                ));
+            };
+            if !self.store.claim_job(w, character, job_id, plan_id).await? {
+                return Err(IndustryError::Invalid(
+                    "That job already installed another plan.",
+                ));
             }
+            let installed = self
+                .console
+                .install(w, plan_id, expected_version, ends_at)
+                .await;
+            if installed.is_err() {
+                // Nothing was installed: the job is free for this plan to try again.
+                self.store.release_job_claim(plan_id).await?;
+            }
+            installed
         })
     }
 }

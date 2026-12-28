@@ -56,6 +56,18 @@ fn store_error(error: IndustryError) -> SyncError {
     }
 }
 
+/// A list with unreadable rows would pass for complete, and a missing skill reads as level zero:
+/// refuse it so the previous data stays and the next run tries again.
+fn complete(what: &str, skipped_invalid: u32) -> Result<(), SyncError> {
+    if skipped_invalid == 0 {
+        Ok(())
+    } else {
+        Err(SyncError::Transient(format!(
+            "ESI sent {skipped_invalid} unreadable {what} rows; keeping the previous list"
+        )))
+    }
+}
+
 fn wait_until(expires: Option<UnixMillis>, now: UnixMillis) -> Option<Duration> {
     expires
         .and_then(|at| u64::try_from(at.as_i64() - now.as_i64()).ok())
@@ -224,7 +236,9 @@ impl SyncSource for IndustrySource {
                 .api
                 .blueprints(run.character, &run.access.token)
                 .await?;
+            complete("blueprint", blueprints.skipped_invalid)?;
             let jobs = self.api.jobs(run.character, &run.access.token).await?;
+            complete("job", jobs.skipped_invalid)?;
             Ok(StagedSync(Box::new(StagedIndustry { blueprints, jobs })))
         })
     }
@@ -241,22 +255,12 @@ impl SyncSource for IndustrySource {
                 .map_err(|_| SyncError::Permanent("unexpected staged result".into()))?;
             let now = self.clock.now();
             self.store
-                .replace_blueprints(
+                .replace_industry(
                     &run.workspace,
                     run.character,
-                    staged.blueprints.observed_at,
                     now,
-                    &staged.blueprints.blueprints,
-                )
-                .await
-                .map_err(store_error)?;
-            self.store
-                .replace_jobs(
-                    &run.workspace,
-                    run.character,
-                    staged.jobs.observed_at,
-                    now,
-                    &staged.jobs.jobs,
+                    (staged.blueprints.observed_at, &staged.blueprints.blueprints),
+                    (staged.jobs.observed_at, &staged.jobs.jobs),
                 )
                 .await
                 .map_err(store_error)?;
@@ -326,7 +330,9 @@ impl SyncSource for SkillsSource {
     fn run<'a>(&'a self, run: &'a SyncRun) -> BoxFuture<'a, Result<StagedSync, SyncError>> {
         Box::pin(async move {
             let skills = self.api.skills(run.character, &run.access.token).await?;
+            complete("skill", skills.skipped_invalid)?;
             let standings = self.api.standings(run.character, &run.access.token).await?;
+            complete("standing", standings.skipped_invalid)?;
             Ok(StagedSync(Box::new(StagedSkills { skills, standings })))
         })
     }
@@ -343,22 +349,12 @@ impl SyncSource for SkillsSource {
                 .map_err(|_| SyncError::Permanent("unexpected staged result".into()))?;
             let now = self.clock.now();
             self.store
-                .replace_skills(
+                .replace_skills_and_standings(
                     &run.workspace,
                     run.character,
-                    staged.skills.observed_at,
                     now,
-                    &staged.skills.skills,
-                )
-                .await
-                .map_err(store_error)?;
-            self.store
-                .replace_standings(
-                    &run.workspace,
-                    run.character,
-                    staged.standings.observed_at,
-                    now,
-                    &staged.standings.standings,
+                    (staged.skills.observed_at, &staged.skills.skills),
+                    (staged.standings.observed_at, &staged.standings.standings),
                 )
                 .await
                 .map_err(store_error)?;
@@ -691,5 +687,127 @@ mod tests {
         assert!(store.skills_of(&w, character()).await.unwrap().is_some());
         skills.purge(&w, character()).await.unwrap();
         assert!(store.skills_of(&w, character()).await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
+    async fn a_failed_job_write_keeps_the_old_blueprints_too() {
+        let (_t, store, clock) = setup().await;
+        let api = industry_api();
+        let source = IndustrySource::new(api.clone(), store.clone(), clock);
+        sync(&source).await;
+        *api.blueprints.lock().unwrap() = Ok(BlueprintsFetch {
+            blueprints: vec![blueprint(3)],
+            observed_at: None,
+            expires: None,
+            skipped_invalid: 0,
+        });
+        // The same job twice breaks the table's key, so the second write fails.
+        *api.jobs.lock().unwrap() = Ok(JobsFetch {
+            jobs: vec![job(7), job(7)],
+            observed_at: None,
+            expires: None,
+            skipped_invalid: 0,
+        });
+        let run = run_for();
+        let staged = source.run(&run).await.unwrap();
+        assert!(source.commit(&run, staged).await.is_err());
+        let w = ws(WS);
+        let kept = store.blueprints_of(&w, character()).await.unwrap();
+        assert_eq!(
+            kept.iter().map(|b| b.item_id).collect::<Vec<_>>(),
+            vec![1, 2]
+        );
+        let jobs = store.jobs_of(&w, character()).await.unwrap();
+        assert_eq!(jobs.iter().map(|j| j.job_id).collect::<Vec<_>>(), vec![9]);
+    }
+
+    #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
+    async fn a_failed_standings_write_keeps_the_old_skills_too() {
+        let (_t, store, clock) = setup().await;
+        let api = skills_api();
+        let source = SkillsSource::new(api.clone(), store.clone(), clock);
+        sync(&source).await;
+        *api.skills.lock().unwrap() = Ok(SkillsFetch {
+            skills: vec![(3380, 1)],
+            observed_at: None,
+            expires: None,
+            skipped_invalid: 0,
+        });
+        let standing = EsiStanding {
+            from_id: 500_002,
+            from_type: "faction".into(),
+            standing_milli: 1000,
+        };
+        *api.standings.lock().unwrap() = Ok(StandingsFetch {
+            standings: vec![standing.clone(), standing],
+            observed_at: None,
+            expires: None,
+            skipped_invalid: 0,
+        });
+        let run = run_for();
+        let staged = source.run(&run).await.unwrap();
+        assert!(source.commit(&run, staged).await.is_err());
+        assert_eq!(
+            store.skills_of(&ws(WS), character()).await.unwrap(),
+            Some(vec![(3380, 5)])
+        );
+    }
+
+    #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
+    async fn a_list_with_unreadable_rows_is_refused_and_the_old_data_stays() {
+        let (_t, store, clock) = setup().await;
+        let skills_api = skills_api();
+        let skills = SkillsSource::new(skills_api.clone(), store.clone(), clock.clone());
+        sync(&skills).await;
+        *skills_api.skills.lock().unwrap() = Ok(SkillsFetch {
+            skills: vec![],
+            observed_at: None,
+            expires: None,
+            skipped_invalid: 1,
+        });
+        assert!(matches!(
+            skills.run(&run_for()).await,
+            Err(SyncError::Transient(_))
+        ));
+        assert_eq!(
+            store.skills_of(&ws(WS), character()).await.unwrap(),
+            Some(vec![(3380, 5)])
+        );
+
+        let api = industry_api();
+        let industry = IndustrySource::new(api.clone(), store.clone(), clock);
+        sync(&industry).await;
+        for bad_jobs in [false, true] {
+            if bad_jobs {
+                *api.jobs.lock().unwrap() = Ok(JobsFetch {
+                    jobs: vec![],
+                    observed_at: None,
+                    expires: None,
+                    skipped_invalid: 2,
+                });
+            } else {
+                *api.blueprints.lock().unwrap() = Ok(BlueprintsFetch {
+                    blueprints: vec![],
+                    observed_at: None,
+                    expires: None,
+                    skipped_invalid: 1,
+                });
+            }
+            assert!(matches!(
+                industry.run(&run_for()).await,
+                Err(SyncError::Transient(_))
+            ));
+        }
+        assert_eq!(
+            store
+                .blueprints_of(&ws(WS), character())
+                .await
+                .unwrap()
+                .len(),
+            2
+        );
     }
 }

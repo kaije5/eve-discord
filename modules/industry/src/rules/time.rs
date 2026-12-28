@@ -11,7 +11,9 @@ const INDUSTRY_PER_LEVEL_BP: u128 = 400;
 /// The Advanced Industry skill removes this much per level (3 %).
 const ADVANCED_PER_LEVEL_BP: u128 = 300;
 /// Longest base time accepted: 100,000,000 s keeps the product inside `u128`.
-const MAX_BASE_SECONDS: u64 = 100_000_000;
+/// A job's base time before reductions (all runs together). With the largest factors
+/// (10^4 each, at most seven of them) the product stays below `u128::MAX`.
+const MAX_BASE_SECONDS: u64 = 10_000_000_000;
 
 /// Seconds one job takes: the base time times TE, every facility modifier and both skills, each
 /// as its own factor, rounded half up, never below one second. `facility_bp` are reductions in

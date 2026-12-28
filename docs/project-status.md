@@ -145,7 +145,7 @@ Local test evidence (Rust 1.99.1, Redis 7.4.12 in a disposable Podman container,
 
 [Design](superpowers/specs/2026-12-23-l01-fill-in-from-eve-design.md) · [Plan](superpowers/plans/2026-12-23-l01-fill-in-from-eve.md) · [ADR 0038](adr/0038-fill-in-from-eve.md) · [Industry](integrations/industry.md#filling-a-plan-from-eve-data-l01)
 
-What exists: SDE manufacturing recipes with `recipe_version`, ESI blueprints and jobs (feature `industry`) and skills and standings (feature `industry_skills`) as grant sync sources stored per character, public cost indices and adjusted prices, the pilot's facility profile, prefill, adoption of an observed blueprint and read-only job reconciliation. Manual entry stays as override; unknown stays unknown. Off by default behind five `INDUSTRY__*` switches. Migrations `0040` to `0043`.
+What exists: SDE manufacturing recipes with `recipe_version`, ESI blueprints and jobs (feature `industry`) and skills and standings (feature `industry_skills`) as grant sync sources stored per character, public cost indices and adjusted prices, the pilot's facility profile, prefill, adoption of an observed blueprint and read-only job reconciliation. Manual entry stays as override; unknown stays unknown. Off by default behind five `INDUSTRY__*` switches. Migrations `0040` to `0045`.
 
 **Formula not checked in game.** Material and install-cost figures carry "formula not yet checked in game" until the owner runs the [comparison](integrations/industry.md#comparing-an-esi-filled-plan-with-the-install-dialog) and sets `INDUSTRY__FORMULA_CHECKED_VERSION`. Still open.
 
@@ -154,7 +154,7 @@ Test evidence, 2026-12-23 (disposable PostgreSQL 17 and Redis 7.4 in local podma
 - `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features -- -D warnings`, `cargo build --workspace --release --locked` and `bash scripts/check-docs.sh` passed. Not run: `cargo audit`, the web checks (no web change), any live ESI or SDE call.
 - Covered: install cost, job time and fee rules (property tests); SDE recipe reading; ESI blueprint, job, skill, standing, cost index and price parsing; the store, adoption, prefill and reconciliation; the sync sources and feeds; erasure of observations; configuration validation; one end-to-end run through the real HTTP adapters against a mocked ESI and SDE host (`industry::e2e_tests`). Some tests were written together with their code rather than seen failing first (kernel label test, the later store and source tests).
 
-Open questions for the owner: whether the surcharge and cost-index terms and half-up rounding match the install dialog; whether the NPC fee and skill rates are right; whether no structure presets is acceptable; whether a 30 minute poll for blueprints and jobs is right. No web route or Discord command shows any of this yet (L02). ADR 0038 and migrations 0040 to 0043 may need renumbering at merge.
+Open questions for the owner: whether the surcharge and cost-index terms and half-up rounding match the install dialog; whether the NPC fee and skill rates are right; whether no structure presets is acceptable; whether a 30 minute poll for blueprints and jobs is right. No web route or Discord command shows any of this yet (L02). ADR 0038 and migrations 0040 to 0045 may need renumbering at merge.
 
 ## P07 industry · done on the branch, awaiting review (2026-12-22)
 

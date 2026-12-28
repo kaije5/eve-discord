@@ -51,7 +51,8 @@ Off by default. Switches (all need `INDUSTRY__ENABLED`): `INDUSTRY__SDE_RECIPES_
 
 - A blueprint seen in ESI is stored per character. The pilot adopts it into the normal blueprint list; recipe and ME/TE come from the observation and `recipe_version` becomes `sde:<release>`. Manual entry stays and overrides. A blueprint in a live plan is never changed by a sync.
 - Install cost is `EIV x (cost index x (1 - job cost bonus) + facility tax + surcharge)` with the pilot's facility profile (entered once, no presets). Without an index, an adjusted price, a profile or skills, the figure is unknown, never zero.
-- Jobs reconcile against plans read-only. Installing a plan from an observed job is an explicit pilot action.
+- Jobs reconcile against plans read-only. Installing a plan from an observed job is an explicit pilot action, and each observed job can install only one plan. Job time covers all requested runs.
+- A blueprint, job, skill or standing list that arrives with unreadable rows is refused and the previous list stays; the sync reports a transient error and retries.
 - Until a comparison below passes and the operator sets `INDUSTRY__FORMULA_CHECKED_VERSION` to the formula version shown on the label (now `l01-1`), every material and install-cost figure carries "formula not yet checked in game".
 
 ## Comparing an ESI-filled plan with the install dialog

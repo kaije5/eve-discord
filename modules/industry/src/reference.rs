@@ -111,6 +111,10 @@ impl RecipeSync {
         };
         let stored = self.store.sde_state().await.map_err(store_error)?;
         if stored.is_some_and(|s| s.table_version == version) {
+            self.store
+                .confirm_sde_version(&version, self.clock.now())
+                .await
+                .map_err(store_error)?;
             return Ok(RecipeOutcome::Unchanged);
         }
         let fetched = self.feed.fetch().await?;
@@ -217,6 +221,7 @@ impl CostRefresh {
 mod tests {
     use std::sync::atomic::{AtomicU32, Ordering};
     use std::sync::{Arc, Mutex};
+    use std::time::Duration;
 
     use futures_util::future::BoxFuture;
     use kernel::{ErrorCategory, ManualClock, PortError, TypeId, UnixMillis};
@@ -341,6 +346,36 @@ mod tests {
         sync.run_once().await.unwrap();
         assert_eq!(sync.run_once().await.unwrap(), RecipeOutcome::Unchanged);
         assert_eq!(feed.fetches.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
+    async fn a_daily_check_of_an_unchanged_version_keeps_the_recipes_fresh() {
+        let (_t, store, clock) = store().await;
+        let feed = FakeRecipes::new("R1", "v1", vec![recipe(682)]);
+        let sync = RecipeSync::new(feed, store.clone(), clock.clone());
+        sync.run_once().await.unwrap();
+        clock.advance(Duration::from_secs(5 * 24 * 3600));
+        assert_eq!(sync.run_once().await.unwrap(), RecipeOutcome::Unchanged);
+        let state = store.sde_state().await.unwrap().unwrap();
+        assert_eq!(state.loaded_at, UnixMillis(1_000));
+        assert_eq!(state.checked_at, clock.now());
+    }
+
+    #[tokio::test]
+    #[ignore = "needs TEST_POSTGRES_URL"]
+    async fn a_release_without_blueprints_does_not_count_as_a_check() {
+        let (_t, store, clock) = store().await;
+        let feed = FakeRecipes::new("R1", "v1", vec![recipe(682)]);
+        let sync = RecipeSync::new(feed.clone(), store.clone(), clock.clone());
+        sync.run_once().await.unwrap();
+        clock.advance(Duration::from_secs(24 * 3600));
+        *feed.version.lock().unwrap() = Ok(None);
+        sync.run_once().await.unwrap();
+        assert_eq!(
+            store.sde_state().await.unwrap().unwrap().checked_at,
+            UnixMillis(1_000)
+        );
     }
 
     #[tokio::test]

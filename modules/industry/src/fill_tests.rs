@@ -165,8 +165,9 @@ async fn prefill_computes_every_figure_from_eve_data() {
     assert_eq!(d.eiv, Ok(Isk::from_hundredths(180_000)));
     // Rate = 4% x (1 - 3%) + 2.5% + 4% = 10.38%: 1,800.00 x 0.1038 = 186.84 ISK.
     assert_eq!(d.install_cost, Ok(Isk::from_hundredths(18_684)));
-    // 3600 s x 0.60 (TE 20) x 0.85 (facility) x 0.80 (Industry 5) x 0.88 (Adv. 4) = 1292.5 -> 1293.
-    assert_eq!(d.job_seconds, Ok(1293));
+    // 3 runs x 3600 s = 10,800 s x 0.60 (TE 20) x 0.85 (facility) x 0.80 (Industry 5)
+    // x 0.88 (Adv. 4) = 3877.6 -> 3878.
+    assert_eq!(d.job_seconds, Ok(3878));
     // 1 + 3 + 2 slots, no job running.
     assert_eq!(d.free_slots, Ok(6));
     assert_eq!(d.recipe_version, "sde:R1");
@@ -629,4 +630,132 @@ async fn install_from_job_without_a_matching_job_is_refused() {
         f.r.service.overview(&w).await.unwrap().plans[0].status,
         JobStatus::Reserved
     );
+}
+
+#[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
+async fn the_job_time_covers_every_requested_run() {
+    let f = full("").await;
+    let w = ws(WS);
+    let one = f
+        .fill
+        .prefill(&w, request(ME_TEN_ORIGINAL, 1, Some("Home")))
+        .await
+        .unwrap();
+    let three = f
+        .fill
+        .prefill(&w, request(ME_TEN_ORIGINAL, 3, Some("Home")))
+        .await
+        .unwrap();
+    // One run: 3600 s x 0.60 x 0.85 x 0.80 x 0.88 = 1292.5 -> 1293. Three runs: 3877.6 -> 3878.
+    assert_eq!(one.job_seconds, Ok(1293));
+    assert_eq!(three.job_seconds, Ok(3878));
+    // The largest run count of a plan still has a figure, not a silent overflow.
+    let many = f
+        .fill
+        .prefill(&w, request(ME_TEN_ORIGINAL, 1_000_000, Some("Home")))
+        .await
+        .unwrap();
+    assert_eq!(many.job_seconds, Ok(1_292_544_000));
+}
+
+#[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
+async fn a_job_that_installed_one_plan_never_installs_the_next() {
+    let f = full("").await;
+    let w = ws(WS);
+    let first = planned(&f, 3).await;
+    let now = f.r.clock.now();
+    f.store
+        .replace_jobs(
+            &w,
+            me(),
+            None,
+            now,
+            &[job(ME_TEN_ORIGINAL, 3, "active", 60_000, 1, now)],
+        )
+        .await
+        .unwrap();
+    let installed = f
+        .fill
+        .install_from_job(&w, &first.id, first.version)
+        .await
+        .unwrap();
+    f.r.clock.advance(Duration::from_secs(61));
+    f.r.service.deliver(&w, &installed.id, 3).await.unwrap();
+
+    // The same job is still in ESI's cached list when the pilot plans the next run.
+    let second = planned(&f, 3).await;
+    let seen = matched(&f).await;
+    assert_eq!(seen.len(), 1);
+    assert_eq!(seen[0].plan_id, second.id);
+    assert_eq!(seen[0].matched, JobMatch::NoJobSeen);
+    assert!(matches!(
+        f.fill
+            .install_from_job(&w, &second.id, second.version)
+            .await,
+        Err(IndustryError::Invalid(_))
+    ));
+    assert_eq!(
+        f.r.service
+            .overview(&w)
+            .await
+            .unwrap()
+            .plans
+            .iter()
+            .filter(|p| p.status == JobStatus::Reserved)
+            .count(),
+        1
+    );
+
+    // A job that ESI really started for the second plan still installs it.
+    f.store
+        .replace_jobs(
+            &w,
+            me(),
+            None,
+            now,
+            &[
+                job(ME_TEN_ORIGINAL, 3, "active", 60_000, 1, now),
+                job(ME_TEN_ORIGINAL, 3, "active", 90_000, 2, now),
+            ],
+        )
+        .await
+        .unwrap();
+    // Two unclaimed-looking candidates are impossible here: job 1 is claimed, job 2 is the match.
+    let view = f
+        .fill
+        .install_from_job(&w, &second.id, second.version)
+        .await
+        .unwrap();
+    assert_eq!(view.ends_at, Some(UnixMillis(now.as_i64() + 90_000)));
+}
+
+#[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
+async fn a_failed_install_frees_the_job_for_another_try() {
+    let f = full("").await;
+    let w = ws(WS);
+    let plan = planned(&f, 3).await;
+    let now = f.r.clock.now();
+    f.store
+        .replace_jobs(
+            &w,
+            me(),
+            None,
+            now,
+            &[job(ME_TEN_ORIGINAL, 3, "active", 60_000, 1, now)],
+        )
+        .await
+        .unwrap();
+    assert!(f
+        .fill
+        .install_from_job(&w, &plan.id, plan.version + 7)
+        .await
+        .is_err());
+    assert!(f
+        .fill
+        .install_from_job(&w, &plan.id, plan.version)
+        .await
+        .is_ok());
 }

@@ -267,7 +267,8 @@ async fn an_owned_blueprint_arrives_prefilled_from_eve_data() {
     );
     assert_eq!(draft.eiv, Ok(Isk::from_hundredths(180_000)));
     assert_eq!(draft.install_cost, Ok(Isk::from_hundredths(18_684)));
-    assert_eq!(draft.job_seconds, Ok(1293));
+    // Three runs of 3,600 s, then TE, the facility and both skills (hand value 3877.6).
+    assert_eq!(draft.job_seconds, Ok(3878));
     assert_eq!(draft.free_slots, Ok(6));
     assert_eq!(draft.recipe_version, "sde:R9");
     assert_eq!(draft.label, Some("formula not yet checked in game"));

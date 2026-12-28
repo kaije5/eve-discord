@@ -5,6 +5,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
+use futures_util::future::BoxFuture;
 use kernel::{
     BlueprintKind, EveCharacterId, FacilityProfile, IndustryError, TypeId, UnixMillis, WorkspaceId,
 };
@@ -50,6 +51,8 @@ pub struct SdeState {
     pub release_id: String,
     pub table_version: String,
     pub loaded_at: UnixMillis,
+    /// The last time a check confirmed that `table_version` is the current one.
+    pub checked_at: UnixMillis,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -154,10 +157,11 @@ impl IndustryStore {
             .execute(&mut *tx)
             .await?;
             sqlx::query(
-                "INSERT INTO industry_sde_state (id, release_id, table_version, loaded_at)
-                 VALUES (1, $1, $2, $3)
+                "INSERT INTO industry_sde_state (id, release_id, table_version, loaded_at, checked_at)
+                 VALUES (1, $1, $2, $3, $3)
                  ON CONFLICT (id) DO UPDATE SET release_id = EXCLUDED.release_id,
-                    table_version = EXCLUDED.table_version, loaded_at = EXCLUDED.loaded_at",
+                    table_version = EXCLUDED.table_version, loaded_at = EXCLUDED.loaded_at,
+                    checked_at = EXCLUDED.checked_at",
             )
             .bind(release_id)
             .bind(table_version)
@@ -173,7 +177,8 @@ impl IndustryStore {
 
     pub async fn sde_state(&self) -> Result<Option<SdeState>, IndustryError> {
         let row = sqlx::query(
-            "SELECT release_id, table_version, loaded_at FROM industry_sde_state WHERE id = 1",
+            "SELECT release_id, table_version, loaded_at, checked_at FROM industry_sde_state
+             WHERE id = 1",
         )
         .fetch_optional(self.db().pool())
         .await
@@ -183,25 +188,67 @@ impl IndustryStore {
                 release_id: r.try_get("release_id").map_err(storage)?,
                 table_version: r.try_get("table_version").map_err(storage)?,
                 loaded_at: UnixMillis(r.try_get("loaded_at").map_err(storage)?),
+                checked_at: UnixMillis(r.try_get("checked_at").map_err(storage)?),
             })
         })
         .transpose()
+    }
+
+    /// Records that a check found `table_version` still current. A check of an older version
+    /// (a refresh won the race) changes nothing.
+    pub async fn confirm_sde_version(
+        &self,
+        table_version: &str,
+        now: UnixMillis,
+    ) -> Result<(), IndustryError> {
+        sqlx::query(
+            "UPDATE industry_sde_state SET checked_at = GREATEST(checked_at, $2)
+             WHERE id = 1 AND table_version = $1",
+        )
+        .bind(table_version)
+        .bind(now.as_i64())
+        .execute(self.db().pool())
+        .await
+        .map_err(storage)?;
+        Ok(())
     }
 
     pub async fn sde_recipe(
         &self,
         blueprint_type: TypeId,
     ) -> Result<Option<StoredRecipe>, IndustryError> {
+        Ok(self
+            .sde_recipe_versioned(blueprint_type)
+            .await?
+            .map(|r| r.0))
+    }
+
+    /// A recipe with the SDE release it came from, read from one snapshot so a refresh that
+    /// commits meanwhile cannot mix an old header, new materials and the wrong release.
+    pub async fn sde_recipe_versioned(
+        &self,
+        blueprint_type: TypeId,
+    ) -> Result<Option<(StoredRecipe, String)>, IndustryError> {
         let id = i64::from(blueprint_type.get());
+        let mut tx = self.db().begin().await.map_err(storage)?;
+        sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+            .execute(&mut *tx)
+            .await
+            .map_err(storage)?;
+        let release: Option<String> =
+            sqlx::query_scalar("SELECT release_id FROM industry_sde_state WHERE id = 1")
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(storage)?;
         let head = sqlx::query(
             "SELECT product_type_id, product_per_run, time_seconds FROM industry_sde_recipes
              WHERE blueprint_type_id = $1",
         )
         .bind(id)
-        .fetch_optional(self.db().pool())
+        .fetch_optional(&mut *tx)
         .await
         .map_err(storage)?;
-        let Some(head) = head else {
+        let (Some(head), Some(release)) = (head, release) else {
             return Ok(None);
         };
         let materials = sqlx::query(
@@ -209,11 +256,12 @@ impl IndustryStore {
              WHERE blueprint_type_id = $1 ORDER BY type_id",
         )
         .bind(id)
-        .fetch_all(self.db().pool())
+        .fetch_all(&mut *tx)
         .await
         .map_err(storage)?;
         let type_id = |v: i64| u32::try_from(v).map(TypeId::new).map_err(storage);
-        Ok(Some(StoredRecipe {
+        tx.commit().await.map_err(storage)?;
+        let recipe = StoredRecipe {
             blueprint_type_id: blueprint_type,
             product_type_id: type_id(head.try_get("product_type_id").map_err(storage)?)?,
             product_per_run: uint(head.try_get("product_per_run").map_err(storage)?)?,
@@ -227,7 +275,8 @@ impl IndustryStore {
                     ))
                 })
                 .collect::<Result<_, IndustryError>>()?,
-        }))
+        };
+        Ok(Some((recipe, release)))
     }
 
     // ---- public cost data ----
@@ -388,6 +437,315 @@ fn finish(outcome: Result<bool, StorageError>) -> Result<(), IndustryError> {
     }
 }
 
+/// One list of a character's observations, checked and then written inside a shared transaction.
+trait ObservedList: Sync {
+    fn check(&self) -> Result<(), IndustryError>;
+    fn write<'a>(
+        &'a self,
+        tx: &'a mut sqlx::PgConnection,
+        w: &'a WorkspaceId,
+        c: i64,
+        now: UnixMillis,
+    ) -> BoxFuture<'a, Result<(), StorageError>>;
+}
+
+struct BlueprintList<'a> {
+    observed_at: Option<UnixMillis>,
+    rows: &'a [EsiBlueprint],
+}
+
+impl ObservedList for BlueprintList<'_> {
+    fn check(&self) -> Result<(), IndustryError> {
+        let rows = self.rows;
+        if rows.len() > MAX_BLUEPRINTS {
+            return Err(IndustryError::Invalid("too many blueprints to store"));
+        }
+        if rows.iter().any(|b| b.me > 10 || b.te > 20) {
+            return Err(IndustryError::Invalid("a blueprint level is out of range"));
+        }
+        Ok(())
+    }
+
+    fn write<'a>(
+        &'a self,
+        tx: &'a mut sqlx::PgConnection,
+        w: &'a WorkspaceId,
+        c: i64,
+        now: UnixMillis,
+    ) -> BoxFuture<'a, Result<(), StorageError>> {
+        Box::pin(async move {
+            let rows = self.rows;
+            let item: Vec<i64> = rows
+                .iter()
+                .map(|b| big(b.item_id))
+                .collect::<Result<_, _>>()?;
+            let kind: Vec<i64> = rows.iter().map(|b| i64::from(b.type_id.get())).collect();
+            let location: Vec<i64> = rows
+                .iter()
+                .map(|b| big(b.location_id))
+                .collect::<Result<_, _>>()?;
+            let flag: Vec<&str> = rows.iter().map(|b| b.location_flag.as_str()).collect();
+            let quantity: Vec<i64> = rows.iter().map(|b| b.quantity).collect();
+            let runs: Vec<i64> = rows.iter().map(|b| b.runs).collect();
+            let me: Vec<i16> = rows.iter().map(|b| i16::from(b.me)).collect();
+            let te: Vec<i16> = rows.iter().map(|b| i16::from(b.te)).collect();
+            sqlx::query(
+                "DELETE FROM industry_character_blueprints
+                 WHERE workspace_id = $1 AND character_id = $2",
+            )
+            .bind(w.as_str())
+            .bind(c)
+            .execute(&mut *tx)
+            .await?;
+            sqlx::query(
+                "INSERT INTO industry_character_blueprints (workspace_id, character_id,
+                    item_id, type_id, location_id, location_flag, quantity, runs,
+                    me_level, te_level)
+                 SELECT $1, $2, * FROM UNNEST($3::BIGINT[], $4::BIGINT[], $5::BIGINT[],
+                    $6::TEXT[], $7::BIGINT[], $8::BIGINT[], $9::SMALLINT[], $10::SMALLINT[])",
+            )
+            .bind(w.as_str())
+            .bind(c)
+            .bind(&item)
+            .bind(&kind)
+            .bind(&location)
+            .bind(&flag)
+            .bind(&quantity)
+            .bind(&runs)
+            .bind(&me)
+            .bind(&te)
+            .execute(&mut *tx)
+            .await?;
+            record_state(
+                tx,
+                w,
+                c,
+                ObsSource::Blueprints,
+                self.observed_at,
+                now,
+                rows.len(),
+            )
+            .await?;
+            Ok(())
+        })
+    }
+}
+
+struct JobList<'a> {
+    observed_at: Option<UnixMillis>,
+    rows: &'a [EsiJob],
+}
+
+impl ObservedList for JobList<'_> {
+    fn check(&self) -> Result<(), IndustryError> {
+        let rows = self.rows;
+        if rows.len() > MAX_JOBS {
+            return Err(IndustryError::Invalid("too many jobs to store"));
+        }
+        if rows.iter().any(|j| j.runs > MAX_JOB_RUNS * 100) {
+            return Err(IndustryError::Invalid("a job run count is out of range"));
+        }
+        Ok(())
+    }
+
+    fn write<'a>(
+        &'a self,
+        tx: &'a mut sqlx::PgConnection,
+        w: &'a WorkspaceId,
+        c: i64,
+        now: UnixMillis,
+    ) -> BoxFuture<'a, Result<(), StorageError>> {
+        Box::pin(async move {
+            let rows = self.rows;
+            let job: Vec<i64> = rows
+                .iter()
+                .map(|j| big(j.job_id))
+                .collect::<Result<_, _>>()?;
+            let activity: Vec<i64> = rows.iter().map(|j| i64::from(j.activity_id)).collect();
+            let item: Vec<i64> = rows
+                .iter()
+                .map(|j| big(j.blueprint_id))
+                .collect::<Result<_, _>>()?;
+            let bp_type: Vec<i64> = rows
+                .iter()
+                .map(|j| i64::from(j.blueprint_type_id.get()))
+                .collect();
+            let product: Vec<Option<i64>> = rows
+                .iter()
+                .map(|j| j.product_type_id.map(|t| i64::from(t.get())))
+                .collect();
+            let runs: Vec<i64> = rows.iter().map(|j| big(j.runs)).collect::<Result<_, _>>()?;
+            let facility: Vec<i64> = rows
+                .iter()
+                .map(|j| big(j.facility_id))
+                .collect::<Result<_, _>>()?;
+            let status: Vec<&str> = rows.iter().map(|j| j.status.as_str()).collect();
+            let starts: Vec<i64> = rows.iter().map(|j| j.start_date.as_i64()).collect();
+            let ends: Vec<i64> = rows.iter().map(|j| j.end_date.as_i64()).collect();
+            sqlx::query(
+                "DELETE FROM industry_character_jobs WHERE workspace_id = $1 AND character_id = $2",
+            )
+            .bind(w.as_str())
+            .bind(c)
+            .execute(&mut *tx)
+            .await?;
+            sqlx::query(
+                "INSERT INTO industry_character_jobs (workspace_id, character_id, job_id,
+                    activity_id, blueprint_item_id, blueprint_type_id, product_type_id, runs,
+                    facility_id, status, starts_at, ends_at)
+                 SELECT $1, $2, * FROM UNNEST($3::BIGINT[], $4::BIGINT[], $5::BIGINT[],
+                    $6::BIGINT[], $7::BIGINT[], $8::BIGINT[], $9::BIGINT[], $10::TEXT[],
+                    $11::BIGINT[], $12::BIGINT[])",
+            )
+            .bind(w.as_str())
+            .bind(c)
+            .bind(&job)
+            .bind(&activity)
+            .bind(&item)
+            .bind(&bp_type)
+            .bind(&product)
+            .bind(&runs)
+            .bind(&facility)
+            .bind(&status)
+            .bind(&starts)
+            .bind(&ends)
+            .execute(&mut *tx)
+            .await?;
+            record_state(tx, w, c, ObsSource::Jobs, self.observed_at, now, rows.len()).await?;
+            Ok(())
+        })
+    }
+}
+
+struct SkillList<'a> {
+    observed_at: Option<UnixMillis>,
+    rows: &'a [(u32, u8)],
+}
+
+impl ObservedList for SkillList<'_> {
+    fn check(&self) -> Result<(), IndustryError> {
+        let rows = self.rows;
+        if rows.len() > MAX_SKILLS {
+            return Err(IndustryError::Invalid("too many skills to store"));
+        }
+        if rows.iter().any(|(_, level)| *level > 5) {
+            return Err(IndustryError::Invalid("a skill level is out of range"));
+        }
+        Ok(())
+    }
+
+    fn write<'a>(
+        &'a self,
+        tx: &'a mut sqlx::PgConnection,
+        w: &'a WorkspaceId,
+        c: i64,
+        now: UnixMillis,
+    ) -> BoxFuture<'a, Result<(), StorageError>> {
+        Box::pin(async move {
+            let rows = self.rows;
+            let ids: Vec<i64> = rows.iter().map(|(id, _)| i64::from(*id)).collect();
+            let levels: Vec<i16> = rows.iter().map(|(_, l)| i16::from(*l)).collect();
+            sqlx::query(
+                "DELETE FROM industry_character_skills WHERE workspace_id = $1 AND character_id = $2",
+            )
+            .bind(w.as_str())
+            .bind(c)
+            .execute(&mut *tx)
+            .await?;
+            sqlx::query(
+                "INSERT INTO industry_character_skills (workspace_id, character_id, skill_id, level)
+                 SELECT $1, $2, * FROM UNNEST($3::BIGINT[], $4::SMALLINT[])",
+            )
+            .bind(w.as_str())
+            .bind(c)
+            .bind(&ids)
+            .bind(&levels)
+            .execute(&mut *tx)
+            .await?;
+            record_state(
+                tx,
+                w,
+                c,
+                ObsSource::Skills,
+                self.observed_at,
+                now,
+                rows.len(),
+            )
+            .await?;
+            Ok(())
+        })
+    }
+}
+
+struct StandingList<'a> {
+    observed_at: Option<UnixMillis>,
+    rows: &'a [EsiStanding],
+}
+
+impl ObservedList for StandingList<'_> {
+    fn check(&self) -> Result<(), IndustryError> {
+        let rows = self.rows;
+        if rows.len() > MAX_STANDINGS {
+            return Err(IndustryError::Invalid("too many standings to store"));
+        }
+        if rows
+            .iter()
+            .any(|s| s.standing_milli.unsigned_abs() > 10_000)
+        {
+            return Err(IndustryError::Invalid("a standing is out of range"));
+        }
+        Ok(())
+    }
+
+    fn write<'a>(
+        &'a self,
+        tx: &'a mut sqlx::PgConnection,
+        w: &'a WorkspaceId,
+        c: i64,
+        now: UnixMillis,
+    ) -> BoxFuture<'a, Result<(), StorageError>> {
+        Box::pin(async move {
+            let rows = self.rows;
+            let from: Vec<i64> = rows
+                .iter()
+                .map(|s| big(s.from_id))
+                .collect::<Result<_, _>>()?;
+            let kind: Vec<&str> = rows.iter().map(|s| s.from_type.as_str()).collect();
+            let milli: Vec<i64> = rows.iter().map(|s| i64::from(s.standing_milli)).collect();
+            sqlx::query(
+                "DELETE FROM industry_character_standings WHERE workspace_id = $1 AND character_id = $2",
+            )
+            .bind(w.as_str())
+            .bind(c)
+            .execute(&mut *tx)
+            .await?;
+            sqlx::query(
+                "INSERT INTO industry_character_standings (workspace_id, character_id, from_id,
+                    from_type, standing_milli)
+                 SELECT $1, $2, * FROM UNNEST($3::BIGINT[], $4::TEXT[], $5::BIGINT[])",
+            )
+            .bind(w.as_str())
+            .bind(c)
+            .bind(&from)
+            .bind(&kind)
+            .bind(&milli)
+            .execute(&mut *tx)
+            .await?;
+            record_state(
+                tx,
+                w,
+                c,
+                ObsSource::Standings,
+                self.observed_at,
+                now,
+                rows.len(),
+            )
+            .await?;
+            Ok(())
+        })
+    }
+}
+
 impl IndustryStore {
     pub async fn replace_blueprints(
         &self,
@@ -397,77 +755,8 @@ impl IndustryStore {
         now: UnixMillis,
         rows: &[EsiBlueprint],
     ) -> Result<(), IndustryError> {
-        if rows.len() > MAX_BLUEPRINTS {
-            return Err(IndustryError::Invalid("too many blueprints to store"));
-        }
-        if rows.iter().any(|b| b.me > 10 || b.te > 20) {
-            return Err(IndustryError::Invalid("a blueprint level is out of range"));
-        }
-        let c = db_character(character)?;
-        let item: Vec<i64> = rows
-            .iter()
-            .map(|b| big(b.item_id))
-            .collect::<Result<_, _>>()
-            .map_err(storage)?;
-        let kind: Vec<i64> = rows.iter().map(|b| i64::from(b.type_id.get())).collect();
-        let location: Vec<i64> = rows
-            .iter()
-            .map(|b| big(b.location_id))
-            .collect::<Result<_, _>>()
-            .map_err(storage)?;
-        let flag: Vec<&str> = rows.iter().map(|b| b.location_flag.as_str()).collect();
-        let quantity: Vec<i64> = rows.iter().map(|b| b.quantity).collect();
-        let runs: Vec<i64> = rows.iter().map(|b| b.runs).collect();
-        let me: Vec<i16> = rows.iter().map(|b| i16::from(b.me)).collect();
-        let te: Vec<i16> = rows.iter().map(|b| i16::from(b.te)).collect();
-        finish(
-            retry_transaction(self.db(), 4, || async {
-                let mut tx = self.db().begin().await?;
-                if !lock_workspace(&mut tx, w).await? {
-                    return Ok(false);
-                }
-                sqlx::query(
-                    "DELETE FROM industry_character_blueprints
-                     WHERE workspace_id = $1 AND character_id = $2",
-                )
-                .bind(w.as_str())
-                .bind(c)
-                .execute(&mut *tx)
-                .await?;
-                sqlx::query(
-                    "INSERT INTO industry_character_blueprints (workspace_id, character_id,
-                        item_id, type_id, location_id, location_flag, quantity, runs,
-                        me_level, te_level)
-                     SELECT $1, $2, * FROM UNNEST($3::BIGINT[], $4::BIGINT[], $5::BIGINT[],
-                        $6::TEXT[], $7::BIGINT[], $8::BIGINT[], $9::SMALLINT[], $10::SMALLINT[])",
-                )
-                .bind(w.as_str())
-                .bind(c)
-                .bind(&item)
-                .bind(&kind)
-                .bind(&location)
-                .bind(&flag)
-                .bind(&quantity)
-                .bind(&runs)
-                .bind(&me)
-                .bind(&te)
-                .execute(&mut *tx)
-                .await?;
-                record_state(
-                    &mut tx,
-                    w,
-                    c,
-                    ObsSource::Blueprints,
-                    observed_at,
-                    now,
-                    rows.len(),
-                )
-                .await?;
-                tx.commit().await.map_err(StorageError::from)?;
-                Ok(true)
-            })
-            .await,
-        )
+        let list = BlueprintList { observed_at, rows };
+        self.replace_lists(w, character, now, &[&list]).await
     }
 
     pub async fn replace_jobs(
@@ -478,86 +767,8 @@ impl IndustryStore {
         now: UnixMillis,
         rows: &[EsiJob],
     ) -> Result<(), IndustryError> {
-        if rows.len() > MAX_JOBS {
-            return Err(IndustryError::Invalid("too many jobs to store"));
-        }
-        if rows.iter().any(|j| j.runs > MAX_JOB_RUNS * 100) {
-            return Err(IndustryError::Invalid("a job run count is out of range"));
-        }
-        let c = db_character(character)?;
-        let job: Vec<i64> = rows
-            .iter()
-            .map(|j| big(j.job_id))
-            .collect::<Result<_, _>>()
-            .map_err(storage)?;
-        let activity: Vec<i64> = rows.iter().map(|j| i64::from(j.activity_id)).collect();
-        let item: Vec<i64> = rows
-            .iter()
-            .map(|j| big(j.blueprint_id))
-            .collect::<Result<_, _>>()
-            .map_err(storage)?;
-        let bp_type: Vec<i64> = rows
-            .iter()
-            .map(|j| i64::from(j.blueprint_type_id.get()))
-            .collect();
-        let product: Vec<Option<i64>> = rows
-            .iter()
-            .map(|j| j.product_type_id.map(|t| i64::from(t.get())))
-            .collect();
-        let runs: Vec<i64> = rows
-            .iter()
-            .map(|j| big(j.runs))
-            .collect::<Result<_, _>>()
-            .map_err(storage)?;
-        let facility: Vec<i64> = rows
-            .iter()
-            .map(|j| big(j.facility_id))
-            .collect::<Result<_, _>>()
-            .map_err(storage)?;
-        let status: Vec<&str> = rows.iter().map(|j| j.status.as_str()).collect();
-        let starts: Vec<i64> = rows.iter().map(|j| j.start_date.as_i64()).collect();
-        let ends: Vec<i64> = rows.iter().map(|j| j.end_date.as_i64()).collect();
-        finish(
-            retry_transaction(self.db(), 4, || async {
-                let mut tx = self.db().begin().await?;
-                if !lock_workspace(&mut tx, w).await? {
-                    return Ok(false);
-                }
-                sqlx::query(
-                    "DELETE FROM industry_character_jobs WHERE workspace_id = $1 AND character_id = $2",
-                )
-                .bind(w.as_str())
-                .bind(c)
-                .execute(&mut *tx)
-                .await?;
-                sqlx::query(
-                    "INSERT INTO industry_character_jobs (workspace_id, character_id, job_id,
-                        activity_id, blueprint_item_id, blueprint_type_id, product_type_id, runs,
-                        facility_id, status, starts_at, ends_at)
-                     SELECT $1, $2, * FROM UNNEST($3::BIGINT[], $4::BIGINT[], $5::BIGINT[],
-                        $6::BIGINT[], $7::BIGINT[], $8::BIGINT[], $9::BIGINT[], $10::TEXT[],
-                        $11::BIGINT[], $12::BIGINT[])",
-                )
-                .bind(w.as_str())
-                .bind(c)
-                .bind(&job)
-                .bind(&activity)
-                .bind(&item)
-                .bind(&bp_type)
-                .bind(&product)
-                .bind(&runs)
-                .bind(&facility)
-                .bind(&status)
-                .bind(&starts)
-                .bind(&ends)
-                .execute(&mut *tx)
-                .await?;
-                record_state(&mut tx, w, c, ObsSource::Jobs, observed_at, now, rows.len()).await?;
-                tx.commit().await.map_err(StorageError::from)?;
-                Ok(true)
-            })
-            .await,
-        )
+        let list = JobList { observed_at, rows };
+        self.replace_lists(w, character, now, &[&list]).await
     }
 
     pub async fn replace_skills(
@@ -568,44 +779,8 @@ impl IndustryStore {
         now: UnixMillis,
         rows: &[(u32, u8)],
     ) -> Result<(), IndustryError> {
-        if rows.len() > MAX_SKILLS {
-            return Err(IndustryError::Invalid("too many skills to store"));
-        }
-        if rows.iter().any(|(_, level)| *level > 5) {
-            return Err(IndustryError::Invalid("a skill level is out of range"));
-        }
-        let c = db_character(character)?;
-        let ids: Vec<i64> = rows.iter().map(|(id, _)| i64::from(*id)).collect();
-        let levels: Vec<i16> = rows.iter().map(|(_, l)| i16::from(*l)).collect();
-        finish(
-            retry_transaction(self.db(), 4, || async {
-                let mut tx = self.db().begin().await?;
-                if !lock_workspace(&mut tx, w).await? {
-                    return Ok(false);
-                }
-                sqlx::query(
-                    "DELETE FROM industry_character_skills WHERE workspace_id = $1 AND character_id = $2",
-                )
-                .bind(w.as_str())
-                .bind(c)
-                .execute(&mut *tx)
-                .await?;
-                sqlx::query(
-                    "INSERT INTO industry_character_skills (workspace_id, character_id, skill_id, level)
-                     SELECT $1, $2, * FROM UNNEST($3::BIGINT[], $4::SMALLINT[])",
-                )
-                .bind(w.as_str())
-                .bind(c)
-                .bind(&ids)
-                .bind(&levels)
-                .execute(&mut *tx)
-                .await?;
-                record_state(&mut tx, w, c, ObsSource::Skills, observed_at, now, rows.len()).await?;
-                tx.commit().await.map_err(StorageError::from)?;
-                Ok(true)
-            })
-            .await,
-        )
+        let list = SkillList { observed_at, rows };
+        self.replace_lists(w, character, now, &[&list]).await
     }
 
     pub async fn replace_standings(
@@ -616,49 +791,71 @@ impl IndustryStore {
         now: UnixMillis,
         rows: &[EsiStanding],
     ) -> Result<(), IndustryError> {
-        if rows.len() > MAX_STANDINGS {
-            return Err(IndustryError::Invalid("too many standings to store"));
-        }
-        if rows
-            .iter()
-            .any(|s| s.standing_milli.unsigned_abs() > 10_000)
-        {
-            return Err(IndustryError::Invalid("a standing is out of range"));
+        let list = StandingList { observed_at, rows };
+        self.replace_lists(w, character, now, &[&list]).await
+    }
+
+    /// Replaces a character's blueprints and jobs in one transaction: a failed write keeps both
+    /// previous lists.
+    pub async fn replace_industry(
+        &self,
+        w: &WorkspaceId,
+        character: EveCharacterId,
+        now: UnixMillis,
+        blueprints: (Option<UnixMillis>, &[EsiBlueprint]),
+        jobs: (Option<UnixMillis>, &[EsiJob]),
+    ) -> Result<(), IndustryError> {
+        let bp = BlueprintList {
+            observed_at: blueprints.0,
+            rows: blueprints.1,
+        };
+        let jb = JobList {
+            observed_at: jobs.0,
+            rows: jobs.1,
+        };
+        self.replace_lists(w, character, now, &[&bp, &jb]).await
+    }
+
+    /// Replaces a character's skills and standings in one transaction.
+    pub async fn replace_skills_and_standings(
+        &self,
+        w: &WorkspaceId,
+        character: EveCharacterId,
+        now: UnixMillis,
+        skills: (Option<UnixMillis>, &[(u32, u8)]),
+        standings: (Option<UnixMillis>, &[EsiStanding]),
+    ) -> Result<(), IndustryError> {
+        let sk = SkillList {
+            observed_at: skills.0,
+            rows: skills.1,
+        };
+        let st = StandingList {
+            observed_at: standings.0,
+            rows: standings.1,
+        };
+        self.replace_lists(w, character, now, &[&sk, &st]).await
+    }
+
+    async fn replace_lists(
+        &self,
+        w: &WorkspaceId,
+        character: EveCharacterId,
+        now: UnixMillis,
+        lists: &[&dyn ObservedList],
+    ) -> Result<(), IndustryError> {
+        for list in lists {
+            list.check()?;
         }
         let c = db_character(character)?;
-        let from: Vec<i64> = rows
-            .iter()
-            .map(|s| big(s.from_id))
-            .collect::<Result<_, _>>()
-            .map_err(storage)?;
-        let kind: Vec<&str> = rows.iter().map(|s| s.from_type.as_str()).collect();
-        let milli: Vec<i64> = rows.iter().map(|s| i64::from(s.standing_milli)).collect();
         finish(
             retry_transaction(self.db(), 4, || async {
                 let mut tx = self.db().begin().await?;
                 if !lock_workspace(&mut tx, w).await? {
                     return Ok(false);
                 }
-                sqlx::query(
-                    "DELETE FROM industry_character_standings WHERE workspace_id = $1 AND character_id = $2",
-                )
-                .bind(w.as_str())
-                .bind(c)
-                .execute(&mut *tx)
-                .await?;
-                sqlx::query(
-                    "INSERT INTO industry_character_standings (workspace_id, character_id, from_id,
-                        from_type, standing_milli)
-                     SELECT $1, $2, * FROM UNNEST($3::BIGINT[], $4::TEXT[], $5::BIGINT[])",
-                )
-                .bind(w.as_str())
-                .bind(c)
-                .bind(&from)
-                .bind(&kind)
-                .bind(&milli)
-                .execute(&mut *tx)
-                .await?;
-                record_state(&mut tx, w, c, ObsSource::Standings, observed_at, now, rows.len()).await?;
+                for list in lists {
+                    list.write(&mut tx, w, c, now).await?;
+                }
                 tx.commit().await.map_err(StorageError::from)?;
                 Ok(true)
             })
@@ -1248,5 +1445,71 @@ impl IndustryStore {
                 })
             })
             .collect()
+    }
+
+    /// Which plan each of a character's jobs already installed.
+    pub(crate) async fn claimed_jobs(
+        &self,
+        w: &WorkspaceId,
+        character: EveCharacterId,
+    ) -> Result<HashMap<u64, String>, IndustryError> {
+        let rows = sqlx::query(
+            "SELECT job_id, plan_id FROM industry_job_claims
+             WHERE workspace_id = $1 AND character_id = $2",
+        )
+        .bind(w.as_str())
+        .bind(db_character(character)?)
+        .fetch_all(self.db().pool())
+        .await
+        .map_err(storage)?;
+        rows.iter()
+            .map(|r| {
+                Ok((
+                    uint(r.try_get("job_id").map_err(storage)?)?,
+                    r.try_get("plan_id").map_err(storage)?,
+                ))
+            })
+            .collect()
+    }
+
+    /// Gives a job to a plan. False when another plan already holds it; the same plan asking
+    /// again keeps it.
+    pub(crate) async fn claim_job(
+        &self,
+        w: &WorkspaceId,
+        character: EveCharacterId,
+        job_id: u64,
+        plan_id: &str,
+    ) -> Result<bool, IndustryError> {
+        let holder: Option<String> = sqlx::query_scalar(
+            "WITH claim AS (
+                 INSERT INTO industry_job_claims (workspace_id, character_id, job_id, plan_id)
+                 VALUES ($1, $2, $3, $4)
+                 ON CONFLICT DO NOTHING
+                 RETURNING plan_id
+             )
+             SELECT plan_id FROM claim
+             UNION ALL
+             SELECT plan_id FROM industry_job_claims
+             WHERE workspace_id = $1 AND character_id = $2 AND job_id = $3
+             LIMIT 1",
+        )
+        .bind(w.as_str())
+        .bind(db_character(character)?)
+        .bind(int(job_id)?)
+        .bind(plan_id)
+        .fetch_optional(self.db().pool())
+        .await
+        .map_err(storage)?;
+        Ok(holder.as_deref() == Some(plan_id))
+    }
+
+    pub(crate) async fn release_job_claim(&self, plan_id: &str) -> Result<(), IndustryError> {
+        sqlx::query("DELETE FROM industry_job_claims WHERE plan_id = $1")
+            .bind(plan_id)
+            .execute(self.db().pool())
+            .await
+            .map_err(storage)?;
+        Ok(())
     }
 }

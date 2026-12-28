@@ -405,3 +405,75 @@ async fn deleting_a_workspace_removes_observations_and_keeps_shared_data() {
     }
     assert!(store.sde_recipe(TypeId::new(682)).await.unwrap().is_some());
 }
+
+#[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
+async fn a_recipe_and_its_release_always_come_from_one_load() {
+    let t = test_db().await;
+    let store = IndustryStore::new(t.db.clone());
+    let load = {
+        let store = store.clone();
+        move |n: u64| {
+            let store = store.clone();
+            async move {
+                let mut r = recipe(682);
+                r.time_seconds = n;
+                r.materials = vec![(TypeId::new(34), n)];
+                store
+                    .replace_sde_recipes(&format!("R{n}"), &format!("v{n}"), &[r], NOW)
+                    .await
+                    .unwrap();
+            }
+        }
+    };
+    load(1).await;
+    let writer = {
+        let load = load.clone();
+        tokio::spawn(async move {
+            for n in 2..40 {
+                load(n).await;
+            }
+        })
+    };
+    for _ in 0..200 {
+        let (recipe, release) = store
+            .sde_recipe_versioned(TypeId::new(682))
+            .await
+            .unwrap()
+            .unwrap();
+        // Header, materials and release name the same load.
+        assert_eq!(format!("R{}", recipe.time_seconds), release);
+        assert_eq!(
+            recipe.materials,
+            vec![(TypeId::new(34), recipe.time_seconds)]
+        );
+    }
+    writer.await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
+async fn a_check_moves_the_checked_time_but_not_the_load_time() {
+    let t = test_db().await;
+    let store = IndustryStore::new(t.db.clone());
+    store
+        .replace_sde_recipes("R1", "v1", &[recipe(682)], UnixMillis(100))
+        .await
+        .unwrap();
+    store
+        .confirm_sde_version("v1", UnixMillis(900))
+        .await
+        .unwrap();
+    // A check of some other version changes nothing, and time never goes back.
+    store
+        .confirm_sde_version("v0", UnixMillis(5_000))
+        .await
+        .unwrap();
+    store
+        .confirm_sde_version("v1", UnixMillis(500))
+        .await
+        .unwrap();
+    let state = store.sde_state().await.unwrap().unwrap();
+    assert_eq!(state.loaded_at, UnixMillis(100));
+    assert_eq!(state.checked_at, UnixMillis(900));
+}

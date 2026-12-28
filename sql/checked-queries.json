@@ -450,6 +450,17 @@
     ],
     "sql": "SELECT name, system_id, facility_tax_bp, job_cost_bonus_bp, surcharge_bp, material_modifie"
   },
+  "1c36f3bcb09b4344": {
+    "columns": [
+      "job_id:INT8",
+      "plan_id:TEXT"
+    ],
+    "params": [
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "SELECT job_id, plan_id FROM industry_job_claims WHERE workspace_id = $1 AND character_id ="
+  },
   "1c4a0b9052cb198e": {
     "columns": [],
     "params": [
@@ -892,6 +903,13 @@
     ],
     "sql": "DELETE FROM finance_lots WHERE workspace_id = $1"
   },
+  "3331864b0351c6bf": {
+    "columns": [],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "DELETE FROM industry_job_claims WHERE plan_id = $1"
+  },
   "3376c3a1ec3e9ca0": {
     "columns": [],
     "params": [
@@ -981,15 +999,6 @@
     ],
     "sql": "UPDATE scheduled_jobs SET next_run_at = $1 WHERE schedule_key = $2"
   },
-  "3ba7ff752483884f": {
-    "columns": [],
-    "params": [
-      "TEXT",
-      "TEXT",
-      "INT8"
-    ],
-    "sql": "INSERT INTO industry_sde_state (id, release_id, table_version, loaded_at) VALUES (1, $1, $"
-  },
   "3c349101119856c0": {
     "columns": [
       "type_id:INT8",
@@ -1051,6 +1060,16 @@
       "INT8[]"
     ],
     "sql": "INSERT INTO industry_cost_indices (system_id, manufacturing_ppb) SELECT * FROM UNNEST($1::"
+  },
+  "419a89805b5b1c5a": {
+    "columns": [
+      "release_id:TEXT",
+      "table_version:TEXT",
+      "loaded_at:INT8",
+      "checked_at:INT8"
+    ],
+    "params": [],
+    "sql": "SELECT release_id, table_version, loaded_at, checked_at FROM industry_sde_state WHERE id ="
   },
   "41d158206b51a83c": {
     "columns": [],
@@ -1722,6 +1741,18 @@
       "INT8[]"
     ],
     "sql": "SELECT type_id, adjusted_hundredths FROM industry_adjusted_prices WHERE type_id = ANY($1::"
+  },
+  "5d6cd5b4894c539c": {
+    "columns": [
+      "plan_id:TEXT"
+    ],
+    "params": [
+      "TEXT",
+      "INT8",
+      "INT8",
+      "TEXT"
+    ],
+    "sql": "WITH claim AS ( INSERT INTO industry_job_claims (workspace_id, character_id, job_id, plan_"
   },
   "5e121771c5f41eb0": {
     "columns": [
@@ -2518,6 +2549,13 @@
     ],
     "sql": "DELETE FROM industry_character_standings WHERE workspace_id = $1"
   },
+  "7b4674a7dbfc4912": {
+    "columns": [
+      "release_id:TEXT"
+    ],
+    "params": [],
+    "sql": "SELECT release_id FROM industry_sde_state WHERE id = 1"
+  },
   "7b490006f9fcf238": {
     "columns": [],
     "params": [
@@ -2685,6 +2723,14 @@
       "TEXT"
     ],
     "sql": "DELETE FROM inventory_reservations WHERE workspace_id = $1"
+  },
+  "8251a06b59d2b992": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "UPDATE industry_sde_state SET checked_at = GREATEST(checked_at, $2) WHERE id = 1 AND table"
   },
   "828aa685f9cb7188": {
     "columns": [],
@@ -4213,6 +4259,15 @@
     ],
     "sql": "UPDATE planning_goals SET plan_id = NULL WHERE goal_id = $1 AND plan_id IS NOT NULL"
   },
+  "c80712b804fa19f7": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "INSERT INTO industry_sde_state (id, release_id, table_version, loaded_at, checked_at) VALU"
+  },
   "c83649def1d05e0a": {
     "columns": [],
     "params": [
@@ -5064,15 +5119,6 @@
       "INT8"
     ],
     "sql": "INSERT INTO scheduled_jobs (schedule_key, queue, job_type, schema_version, payload, interv"
-  },
-  "ef736ea74f959b10": {
-    "columns": [
-      "release_id:TEXT",
-      "table_version:TEXT",
-      "loaded_at:INT8"
-    ],
-    "params": [],
-    "sql": "SELECT release_id, table_version, loaded_at FROM industry_sde_state WHERE id = 1"
   },
   "ef8cdae60657ffba": {
     "columns": [],
