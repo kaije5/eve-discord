@@ -170,7 +170,7 @@ func TestWebShellIsServedWhenEnabledAndStartFailsWithoutIt(t *testing.T) {
 	if code, body := get(t, r, "/app/today"); code != 200 || !strings.Contains(body, "shell") {
 		t.Fatalf("shell %d %q", code, body)
 	}
-	if code, body := get(t, r, "/api/v1/me"); code != 404 || body != `{"error":{"code":"not_found"}}` {
+	if code, body := get(t, r, "/api/v1/me"); code != 404 || body != `{"error":"not_found"}` {
 		t.Fatalf("api fallback %d %q", code, body)
 	}
 	if code, _ := get(t, r, "/api/v1/monitoring/overview"); code != 404 {
