@@ -109,18 +109,7 @@ func Enqueue(ctx context.Context, ex Execer, eventType string, q jobs.Queue, env
 }
 
 // Row is a claimed outbox row.
-type Row struct {
-	ID             int64
-	EventType      string
-	Queue          jobs.Queue
-	Envelope       job.Envelope
-	IdempotencyKey string
-	Attempts       uint32
-	// LeaseUntil is the end of this claim's lease. The *Claimed operations change a row only while
-	// it still carries this value, so a claimant whose lease ran out cannot touch a row that
-	// another claimant now holds.
-	LeaseUntil clock.Millis
-}
+type Row = jobs.OutboxRow
 
 // Outbox is the dispatcher's view of the outbox table.
 type Outbox struct{ db DB }

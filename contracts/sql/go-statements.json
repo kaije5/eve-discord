@@ -1,5 +1,56 @@
 {
  "statements": {
+  "jobs.executions.abandon_running": {
+   "sql_sha256": "b170d121784d88deeec8ce4c9e282ce7286f95fc0470b2b0a7c54635cb9dc8f6",
+   "params": [
+    "int8",
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "jobs.executions.delete_finished": {
+   "sql_sha256": "e0b951a56da0799c33b6c4c83e5321e9322e3f45a3e58b568c817123eca9bd5f",
+   "params": [
+    "int8",
+    "int8"
+   ],
+   "columns": []
+  },
+  "jobs.executions.finish": {
+   "sql_sha256": "c86f96af2f8c66a60a8965915ecc460c61247615d8050a90ddbfa35ac45e4c49",
+   "params": [
+    "text",
+    "int8",
+    "text",
+    "text",
+    "int8",
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "jobs.executions.has_succeeded": {
+   "sql_sha256": "66198c844fb79f9aa87fd64115888b4f42aaf2dac5d7c3bba5049fe1b8bfcbbb",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "?column?:bool"
+   ]
+  },
+  "jobs.executions.start": {
+   "sql_sha256": "3f6107578718dd578ebc8a8f5aa00537e2a5b008681d47f4c805b6fc061eb635",
+   "params": [
+    "text",
+    "int8",
+    "text",
+    "text",
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
   "jobs.outbox.claim": {
    "sql_sha256": "03c7d8a6f3f7f324494402a23ab590f05feb1309a54ac0cb8c14d7569de976cb",
    "params": [
@@ -102,6 +153,104 @@
   "jobs.outbox.release_claimed": {
    "sql_sha256": "4f2e4187305dcb5b70cdb53195eaa2737240e97a06de1557bbe4a6f96e4522d3",
    "params": [
+    "int8",
+    "int8",
+    "int8"
+   ],
+   "columns": []
+  },
+  "jobs.schedules.advance": {
+   "sql_sha256": "3a5bf4444e9c73fa037be7c4ea00bc2dd0a4f59449e7ac6d5bf40d263932408f",
+   "params": [
+    "int8",
+    "text"
+   ],
+   "columns": []
+  },
+  "jobs.schedules.count_enabled": {
+   "sql_sha256": "ed2e46bb67e2c740eabd2fb741bc695553e641811fede4d6bc5130e17ac2fdf5",
+   "params": [],
+   "columns": [
+    "count:int8"
+   ]
+  },
+  "jobs.schedules.disable": {
+   "sql_sha256": "7aeda785024958b00d11d96b4d57aa2764a07c41fd060ef77683834b83973da2",
+   "params": [
+    "text"
+   ],
+   "columns": []
+  },
+  "jobs.schedules.due": {
+   "sql_sha256": "135629595dc24022dfc3e9e3b5b62f324f3a43831641d62551fc761d4f9881cc",
+   "params": [
+    "int8",
+    "_text",
+    "int8"
+   ],
+   "columns": [
+    "schedule_key:text",
+    "queue:text",
+    "job_type:text",
+    "schema_version:int8",
+    "payload:text",
+    "interval_ms:int8",
+    "next_run_at:int8"
+   ]
+  },
+  "jobs.schedules.get_enabled": {
+   "sql_sha256": "4bed8db0682306ad8c187e77c858e13b708cce561cf4573b35bc800e72b123a1",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "schedule_key:text",
+    "queue:text",
+    "job_type:text",
+    "schema_version:int8",
+    "payload:text",
+    "interval_ms:int8",
+    "next_run_at:int8"
+   ]
+  },
+  "jobs.schedules.insert_if_absent": {
+   "sql_sha256": "20f29c7fe6c8364434f6d5551b7f8e344403686a02f257fbb534062e14611c78",
+   "params": [
+    "text",
+    "text",
+    "text",
+    "int8",
+    "text",
+    "int8",
+    "int8",
+    "int8"
+   ],
+   "columns": []
+  },
+  "jobs.schedules.remove": {
+   "sql_sha256": "e63e4a646263b8a1937ab89706216a852bc0a8d4199f0a0c3dbae4ec3d1419ae",
+   "params": [
+    "text"
+   ],
+   "columns": []
+  },
+  "jobs.schedules.set_enabled": {
+   "sql_sha256": "55817e163ebefa37df372778df273531170f4e125a091b7ae1b62e12daa976d5",
+   "params": [
+    "int8",
+    "int8",
+    "text"
+   ],
+   "columns": []
+  },
+  "jobs.schedules.upsert": {
+   "sql_sha256": "9c0748cf230c4e524dc81fc80e4f75daa6eaa1efea31c32547a34cb65dce9f66",
+   "params": [
+    "text",
+    "text",
+    "text",
+    "int8",
+    "text",
     "int8",
     "int8",
     "int8"
