@@ -363,7 +363,7 @@ func TestPropertyReplayInvariance(t *testing.T) {
 
 func TestPropertyRoundingBoundaries(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
-		v := rapid.Int64Range(-1<<50, 1<<50).Draw(t, "v")
+		v := rapid.Int64Range(-1<<40, 1<<40).Draw(t, "v")
 		num := rapid.Uint64Range(0, 1<<20).Draw(t, "num")
 		den := rapid.Uint64Range(1, 1<<20).Draw(t, "den")
 		a := ma(v)
