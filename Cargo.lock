@@ -1434,13 +1434,18 @@ version = "0.1.0"
 dependencies = [
  "futures-util",
  "kernel",
+ "platform-eve",
  "platform-storage",
  "proptest",
+ "secrecy 0.10.3",
+ "serde_json",
  "sqlx",
  "thiserror",
  "tokio",
  "tracing",
+ "url",
  "uuid",
+ "wiremock",
 ]
 
 [[package]]

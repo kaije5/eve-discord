@@ -14,6 +14,7 @@ mod grants;
 mod ids;
 mod incidents;
 mod industry;
+mod industry_fill;
 mod inventory;
 mod job;
 mod logistics;
@@ -58,6 +59,11 @@ pub use incidents::{
 pub use industry::{
     BlueprintKind, BlueprintView, IndustryConsole, IndustryError, IndustryOverview, JobStatus,
     NewBlueprint, NewPlan, PlanInputView, PlanView, PreviewDiff, PreviewLine, ShortfallLine,
+};
+pub use industry_fill::{
+    DataFreshness, DataSource, FacilityProfile, FormulaStatus, IndustryFill, JobMatch, Known,
+    ObservedBlueprint, ObservedBlueprints, PlanDraft, PlanJobMatch, PrefillRequest, Unknown,
+    FORMULA_UNCHECKED_LABEL, FORMULA_VERSION,
 };
 pub use inventory::{
     Availability, FloorLine, GroupKey, InventoryReservations, LocationClass, ManualLine,

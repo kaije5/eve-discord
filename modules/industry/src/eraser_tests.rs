@@ -71,3 +71,102 @@ async fn removing_a_character_cancels_reserved_plans_but_keeps_installed_jobs() 
     // Inventory already dropped the character's reservations: nothing is left to settle.
     assert_eq!(r.service.recover().await.unwrap(), 0);
 }
+
+async fn observed_rows(r: &Rig, w: &str) -> i64 {
+    sqlx::query_scalar(
+        "SELECT (SELECT COUNT(*) FROM industry_character_blueprints WHERE workspace_id = $1)
+              + (SELECT COUNT(*) FROM industry_character_jobs WHERE workspace_id = $1)
+              + (SELECT COUNT(*) FROM industry_character_skills WHERE workspace_id = $1)
+              + (SELECT COUNT(*) FROM industry_facility_profiles WHERE workspace_id = $1)",
+    )
+    .bind(w)
+    .fetch_one(r.t.db.pool())
+    .await
+    .unwrap()
+}
+
+async fn observe(r: &Rig, w: &str, character: u64) {
+    let (w, c) = (ws(w), EveCharacterId::new(character));
+    let store = IndustryStore::new(r.t.db.clone());
+    let now = kernel::UnixMillis(1);
+    let blueprint = platform_eve::EsiBlueprint {
+        item_id: 1,
+        type_id: kernel::TypeId::new(682),
+        location_id: HOME,
+        location_flag: "Hangar".into(),
+        quantity: -1,
+        runs: -1,
+        me: 1,
+        te: 2,
+    };
+    store
+        .replace_blueprints(&w, c, None, now, &[blueprint])
+        .await
+        .unwrap();
+    store
+        .replace_skills(&w, c, None, now, &[(3380, 5)])
+        .await
+        .unwrap();
+    store
+        .save_profile(
+            &w,
+            &kernel::FacilityProfile {
+                name: "Home".into(),
+                system_id: 1,
+                facility_tax_bp: 0,
+                job_cost_bonus_bp: 0,
+                surcharge_bp: 0,
+                material_modifiers_bp: vec![],
+                time_modifiers_bp: vec![],
+                is_npc_station: false,
+            },
+        )
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
+async fn erasing_a_workspace_also_removes_observations_and_profiles() {
+    let r = rig(&[(TRITANIUM, 1_000), (PYERITE, 100)], true).await;
+    observe(&r, WS, CHARACTER).await;
+    observe(&r, OTHER_WS, CHARACTER).await;
+    let eraser = IndustryEraser::new(IndustryStore::new(r.t.db.clone()));
+    eraser.erase_workspace(&ws(WS)).await.unwrap();
+    assert_eq!(observed_rows(&r, WS).await, 0);
+    assert_eq!(observed_rows(&r, OTHER_WS).await, 3);
+}
+
+#[tokio::test]
+#[ignore = "needs TEST_POSTGRES_URL"]
+async fn removing_a_character_drops_its_observations_but_not_profiles() {
+    let r = rig(&[(TRITANIUM, 1_000), (PYERITE, 100)], true).await;
+    observe(&r, WS, CHARACTER).await;
+    observe(&r, WS, CHARACTER + 1).await;
+    // A blueprint adopted from the removed character loses the link to its observation.
+    let w = ws(WS);
+    r.service.add_blueprint(&w, original()).await.unwrap();
+    sqlx::query(
+        "UPDATE industry_blueprints SET source_character_id = $2, source_item_id = 1 WHERE workspace_id = $1",
+    )
+    .bind(WS)
+    .bind(i64::try_from(CHARACTER).unwrap())
+    .execute(r.t.db.pool())
+    .await
+    .unwrap();
+    let eraser = IndustryEraser::new(IndustryStore::new(r.t.db.clone()));
+    eraser
+        .character_removed(&w, EveCharacterId::new(CHARACTER))
+        .await
+        .unwrap();
+    // The other character's two lists and the profile remain; the removed one's are gone.
+    assert_eq!(observed_rows(&r, WS).await, 3);
+    let linked: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM industry_blueprints WHERE workspace_id = $1 AND source_item_id IS NOT NULL",
+    )
+    .bind(WS)
+    .fetch_one(r.t.db.pool())
+    .await
+    .unwrap();
+    assert_eq!(linked, 0);
+}

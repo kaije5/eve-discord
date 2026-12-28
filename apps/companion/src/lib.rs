@@ -8,6 +8,7 @@ pub mod contracts_job;
 pub mod discord;
 pub mod error;
 pub mod http;
+pub mod industry_job;
 pub mod metrics;
 pub mod monitoring;
 pub mod monitoring_api;

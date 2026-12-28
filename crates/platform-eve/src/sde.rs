@@ -74,6 +74,29 @@ pub struct SdeType {
     pub category_id: Option<u32>,
 }
 
+/// One manufacturing recipe: what a blueprint makes per run and what it takes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SdeRecipe {
+    pub blueprint_type_id: TypeId,
+    pub product_type_id: TypeId,
+    pub product_per_run: u64,
+    /// Base job time in seconds, before TE, facility and skill reductions.
+    pub time_seconds: u64,
+    /// Base quantity per run of each material, before any reduction.
+    pub materials: Vec<(TypeId, u64)>,
+}
+
+/// The manufacturing recipes of one release.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SdeBlueprints {
+    pub release_id: String,
+    /// The `version` hash of the `blueprints` table: unchanged means nothing to reload.
+    pub table_version: String,
+    pub recipes: Vec<SdeRecipe>,
+    /// Rows that are not a single-product manufacturing recipe with usable quantities.
+    pub skipped: usize,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SdeRegion {
     pub region_id: RegionId,
@@ -136,6 +159,61 @@ fn micro_m3(volume: f64) -> Option<u64> {
     // Bounded and non-negative above, so the cast cannot wrap or truncate a sign.
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     Some((volume * 1e6).round() as u64)
+}
+
+#[derive(Deserialize)]
+struct RawQuantity {
+    #[serde(rename = "typeID")]
+    type_id: u32,
+    quantity: u64,
+}
+
+#[derive(Deserialize)]
+struct RawManufacturing {
+    #[serde(default)]
+    time: u64,
+    #[serde(default)]
+    materials: Vec<RawQuantity>,
+    #[serde(default)]
+    products: Vec<RawQuantity>,
+}
+
+#[derive(Deserialize)]
+struct RawActivities {
+    manufacturing: Option<RawManufacturing>,
+}
+
+#[derive(Deserialize)]
+struct RawBlueprint {
+    #[serde(rename = "blueprintTypeID")]
+    blueprint_type_id: u32,
+    activities: RawActivities,
+}
+
+/// A manufacturing recipe with exactly one product and at least one material, all quantities
+/// at least one. Anything else is not guessed at.
+fn recipe_of(row: RawBlueprint) -> Option<SdeRecipe> {
+    let m = row.activities.manufacturing?;
+    let [product] = m.products.as_slice() else {
+        return None;
+    };
+    if product.quantity == 0
+        || m.materials.is_empty()
+        || m.materials.iter().any(|x| x.quantity == 0)
+    {
+        return None;
+    }
+    Some(SdeRecipe {
+        blueprint_type_id: TypeId::new(row.blueprint_type_id),
+        product_type_id: TypeId::new(product.type_id),
+        product_per_run: product.quantity,
+        time_seconds: m.time,
+        materials: m
+            .materials
+            .iter()
+            .map(|x| (TypeId::new(x.type_id), x.quantity))
+            .collect(),
+    })
 }
 
 #[derive(Deserialize)]
@@ -243,16 +321,74 @@ impl SdeClient {
         })
     }
 
-    /// Reads the index of the current release.
-    pub async fn release(&self) -> Result<SdeRelease, SdeError> {
+    async fn read_index(&self) -> Result<RawIndex, SdeError> {
         let url = self
             .config
             .base_url
             .join(LATEST_PATH)
             .map_err(|_| SdeError::Http("invalid base URL".into()))?;
         let body = self.get(url, INDEX_MAX_BYTES).await?;
-        let index: RawIndex =
-            serde_json::from_slice(&body).map_err(|_| SdeError::Missing("a valid index".into()))?;
+        serde_json::from_slice(&body).map_err(|_| SdeError::Missing("a valid index".into()))
+    }
+
+    /// Release id, table version and same-origin URL of the `blueprints` table, if the release
+    /// has one. A release without it is not an error: the catalog does not need it.
+    async fn blueprints_table(&self) -> Result<Option<(String, String, Url)>, SdeError> {
+        let index = self.read_index().await?;
+        let Some(table) = index.tables.get("blueprints") else {
+            return Ok(None);
+        };
+        let url = Url::parse(&table.jsonl.url)
+            .map_err(|_| SdeError::Missing("url of blueprints".into()))?;
+        if url.origin() != self.config.base_url.origin() {
+            return Err(SdeError::Missing("same-origin url of blueprints".into()));
+        }
+        Ok(Some((index.release, table.version.clone(), url)))
+    }
+
+    /// The release id and `blueprints` table version, or `None` when the release has no such
+    /// table. Costs one small request: compare with what is stored before downloading.
+    pub async fn blueprints_version(&self) -> Result<Option<(String, String)>, SdeError> {
+        Ok(self
+            .blueprints_table()
+            .await?
+            .map(|(release, version, _)| (release, version)))
+    }
+
+    /// Downloads the manufacturing recipes of the current release.
+    pub async fn fetch_blueprints(&self) -> Result<SdeBlueprints, SdeError> {
+        let (release_id, table_version, url) = self
+            .blueprints_table()
+            .await?
+            .ok_or_else(|| SdeError::Missing("table blueprints".into()))?;
+        let limit = usize::try_from(self.config.max_bytes).unwrap_or(usize::MAX);
+        let body = self.get(url, limit).await?;
+        let mut recipes = Vec::new();
+        let mut skipped = 0;
+        for (index, line) in body.split(|b| *b == b'\n').enumerate() {
+            if line.iter().all(u8::is_ascii_whitespace) {
+                continue;
+            }
+            let row: RawBlueprint = serde_json::from_slice(line).map_err(|_| SdeError::Parse {
+                table: "blueprints".to_owned(),
+                line: index + 1,
+            })?;
+            match recipe_of(row) {
+                Some(recipe) => recipes.push(recipe),
+                None => skipped += 1,
+            }
+        }
+        Ok(SdeBlueprints {
+            release_id,
+            table_version,
+            recipes,
+            skipped,
+        })
+    }
+
+    /// Reads the index of the current release.
+    pub async fn release(&self) -> Result<SdeRelease, SdeError> {
+        let index = self.read_index().await?;
         let mut table_versions = BTreeMap::new();
         let mut urls = BTreeMap::new();
         for name in TABLES {
@@ -632,5 +768,113 @@ mod tests {
             .await;
         let client = SdeClient::new(config(&server, 1 << 20)).unwrap();
         assert!(matches!(client.release().await, Err(SdeError::Missing(_))));
+    }
+
+    // ---- blueprints (L01) ----
+
+    /// Serves an index that lists the usual tables and, when `blueprints` is given, that table too.
+    async fn serve_blueprint_index(server: &MockServer, blueprints: Option<(&str, Vec<u8>)>) {
+        let mut tables = serde_json::Map::new();
+        for t in TABLES {
+            tables.insert(
+                t.to_owned(),
+                serde_json::json!({"version": "v", "jsonl": {"url": format!("{}/tranquility/R1/{t}.jsonl", server.uri())}}),
+            );
+        }
+        if let Some((host, _)) = &blueprints {
+            tables.insert(
+                "blueprints".to_owned(),
+                serde_json::json!({"version": "bp-version-1", "jsonl": {"url": format!("{host}/tranquility/R1/blueprints.jsonl")}}),
+            );
+        }
+        let index =
+            serde_json::json!({"release": "R1", "buildNumber": 1, "tables": tables}).to_string();
+        Mock::given(method("GET"))
+            .and(path("/tranquility/latest/"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(index))
+            .mount(server)
+            .await;
+        if let Some((_, body)) = blueprints {
+            serve_table(server, "blueprints", gzip(&body)).await;
+        }
+    }
+
+    const BP_ROWS: &str = concat!(
+        r#"{"blueprintTypeID":681,"activities":{"manufacturing":{"time":600,"materials":[{"typeID":38,"quantity":86},{"typeID":34,"quantity":5}],"products":[{"typeID":165,"quantity":2}]}}}"#,
+        "\n",
+        r#"{"blueprintTypeID":682,"activities":{"reaction":{"time":10,"materials":[{"typeID":1,"quantity":1}],"products":[{"typeID":2,"quantity":1}]}}}"#,
+        "\n",
+        r#"{"blueprintTypeID":683,"activities":{"manufacturing":{"time":60,"materials":[{"typeID":34,"quantity":0}],"products":[{"typeID":9,"quantity":1}]}}}"#,
+        "\n",
+        r#"{"blueprintTypeID":684,"activities":{"manufacturing":{"time":60,"materials":[{"typeID":34,"quantity":1}],"products":[{"typeID":9,"quantity":1},{"typeID":10,"quantity":1}]}}}"#,
+        "\n",
+    );
+
+    #[tokio::test]
+    async fn blueprints_keep_only_valid_manufacturing_recipes() {
+        let server = MockServer::start().await;
+        serve_blueprint_index(&server, Some((&server.uri(), BP_ROWS.as_bytes().to_vec()))).await;
+        let client = SdeClient::new(config(&server, 1 << 20)).unwrap();
+        let fetched = client.fetch_blueprints().await.unwrap();
+        assert_eq!(fetched.release_id, "R1");
+        assert_eq!(fetched.table_version, "bp-version-1");
+        assert_eq!(
+            fetched.recipes,
+            vec![SdeRecipe {
+                blueprint_type_id: TypeId::new(681),
+                product_type_id: TypeId::new(165),
+                product_per_run: 2,
+                time_seconds: 600,
+                materials: vec![(TypeId::new(38), 86), (TypeId::new(34), 5)],
+            }]
+        );
+        // Reaction only, zero quantity and two products are all skipped, not guessed.
+        assert_eq!(fetched.skipped, 3);
+    }
+
+    #[tokio::test]
+    async fn index_without_blueprints_still_reads_the_catalog() {
+        let server = MockServer::start().await;
+        serve_blueprint_index(&server, None).await;
+        let client = SdeClient::new(config(&server, 1 << 20)).unwrap();
+        client.release().await.unwrap();
+        assert_eq!(client.blueprints_version().await.unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn blueprints_version_names_release_and_table() {
+        let server = MockServer::start().await;
+        serve_blueprint_index(&server, Some((&server.uri(), Vec::new()))).await;
+        let client = SdeClient::new(config(&server, 1 << 20)).unwrap();
+        assert_eq!(
+            client.blueprints_version().await.unwrap(),
+            Some(("R1".to_owned(), "bp-version-1".to_owned()))
+        );
+    }
+
+    #[tokio::test]
+    async fn blueprints_on_another_host_are_refused() {
+        let server = MockServer::start().await;
+        serve_blueprint_index(&server, Some(("http://127.0.0.1:1", Vec::new()))).await;
+        let client = SdeClient::new(config(&server, 1 << 20)).unwrap();
+        assert!(matches!(
+            client.blueprints_version().await,
+            Err(SdeError::Missing(_))
+        ));
+    }
+
+    #[tokio::test]
+    async fn invalid_blueprint_row_names_its_line() {
+        let server = MockServer::start().await;
+        let body = format!("{BP_ROWS}not json\n");
+        serve_blueprint_index(&server, Some((&server.uri(), body.into_bytes()))).await;
+        let client = SdeClient::new(config(&server, 1 << 20)).unwrap();
+        assert_eq!(
+            client.fetch_blueprints().await.unwrap_err(),
+            SdeError::Parse {
+                table: "blueprints".into(),
+                line: 5
+            }
+        );
     }
 }

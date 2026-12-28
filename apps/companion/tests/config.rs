@@ -1246,3 +1246,99 @@ fn planning_switches_accept_only_true_or_false() {
         );
     }
 }
+
+fn industry_on(pairs: Vec<(String, String)>) -> Vec<(String, String)> {
+    let p = with(web_on(pairs), &k("INVENTORY", "ENABLED"), "true");
+    with(p, &k("INDUSTRY", "ENABLED"), "true")
+}
+
+#[test]
+fn l01_sources_are_off_by_default_and_the_formula_is_unchecked() {
+    let cfg = AppConfig::from_pairs(required()).unwrap();
+    assert!(!cfg.industry.sde_recipes_enabled);
+    assert!(!cfg.industry.cost_data_enabled);
+    assert!(!cfg.industry.esi_sync_enabled);
+    assert!(!cfg.industry.skills_enabled);
+    assert_eq!(cfg.industry.formula_checked_version, "");
+}
+
+#[test]
+fn l01_switches_need_industry_and_the_esi_ones_need_grants() {
+    for name in [
+        "SDE_RECIPES_ENABLED",
+        "COST_DATA_ENABLED",
+        "ESI_SYNC_ENABLED",
+        "SKILLS_ENABLED",
+    ] {
+        let err =
+            AppConfig::from_pairs(with(required(), &k("INDUSTRY", name), "true")).unwrap_err();
+        assert!(
+            matches!(err, ConfigError::Invalid { ref key, .. } if *key == k("INDUSTRY", name)),
+            "{name}: {err}"
+        );
+        assert!(
+            err.to_string().contains("INDUSTRY__ENABLED"),
+            "{name}: {err}"
+        );
+    }
+    for name in ["ESI_SYNC_ENABLED", "SKILLS_ENABLED"] {
+        let err =
+            AppConfig::from_pairs(with(industry_on(required()), &k("INDUSTRY", name), "true"))
+                .unwrap_err();
+        assert!(err.to_string().contains("GRANTS__ENABLED"), "{name}: {err}");
+        let cfg = AppConfig::from_pairs(with(
+            grants_on(industry_on(required())),
+            &k("INDUSTRY", name),
+            "true",
+        ))
+        .unwrap();
+        assert!(cfg.industry.esi_sync_enabled || cfg.industry.skills_enabled);
+    }
+    // The two public-data switches need no grants.
+    let cfg = AppConfig::from_pairs(with(
+        with(
+            industry_on(required()),
+            &k("INDUSTRY", "SDE_RECIPES_ENABLED"),
+            "true",
+        ),
+        &k("INDUSTRY", "COST_DATA_ENABLED"),
+        "true",
+    ))
+    .unwrap();
+    assert!(cfg.industry.sde_recipes_enabled && cfg.industry.cost_data_enabled);
+}
+
+#[test]
+fn l01_switches_and_the_checked_version_are_validated() {
+    for name in [
+        "SDE_RECIPES_ENABLED",
+        "COST_DATA_ENABLED",
+        "ESI_SYNC_ENABLED",
+        "SKILLS_ENABLED",
+    ] {
+        let err = AppConfig::from_pairs(with(required(), &k("INDUSTRY", name), "yes")).unwrap_err();
+        assert!(
+            matches!(err, ConfigError::Invalid { ref key, .. } if *key == k("INDUSTRY", name)),
+            "{name}: {err}"
+        );
+    }
+    let ok = AppConfig::from_pairs(with(
+        required(),
+        &k("INDUSTRY", "FORMULA_CHECKED_VERSION"),
+        "l01-1",
+    ))
+    .unwrap();
+    assert_eq!(ok.industry.formula_checked_version, "l01-1");
+    for bad in ["has space", "semi;colon", &"x".repeat(33)] {
+        let err = AppConfig::from_pairs(with(
+            required(),
+            &k("INDUSTRY", "FORMULA_CHECKED_VERSION"),
+            bad,
+        ))
+        .unwrap_err();
+        assert!(
+            matches!(err, ConfigError::Invalid { ref key, .. } if *key == k("INDUSTRY", "FORMULA_CHECKED_VERSION")),
+            "{bad}: {err}"
+        );
+    }
+}

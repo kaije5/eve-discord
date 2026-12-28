@@ -589,6 +589,108 @@ pub fn attach_industry(service: AccountsService, db: &Database) -> AccountsServi
     service.also_workspace_modules(vec![eraser.clone()], vec![eraser])
 }
 
+/// The L01 data feeds (ADR 0038): the two sync sources and the two reference-data runners. The
+/// sources are built even when switched off, because a grant disconnect must still purge what an
+/// earlier run stored.
+pub struct IndustryFeeds {
+    pub industry_source: Arc<industry::IndustrySource>,
+    pub skills_source: Arc<industry::SkillsSource>,
+    pub recipes: Option<Arc<industry::RecipeSync>>,
+    pub costs: Option<Arc<industry::CostRefresh>>,
+}
+
+/// Builds the L01 feeds over the shared ESI client.
+pub fn industry_feeds(
+    config: &AppConfig,
+    db: &Database,
+    market: &MarketServices,
+    clock: Arc<dyn Clock>,
+) -> Result<IndustryFeeds, RunError> {
+    let market_err = |e: &dyn std::fmt::Display| RunError::Market(e.to_string());
+    let store = industry::IndustryStore::new(db.clone());
+    let recipes = if config.industry.enabled && config.industry.sde_recipes_enabled {
+        let client = SdeClient::new(SdeConfig {
+            base_url: Url::parse(SDE_BASE).map_err(|e| market_err(&e))?,
+            timeout: config
+                .eve
+                .request_timeout
+                .max(std::time::Duration::from_secs(120)),
+            max_bytes: SDE_MAX_BYTES,
+            user_agent: config.eve.user_agent.clone(),
+        })
+        .map_err(|e| market_err(&e))?;
+        Some(Arc::new(industry::RecipeSync::new(
+            Arc::new(industry::SdeRecipeFeed::new(client)),
+            store.clone(),
+            clock.clone(),
+        )))
+    } else {
+        None
+    };
+    let costs = (config.industry.enabled && config.industry.cost_data_enabled).then(|| {
+        Arc::new(industry::CostRefresh::new(
+            Arc::new(industry::EsiCostFeed::new(market.esi.clone())),
+            store.clone(),
+            clock.clone(),
+        ))
+    });
+    Ok(IndustryFeeds {
+        industry_source: Arc::new(industry::IndustrySource::new(
+            Arc::new(industry::EsiIndustryApi::new(market.esi.clone())),
+            store.clone(),
+            clock.clone(),
+        )),
+        skills_source: Arc::new(industry::SkillsSource::new(
+            Arc::new(industry::EsiSkillsApi::new(market.esi.clone())),
+            store,
+            clock,
+        )),
+        recipes,
+        costs,
+    })
+}
+
+/// Registers the L01 sync sources: with their feature when it is switched on, cleanup-only
+/// otherwise (the finance pattern).
+#[must_use]
+pub fn register_industry_feeds(
+    registry: grants::FeatureRegistry,
+    feeds: &IndustryFeeds,
+    config: &AppConfig,
+) -> grants::FeatureRegistry {
+    let on = config.industry.enabled;
+    let registry = if on && config.industry.esi_sync_enabled {
+        registry.with_source(feeds.industry_source.clone())
+    } else {
+        registry.with_cleanup_only(feeds.industry_source.clone())
+    };
+    if on && config.industry.skills_enabled {
+        registry.with_source(feeds.skills_source.clone())
+    } else {
+        registry.with_cleanup_only(feeds.skills_source.clone())
+    }
+}
+
+/// The L01 fill service (prefill, adopt, reconcile). It has no route or command yet (L02 adds the
+/// pages); built so the port exists for them. `None` unless industry is on.
+#[must_use]
+pub fn industry_fill_service(
+    config: &AppConfig,
+    db: &Database,
+    industry: Option<&IndustryServices>,
+    clock: Arc<dyn Clock>,
+) -> Option<Arc<industry::IndustryFillService>> {
+    let industry = industry?;
+    Some(Arc::new(industry::IndustryFillService::new(
+        industry::IndustryStore::new(db.clone()),
+        industry.console.clone(),
+        clock,
+        industry::FillSettings {
+            formula_checked_version: config.industry.formula_checked_version.clone(),
+        },
+    )))
+}
+
 /// The colonies module (P06): colony layouts, forecasts, pickups, the colonies sync source and
 /// the deletion hooks. Built even when the module is switched off, because the hooks and the
 /// source's cleanup must exist for data left from an earlier run.

@@ -124,6 +124,11 @@ pub const KNOWN_KEYS: &[&str] = &[
     "EVE_COMPANION__PLANNING__SUGGESTIONS_ENABLED",
     "EVE_COMPANION__INDUSTRY__ENABLED",
     "EVE_COMPANION__INDUSTRY__PLANS_ENABLED",
+    "EVE_COMPANION__INDUSTRY__SDE_RECIPES_ENABLED",
+    "EVE_COMPANION__INDUSTRY__COST_DATA_ENABLED",
+    "EVE_COMPANION__INDUSTRY__ESI_SYNC_ENABLED",
+    "EVE_COMPANION__INDUSTRY__SKILLS_ENABLED",
+    "EVE_COMPANION__INDUSTRY__FORMULA_CHECKED_VERSION",
     "EVE_COMPANION__COLONIES__ENABLED",
     "EVE_COMPANION__COLONIES__REMINDERS_ENABLED",
     "EVE_COMPANION__COLONIES__SCHEMATICS_FILE",
@@ -252,6 +257,30 @@ impl AppConfig {
                 Env::key("INDUSTRY", "ENABLED"),
                 "requires INVENTORY__ENABLED=true: a plan reserves its inputs",
             ));
+        }
+        for (key, on) in [
+            ("SDE_RECIPES_ENABLED", industry.sde_recipes_enabled),
+            ("COST_DATA_ENABLED", industry.cost_data_enabled),
+            ("ESI_SYNC_ENABLED", industry.esi_sync_enabled),
+            ("SKILLS_ENABLED", industry.skills_enabled),
+        ] {
+            if on && !industry.enabled {
+                return Err(ConfigError::invalid(
+                    Env::key("INDUSTRY", key),
+                    "requires INDUSTRY__ENABLED=true: the data feeds the industry module",
+                ));
+            }
+        }
+        for (key, on) in [
+            ("ESI_SYNC_ENABLED", industry.esi_sync_enabled),
+            ("SKILLS_ENABLED", industry.skills_enabled),
+        ] {
+            if on && !grants.enabled {
+                return Err(ConfigError::invalid(
+                    Env::key("INDUSTRY", key),
+                    "requires GRANTS__ENABLED=true: it is read from ESI with the player's consent",
+                ));
+            }
         }
         let colonies = ColoniesSection::load(&env)?;
         if colonies.enabled && !grants.enabled {
