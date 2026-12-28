@@ -100,12 +100,16 @@ impl SnoozeStore for MemorySnoozes {
         key: &'a str,
         evidence: &'a str,
         _now: UnixMillis,
+        limit: usize,
     ) -> BoxFuture<'a, Result<(), TodayError>> {
         Box::pin(async move {
-            self.rows
-                .lock()
-                .unwrap()
-                .insert((w.as_str().to_owned(), key.to_owned()), evidence.to_owned());
+            let mut rows = self.rows.lock().unwrap();
+            let id = (w.as_str().to_owned(), key.to_owned());
+            let count = rows.keys().filter(|(ws, _)| ws == w.as_str()).count();
+            if !rows.contains_key(&id) && count >= limit {
+                return Err(TodayError::TooMany);
+            }
+            rows.insert((w.as_str().to_owned(), key.to_owned()), evidence.to_owned());
             Ok(())
         })
     }

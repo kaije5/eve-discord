@@ -139,3 +139,22 @@ async fn unsnooze_returns_the_item_and_a_missing_one_is_not_found() {
     assert_eq!(keys(&svc.overview(&ws()).await.unwrap().items), ["k"]);
     assert_eq!(svc.unsnooze(&ws(), "k").await, Err(TodayError::NotFound));
 }
+
+#[tokio::test]
+async fn changed_evidence_drops_the_old_snooze_so_a_return_to_it_is_shown() {
+    let s = StubSource::new("m", Ok(vec![item("m", "m:k", Band::NeedsNow, None, 1)]));
+    let (svc, store) = service(vec![s.clone()]);
+    svc.snooze(&ws(), "m:k").await.unwrap();
+
+    let mut changed = item("m", "m:k", Band::NeedsNow, None, 1);
+    changed.evidence = "b".to_owned();
+    s.set(Ok(vec![changed]));
+    assert_eq!(keys(&svc.overview(&ws()).await.unwrap().items), ["m:k"]);
+    // The stale row is gone, so it neither counts toward the limit nor hides the old evidence.
+    assert!(store.list(&ws()).await.unwrap().is_empty());
+
+    s.set(Ok(vec![item("m", "m:k", Band::NeedsNow, None, 1)]));
+    let back = svc.overview(&ws()).await.unwrap();
+    assert_eq!(keys(&back.items), ["m:k"]);
+    assert!(back.snoozed.is_empty());
+}

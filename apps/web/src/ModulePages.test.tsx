@@ -146,6 +146,19 @@ describe("PlanningPage", () => {
     await waitFor(() => expect(screen.queryByText(/pickup was missed/i)).toBeNull());
   });
 
+  it("lets a line that waits choose Wait again to clear a missed pickup", async () => {
+    const f = script([
+      { status: 200, body: planning([goal()]) },
+      { status: 200, body: {} },
+      { status: 200, body: planning([goal({ exceptions: [], version: 5 })]) },
+    ]);
+    render(<PlanningPage me={me} onExpired={vi.fn()} headingRef={() => {}} now={() => NOW} />);
+    const row = await screen.findByRole("listitem", { name: /Two Hulks/ });
+    await userEvent.click(within(row).getByRole("button", { name: /Wait for line 1 of Two Hulks/ }));
+    await waitFor(() => expect(f.mock.calls[1]?.[0]).toBe("/api/v1/planning/goals/g1/lines/1/replan"));
+    expect(JSON.parse(String(f.mock.calls[1]?.[1]?.body))).toEqual({ version: 4, policy: "wait" });
+  });
+
   it("turns a conflict into a reload message", async () => {
     script([{ status: 200, body: planning([goal()]) }, { status: 409 }, { status: 200, body: planning([goal({ version: 6 })]) }]);
     render(<PlanningPage me={me} onExpired={vi.fn()} headingRef={() => {}} now={() => NOW} />);

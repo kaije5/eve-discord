@@ -10,13 +10,15 @@ pub trait SnoozeStore: Send + Sync {
         &'a self,
         w: &'a WorkspaceId,
     ) -> BoxFuture<'a, Result<Vec<(String, String)>, TodayError>>;
-    /// Inserts or replaces the snooze of `key`.
+    /// Inserts or replaces the snooze of `key`, or answers `TooMany` when a new key would take the
+    /// workspace past `limit`. The count and the write are one step.
     fn put<'a>(
         &'a self,
         w: &'a WorkspaceId,
         key: &'a str,
         evidence: &'a str,
         now: UnixMillis,
+        limit: usize,
     ) -> BoxFuture<'a, Result<(), TodayError>>;
     /// Removes the named snoozes and returns how many existed.
     fn delete<'a>(
@@ -65,8 +67,30 @@ impl SnoozeStore for PgSnoozeStore {
         key: &'a str,
         evidence: &'a str,
         now: UnixMillis,
+        limit: usize,
     ) -> BoxFuture<'a, Result<(), TodayError>> {
         Box::pin(async move {
+            let mut tx = self.db.pool().begin().await.map_err(|e| storage(&e))?;
+            // Serialise snoozes of one workspace, as the other modules do for their limits.
+            sqlx::query(
+                "SELECT 1::BIGINT FROM accounts_workspaces WHERE workspace_id = $1 FOR UPDATE",
+            )
+            .bind(w.as_str())
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(|e| storage(&e))?;
+            let (count, has_key): (i64, bool) = sqlx::query_as(
+                "SELECT COUNT(*), COALESCE(BOOL_OR(item_key = $2), FALSE)
+                 FROM today_snoozes WHERE workspace_id = $1",
+            )
+            .bind(w.as_str())
+            .bind(key)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(|e| storage(&e))?;
+            if !has_key && usize::try_from(count).unwrap_or(usize::MAX) >= limit {
+                return Err(TodayError::TooMany);
+            }
             sqlx::query(
                 "INSERT INTO today_snoozes (workspace_id, item_key, evidence, snoozed_at)
                  VALUES ($1, $2, $3, $4)
@@ -77,10 +101,10 @@ impl SnoozeStore for PgSnoozeStore {
             .bind(key)
             .bind(evidence)
             .bind(now.as_i64())
-            .execute(self.db.pool())
+            .execute(&mut *tx)
             .await
-            .map(|_| ())
-            .map_err(|e| storage(&e))
+            .map_err(|e| storage(&e))?;
+            tx.commit().await.map_err(|e| storage(&e))
         })
     }
 

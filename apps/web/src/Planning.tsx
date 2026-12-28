@@ -86,10 +86,17 @@ function PlanningInner({ me, onExpired, headingRef }: PageProps) {
                             {" "}
                             <Button
                               disabled={busy}
-                              aria-label={`${l.policy === "wait" ? "Buy" : "Wait for"} line ${l.line_no} of ${goal.name}`}
-                              onClick={() => void replan(goal, l.line_no, l.policy === "wait" ? "buy" : "wait")}
+                              aria-label={`Wait for line ${l.line_no} of ${goal.name}`}
+                              onClick={() => void replan(goal, l.line_no, "wait")}
                             >
-                              {l.policy === "wait" ? "Buy" : "Wait"}
+                              Wait
+                            </Button>{" "}
+                            <Button
+                              disabled={busy}
+                              aria-label={`Buy line ${l.line_no} of ${goal.name}`}
+                              onClick={() => void replan(goal, l.line_no, "buy")}
+                            >
+                              Buy
                             </Button>
                           </>
                         )}

@@ -93,13 +93,21 @@ impl TodayConsole for TodayService {
             let gathered = self.gather(w).await;
             let snoozes: HashMap<String, String> = self.store.list(w).await?.into_iter().collect();
             let current: HashSet<&str> = gathered.items.iter().map(|i| i.key.as_str()).collect();
-            // A problem that is gone from a source that answered must not hide its return.
+            let evidence: HashMap<&str, &str> = gathered
+                .items
+                .iter()
+                .map(|i| (i.key.as_str(), i.evidence.as_str()))
+                .collect();
+            // A snooze ends when its source answered and the problem is gone or its evidence
+            // changed. Keeping the row would hide the item again if the evidence ever returned.
             let resolved: Vec<String> = snoozes
-                .keys()
-                .filter(|k| {
-                    !current.contains(k.as_str()) && gathered.answered.contains(module_of(k))
+                .iter()
+                .filter(|(k, e)| {
+                    gathered.answered.contains(module_of(k))
+                        && (!current.contains(k.as_str())
+                            || evidence.get(k.as_str()).is_some_and(|now| now != e))
                 })
-                .cloned()
+                .map(|(k, _)| k.clone())
                 .collect();
             if !resolved.is_empty() {
                 self.store.delete(w, &resolved).await?;
@@ -130,12 +138,8 @@ impl TodayConsole for TodayService {
                 .iter()
                 .find(|i| i.key == key)
                 .ok_or(TodayError::NotFound)?;
-            let existing = self.store.list(w).await?;
-            if existing.len() >= SNOOZE_LIMIT && !existing.iter().any(|(k, _)| k == key) {
-                return Err(TodayError::TooMany);
-            }
             self.store
-                .put(w, key, &item.evidence, self.clock.now())
+                .put(w, key, &item.evidence, self.clock.now(), SNOOZE_LIMIT)
                 .await
         })
     }

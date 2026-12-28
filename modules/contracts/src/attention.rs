@@ -50,10 +50,10 @@ pub(crate) fn attention_items(
 ) -> Vec<AttentionItem> {
     let mut items = Vec::new();
     for o in &overview.obligations {
-        let live = matches!(o.phase, "in_progress" | "overdue");
+        let live = matches!(o.phase, "open" | "expired" | "in_progress" | "overdue");
+        let late = matches!(o.phase, "overdue" | "expired");
         if let (true, Some(deadline)) = (live, o.deadline_at) {
-            if o.phase == "overdue" || deadline.as_i64() <= now.as_i64().saturating_add(HORIZON_MS)
-            {
+            if late || deadline.as_i64() <= now.as_i64().saturating_add(HORIZON_MS) {
                 items.push(AttentionItem {
                     key: format!("contracts:deadline:{}", o.id),
                     source: "contracts",
@@ -61,7 +61,7 @@ pub(crate) fn attention_items(
                     rank: 0,
                     due: Some(deadline),
                     title: o.title.clone(),
-                    detail: Some(if o.phase == "overdue" {
+                    detail: Some(if late {
                         "The deadline has passed.".to_owned()
                     } else {
                         "The deadline is close.".to_owned()
@@ -200,5 +200,23 @@ mod tests {
         assert_eq!(items.len(), 3);
         assert!(items.iter().all(|i| i.band == Band::WorthALook));
         assert!(items.iter().all(|i| i.key.starts_with("contracts:review:")));
+    }
+
+    #[test]
+    fn open_and_expired_contracts_with_a_deadline_are_listed() {
+        let soon = attention_items(&overview(vec![obligation("o", "open", Some(HOUR))]), NOW);
+        assert_eq!(soon.len(), 1);
+        assert_eq!(soon[0].band, Band::NeedsNow);
+        let gone = attention_items(
+            &overview(vec![obligation("e", "expired", Some(-HOUR))]),
+            NOW,
+        );
+        assert_eq!(gone.len(), 1);
+        assert_eq!(gone[0].detail.as_deref(), Some("The deadline has passed."));
+        let far = attention_items(
+            &overview(vec![obligation("f", "open", Some(HORIZON_MS * 3))]),
+            NOW,
+        );
+        assert!(far.is_empty());
     }
 }

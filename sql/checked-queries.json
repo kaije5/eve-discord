@@ -375,6 +375,17 @@
     ],
     "sql": "SELECT contract_id, items_state FROM contracts_obligations WHERE workspace_id = $1 AND cha"
   },
+  "18ab0699b77ac317": {
+    "columns": [
+      "count:INT8",
+      "coalesce:BOOL"
+    ],
+    "params": [
+      "TEXT",
+      "TEXT"
+    ],
+    "sql": "SELECT COUNT(*), COALESCE(BOOL_OR(item_key = $2), FALSE) FROM today_snoozes WHERE workspac"
+  },
   "1b00d1d2b9e1d403": {
     "columns": [
       "alert_id:INT8"

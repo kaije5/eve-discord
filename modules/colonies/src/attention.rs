@@ -61,6 +61,21 @@ fn flag_sentence(flag: ColonyFlag) -> Option<&'static str> {
 }
 
 /// The items for one workspace's colonies at `now`.
+/// A bounded fingerprint of the sorted flags: the full list can hold one entry per missing input
+/// type and would not fit the 200-character evidence column.
+fn flags_fingerprint(words: &[(ColonyFlag, &'static str)]) -> String {
+    // FNV-1a over the debug text: unlike `DefaultHasher` it never changes between toolchains, so
+    // a stored snooze keeps matching after an upgrade.
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for (flag, _) in words {
+        for byte in format!("{flag:?};").bytes() {
+            hash ^= u64::from(byte);
+            hash = hash.wrapping_mul(0x0100_0000_01b3);
+        }
+    }
+    format!("flags={}:{hash:016x}", words.len())
+}
+
 pub(crate) fn attention_items(overview: &ColoniesOverview, now: UnixMillis) -> Vec<AttentionItem> {
     let mut items = Vec::new();
     for colony in &overview.colonies {
@@ -110,7 +125,7 @@ pub(crate) fn attention_items(overview: &ColoniesOverview, now: UnixMillis) -> V
                 detail: Some(sentences.join(" ")),
                 link: LINK.to_owned(),
                 observed_at: Some(colony.observed_at),
-                evidence: format!("{:?}", words.iter().map(|(f, _)| *f).collect::<Vec<_>>()),
+                evidence: flags_fingerprint(&words),
             });
         }
     }
@@ -208,5 +223,22 @@ mod tests {
         let items = attention_items(&overview(colony(None, vec![ColonyFlag::StaleLayout])), NOW);
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].band, Band::WorthALook);
+    }
+
+    #[test]
+    fn evidence_stays_short_however_many_distinct_inputs_are_missing() {
+        let flags: Vec<ColonyFlag> = (0..200)
+            .map(|t| ColonyFlag::MissingInput(TypeId::new(2_000 + t)))
+            .collect();
+        let items = attention_items(&overview(colony(None, flags.clone())), NOW);
+        assert_eq!(items.len(), 1);
+        assert!(items[0].evidence.len() <= 64, "{}", items[0].evidence);
+        // Same flags in a different order are the same evidence; a different set is not.
+        let mut reversed = flags.clone();
+        reversed.reverse();
+        let again = attention_items(&overview(colony(None, reversed)), NOW);
+        assert_eq!(items[0].evidence, again[0].evidence);
+        let fewer = attention_items(&overview(colony(None, flags[1..].to_vec())), NOW);
+        assert_ne!(items[0].evidence, fewer[0].evidence);
     }
 }
