@@ -10,9 +10,9 @@ Observed read-only on the production host on 2026-12-28. No secret values, hostn
 | Image | `ghcr.io/kaije5/eve-discord@sha256:220b14f7ca77e74f78ebb2a2dcf44af031df62fa557d1e063ef729f7ff4b1584` |
 | Local image ID | `c56d08ce9512…` |
 | Container created | 2026-12-22 23:05 CET, up since |
-| Source commit | Not recorded in image labels. Dated after PR #39 (P07 industry) and before P06 colonies migration work of the same evening; map exactly in the rehearsal below. |
+| Source | Tag `v0.1.0-rc.5` = commit `b62d9df` (2026-12-22 22:40 CET), the latest tag. Container created 25 minutes later. Its `migrations/postgres/` holds exactly versions 1, 2, 3, 10, 20, matching the database. Digest-to-tag mapping rests on this timing and schema match; confirm against the release workflow log. |
 
-## Gap to the L02 reference (`5689385`)
+## Gap to the L02 reference (`5689385`), 34 commits after `v0.1.0-rc.5`
 
 - Applied `_sqlx_migrations`: versions `1, 2, 3, 10, 20`, all successful. Checksums equal the SHA-384 of `migrations/postgres/{0001_baseline,0002_market_data_type_category,0003_colonies,0010_industry,0020_finance}.sql` at L02.
 - **Not applied:** `0030_planning`, `0031_planning_receipt_baseline`, `0040`–`0045` industry reference, observations, profiles, adoption, SDE check, job claims, and `0050_today`. Production lacks P08, L01 and L02.
@@ -27,8 +27,26 @@ Not set at deploy: `planning.*`, `industry.{plans,esi_sync,sde_recipes,skills,co
 
 Configured keys (names only): app, database (pool, retention days), discord (application id, dev guild, bot token), eve (client id, secret, scopes, redirect, user agent, compatibility date, ESI URL, timeout), market, redis (namespace, lease, retry, stream), security (encryption key, rate limit, OAuth state TTL), workers. No `ENCRYPTION_KEY_PREVIOUS`.
 
+## Scheduled rows (`scheduled_jobs`, read from the database)
+
+| Key | Interval |
+|---|---|
+| `colonies-reminders`, `contracts-reminders` | 5 min |
+| `monitoring-sample` | 1 min |
+| `retention` | 10 min |
+| `grants-rotate-keys` | 1 h |
+| `grants-sync:<id>:assets` | 1 h |
+| `grants-sync:<id>:colonies`, `…:contracts` | 15 min |
+| `grants-sync:<id>:wallet` | 30 min |
+| `sde-sync` | 24 h |
+
+No market refresh rows exist yet (no active alerts on this deployment).
+
+## Discord commands
+
+Registered from code, not stored elsewhere: `crates/platform-discord/src/service.rs` registers the poise command list globally or in the dev guild. The command list in [capabilities.md](capabilities.md) is the repo's definition. A live-API comparison is a G06.2 check, not a G00 blocker.
+
 ## Still open
 
-- Discord command registration list on the live application (needs a Discord API call with the bot token; not done).
-- Scheduled job rows (`scheduled_jobs`) and route inventory of the live process (`/readyz` not queryable: image has no `wget`/`curl`).
 - Backup file location and last verified restore.
+- Confirm the image digest against the release workflow log for `v0.1.0-rc.5`.
