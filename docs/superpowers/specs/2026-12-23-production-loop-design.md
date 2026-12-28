@@ -21,7 +21,7 @@ The owner's words: "something you open and immediately you see what should be do
 4. **Settings are grouped into clear categories, and every option has an information bubble** that says what it does and what it changes. This becomes a frontend rule for every page.
 5. **The profit finder starts with building for profit.** Hauling between hubs and "sell smarter" are later ideas, not part of this stage.
 6. **The profit finder covers owned blueprints plus a watchlist** the pilot adds to by hand. It does not scan every buildable item, so market data stays collected once per region and item ([ADR 0008](../../adr/0008-market-subscription-dedup.md)) with no bulk market feed.
-7. **Order:** first finish open work (P08 planner, PR #43), then L01 → L02 → L03 → L04 → L05 (→ L06). The Today page comes before the build planner: it launches with the deadlines that exist today and grows as the planner lands. **The whole production loop comes before the corporation stage (C01–C06):** personal first.
+7. **Order updated by the owner on 2026-12-28.** P08 → L01 → L02 → [Go backend migration G00–G08](../plans/2026-12-28-go-migration.md) → L03 → L04 → L05 (→ L06). Pause product work at L02 until G08 closes. The production loop precedes the corporation stage (C01–C06).
 9. **In-game verification:** when L01 lands, the owner compares a blueprint they already own, over one or more production lines, against the in-game install dialog. That comparison is L01's closing check.
 8. **Roadmap shape:** a new stage "Production loop" with IDs L01–L05. P08 stays as built and L03 extends it. P10 is absorbed into L04, the same way P01 absorbed W01.
 

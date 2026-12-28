@@ -22,7 +22,17 @@ A pilot can answer: **What can I take out, what must I bring back, and what have
 
 **Before P06**, complete the [PostgreSQL migration](../superpowers/plans/2026-12-18-postgresql.md). The owner waived the live pilot rehearsal on 2026-12-18. Automated checks and verified backups remain required.
 
-After P08 prove the complete production loop. Do not require finance consent to finish any earlier milestone.
+## Production loop and backend migration
+
+**Owner decision, 2026-12-28.** Pause feature delivery after L02. The [Go migration](../superpowers/plans/2026-12-28-go-migration.md) is the next cycle. Continue the [production loop](../superpowers/specs/2026-12-23-production-loop-design.md) on Go after G08. Keep finance consent optional for earlier milestones.
+
+| Order | Delivery | Completion evidence |
+|---|---|---|
+| L01 → L02 | Fill in from EVE, Today, module pages and grouped settings | Reference behavior frozen at L02 on main. Keep the L01 in-game formula check visible. |
+| G00–G04 | Contracts, platform, identity and one complete workflow | Shared interface suites, exact ISK and measured market-alert workflow. |
+| G05–G08 | Remaining modules, verification, cutover and retirement | All twelve modules verified, production switched, recovery demonstrated and Rust retired. |
+| L03 | Build planner extending P08 | Build two Hulks, compare sourcing choices and confirm one purchase onto a trip without retyping. |
+| L04 onward | Profit finder and subsequent loop work | L04 absorbs the P10 recommendations scope described in the production loop design. |
 
 ## Second stage: share a request, not the underlying account
 
@@ -39,4 +49,4 @@ First invite another player to an independent private workspace and prove isolat
 
 ## Handoff
 
-Start with [P01](../superpowers/plans/2026-12-16-w01-web-foundation.md), not membership. Read the [module specifications](../superpowers/specs/2026-12-17-personal-modules.md) and [delivery gates](../superpowers/plans/2026-12-17-personal-first.md). Browser policy, credential retention, live connections and financial rules still require their own review. No deployment, access requests or ISK spending are authorized by this roadmap.
+Start with [G00](../superpowers/plans/2026-12-28-go-migration.md#g00--freeze-l02-and-establish-the-rules). Retain the [module specifications](../superpowers/specs/2026-12-17-personal-modules.md) and [delivery gates](../superpowers/plans/2026-12-17-personal-first.md) as acceptance criteria. No deployment, access requests or ISK spending are authorized by this roadmap.

@@ -1,8 +1,14 @@
 # Project status
 
-Last updated 2026-12-22. Production runs on PostgreSQL (`v0.1.0-rc.3`, since 2026-12-20); see [PostgreSQL cutover](#postgresql-cutover-2026-12-20). P04 obligations and P05 transport are on main. P03 stock and the P01 web design pass are on main. Phase 9 monitoring (jobs 9.1 to 9.6) is on main (PR #18). Update this file whenever a phase task finishes or a blocker appears. Record only checks that ran as passing.
+Last updated 2026-12-28. The last deployment recorded here is `v0.1.0-rc.3` on PostgreSQL. See [PostgreSQL cutover](#postgresql-cutover-2026-12-20). Update this file whenever a phase task finishes or a blocker appears. Record only checks that ran as passing.
 
 Private release testing uses the [tag workflow](operations/release.md#private-candidates-and-container-publication). Candidate publication does not complete the live release checks.
+
+## L02 feature freeze and Go migration · 2026-12-28
+
+L01 and L02 are on main at `5689385`. This is the source baseline for the [Go migration plan](superpowers/plans/2026-12-28-go-migration.md). The branch reports below record their original review state. Deployment and live verification are separate.
+
+**Next is G00.** The owner paused product work after L02. Establish [reusable interfaces](superpowers/specs/2026-12-28-go-interfaces.md) and behavioral tests before porting modules. Go implementation has not started. L03 build planner work resumes only after G08 records cutover, recovery and Rust retirement.
 
 ## PostgreSQL cutover (2026-12-20)
 
@@ -184,7 +190,7 @@ Deviations: the service and store were written before their tests, so the histor
 
 ## P06 colonies · done on the branch, awaiting owner review (2026-12-22)
 
-[Plan](superpowers/plans/2026-12-22-p06-colonies.md) · [ADR 0035](adr/0035-colonies-and-forecasts.md) · [Configuration](operations/configuration.md) · [Database](architecture/database.md#colonies-tables-migration-0002-postgresql-history)
+[Plan](superpowers/plans/2026-12-22-p06-colonies.md) · [ADR 0035](adr/0035-colonies-and-forecasts.md) · [Configuration](operations/configuration.md) · [Database](architecture/database.md#colonies-tables-migration-0003-postgresql-history)
 
 What exists: `modules/colonies` reads a character's colonies and layouts through the grant platform (source `colonies`, scope `esi-planets.manage_planets.v1`, GET only), stores the last complete layout, derives labeled forecasts and flags, sends 24 hour and 2 hour extractor reminders, and records pickup proposals and confirmations. Forecasts are `Assumed` and have no reservation handle; confirmed pickups never create stock (inventory sees goods only through an asset sync or manual entry). Off by default (`COLONIES__ENABLED`, needs grants); reminders switch off separately.
 
