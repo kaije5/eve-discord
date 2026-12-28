@@ -261,9 +261,15 @@ func (m *mapper) value(v any) any {
 		}
 		return out
 	case map[string]any:
+		// Aliases are numbered in order of appearance, so visit keys in a fixed order.
+		keys := make([]string, 0, len(x))
+		for k := range x {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
 		out := make(map[string]any, len(x))
-		for k, e := range x {
-			out[k] = m.value(e)
+		for _, k := range keys {
+			out[k] = m.value(x[k])
 		}
 		return out
 	}

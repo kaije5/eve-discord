@@ -106,7 +106,7 @@
    }
   },
   {
-   "name": "me_with_an_unknown_session_is_401_and_sets_no_cookie",
+   "name": "me_with_an_unknown_session_is_401_and_the_cookie_is_cleared",
    "as": "anonymous",
    "cookie": "__Host-eve_session=not-a-session",
    "request": {
@@ -118,7 +118,9 @@
     "body": {
      "error": "unauthenticated"
     },
-    "set_cookie": []
+    "set_cookie": [
+     "__Host-eve_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax; Secure"
+    ]
    }
   },
   {

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"regexp"
 )
 
@@ -51,16 +52,38 @@ var uuidRE = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4
 // envelope fields are ignored so older consumers tolerate additions. Errors never carry the
 // payload.
 func Decode(raw []byte, specs Specs) (Envelope, Spec, error) {
-	var env Envelope
+	// Pointers record presence: a missing or null field must not read as zero.
+	var w struct {
+		JobID          *string         `json:"job_id"`
+		JobType        *string         `json:"job_type"`
+		SchemaVersion  *uint16         `json:"schema_version"`
+		CreatedAt      *int64          `json:"created_at"`
+		ScheduledFor   *int64          `json:"scheduled_for"`
+		Attempt        *uint32         `json:"attempt"`
+		CorrelationID  *string         `json:"correlation_id"`
+		IdempotencyKey *string         `json:"idempotency_key"`
+		Payload        json.RawMessage `json:"payload"`
+	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
-	// Numbers into fixed-width integer fields reject fractions, signs and overflow for us.
-	if err := dec.Decode(&env); err != nil {
+	if err := dec.Decode(&w); err != nil {
 		return Envelope{}, Spec{}, fmt.Errorf("%w: %s", ErrMalformed, shortCause(err))
 	}
-	var extra json.RawMessage
-	if err := dec.Decode(&extra); err == nil {
-		return Envelope{}, Spec{}, fmt.Errorf("%w: trailing data", ErrMalformed)
+	// Anything after the envelope, even a lone character, damages the message.
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return Envelope{}, Spec{}, fmt.Errorf("%w: data after the envelope", ErrMalformed)
 	}
+	for name, absent := range map[string]bool{
+		"job_id": w.JobID == nil, "job_type": w.JobType == nil, "schema_version": w.SchemaVersion == nil,
+		"created_at": w.CreatedAt == nil, "scheduled_for": w.ScheduledFor == nil, "attempt": w.Attempt == nil,
+		"correlation_id": w.CorrelationID == nil, "idempotency_key": w.IdempotencyKey == nil,
+	} {
+		if absent {
+			return Envelope{}, Spec{}, fmt.Errorf("%w: %s is missing or null", ErrMalformed, name)
+		}
+	}
+	env := Envelope{JobID: *w.JobID, JobType: *w.JobType, SchemaVersion: *w.SchemaVersion, CreatedAt: *w.CreatedAt,
+		ScheduledFor: *w.ScheduledFor, Attempt: *w.Attempt, CorrelationID: *w.CorrelationID,
+		IdempotencyKey: *w.IdempotencyKey, Payload: w.Payload}
 	switch {
 	case !uuidRE.MatchString(env.JobID):
 		return Envelope{}, Spec{}, fmt.Errorf("%w: job_id is not a lowercase uuid", ErrMalformed)

@@ -331,3 +331,40 @@ func TestABindThatPointsAtNothingIsAnError(t *testing.T) {
 		t.Fatal("a bind to an unseeded workspace was accepted")
 	}
 }
+
+// Two generated ids in one object must get the same aliases in every run, whatever order the
+// runtime visits the fields in.
+func TestAliasesDoNotDependOnMapOrder(t *testing.T) {
+	sc := compare.Scenario{
+		Seed:  compare.Seed{ClockUnixMs: 1, Workspaces: []compare.SeedWorkspace{{Alias: "pilot-a"}}},
+		Steps: []compare.Step{{Name: "ids", Request: compare.Request{Method: "GET", Path: "/x", As: "pilot-a"}}},
+	}
+	body := func(a, b, c, d string) []byte {
+		return []byte(fmt.Sprintf(`{"left":%q,"right":%q,"inner":{"x":%q,"y":%q}}`, a, b, c, d))
+	}
+	ids := []string{strings.Repeat("a", 32), strings.Repeat("b", 32), strings.Repeat("c", 32), strings.Repeat("d", 32)}
+	first, err := compare.Run(context.Background(), sc, fixedTarget{body(ids[0], ids[1], ids[2], ids[3])})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 200; i++ {
+		// Same shape, other ids: a correct pair of runs must be equal every time.
+		other := []string{strings.Repeat("1", 32), strings.Repeat("2", 32), strings.Repeat("3", 32), strings.Repeat("4", 32)}
+		got, err := compare.Run(context.Background(), sc, fixedTarget{body(other[0], other[1], other[2], other[3])})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d := compare.Diff(first, got); len(d) != 0 {
+			t.Fatalf("run %d: %v", i, d)
+		}
+	}
+}
+
+type fixedTarget struct{ body []byte }
+
+func (f fixedTarget) Do(context.Context, *compare.Env, compare.Request) (compare.Response, error) {
+	return compare.Response{Status: 200, Body: f.body}, nil
+}
+func (fixedTarget) Facts(context.Context, *compare.Env) (map[string]any, error) {
+	return map[string]any{}, nil
+}

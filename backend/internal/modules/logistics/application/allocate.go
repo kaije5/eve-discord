@@ -61,8 +61,12 @@ func (al *Allocator) Allocate(ctx context.Context, a actor.Actor, trip string, l
 		h, err := al.hold(ctx, a, trip, line)
 		if err != nil {
 			// Give back with a fresh context: the caller may have been cancelled.
-			for _, m := range made {
-				_ = al.holds.Release(context.WithoutCancel(ctx), a, m.Reservation)
+			ids := make([]id.Reservation, len(made))
+			for i, m := range made {
+				ids[i] = m.Reservation
+			}
+			if left := al.ReleaseAll(ctx, a, ids); len(left) > 0 {
+				return nil, &CleanupError{Cause: err, Unreleased: left}
 			}
 			return nil, err
 		}
@@ -70,6 +74,43 @@ func (al *Allocator) Allocate(ctx context.Context, a actor.Actor, trip string, l
 	}
 	return made, nil
 }
+
+// releaseAttempts bounds how often one give-back is tried before it is reported.
+const releaseAttempts = 3
+
+// ReleaseAll gives back reservations, trying each a few times, and returns the ones that are
+// still active. The caller keeps that list and calls ReleaseAll again later. It uses a context
+// that survives the caller's cancellation.
+func (al *Allocator) ReleaseAll(ctx context.Context, a actor.Actor, ids []id.Reservation) []id.Reservation {
+	fresh := context.WithoutCancel(ctx)
+	var left []id.Reservation
+	for _, rid := range ids {
+		var err error
+		for i := 0; i < releaseAttempts; i++ {
+			if err = al.holds.Release(fresh, a, rid); err == nil {
+				break
+			}
+		}
+		if err != nil {
+			left = append(left, rid)
+		}
+	}
+	return left
+}
+
+// CleanupError reports an allocation that failed and left reservations active because giving
+// them back failed too. Cause is the allocation failure (errors.As still finds it); Unreleased
+// must be kept and passed to ReleaseAll later or the stock stays reserved.
+type CleanupError struct {
+	Cause      error
+	Unreleased []id.Reservation
+}
+
+func (e *CleanupError) Error() string {
+	return fmt.Sprintf("%v; %d reservation(s) could not be released and need a retry", e.Cause, len(e.Unreleased))
+}
+
+func (e *CleanupError) Unwrap() error { return e.Cause }
 
 func (al *Allocator) hold(ctx context.Context, a actor.Actor, trip string, line Line) (Held, error) {
 	rev := line.Revision

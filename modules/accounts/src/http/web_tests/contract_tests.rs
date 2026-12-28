@@ -9,9 +9,9 @@ use std::sync::Mutex;
 
 use futures_util::future::BoxFuture;
 use kernel::{
-    AttentionItem, Band, EveCharacterId, FloorLine, LocationClass, SnapshotInfo, SourceReport,
-    SourceState, StockConsole, StockError, StockLine, StockOverview, StockSource, TodayConsole,
-    TodayError, TodayView, TypeId, UnixMillis, WorkspaceId,
+    AttentionItem, Band, EveCharacterId, FloorLine, LocationClass, ManualLine, SnapshotInfo,
+    SourceReport, SourceState, StockConsole, StockError, StockLine, StockOverview, StockSource,
+    TodayConsole, TodayError, TodayView, TypeId, UnixMillis, WorkspaceId,
 };
 use serde_json::Value;
 
@@ -124,7 +124,22 @@ fn stock_overview(v: &Value) -> StockOverview {
                 skipped_invalid: s["skipped_invalid"].as_u64().unwrap().try_into().unwrap(),
             })
             .collect(),
-        manual: vec![],
+        manual: v["manual"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| ManualLine {
+                stock_id: text(m, "id").to_owned(),
+                location_id: text(m, "location_id").parse().unwrap(),
+                location_label: m["location_label"].as_str().map(str::to_owned),
+                type_id: TypeId::new(m["type_id"].as_u64().unwrap().try_into().unwrap()),
+                type_name: m["type_name"].as_str().map(str::to_owned),
+                quantity: m["quantity"].as_u64().unwrap(),
+                author: text(m, "author").to_owned(),
+                updated_at: ms(&m["updated_at_unix_ms"]).unwrap(),
+                version: m["version"].as_u64().unwrap(),
+            })
+            .collect(),
         floors: v["floors"]
             .as_array()
             .unwrap()
@@ -271,6 +286,10 @@ fn normalize_body(v: &mut Value, workspace: &str, csrf: &str) {
         Value::Object(o) => {
             for (k, x) in o.iter_mut() {
                 if k == "created_at_unix_ms" {
+                    let ok = x
+                        .as_str()
+                        .is_some_and(|t| !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit()));
+                    assert!(ok, "created_at_unix_ms must be decimal text, got {x}");
                     *x = "<unix_ms>".into();
                 } else {
                     normalize_body(x, workspace, csrf);
@@ -340,6 +359,9 @@ async fn play(app: &Router, h: &Harness, console: &Console, ex: &Value) {
             cookie = Some(login);
         }
         _ => {}
+    }
+    if let Some(c) = ex["cookie"].as_str() {
+        cookie = Some(c.to_owned());
     }
     let method = Method::from_bytes(text(req, "method").as_bytes()).unwrap();
     let mut request = Request::builder().method(method.clone()).uri(&path);

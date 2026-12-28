@@ -95,6 +95,11 @@ func TestChangedMessagesAreRefused(t *testing.T) {
 			c := clone()
 			delete(c, k)
 			check("envelope without "+k, c)
+			// The consumer's decoder must refuse it too, not only the schema.
+			out, _ := json.Marshal(c)
+			if _, _, err := job.Decode(out, r.Specs()); err == nil {
+				t.Errorf("%s: Decode accepted an envelope without %s", e.JobType, k)
+			}
 			dropped++
 		}
 		c = clone()

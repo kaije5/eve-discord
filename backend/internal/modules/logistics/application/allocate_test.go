@@ -22,6 +22,7 @@ type holds struct {
 	releaseOK []bool // whether the context of each release was still live
 	answer    func(inventory.ReserveRequest) (inventory.Reservation, error)
 	n         int
+	failRel   func(id.Reservation) error // optional: makes a release fail
 }
 
 func (h *holds) Reserve(_ context.Context, _ actor.Actor, r inventory.ReserveRequest) (inventory.Reservation, error) {
@@ -32,6 +33,9 @@ func (h *holds) Reserve(_ context.Context, _ actor.Actor, r inventory.ReserveReq
 func (h *holds) Release(ctx context.Context, _ actor.Actor, rid id.Reservation) error {
 	h.released = append(h.released, rid)
 	h.releaseOK = append(h.releaseOK, ctx.Err() == nil)
+	if h.failRel != nil {
+		return h.failRel(rid)
+	}
 	return nil
 }
 
@@ -76,6 +80,57 @@ func TestAllOrNothingGivesBackEarlierHoldsWithALiveContext(t *testing.T) {
 	}
 	if len(h.released) != 1 || h.released[0] != rid(1) {
 		t.Fatalf("released %v", h.released)
+	}
+}
+
+func TestAFailedGiveBackIsReportedAndKeptForRetry(t *testing.T) {
+	calls := 0
+	h := &holds{answer: func(r inventory.ReserveRequest) (inventory.Reservation, error) {
+		calls++
+		if calls == 3 {
+			return inventory.Reservation{}, &inventory.InsufficientError{Available: 1}
+		}
+		return inventory.Reservation{ID: rid(calls), State: inventory.Active}, nil
+	}}
+	broken := errors.New("storage down")
+	h.failRel = func(r id.Reservation) error {
+		if r == rid(1) {
+			return broken
+		}
+		return nil
+	}
+	lines := []application.Line{{ID: "l1", Source: group(), Quantity: 1}, {ID: "l2", Source: group(), Quantity: 1}, {ID: "l3", Source: group(), Quantity: 9}}
+	al := application.NewAllocator(h)
+	_, err := al.Allocate(context.Background(), actors.For(t, ws), "t1", lines)
+	var cl *application.CleanupError
+	if !errors.As(err, &cl) {
+		t.Fatalf("the unfinished cleanup must be returned: %v", err)
+	}
+	if len(cl.Unreleased) != 1 || cl.Unreleased[0] != rid(1) {
+		t.Fatalf("unreleased %v", cl.Unreleased)
+	}
+	var ins *inventory.InsufficientError
+	if !errors.As(err, &ins) {
+		t.Fatalf("the allocation failure must stay visible: %v", err)
+	}
+	if strings.Contains(err.Error(), "storage down") {
+		t.Fatalf("the message must not repeat the storage cause: %v", err)
+	}
+	// The healthy hold was released once; the broken one was retried before giving up.
+	var tries int
+	for _, r := range h.released {
+		if r == rid(1) {
+			tries++
+		}
+	}
+	if tries != 3 {
+		t.Fatalf("release attempts for the broken hold: %d", tries)
+	}
+	// Later the storage recovers and the kept list is retried.
+	h.failRel = nil
+	left := al.ReleaseAll(context.Background(), actors.For(t, ws), cl.Unreleased)
+	if len(left) != 0 {
+		t.Fatalf("still unreleased: %v", left)
 	}
 }
 

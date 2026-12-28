@@ -863,18 +863,18 @@ components:
         location_class: {enum: [station, solar_system, other, missing]}
         location_label: {type: [string, 'null']}
         has_alias: {type: boolean}
-        type_id: {type: integer, minimum: 1, maximum: 2147483647}
+        type_id: {type: integer, minimum: 1, maximum: 4294967295}
         type_name: {type: [string, 'null']}
-        eligible: {type: integer, minimum: 0, maximum: 2147483647}
-        assembled: {type: integer, minimum: 0, maximum: 2147483647}
-        fitted: {type: integer, minimum: 0, maximum: 2147483647}
-        hold: {type: integer, minimum: 0, maximum: 2147483647}
-        non_transferable: {type: integer, minimum: 0, maximum: 2147483647}
-        unresolved: {type: integer, minimum: 0, maximum: 2147483647}
-        reserved: {type: integer, minimum: 0, maximum: 2147483647}
-        available: {type: integer, minimum: 0, maximum: 2147483647}
-        deficit: {type: integer, minimum: 0, maximum: 2147483647}
-        floor: {type: integer, minimum: 0, maximum: 2147483647}
+        eligible: {type: integer, minimum: 0, maximum: 9007199254740991}
+        assembled: {type: integer, minimum: 0, maximum: 9007199254740991}
+        fitted: {type: integer, minimum: 0, maximum: 9007199254740991}
+        hold: {type: integer, minimum: 0, maximum: 9007199254740991}
+        non_transferable: {type: integer, minimum: 0, maximum: 9007199254740991}
+        unresolved: {type: integer, minimum: 0, maximum: 9007199254740991}
+        reserved: {type: integer, minimum: 0, maximum: 9007199254740991}
+        available: {type: integer, minimum: 0, maximum: 9007199254740991}
+        deficit: {type: integer, minimum: 0, maximum: 9007199254740991}
+        floor: {type: integer, minimum: 0, maximum: 9007199254740991}
         eligible_change: {type: [integer, 'null']}
         eligible_volume_micro_m3: {oneOf: [{type: string, pattern: '^(0|[1-9][0-9]*)$'}, {type: 'null'}]}
     Stock:
@@ -892,9 +892,9 @@ components:
             properties:
               character_id: {$ref: '#/components/schemas/PlaceId'}
               committed_at_unix_ms: {$ref: '#/components/schemas/Millis'}
-              observed_at_unix_ms: {$ref: '#/components/schemas/Millis'}
+              observed_at_unix_ms: {oneOf: [{$ref: '#/components/schemas/Millis'}, {type: 'null'}]}
               skipped_invalid: {type: integer, minimum: 0}
-        manual: {type: array, items: {type: object}}
+        manual: {type: array, items: {$ref: '#/components/schemas/ManualLine'}}
         floors:
           type: array
           items:
@@ -904,5 +904,19 @@ components:
             properties:
               type_id: {type: integer, minimum: 1}
               type_name: {type: [string, 'null']}
-              quantity: {type: integer, minimum: 0, maximum: 2147483647}
+              quantity: {type: integer, minimum: 0, maximum: 9007199254740991}
         reservations_enabled: {type: boolean}
+    ManualLine:
+      type: object
+      additionalProperties: false
+      required: [id, location_id, location_label, type_id, type_name, quantity, author, updated_at_unix_ms, version]
+      properties:
+        id: {type: string, minLength: 1}
+        location_id: {$ref: '#/components/schemas/PlaceId'}
+        location_label: {type: [string, 'null']}
+        type_id: {type: integer, minimum: 1, maximum: 4294967295}
+        type_name: {type: [string, 'null']}
+        quantity: {type: integer, minimum: 0, maximum: 9007199254740991}
+        author: {type: string}
+        updated_at_unix_ms: {$ref: '#/components/schemas/Millis'}
+        version: {type: integer, minimum: 0, maximum: 9007199254740991}

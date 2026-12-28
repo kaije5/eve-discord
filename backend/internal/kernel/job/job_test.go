@@ -1,6 +1,7 @@
 package job_test
 
 import (
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -81,6 +82,34 @@ func TestDecodeRefusesMalformedEnvelopes(t *testing.T) {
 		if !errors.Is(err, job.ErrMalformed) {
 			t.Errorf("%s: want ErrMalformed, got %v", name, err)
 		}
+	}
+}
+
+func TestDecodeRefusesMissingOrNullRequiredFields(t *testing.T) {
+	for _, field := range []string{"job_id", "job_type", "schema_version", "created_at", "scheduled_for", "attempt", "correlation_id", "idempotency_key", "payload"} {
+		var m map[string]json.RawMessage
+		_ = json.Unmarshal([]byte(valid), &m)
+		delete(m, field)
+		missing, _ := json.Marshal(m)
+		if _, _, err := job.Decode(missing, specs); !errors.Is(err, job.ErrMalformed) {
+			t.Errorf("without %s: want ErrMalformed, got %v", field, err)
+		}
+		m[field] = json.RawMessage("null")
+		null, _ := json.Marshal(m)
+		if _, _, err := job.Decode(null, specs); !errors.Is(err, job.ErrMalformed) {
+			t.Errorf("%s null: want ErrMalformed, got %v", field, err)
+		}
+	}
+}
+
+func TestDecodeRefusesAnythingAfterTheEnvelope(t *testing.T) {
+	for _, tail := range []string{"x", "{", " {} ", "[", `"s"`, "1"} {
+		if _, _, err := job.Decode([]byte(valid+tail), specs); !errors.Is(err, job.ErrMalformed) {
+			t.Errorf("tail %q: want ErrMalformed, got %v", tail, err)
+		}
+	}
+	if _, _, err := job.Decode([]byte(valid+"\n  "), specs); err != nil {
+		t.Errorf("trailing whitespace is fine: %v", err)
 	}
 }
 
