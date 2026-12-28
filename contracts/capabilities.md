@@ -24,7 +24,7 @@ Re-derive: `grep -rhoE '\.route\(\s*"[^"]+"' --include=*.rs apps modules crates 
 
 Schedule keys in `scheduled_jobs`: `colonies-reminders`, `contracts-reminders`, `grants-rotate-keys`, `industry-cost-refresh`, `industry-recipe-check`, `monitoring-sample`, `retention`, plus market refresh and alert schedules from `wiring::prepare_market_schedules`. Recreated from durable settings at cutover (plan G07).
 
-## Configuration (`COMPANION__SECTION__KEY`)
+## Configuration (`EVE_COMPANION__SECTION__KEY`)
 
 Sections: `app`, `database`, `redis`, `workers`, `security`, `eve`, `discord`, `web`, `market`, `grants`, `inventory`, `contracts`, `logistics`, `industry`, `colonies`, `finance`, `planning`.
 

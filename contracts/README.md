@@ -9,6 +9,7 @@ Versioned behavioral evidence for the [Go migration](../docs/superpowers/plans/2
 - `bash scripts/go-coverage.sh check` runs in CI. It fails on a Rust test with no row, a row whose test vanished and is not `removed`, an unknown status, or a removal without a rationale.
 - `bash scripts/go-coverage.sh list` prints the current Rust test IDs. `init` creates the table once.
 - `capabilities.md` lists non-test capabilities (flags, CLI, schedules, routes, erasure) that need scenarios. Not covered by the check yet.
+- `deployed-baseline.md` records the observed production release, schema and flags (G00.1).
 - Fixtures contain no secrets, real characters or database dumps.
 
 Limit: the scanner finds `#[test]`, `#[tokio::test]`, `#[sqlx::test]`, `#[rstest]` and `proptest!` functions. Web tests (`apps/web`) are kept, not ported.
