@@ -1,5 +1,7 @@
 # Testing
 
+> **Go migration ([ADR 0040](../adr/0040-go-backend-migration.md)).** This document describes the Rust backend (L02 reference). The Go replacement in `backend/` follows the same boundaries with checked package imports; its rules are added in G01. Both backends share the PostgreSQL schema.
+
 Authoritative source for test layers and how to run them.
 
 Status: unit, PostgreSQL, Redis and failure-injection tests; mocked-API and Discord end-to-end layers. The suite moved from SQLite to PostgreSQL in the PostgreSQL milestone ([ADR 0033](../adr/0033-postgresql-and-checked-sql.md)).

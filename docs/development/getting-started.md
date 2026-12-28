@@ -1,5 +1,7 @@
 # Getting started
 
+> **Go migration ([ADR 0040](../adr/0040-go-backend-migration.md)).** This document describes the Rust backend (L02 reference). The Go replacement in `backend/` follows the same boundaries with checked package imports; its rules are added in G01. Both backends share the PostgreSQL schema.
+
 Authoritative source for toolchain setup and the first build.
 
 Status: implemented in Phase 1.

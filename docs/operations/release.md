@@ -1,5 +1,7 @@
 # Release
 
+> **Go migration ([ADR 0040](../adr/0040-go-backend-migration.md)).** This document describes the Rust backend (L02 reference). The Go replacement in `backend/` follows the same boundaries with checked package imports; its rules are added in G01. Both backends share the PostgreSQL schema.
+
 Authoritative checklist for releasing EVE Companion. First release: `0.1.0` (the MVP). The owner decides when to tag. No tag, GitHub release or image push happens without that decision.
 
 ## 1. Automated gates

@@ -8,10 +8,10 @@ EVE Companion is a personal Discord application that links a player's EVE Online
 Before changing architecture, read the relevant specification sections, the design document and the ADRs in `docs/adr/`. Do not reopen a decision without a new ADR that explains the alternatives and trade-offs.
 
 ## Architectural boundaries
-- Modular monolith in one Cargo workspace.
+- Modular monolith. Rust backend in one Cargo workspace (L02 reference, sole production backend until cutover). Go replacement in `backend/` ([ADR 0040](docs/adr/0040-go-backend-migration.md)). No runtime bridge between them. Features are frozen at L02 until G08.
 - Modules (`modules/*`) depend on `kernel` and the platform crates, never on each other. They talk to other modules only through `kernel` ports and events.
-- Domain and application layers know nothing about Discord, Redis or SQLite types. Adapters implement ports.
-- SQLite is the source of truth. Redis holds cache, queues, leases and temporary state, and must be rebuildable from SQLite.
+- Domain and application layers know nothing about Discord, Redis or PostgreSQL types. Adapters implement ports.
+- PostgreSQL is the source of truth. Redis holds cache, queues, leases and temporary state, and must be rebuildable from PostgreSQL.
 - Market data is collected once per `region_id + type_id` and shared. Never poll per user or per alert.
 - No new infrastructure (database, broker, service) without an ADR that justifies it.
 
@@ -19,7 +19,7 @@ Before changing architecture, read the relevant specification sections, the desi
 `apps/companion` (composition root, config, HTTP), `crates/` (kernel, platform and observability crates), `modules/` (use cases), `migrations/`, `docs/`, `scripts/`, `spikes/` (throwaway experiments, never imported), `.github/workflows/`. The current layout and dependency graph are in `docs/architecture/`.
 
 ## Approved technology stack
-Rust (stable, pinned in `rust-toolchain.toml`), Tokio, Poise and Serenity, Axum, Reqwest, Serde, SQLx with SQLite, Redis with Redis Streams, `rust_decimal`, `thiserror` and `anyhow`, `tracing`, Prometheus-compatible metrics, Wiremock, Docker Compose, GitHub Actions. No Node.js, Python or Go runtime. Versions: `docs/research/rust-dependencies.md`.
+Rust (stable, pinned in `rust-toolchain.toml`), Tokio, Poise and Serenity, Axum, Reqwest, Serde, SQLx with PostgreSQL (shared by both backends, [ADR 0033](docs/adr/0033-postgresql-and-checked-sql.md)), Redis with Redis Streams, `rust_decimal`, `thiserror` and `anyhow`, `tracing`, Prometheus-compatible metrics, Wiremock, Docker Compose, GitHub Actions. Go replacement (version pinned in `backend/go.mod`, set up in G01): `net/http`, pgx, go-redis, `log/slog`, integer-hundredths ISK. No Node.js or Python runtime. Rust rules in this file apply to the Rust backend, Go rules to `backend/`, PostgreSQL rules to both. Versions: `docs/research/rust-dependencies.md`.
 
 ## Development commands
 ```
@@ -29,9 +29,10 @@ cargo test --workspace --all-features
 cargo build --workspace --release --locked
 bash scripts/check-docs.sh
 ```
+Go commands (`backend/`) are defined in G01.
 
 ## Testing requirements
-Test-driven: write a failing test, watch it fail for the expected reason, write the minimum code, watch it pass, then refactor. Cover unit, property-based (money, state transitions, duplicates), integration (SQLite, Redis), mocked external APIs and end-to-end flows. Inject a clock; do not sleep in tests. Live tests against Discord or EVE are opt-in and never use production credentials in CI. Never mark a test as passing that was not run.
+Test-driven: write a failing test, watch it fail for the expected reason, write the minimum code, watch it pass, then refactor. Cover unit, property-based (money, state transitions, duplicates), integration (PostgreSQL, Redis), mocked external APIs and end-to-end flows. Inject a clock; do not sleep in tests. Live tests against Discord or EVE are opt-in and never use production credentials in CI. Never mark a test as passing that was not run.
 
 ## Documentation requirements
 Behavior changes update the authoritative document in the same change. Each concern has one document (`docs/README.md`). Significant decisions get an ADR with status, context, decision, alternatives, trade-offs, consequences and reconsideration conditions. Do not silently weaken acceptance criteria or remove requirements.
