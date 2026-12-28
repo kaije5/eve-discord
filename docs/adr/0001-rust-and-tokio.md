@@ -1,7 +1,7 @@
 # ADR 0001: Rust and Tokio
 
 ## Status
-Accepted, implemented in Phase 1
+Accepted, implemented in Phase 1. Amended by [ADR 0040](0040-go-backend-migration.md): the replacement backend in `backend/` is Go; this decision governs the Rust backend until its retirement.
 
 ## Context
 The owner requires a reliable, observable, long-running service with no second backend runtime (master prompt 4.1). Many concurrent I/O tasks, bounded concurrency and graceful shutdown are needed.

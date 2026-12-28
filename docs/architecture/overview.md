@@ -1,5 +1,7 @@
 # Architecture overview
 
+> **Go migration ([ADR 0040](../adr/0040-go-backend-migration.md)).** This document describes the Rust backend (L02 reference). The Go replacement in `backend/` follows the same boundaries with checked package imports; its rules are added in G01. Both backends share the PostgreSQL schema.
+
 Authoritative source for the system context, runtime shape and startup and shutdown behavior.
 
 Status: startup, shutdown and `/healthz` implemented in Phase 1; storage and the job system wired in Phase 2. Everything else is planned; see the approved design `docs/superpowers/specs/2026-12-14-eve-companion-mvp-design.md` for the target architecture.

@@ -7,6 +7,8 @@ portion of [ADR 0016](0016-deployment-topology.md). SQLite remained authoritativ
 until the migration passed verification; production cut over on 2026-12-20
 ([project status](../project-status.md#postgresql-cutover-2026-12-20)).
 
+Carried into the Go backend by [ADR 0040](0040-go-backend-migration.md): one migration history, immutable applied SQL and checked SQL apply to both backends.
+
 ## Context
 The SQLite market drill met its target. It did not exercise concurrent stock
 reservations, contracts and transport. The owner selected PostgreSQL before P06
