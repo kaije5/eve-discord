@@ -64,3 +64,13 @@ jobs:
       - name: no property-test failure files committed
         run: |
           if git ls-files backend | grep -q 'testdata/rapid/'; then echo "rapid failure files are committed"; exit 1; fi
+
+  # The isolated Go deployment (compose.go.yaml) in a project of its own, with fake credentials:
+  # build, migrate once, serve, refuse an unmigrated database, back up, restore, stop gracefully.
+  # The Rust compose smoke test in ci.yml is unchanged.
+  compose-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Go compose smoke test
+        run: bash scripts/go-smoke.sh

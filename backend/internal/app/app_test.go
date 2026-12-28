@@ -200,3 +200,85 @@ func TestStartedSecretsNeverReachTheLog(t *testing.T) {
 		}
 	}
 }
+
+func appliedMigrations(t *testing.T, e env) int {
+	t.Helper()
+	conn := pgtest.Connect(t, e.db)
+	var absent bool
+	if err := conn.QueryRow(context.Background(), `SELECT to_regclass('_sqlx_migrations') IS NULL`).Scan(&absent); err != nil {
+		t.Fatal(err)
+	}
+	if absent {
+		return 0
+	}
+	var n int
+	if err := conn.QueryRow(context.Background(), `SELECT count(*) FROM _sqlx_migrations WHERE success`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func TestStartMigratesAnEmptyDatabaseByDefault(t *testing.T) {
+	e := setup(t)
+	r, _ := start(t, e, e.config(t))
+	if n := appliedMigrations(t, e); n != 14 {
+		t.Fatalf("%d migrations applied, want the 14 shipped", n)
+	}
+	if code, _ := get(t, r, "/readyz"); code != 200 {
+		t.Fatalf("readyz %d", code)
+	}
+	if !strings.Contains(e.log.String(), `"migration applied"`) {
+		t.Fatalf("the log does not show the migrations:\n%s", e.log.String())
+	}
+}
+
+func TestAServerThatDoesNotOwnTheSchemaRefusesAnUnmigratedDatabase(t *testing.T) {
+	e := setup(t)
+	_, err := app.Start(context.Background(), e.config(t, "DATABASE__MIGRATE_ON_START", "false"), e.logger())
+	if err == nil || !strings.Contains(err.Error(), "companion migrate") {
+		t.Fatalf("err = %v, want a refusal that names the migrate command", err)
+	}
+	if n := appliedMigrations(t, e); n != 0 {
+		t.Fatalf("a verify-only start applied %d migrations", n)
+	}
+}
+
+func TestAServerThatDoesNotOwnTheSchemaStartsOnAMigratedDatabase(t *testing.T) {
+	e := setup(t)
+	_, cancel := start(t, e, e.config(t)) // the designated migrator
+	cancel()
+	e2 := e
+	e2.log = &bytes.Buffer{}
+	r, _ := start(t, e2, e.config(t, "DATABASE__MIGRATE_ON_START", "false"))
+	if code, _ := get(t, r, "/readyz"); code != 200 {
+		t.Fatalf("readyz %d", code)
+	}
+	if strings.Contains(e2.log.String(), `"migration applied"`) {
+		t.Fatal("a verify-only start applied a migration")
+	}
+}
+
+func TestStartRefusesMigrationFilesThatDifferFromTheBuild(t *testing.T) {
+	e := setup(t)
+	dir := t.TempDir()
+	src, _ := filepath.Glob("../../../migrations/postgres/*.sql")
+	for _, f := range src {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.HasPrefix(filepath.Base(f), "0002_") {
+			b = append(b, []byte("\n-- edited\n")...)
+		}
+		if err := os.WriteFile(filepath.Join(dir, filepath.Base(f)), b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, err := app.Start(context.Background(), e.config(t, "DATABASE__MIGRATIONS_DIR", dir), e.logger())
+	if err == nil || !strings.Contains(err.Error(), "version 2 was changed") {
+		t.Fatalf("err = %v", err)
+	}
+	if n := appliedMigrations(t, e); n != 0 {
+		t.Fatalf("%d migrations applied from edited files", n)
+	}
+}

@@ -109,3 +109,47 @@ func TestHealthcheckIsAKnownCommand(t *testing.T) {
 		t.Fatalf("%q %v", cmd, err)
 	}
 }
+
+func testEnviron(db pgtest.Database, ns redistest.Namespace) []string {
+	p := "EVE_COMPANION__"
+	return []string{
+		p + "APP__ENVIRONMENT=test", p + "APP__BIND_ADDR=127.0.0.1:0", p + "APP__PUBLIC_BASE_URL=http://localhost:8080",
+		p + "DISCORD__APPLICATION_ID=1", p + "DISCORD__BOT_TOKEN=t", p + "EVE__CLIENT_ID=i", p + "EVE__CLIENT_SECRET=s",
+		p + "EVE__REDIRECT_URI=http://localhost:8080/auth/callback", p + "DATABASE__URL=" + db.URL,
+		p + "REDIS__URL=" + ns.URL, p + "REDIS__KEY_NAMESPACE=" + ns.Prefix,
+		p + "SECURITY__ENCRYPTION_KEY=MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
+		p + "DATABASE__MIGRATIONS_DIR=../../../migrations/postgres",
+	}
+}
+
+func TestMigrateAppliesTheHistoryOnceAndReportsIt(t *testing.T) {
+	db, ns := pgtest.NewEmpty(t), redistest.New(t)
+	environ := testEnviron(db, ns)
+	var out, errb bytes.Buffer
+	if code := run(context.Background(), []string{"migrate"}, environ, &out, &errb); code != 0 {
+		t.Fatalf("exit %d: %s%s", code, out.String(), errb.String())
+	}
+	if !strings.Contains(out.String(), "migrate: applied 14 of 14") {
+		t.Fatalf("stdout %q", out.String())
+	}
+	out.Reset()
+	if code := run(context.Background(), []string{"migrate"}, environ, &out, &errb); code != 0 || !strings.Contains(out.String(), "migrate: applied 0 of 14") {
+		t.Fatalf("second run: exit %d stdout %q stderr %q", code, out.String(), errb.String())
+	}
+}
+
+func TestMigrateFailsNonZeroWithoutLeakingTheURL(t *testing.T) {
+	db, ns := pgtest.NewEmpty(t), redistest.New(t)
+	environ := append(testEnviron(db, ns), "EVE_COMPANION__DATABASE__URL=postgres://user:pw-canary@127.0.0.1:1/db")
+	var out, errb bytes.Buffer
+	code := run(context.Background(), []string{"migrate"}, environ, &out, &errb)
+	if code == 0 || strings.Contains(errb.String()+out.String(), "pw-canary") || !strings.Contains(errb.String(), "migrations") {
+		t.Fatalf("exit %d stderr %q", code, errb.String())
+	}
+}
+
+func TestMigrateTakesNoFurtherArguments(t *testing.T) {
+	if _, err := command([]string{"migrate", "--down"}); err == nil {
+		t.Fatal("extra arguments must be refused")
+	}
+}

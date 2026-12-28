@@ -80,6 +80,10 @@ func millis(d time.Duration) string {
 	return fmt.Sprintf("%d", ms)
 }
 
+// ConnectError turns a connection failure into a message that names the cause and never the URL
+// or any server-provided text. Other platform packages that open their own connection use it.
+func ConnectError(err error) error { return openError(err) }
+
 func openError(err error) error {
 	var pe *pgconn.PgError
 	if errors.As(err, &pe) {

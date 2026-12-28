@@ -1,5 +1,6 @@
-// Command companion is the EVE Companion Go backend. With no argument it serves; the removed
-// `db` commands and any other argument are refused, as in the Rust binary.
+// Command companion is the EVE Companion Go backend. With no argument it serves. `healthcheck`
+// probes a running server and `migrate` applies the shared migration history once and exits. The
+// removed `db` commands and any other argument are refused, as in the Rust binary.
 package main
 
 import (
@@ -33,13 +34,15 @@ func command(args []string) (string, error) {
 		return "serve", nil
 	case len(args) == 1 && args[0] == "healthcheck":
 		return "healthcheck", nil
+	case len(args) == 1 && args[0] == "migrate":
+		return "migrate", nil
 	case args[0] == "db":
 		return "", errors.New("the `companion db` commands were removed; back up and restore PostgreSQL with scripts/backup.sh and scripts/restore.sh")
 	}
 	return "", fmt.Errorf("unexpected argument `%s`: companion takes no arguments", args[0])
 }
 
-func run(ctx context.Context, args, environ []string, _ io.Writer, stderr io.Writer) int {
+func run(ctx context.Context, args, environ []string, stdout io.Writer, stderr io.Writer) int {
 	cmd, err := command(args)
 	if err != nil {
 		fmt.Fprintln(stderr, err)
@@ -61,6 +64,15 @@ func run(ctx context.Context, args, environ []string, _ io.Writer, stderr io.Wri
 	if err != nil {
 		fmt.Fprintln(stderr, "fatal:", err)
 		return 1
+	}
+	if cmd == "migrate" {
+		rep, err := app.Migrate(ctx, cfg, log)
+		if err != nil {
+			fmt.Fprintln(stderr, "fatal:", err)
+			return 1
+		}
+		fmt.Fprintf(stdout, "migrate: applied %d of %d\n", len(rep.Applied), rep.Total)
+		return 0
 	}
 	running, err := app.Start(ctx, cfg, log)
 	if err != nil {

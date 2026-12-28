@@ -1,0 +1,90 @@
+{
+ "source": "rows of _sqlx_migrations written by the Rust application (sqlx 0.8 migrate!) at L02 for migrations/postgres",
+ "table_definition": "CREATE TABLE _sqlx_migrations (version BIGINT PRIMARY KEY, description TEXT NOT NULL, installed_on TIMESTAMPTZ NOT NULL DEFAULT now(), success BOOLEAN NOT NULL, checksum BYTEA NOT NULL, execution_time BIGINT NOT NULL)",
+ "migrations": [
+  {
+   "version": 1,
+   "description": "baseline",
+   "success": true,
+   "checksum_sha384": "f11eacda12d866c4f11d7cac08a53da0a63a9006dbf3663169f01ed8322674abe58be06f0c6ebdf30609248c5b3ae16e"
+  },
+  {
+   "version": 2,
+   "description": "market data type category",
+   "success": true,
+   "checksum_sha384": "1ea96e7af0d6487a60ec36bd1fdcb0e347b5c21a6c657a01bde1f1c2e62cafcd7e878e12d1a621a82a4e57207c6d4b50"
+  },
+  {
+   "version": 3,
+   "description": "colonies",
+   "success": true,
+   "checksum_sha384": "07ddcd455a954fdb57b11dacf62ebb3e11f58c62a3b0b2118c9ec915d2c4f943a23843fdc48d9aed5726a65b758a3d34"
+  },
+  {
+   "version": 10,
+   "description": "industry",
+   "success": true,
+   "checksum_sha384": "0903fe2e8561985a2e82dab26b9b9d9c5ae2e741fd2d98f43e2040ccfa208434da4bd7261c2c77a3a3c7b38e300cacdf"
+  },
+  {
+   "version": 20,
+   "description": "finance",
+   "success": true,
+   "checksum_sha384": "cdfcbd2e3112c87ad8bc881dd9e2a43ff573f7b60c9322a7381bfc9b82893cb3f89590f8291a6bde8473a9b4390d210c"
+  },
+  {
+   "version": 30,
+   "description": "planning",
+   "success": true,
+   "checksum_sha384": "598854b58c93f90ec1d39a1236f3b92552905a488340f977ede69a276a28b5fdb4a37c5fa896e524cf49b6a9160b6d53"
+  },
+  {
+   "version": 31,
+   "description": "planning receipt baseline",
+   "success": true,
+   "checksum_sha384": "25d167864c57be7d525502e3a035bde76b7e210f95fa47e56a9aa8426f22012995676e1b2fbb45954fc7cb3d537a3c38"
+  },
+  {
+   "version": 40,
+   "description": "industry reference",
+   "success": true,
+   "checksum_sha384": "d0008b6ca6c0fb3939cddec851dc74490c7100df31699ce5d86f9d427d0520e6f7f110fd2949172e9cd44066dbaadea5"
+  },
+  {
+   "version": 41,
+   "description": "industry observations",
+   "success": true,
+   "checksum_sha384": "74825cd999ea98ac85b40a20d27a46d8390ecd99db7b0f3e7360877160a8995c6ec936a677253b5f27b4ec22f404b601"
+  },
+  {
+   "version": 42,
+   "description": "industry profiles",
+   "success": true,
+   "checksum_sha384": "5c3c8cfc51efcd6f284b858d020b0f9c67e184cce3d5f3a147c87596251b4314137f892a7995b40994177d8ab539141b"
+  },
+  {
+   "version": 43,
+   "description": "industry adoption",
+   "success": true,
+   "checksum_sha384": "43bf2f5e5699321b73a504c8a770267873d2f0d2bf58d8cd90018e85c1cded0b2c8c61d2d3ca06966392460c57e4a62a"
+  },
+  {
+   "version": 44,
+   "description": "industry sde checked",
+   "success": true,
+   "checksum_sha384": "c9f00f0aec931876c9bdfd6c26003dd61b82617ad60fe1e147d2c4f48fe06be35448e6e7057c536cc88060f471d3cf43"
+  },
+  {
+   "version": 45,
+   "description": "industry job claims",
+   "success": true,
+   "checksum_sha384": "cb3f2270a4cb1152d293ddd6eb90b41824aafe3972d448883f29848aa47159fcd6f6192f3b1312e315a5b562e1d393d1"
+  },
+  {
+   "version": 50,
+   "description": "today",
+   "success": true,
+   "checksum_sha384": "62c127beb8ef0f970907b10e0e3b3ff9b62488f937173bb02b67bdaaeb7d08cd94566f251f4a82d8e89c79e04353ecb3"
+  }
+ ]
+}

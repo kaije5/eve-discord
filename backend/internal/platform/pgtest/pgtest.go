@@ -87,3 +87,14 @@ func Admin(tb testing.TB) *pgx.Conn {
 	tb.Cleanup(func() { _ = conn.Close(context.Background()) })
 	return conn
 }
+
+// Connect opens one connection to the disposable database and closes it when the test ends.
+func Connect(tb testing.TB, db Database) *pgx.Conn {
+	tb.Helper()
+	c, err := pgx.Connect(context.Background(), db.URL)
+	if err != nil {
+		tb.Fatalf("cannot reach the disposable database: %v", err)
+	}
+	tb.Cleanup(func() { _ = c.Close(context.Background()) })
+	return c
+}

@@ -173,3 +173,7 @@ go test -race -count=1 ./...
 ```
 
 Tests that need PostgreSQL or Redis read `TEST_POSTGRES_URL` (a server URL with rights to create databases, for example `postgres://postgres:...@127.0.0.1:5432/postgres`) and `TEST_REDIS_URL`. `internal/platform/pgtest` creates one private database per test and drops it afterwards; `internal/platform/redistest` gives each test its own key prefix and wipes it. Use throwaway containers (PostgreSQL 17 with `max_connections=300`, Redis 7); never point these at a real deployment. Locally a test that finds the variable unset **skips** and says why. When `CI` is set, it **fails** instead, so a missing server in the workflow cannot pass silently. Tests inject clocks and never sleep for time to pass.
+
+`bash scripts/go-smoke.sh` builds the Go image and exercises `compose.go.yaml` in a project of its own with fake credentials (migrate once, serve, probes, refusal of an unmigrated database, backup, restore drill, database outage, graceful stop). The `compose-smoke` job in `.github/workflows/go.yml` runs it. It never touches `compose.yaml` or a real deployment.
+
+Changing a migration file or adding one: run `UPDATE_MIGRATION_MANIFEST=1 go test ./internal/platform/migrate -run Manifest` and review the diff. The manifest may only gain rows; a test compares it with the rows the Rust migrator wrote (`contracts/sql/sqlx-migrations.json`).
