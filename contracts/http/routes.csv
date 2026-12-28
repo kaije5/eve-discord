@@ -59,3 +59,8 @@ GET,/api/v1/monitoring/alerts,monitoring,inventoried
 GET,/api/v1/monitoring/notifications,monitoring,inventoried
 GET,/api/v1/monitoring/history,monitoring,inventoried
 GET,/api/v1/monitoring/incidents,monitoring,inventoried
+GET,/app,web,static
+GET,/app/,web,static
+GET,/app/{*path},web,static
+ANY,/api/{*rest},web,fallback
+ANY,/api/v1/monitoring,monitoring,fallback
