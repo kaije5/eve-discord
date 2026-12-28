@@ -17,6 +17,33 @@ export interface NavMenuGroup {
 
 export const NAV_MENUS: NavMenuGroup[] = [
   {
+    id: "production",
+    label: "Production",
+    items: [
+      {
+        id: "industry",
+        label: "Industry",
+        description: "Plans, jobs and deliveries",
+        to: "/industry",
+        lineColor: "red",
+      },
+      {
+        id: "colonies",
+        label: "Colonies",
+        description: "Extractors, flags and expected yield",
+        to: "/colonies",
+        lineColor: "green",
+      },
+      {
+        id: "planning",
+        label: "Planning",
+        description: "Goals, lines and exceptions",
+        to: "/planning",
+        lineColor: "blue",
+      },
+    ],
+  },
+  {
     id: "logistics",
     label: "Logistics",
     items: [
@@ -173,6 +200,7 @@ export function Shell({
     }
   };
 
+  const todayActive = (currentPath.replace(/\/+$/, "") || "/") === "/";
   const financeActive = isRouteActive(currentPath, "/finance");
   const settingsActive = isRouteActive(currentPath, "/settings");
 
@@ -186,8 +214,8 @@ export function Shell({
           {withNav ? (
             <a
               className="brand-link"
-              href={fullHref("/settings")}
-              onClick={(e) => handleLinkClick(e, "/settings")}
+              href={fullHref("/")}
+              onClick={(e) => handleLinkClick(e, "/")}
             >
               <Brand />
             </a>
@@ -199,6 +227,16 @@ export function Shell({
             <>
               <nav id="main-nav" aria-label="Main" className="menubar">
                 <ul className="menubar__list">
+                  <li className="menubar__item">
+                    <a
+                      className={todayActive ? "menubar__link menubar__link--active" : "menubar__link"}
+                      href={fullHref("/")}
+                      aria-current={todayActive ? "page" : undefined}
+                      onClick={(e) => handleLinkClick(e, "/")}
+                    >
+                      Today
+                    </a>
+                  </li>
                   {NAV_MENUS.map((group) => {
                     const groupActive = group.items.some((item) => isRouteActive(currentPath, item.to));
                     const isOpen = openMenu === group.id;
@@ -318,6 +356,20 @@ export function Shell({
 
         {withNav && mobileOpen && (
           <nav id="mobile-nav" aria-label="Main navigation" className="mobile-nav">
+            <div className="mobile-nav__group">
+              <ul className="mobile-nav__list">
+                <li>
+                  <a
+                    className={todayActive ? "mobile-nav__link mobile-nav__link--active" : "mobile-nav__link"}
+                    href={fullHref("/")}
+                    aria-current={todayActive ? "page" : undefined}
+                    onClick={(e) => handleLinkClick(e, "/")}
+                  >
+                    Today
+                  </a>
+                </li>
+              </ul>
+            </div>
             {NAV_MENUS.map((group) => (
               <div key={group.id} className="mobile-nav__group">
                 <p className="mobile-nav__heading">{group.label}</p>

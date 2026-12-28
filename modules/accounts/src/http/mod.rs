@@ -4,6 +4,8 @@
 
 mod finance;
 mod obligations;
+mod pages;
+mod today;
 mod trips;
 mod web;
 
@@ -532,5 +534,7 @@ mod finance_web_tests;
 mod grants_web_tests;
 #[cfg(test)]
 mod obligations_web_tests;
+#[cfg(test)]
+mod today_web_tests;
 #[cfg(test)]
 mod web_tests;

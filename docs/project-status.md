@@ -141,6 +141,14 @@ Local test evidence (Rust 1.99.1, Redis 7.4.12 in a disposable Podman container,
 - Follow-up verification passed with 1,310 Rust tests and 8 ignored using the reduced-debug CI settings and a disposable Redis container. Formatting, Clippy, locked release build, docs and workflow lint passed. The web passed frozen dependency install, typecheck, 92 unit tests, build and 76 browser tests with 2 viewport-specific skips.
 - Pending live checks include an opted-in character granting the contracts scope, real ESI list and item responses, a real private Discord reminder, and migrations on the deployment database. The complete Release 1 rehearsal includes P05 transport and has yet to run with a consenting pilot.
 
+## L02 Today page, module pages and settings rule · done on the branch, awaiting owner review (2026-12-23)
+
+[Design](superpowers/specs/2026-12-23-l02-today-page-design.md) · [Plan](superpowers/plans/2026-12-23-l02-today-page.md) · [ADR 0039](adr/0039-today-attention-port.md)
+
+What exists: the kernel `AttentionSource` port and `TodayConsole`; the `today` module (snoozes in `today_snoozes`, migration `0050`); six sources (colonies, contracts, logistics, industry, planning, grants); `GET /api/v1/today`, the snooze routes and the industry, colonies and planning routes; the Today, Industry, Colonies and Planning pages; Settings grouped by category with an information bubble on every option, and that rule in `DESIGN.md` and `docs/development/frontend.md`. The proof (an extractor about to expire shows under *Needs you now* and leaves once a sync shows it restarted) runs in `apps/companion/tests/today_e2e.rs` over PostgreSQL with the real colonies service.
+
+Limits: the Discord digest is deferred; the pages are read-first (only delivery and replan are writable); the planning source refreshes goals when Today loads; item and planet names show as ids until SDE names are wired in. Open questions for the owner are in the design document.
+
 ## L01 fill in from EVE · done on the branch, awaiting owner review (2026-12-23)
 
 [Design](superpowers/specs/2026-12-23-l01-fill-in-from-eve-design.md) · [Plan](superpowers/plans/2026-12-23-l01-fill-in-from-eve.md) · [ADR 0038](adr/0038-fill-in-from-eve.md) · [Industry](integrations/industry.md#filling-a-plan-from-eve-data-l01)

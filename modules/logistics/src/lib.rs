@@ -5,6 +5,7 @@
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used))]
 
 mod allocate;
+mod attention;
 mod cancel;
 mod confirm;
 mod console;
@@ -17,6 +18,7 @@ mod service;
 mod store;
 mod suggest;
 
+pub use attention::TripsAttention;
 pub use discord::{commands, Card, TripActions, ACTION_PREFIX};
 pub use eraser::TripEraser;
 pub use service::{TripService, TripSettings};

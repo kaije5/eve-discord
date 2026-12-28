@@ -393,6 +393,17 @@
     ],
     "sql": "SELECT contract_id, items_state FROM contracts_obligations WHERE workspace_id = $1 AND cha"
   },
+  "18ab0699b77ac317": {
+    "columns": [
+      "count:INT8",
+      "coalesce:BOOL"
+    ],
+    "params": [
+      "TEXT",
+      "TEXT"
+    ],
+    "sql": "SELECT COUNT(*), COALESCE(BOOL_OR(item_key = $2), FALSE) FROM today_snoozes WHERE workspac"
+  },
   "1b00d1d2b9e1d403": {
     "columns": [
       "alert_id:INT8"
@@ -926,6 +937,16 @@
       "TEXT"
     ],
     "sql": "UPDATE planning_lines SET quantity = $3, policy = $4, revision = revision + 1 WHERE goal_i"
+  },
+  "347e6408a8b2aac0": {
+    "columns": [
+      "item_key:TEXT",
+      "evidence:TEXT"
+    ],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "SELECT item_key, evidence FROM today_snoozes WHERE workspace_id = $1 ORDER BY item_key"
   },
   "35fc699acf652787": {
     "columns": [],
@@ -1552,6 +1573,13 @@
       "INT8"
     ],
     "sql": "SELECT type_id, base_quantity FROM industry_sde_recipe_materials WHERE blueprint_type_id ="
+  },
+  "541e6ff80a760477": {
+    "columns": [],
+    "params": [
+      "TEXT"
+    ],
+    "sql": "DELETE FROM today_snoozes WHERE workspace_id = $1"
   },
   "55817e163ebefa37": {
     "columns": [],
@@ -4231,6 +4259,14 @@
     ],
     "sql": "SELECT location_id, alias, updated_at FROM inventory_aliases WHERE workspace_id = $1 ORDER"
   },
+  "c5c831c07b737c21": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "TEXT[]"
+    ],
+    "sql": "DELETE FROM today_snoozes WHERE workspace_id = $1 AND item_key = ANY($2)"
+  },
   "c62086159381f606": {
     "columns": [],
     "params": [
@@ -4275,6 +4311,16 @@
       "INT8"
     ],
     "sql": "INSERT INTO market_alerts_notifications (event_id, state, updated_at) VALUES ($1, 'cancell"
+  },
+  "c902e7efdc97cd56": {
+    "columns": [],
+    "params": [
+      "TEXT",
+      "TEXT",
+      "TEXT",
+      "INT8"
+    ],
+    "sql": "INSERT INTO today_snoozes (workspace_id, item_key, evidence, snoozed_at) VALUES ($1, $2, $"
   },
   "ca1d96af5862beb9": {
     "columns": [

@@ -7,6 +7,10 @@ export interface EnabledModules {
   contracts: boolean;
   logistics: boolean;
   finance?: boolean;
+  today?: boolean;
+  industry?: boolean;
+  colonies?: boolean;
+  planning?: boolean;
 }
 
 export interface Me {
@@ -50,7 +54,8 @@ function isEnabledModules(value: unknown): value is EnabledModules {
     typeof m.inventory === "boolean" &&
     typeof m.contracts === "boolean" &&
     typeof m.logistics === "boolean" &&
-    (m.finance === undefined || typeof m.finance === "boolean")
+    (m.finance === undefined || typeof m.finance === "boolean") &&
+    [m.today, m.industry, m.colonies, m.planning].every((x) => x === undefined || typeof x === "boolean")
   );
 }
 
@@ -1226,3 +1231,405 @@ export const classifyFinanceRecord = (
 
 export const deleteFinanceRecord = (kind: "lots" | "sales" | "transfers", id: string, csrf: string) =>
   financeChange("DELETE", `/${kind}/${encodeURIComponent(id)}`, csrf);
+
+// ---- L02: Today and the industry, colonies and planning pages (ADR 0038) ----
+
+const isStr = (v: unknown): v is string => typeof v === "string";
+const isStrOrNull = (v: unknown): v is string | null => v === null || typeof v === "string";
+const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+const isArr = <T>(v: unknown, check: (x: unknown) => x is T): v is T[] => Array.isArray(v) && v.every(check);
+
+async function getJson<T>(
+  path: string,
+  validate: (body: unknown) => body is T,
+): Promise<{ kind: "ok"; value: T } | { kind: "off" } | { kind: "signed-out" } | { kind: "unavailable" }> {
+  try {
+    const response = await fetch(path, { credentials: "same-origin", headers: { Accept: "application/json" } });
+    if (response.status === 404) return { kind: "off" };
+    if (response.status === 401) return { kind: "signed-out" };
+    if (response.status !== 200) return { kind: "unavailable" };
+    const body: unknown = await response.json();
+    return validate(body) ? { kind: "ok", value: body } : { kind: "unavailable" };
+  } catch {
+    return { kind: "unavailable" };
+  }
+}
+
+export type TodayBand = "needs_now" | "blocked" | "worth_a_look";
+
+export interface TodayItem {
+  /** Names the item for snoozing; never shown. */
+  key: string;
+  source: string;
+  band: TodayBand;
+  due_unix_ms: string | null;
+  title: string;
+  detail: string | null;
+  link: string;
+  observed_at_unix_ms: string | null;
+}
+
+export interface Today {
+  items: TodayItem[];
+  snoozed: TodayItem[];
+  sources: { module: string; state: "ok" | "unavailable" }[];
+}
+
+export type TodayResult =
+  | { kind: "ok"; today: Today }
+  | { kind: "off" }
+  | { kind: "signed-out" }
+  | { kind: "unavailable" };
+
+function isTodayItem(v: unknown): v is TodayItem {
+  return (
+    isRecord(v) &&
+    isStr(v.key) &&
+    isStr(v.source) &&
+    (v.band === "needs_now" || v.band === "blocked" || v.band === "worth_a_look") &&
+    isStrOrNull(v.due_unix_ms) &&
+    isStr(v.title) &&
+    isStrOrNull(v.detail) &&
+    isStr(v.link) &&
+    v.link.startsWith("/app/") &&
+    isStrOrNull(v.observed_at_unix_ms)
+  );
+}
+
+function isToday(v: unknown): v is Today {
+  return (
+    isRecord(v) &&
+    isArr(v.items, isTodayItem) &&
+    isArr(v.snoozed, isTodayItem) &&
+    isArr(
+      v.sources,
+      (s): s is Today["sources"][number] =>
+        isRecord(s) && isStr(s.module) && (s.state === "ok" || s.state === "unavailable"),
+    )
+  );
+}
+
+export async function fetchToday(): Promise<TodayResult> {
+  const r = await getJson("/api/v1/today", isToday);
+  return r.kind === "ok" ? { kind: "ok", today: r.value } : r;
+}
+
+const todayChange = (method: "PUT" | "DELETE", key: string, csrf: string) =>
+  apiChange("/api/v1/today/snoozes", method, `/${encodeURIComponent(key)}`, csrf);
+
+export const snoozeItem = (key: string, csrf: string) => todayChange("PUT", key, csrf);
+export const unsnoozeItem = (key: string, csrf: string) => todayChange("DELETE", key, csrf);
+
+export type JobStatus = "reserved" | "running" | "finished" | "delivered" | "cancelled";
+
+export interface IndustryPlan {
+  id: string;
+  name: string;
+  blueprint_id: string;
+  product_type_id: number;
+  runs: string;
+  status: JobStatus;
+  ends_at_unix_ms: string | null;
+  install_fee: string | null;
+  expected_output: string;
+  delivered_output: string | null;
+  inputs: { type_id: number; quantity: string; reservation_held: boolean }[];
+  version: number;
+}
+
+export interface IndustryBlueprint {
+  id: string;
+  blueprint_type_id: number;
+  product_type_id: number;
+  kind: "original" | "copy";
+  runs_remaining: string | null;
+  committed_runs: string;
+  me_level: number;
+  te_level: number;
+  owner_character_id: string | null;
+  recipe_version: string;
+}
+
+export interface Industry {
+  plans_enabled: boolean;
+  blueprints: IndustryBlueprint[];
+  plans: IndustryPlan[];
+}
+
+export type IndustryResult =
+  | { kind: "ok"; industry: Industry }
+  | { kind: "off" }
+  | { kind: "signed-out" }
+  | { kind: "unavailable" };
+
+const JOB_STATUSES = ["reserved", "running", "finished", "delivered", "cancelled"];
+
+function isIndustryPlan(v: unknown): v is IndustryPlan {
+  return (
+    isRecord(v) &&
+    isStr(v.id) &&
+    isStr(v.name) &&
+    isStr(v.blueprint_id) &&
+    isNum(v.product_type_id) &&
+    isStr(v.runs) &&
+    isStr(v.status) &&
+    JOB_STATUSES.includes(v.status) &&
+    isStrOrNull(v.ends_at_unix_ms) &&
+    isStrOrNull(v.install_fee) &&
+    isStr(v.expected_output) &&
+    isStrOrNull(v.delivered_output) &&
+    isArr(
+      v.inputs,
+      (i): i is IndustryPlan["inputs"][number] =>
+        isRecord(i) && isNum(i.type_id) && isStr(i.quantity) && typeof i.reservation_held === "boolean",
+    ) &&
+    isNum(v.version)
+  );
+}
+
+function isIndustryBlueprint(v: unknown): v is IndustryBlueprint {
+  return (
+    isRecord(v) &&
+    isStr(v.id) &&
+    isNum(v.blueprint_type_id) &&
+    isNum(v.product_type_id) &&
+    (v.kind === "original" || v.kind === "copy") &&
+    isStrOrNull(v.runs_remaining) &&
+    isStr(v.committed_runs) &&
+    isNum(v.me_level) &&
+    isNum(v.te_level) &&
+    isStrOrNull(v.owner_character_id) &&
+    isStr(v.recipe_version)
+  );
+}
+
+function isIndustry(v: unknown): v is Industry {
+  return (
+    isRecord(v) &&
+    typeof v.plans_enabled === "boolean" &&
+    isArr(v.blueprints, isIndustryBlueprint) &&
+    isArr(v.plans, isIndustryPlan)
+  );
+}
+
+export async function fetchIndustry(): Promise<IndustryResult> {
+  const r = await getJson("/api/v1/industry", isIndustry);
+  return r.kind === "ok" ? { kind: "ok", industry: r.value } : r;
+}
+
+export const deliverPlan = (planId: string, quantity: number, csrf: string) =>
+  apiChange("/api/v1/industry", "POST", `/plans/${encodeURIComponent(planId)}/deliver`, csrf, { quantity });
+
+export type ColonyFlagKind =
+  | "unrouted_extractor"
+  | "missing_input"
+  | "unknown_recipe"
+  | "storage_uncertain"
+  | "stale_layout"
+  | "extractor_expired";
+
+export interface Colony {
+  character_id: string;
+  planet_id: string;
+  planet_type: string;
+  last_update_unix_ms: string;
+  observed_at_unix_ms: string;
+  pins: { pin_id: string; type_id: number; expiry_unix_ms: string | null }[];
+  flags: { kind: ColonyFlagKind; type_id?: number }[];
+  expected: {
+    pin_id: string;
+    type_id: number;
+    kind: "extraction" | "production";
+    /** `null` is unknown, never zero. */
+    amount: string | null;
+    basis: "observed" | "assumed" | "unknown";
+    until_unix_ms: string | null;
+  }[];
+}
+
+export interface Colonies {
+  colonies: Colony[];
+  pickups: {
+    pickup_id: string;
+    character_id: string;
+    planet_id: string;
+    type_id: number;
+    proposed_amount: string | null;
+    proposed_basis: "observed" | "assumed" | "unknown";
+    collected: string | null;
+    state: "proposed" | "confirmed";
+  }[];
+}
+
+export type ColoniesResult =
+  | { kind: "ok"; colonies: Colonies }
+  | { kind: "off" }
+  | { kind: "signed-out" }
+  | { kind: "unavailable" };
+
+const BASES = ["observed", "assumed", "unknown"];
+const FLAGS = ["unrouted_extractor", "missing_input", "unknown_recipe", "storage_uncertain", "stale_layout", "extractor_expired"];
+
+function isColony(v: unknown): v is Colony {
+  return (
+    isRecord(v) &&
+    isStr(v.character_id) &&
+    isStr(v.planet_id) &&
+    isStr(v.planet_type) &&
+    isStr(v.last_update_unix_ms) &&
+    isStr(v.observed_at_unix_ms) &&
+    isArr(v.pins, (p): p is Colony["pins"][number] => isRecord(p) && isStr(p.pin_id) && isNum(p.type_id) && isStrOrNull(p.expiry_unix_ms)) &&
+    isArr(v.flags, (f): f is Colony["flags"][number] => isRecord(f) && isStr(f.kind) && FLAGS.includes(f.kind)) &&
+    isArr(
+      v.expected,
+      (e): e is Colony["expected"][number] =>
+        isRecord(e) &&
+        isStr(e.pin_id) &&
+        isNum(e.type_id) &&
+        (e.kind === "extraction" || e.kind === "production") &&
+        isStrOrNull(e.amount) &&
+        isStr(e.basis) &&
+        BASES.includes(e.basis) &&
+        isStrOrNull(e.until_unix_ms),
+    )
+  );
+}
+
+function isColonies(v: unknown): v is Colonies {
+  return (
+    isRecord(v) &&
+    isArr(v.colonies, isColony) &&
+    isArr(
+      v.pickups,
+      (p): p is Colonies["pickups"][number] =>
+        isRecord(p) &&
+        isStr(p.pickup_id) &&
+        isStr(p.character_id) &&
+        isStr(p.planet_id) &&
+        isNum(p.type_id) &&
+        isStrOrNull(p.proposed_amount) &&
+        isStr(p.proposed_basis) &&
+        BASES.includes(p.proposed_basis) &&
+        isStrOrNull(p.collected) &&
+        (p.state === "proposed" || p.state === "confirmed"),
+    )
+  );
+}
+
+export async function fetchColonies(): Promise<ColoniesResult> {
+  const r = await getJson("/api/v1/colonies", isColonies);
+  return r.kind === "ok" ? { kind: "ok", colonies: r.value } : r;
+}
+
+export interface PlanningGoal {
+  id: string;
+  name: string;
+  product_type_id: number;
+  units: string;
+  state: "active" | "completed" | "cancelled";
+  version: number;
+  plan_id: string | null;
+  inputs_consumed: boolean;
+  delivered_output: string | null;
+  surplus_exportable: string;
+  exported: string;
+  lines: {
+    line_no: number;
+    revision: number;
+    type_id: number;
+    quantity: string;
+    policy: "wait" | "buy";
+    received: string;
+    needed_now: string;
+    expected_locally: string;
+    still_to_buy: string;
+    blocked: boolean;
+  }[];
+  suggestions: {
+    id: string;
+    line_no: number;
+    type_id: number;
+    kind: "pickup" | "shopping";
+    quantity: string;
+    status: string;
+    due_at_unix_ms: string | null;
+    received: string;
+  }[];
+  exceptions: { line_no: number; kind: "missed_pickup" | "committed_outdated" }[];
+}
+
+export interface Planning {
+  suggestions_enabled: boolean;
+  goals: PlanningGoal[];
+}
+
+export type PlanningResult =
+  | { kind: "ok"; planning: Planning }
+  | { kind: "off" }
+  | { kind: "signed-out" }
+  | { kind: "unavailable" };
+
+function isGoal(v: unknown): v is PlanningGoal {
+  return (
+    isRecord(v) &&
+    isStr(v.id) &&
+    isStr(v.name) &&
+    isNum(v.product_type_id) &&
+    isStr(v.units) &&
+    (v.state === "active" || v.state === "completed" || v.state === "cancelled") &&
+    isNum(v.version) &&
+    isStrOrNull(v.plan_id) &&
+    typeof v.inputs_consumed === "boolean" &&
+    isStrOrNull(v.delivered_output) &&
+    isStr(v.surplus_exportable) &&
+    isStr(v.exported) &&
+    isArr(
+      v.lines,
+      (l): l is PlanningGoal["lines"][number] =>
+        isRecord(l) &&
+        isNum(l.line_no) &&
+        isNum(l.revision) &&
+        isNum(l.type_id) &&
+        isStr(l.quantity) &&
+        (l.policy === "wait" || l.policy === "buy") &&
+        isStr(l.received) &&
+        isStr(l.needed_now) &&
+        isStr(l.expected_locally) &&
+        isStr(l.still_to_buy) &&
+        typeof l.blocked === "boolean",
+    ) &&
+    isArr(
+      v.suggestions,
+      (s): s is PlanningGoal["suggestions"][number] =>
+        isRecord(s) &&
+        isStr(s.id) &&
+        isNum(s.line_no) &&
+        isNum(s.type_id) &&
+        (s.kind === "pickup" || s.kind === "shopping") &&
+        isStr(s.quantity) &&
+        isStr(s.status) &&
+        isStrOrNull(s.due_at_unix_ms) &&
+        isStr(s.received),
+    ) &&
+    isArr(
+      v.exceptions,
+      (e): e is PlanningGoal["exceptions"][number] =>
+        isRecord(e) && isNum(e.line_no) && (e.kind === "missed_pickup" || e.kind === "committed_outdated"),
+    )
+  );
+}
+
+function isPlanning(v: unknown): v is Planning {
+  return isRecord(v) && typeof v.suggestions_enabled === "boolean" && isArr(v.goals, isGoal);
+}
+
+export async function fetchPlanning(): Promise<PlanningResult> {
+  const r = await getJson("/api/v1/planning", isPlanning);
+  return r.kind === "ok" ? { kind: "ok", planning: r.value } : r;
+}
+
+export const replanLine = (goalId: string, line: number, version: number, policy: "wait" | "buy", csrf: string) =>
+  apiChange("/api/v1/planning", "POST", `/goals/${encodeURIComponent(goalId)}/lines/${line}/replan`, csrf, {
+    version,
+    policy,
+  });

@@ -45,7 +45,20 @@ P09 adds `Finance.tsx` beside `Trips.tsx` and mounts it at `/finance` from the t
 
 - A feature folder mirrors a backend module. Features may import `components/` and `api.ts`, never another feature, matching the module rule in `AGENTS.md`.
 - Components are function components with typed props. No class components, no default exports.
-- Routing is path-based under `/app/` using `@tanstack/react-router` (`basepath: "/app"`): `/` and `/settings` render Settings (character selection, Discord status, EVE permissions, sign-out); `/logistics/stock`, `/logistics/obligations`, and `/logistics/trips` render dedicated Logistics sub-pages accessible from the top menubar (`Logistics` submenu); `/finance` renders Finance from the top menubar. Each module page displays a clear notice when its backend module is switched off, and skips fetching when `/api/v1/me` reports that module as disabled.
+- Routing is path-based under `/app/` using `@tanstack/react-router` (`basepath: "/app"`): `/` renders Today; `/industry`, `/colonies` and `/planning` render the Production pages from the `Production` submenu; `/settings` renders Settings (grouped by category, below); `/logistics/stock`, `/logistics/obligations`, and `/logistics/trips` render dedicated Logistics sub-pages accessible from the `Logistics` submenu; `/finance` renders Finance. Each module page displays a clear notice when its backend module is switched off (`ResultGate`), and skips fetching when `/api/v1/me` reports that module as disabled.
+
+## Settings rule: categories and information bubbles
+
+Settings are grouped by category, and every option and every action inside them carries an information bubble. This is a rule for every present and future setting, not a one-off.
+
+- A category is an `h2` inside a `section` (`.settings-category`). Today's categories are **Account** (active character, sign out), **EVE access** (permissions: connect, reconnect, disconnect) and **Notifications** (Discord). A category renders only when it holds at least one real option or status; do not add an empty heading as a placeholder, and add a new category in the same change as its first option.
+- The bubble is `components/InfoTip.tsx`: a button named `About <label>` with `aria-expanded` and `aria-controls`, which opens a short `role="note"` text inline, below the option, in the page flow. It is never a hover-only tooltip and never an overlay, so it cannot clip at 375 px or hide from keyboard and touch users. Escape closes it and returns focus to the button. The text says what the option does, what it changes and what it does not touch, in plain words.
+- A new option ships with its bubble in the same change. `App.test.tsx` counts the bubbles against the options (for example one `About connecting …` per Connect button), and `e2e/today.spec.ts` opens one at both widths under axe.
+- A button that carries a bubble keeps its visible word inside its accessible name (axe `label-content-name-mismatch`), so the bubble is a separate control beside it, not part of its label.
+
+## Today and the module pages
+
+`Today.tsx` reads `GET /api/v1/today` and shows three regions in this order: *Needs you now*, *Blocked goals*, *Worth a look*, each a hairline-separated list of rows (title link into the module, source chip, due time in words, data age, detail, Snooze). There is no "done" button: an item leaves when the next read of EVE data or a recorded action no longer produces it. Snooze hides one item until the facts behind it change; snoozed items sit under a collapsed *Snoozed (n)* list with *Show again*. A source that could not be read is named in an alert instead of silently shrinking the list. `Industry.tsx`, `Colonies.tsx` and `Planning.tsx` are read-first pages; their only writes are recording a delivery (industry) and switching a line between waiting and buying (planning), both with the version the page saw and a reload on `409`. Unknown amounts render as "Unknown", never `0`. `ResultGate` handles loading, module off, unavailable and signed out once for all of them. Tests: `Today.test.tsx`, `ModulePages.test.tsx`, `InfoTip.test.tsx`, `api.l02.test.ts`, `e2e/today.spec.ts` (axe at 1280 and 375).
 
 ## State and data
 

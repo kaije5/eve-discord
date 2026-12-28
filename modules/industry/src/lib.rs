@@ -6,6 +6,7 @@
 
 pub mod rules;
 
+mod attention;
 mod eraser;
 mod fill;
 mod fill_store;
@@ -14,6 +15,7 @@ mod service;
 mod sources;
 mod store;
 
+pub use attention::IndustryAttention;
 pub use eraser::IndustryEraser;
 pub use fill::{FillSettings, IndustryFillService};
 pub use reference::{

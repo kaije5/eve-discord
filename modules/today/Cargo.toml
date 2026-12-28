@@ -1,0 +1,21 @@
+[package]
+name = "today"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+futures-util.workspace = true
+kernel = { path = "../../crates/kernel" }
+platform-storage = { path = "../../crates/platform-storage" }
+sqlx.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+platform-storage = { path = "../../crates/platform-storage", features = ["testing"] }
+tokio.workspace = true

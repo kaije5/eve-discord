@@ -7,10 +7,12 @@
 
 pub mod rules;
 
+mod attention;
 mod eraser;
 mod service;
 mod store;
 
+pub use attention::PlanningAttention;
 pub use eraser::PlanningEraser;
 pub use service::{PlanningService, PlanningSettings, MAX_QUANTITY};
 pub use store::PlanningStore;

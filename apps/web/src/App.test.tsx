@@ -51,7 +51,7 @@ describe("App", () => {
 
   it("lists the characters of the signed-in workspace and marks the primary", async () => {
     script({ "/api/v1/me": [{ status: 200, body: me }], "/api/v1/dashboard": [quiet] });
-    render(<App path="/app/" />);
+    render(<App path="/app/settings" />);
     expect(await screen.findByRole("heading", { name: /^settings$/i })).toBeInTheDocument();
     expect(screen.getByRole("table", { name: /characters/i })).toBeInTheDocument();
     const rows = screen.getAllByRole("row").slice(1);
@@ -68,7 +68,7 @@ describe("App", () => {
       "/api/v1/me": [{ status: 200, body: { ...me, discord_connected: true } }],
       "/api/v1/dashboard": [{ status: 200, body: { discord: discordStatus } }],
     });
-    render(<App path="/app/" />);
+    render(<App path="/app/settings" />);
     expect(await screen.findByText(/discord is connected/i)).toBeInTheDocument();
     expect(await screen.findByText(/notifications are on since 2025-12-06/i)).toBeInTheDocument();
     expect(screen.getByText(/direct messages work/i)).toBeInTheDocument();
@@ -77,7 +77,7 @@ describe("App", () => {
 
   it("explains how to connect Discord when none is attached", async () => {
     script({ "/api/v1/me": [{ status: 200, body: me }], "/api/v1/dashboard": [quiet] });
-    render(<App path="/app/" />);
+    render(<App path="/app/settings" />);
     expect(await screen.findByText(/run \/eve-login in discord/i)).toBeInTheDocument();
     expect(screen.queryByText(/active alerts/i)).toBeNull();
   });
@@ -100,7 +100,7 @@ describe("App", () => {
         },
       ],
     });
-    render(<App path="/app/" />);
+    render(<App path="/app/settings" />);
     expect(await screen.findByText(/notifications are off/i)).toBeInTheDocument();
     expect(screen.getByText(/run \/eve-test-notification/i)).toBeInTheDocument();
     expect(screen.getByText(/blocked the app or closed direct messages/i)).toBeInTheDocument();
@@ -112,7 +112,7 @@ describe("App", () => {
       "/api/v1/me": [{ status: 200, body: { ...me, discord_connected: true } }],
       "/api/v1/dashboard": [{ status: 503 }],
     });
-    render(<App path="/app/" />);
+    render(<App path="/app/settings" />);
     expect(await screen.findByText(/discord details are unavailable/i)).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: /^settings$/i })).toBeInTheDocument();
   });
@@ -122,7 +122,7 @@ describe("App", () => {
       "/api/v1/me": [{ status: 200, body: me }],
       "/api/v1/dashboard": [{ status: 401 }],
     });
-    render(<App path="/app/" />);
+    render(<App path="/app/settings" />);
     expect(await screen.findByRole("alert")).toHaveTextContent(/session ended/i);
   });
 
@@ -132,7 +132,7 @@ describe("App", () => {
       "/api/v1/dashboard": [quiet],
       "/api/v1/session/logout": [{ status: 204 }],
     });
-    render(<App path="/app/" />);
+    render(<App path="/app/settings" />);
     await userEvent.click(await screen.findByRole("button", { name: /sign out/i }));
     expect(await screen.findByRole("link", { name: /sign in with eve online/i })).toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent(/signed out/i);
@@ -153,7 +153,7 @@ describe("App", () => {
         throw new Error(`unexpected request ${url}`);
       }),
     );
-    render(<App path="/app/" />);
+    render(<App path="/app/settings" />);
     await userEvent.click(await screen.findByRole("button", { name: /sign out/i }));
     expect(await screen.findByRole("link", { name: /sign in with eve online/i })).toBeInTheDocument();
     release(new Response(JSON.stringify({ discord: null }), { status: 200 }));
@@ -168,7 +168,7 @@ describe("App", () => {
       "/api/v1/dashboard": [quiet],
       "/api/v1/session/logout": [{ status: 401 }],
     });
-    render(<App path="/app/" />);
+    render(<App path="/app/settings" />);
     await userEvent.click(await screen.findByRole("button", { name: /sign out/i }));
     expect(await screen.findByRole("alert")).toHaveTextContent(/session ended/i);
     expect(screen.getByRole("link", { name: /sign in with eve online/i })).toBeInTheDocument();
@@ -180,7 +180,7 @@ describe("App", () => {
       "/api/v1/dashboard": [quiet],
       "/api/v1/session/logout": [{ status: 503 }],
     });
-    render(<App path="/app/" />);
+    render(<App path="/app/settings" />);
     await userEvent.click(await screen.findByRole("button", { name: /sign out/i }));
     expect(await screen.findByRole("alert")).toHaveTextContent(/could not sign out/i);
     expect(screen.getByRole("heading", { name: /^settings$/i })).toBeInTheDocument();
@@ -194,7 +194,7 @@ describe("App", () => {
       ],
       "/api/v1/dashboard": [quiet],
     });
-    render(<App path="/app/" />);
+    render(<App path="/app/settings" />);
     expect(await screen.findByRole("alert")).toHaveTextContent(/temporarily unavailable/i);
     await userEvent.click(screen.getByRole("button", { name: /try again/i }));
     await waitFor(() => expect(screen.getByRole("heading", { name: /^settings$/i })).toBeInTheDocument());
@@ -210,7 +210,7 @@ describe("App", () => {
 
   it("has a skip link and one main landmark", async () => {
     script({ "/api/v1/me": [{ status: 401 }] });
-    render(<App path="/app/" />);
+    render(<App path="/app/settings" />);
     await screen.findByRole("link", { name: /sign in with eve online/i });
     expect(screen.getByRole("link", { name: /skip to content/i })).toHaveAttribute("href", "#main");
     expect(screen.getAllByRole("main")).toHaveLength(1);
@@ -221,7 +221,7 @@ describe("App", () => {
 
     it("offers no navigation while signed out", async () => {
       script({ "/api/v1/me": [{ status: 401 }] });
-      render(<App path="/app/" />);
+      render(<App path="/app/settings" />);
       await screen.findByRole("link", { name: /sign in with eve online/i });
       expect(screen.queryByRole("navigation")).toBeNull();
       expect(screen.queryByRole("button", { name: /menu/i })).toBeNull();
@@ -229,7 +229,7 @@ describe("App", () => {
 
     it("renders the top menubar with Logistics submenu and Settings", async () => {
       signedIn();
-      render(<App path="/app/" />);
+      render(<App path="/app/settings" />);
       await screen.findByRole("heading", { name: /^settings$/i });
       const nav = screen.getByRole("navigation", { name: /^main$/i });
       const settingsLink = within(nav).getByRole("link", { name: "Settings" });
@@ -314,7 +314,7 @@ describe("App", () => {
 
     it("opens and closes the menu sheet with the button and Escape, returning focus", async () => {
       signedIn();
-      render(<App path="/app/" />);
+      render(<App path="/app/settings" />);
       const button = await screen.findByRole("button", { name: /menu/i });
       expect(button).toHaveAttribute("aria-expanded", "false");
       await userEvent.click(button);
@@ -326,7 +326,7 @@ describe("App", () => {
 
     it("closes the menu when a destination is chosen", async () => {
       signedIn();
-      render(<App path="/app/" />);
+      render(<App path="/app/settings" />);
       const button = await screen.findByRole("button", { name: /menu/i });
       await userEvent.click(button);
       const mobileNav = screen.getByRole("navigation", { name: /main navigation/i });
@@ -367,7 +367,7 @@ describe("EVE permissions panel", () => {
     signedInWithGrants({ status: 200, body: { offers: [], grants: [
       { ...grantsBody.grants[0]!, sources: [{ source: "assets", last_complete_at_unix_ms: "1765000000000", next_eligible_at_unix_ms: null, state: "stale" }] },
     ] } });
-    render(<App path="/app/" />);
+    render(<App path="/app/settings" />);
     const panel = await screen.findByRole("region", { name: /eve permissions/i });
     expect(panel).toHaveTextContent("Main Pilot");
     expect(panel).toHaveTextContent("esi-assets.read_assets.v1");
@@ -378,13 +378,13 @@ describe("EVE permissions panel", () => {
 
   it("shows not synced yet for a source that never finished", async () => {
     signedInWithGrants({ status: 200, body: { offers: [], grants: grantsBody.grants } });
-    render(<App path="/app/" />);
+    render(<App path="/app/settings" />);
     expect(await screen.findByText(/not synced yet/i)).toBeInTheDocument();
   });
 
   it("empty_state_explains_no_permissions_granted", async () => {
     signedInWithGrants({ status: 200, body: { offers: [], grants: [] } });
-    render(<App path="/app/" />);
+    render(<App path="/app/settings" />);
     const panel = await screen.findByRole("region", { name: /eve permissions/i });
     expect(panel).toHaveTextContent(/no permissions have been granted/i);
     expect(panel).toHaveTextContent(/signing in never gives this app access to your game data/i);
@@ -392,7 +392,7 @@ describe("EVE permissions panel", () => {
 
   it("connect_hidden_when_no_offers", async () => {
     signedInWithGrants({ status: 200, body: { offers: [], grants: [] } });
-    render(<App path="/app/" />);
+    render(<App path="/app/settings" />);
     await screen.findByRole("region", { name: /eve permissions/i });
     expect(screen.queryByRole("button", { name: /connect/i })).toBeNull();
   });
@@ -409,7 +409,7 @@ describe("EVE permissions panel", () => {
     });
     const assign = vi.fn();
     vi.stubGlobal("location", { ...window.location, assign });
-    render(<App path="/app/" />);
+    render(<App path="/app/settings" />);
     await userEvent.click(await screen.findByRole("button", { name: /connect assets for alt pilot/i }));
     const post = f.mock.calls.find(([, init]) => init?.method === "POST");
     expect((post?.[1]?.headers as Record<string, string>)["X-CSRF-Token"]).toBe(me.csrf_token);
@@ -429,7 +429,7 @@ describe("EVE permissions panel", () => {
       return new Response(JSON.stringify({ offers, grants: grantsBody.grants }), { status: 200 });
     });
     vi.stubGlobal("location", { ...window.location, assign: vi.fn() });
-    render(<App path="/app/" />);
+    render(<App path="/app/settings" />);
     await userEvent.click(await screen.findByRole("button", { name: /connect wallet for main pilot/i }));
     const post = f.mock.calls.find(([, init]) => init?.method === "POST");
     expect(JSON.parse(String(post?.[1]?.body))).toEqual({ character_id: "1", features: ["assets", "wallet"] });
@@ -440,7 +440,7 @@ describe("EVE permissions panel", () => {
       { status: 200, body: { offers: [], grants: grantsBody.grants } },
       { [`/api/v1/grants/${grantsId}`]: [{ status: 204 }] },
     );
-    render(<App path="/app/" />);
+    render(<App path="/app/settings" />);
     await userEvent.click(await screen.findByRole("button", { name: /^disconnect main pilot/i }));
     // Nothing is sent until the user confirms.
     expect(f.mock.calls.some(([, init]) => init?.method === "DELETE")).toBe(false);
@@ -455,7 +455,7 @@ describe("EVE permissions panel", () => {
 
   it("cancelling_the_confirmation_sends_nothing", async () => {
     const f = signedInWithGrants({ status: 200, body: { offers: [], grants: grantsBody.grants } });
-    render(<App path="/app/" />);
+    render(<App path="/app/settings" />);
     await userEvent.click(await screen.findByRole("button", { name: /^disconnect main pilot/i }));
     await userEvent.click(screen.getByRole("button", { name: /cancel/i }));
     expect(f.mock.calls.some(([, init]) => init?.method === "DELETE")).toBe(false);
@@ -467,7 +467,7 @@ describe("EVE permissions panel", () => {
       { status: 200, body: { offers: [], grants: grantsBody.grants } },
       { [`/api/v1/grants/${grantsId}`]: [{ status: 500, body: { error: "boom: SqliteError at /srv/x" } }] },
     );
-    render(<App path="/app/" />);
+    render(<App path="/app/settings" />);
     await userEvent.click(await screen.findByRole("button", { name: /^disconnect main pilot/i }));
     await userEvent.click(screen.getByRole("button", { name: /yes, disconnect/i }));
     const alert = await screen.findByRole("alert");
@@ -480,20 +480,20 @@ describe("EVE permissions panel", () => {
 
   it("a_load_failure_is_explained_and_keeps_the_workspace", async () => {
     signedInWithGrants({ status: 503 });
-    render(<App path="/app/" />);
+    render(<App path="/app/settings" />);
     expect(await screen.findByText(/permissions are unavailable right now/i)).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: /^settings$/i })).toBeInTheDocument();
   });
 
   it("reconnect_is_offered_when_a_grant_needs_it", async () => {
     signedInWithGrants({ status: 200, body: { offers: [], grants: [{ ...grantsBody.grants[0]!, status: "needs_reauth" }] } });
-    render(<App path="/app/" />);
+    render(<App path="/app/settings" />);
     expect(await screen.findByText(/reconnect main pilot to keep syncing/i)).toBeInTheDocument();
   });
 
   it("the_panel_is_absent_when_grants_are_off", async () => {
     script({ "/api/v1/me": [{ status: 200, body: me }], "/api/v1/dashboard": [quiet] });
-    render(<App path="/app/" />);
+    render(<App path="/app/settings" />);
     await screen.findByRole("heading", { name: /^settings$/i });
     await waitFor(() => expect(screen.queryByText(/loading permissions/i)).toBeNull());
     expect(screen.queryByRole("region", { name: /eve permissions/i })).toBeNull();
@@ -512,12 +512,67 @@ describe("EVE permissions panel", () => {
         throw new Error(`unexpected request ${url}`);
       }),
     );
-    render(<App path="/app/" />);
+    render(<App path="/app/settings" />);
     await userEvent.click(await screen.findByRole("button", { name: /sign out/i }));
     expect(await screen.findByRole("link", { name: /sign in with eve online/i })).toBeInTheDocument();
     release(new Response(JSON.stringify(grantsBody), { status: 200 }));
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(screen.queryByRole("region", { name: /eve permissions/i })).toBeNull();
     expect(screen.queryByText(/main pilot/i)).toBeNull();
+  });
+});
+
+describe("Today and settings routes", () => {
+  const todayBody = { items: [], snoozed: [], sources: [] };
+  const grantsBody = {
+    offers: [{ id: "assets", label: "Assets", scopes: ["esi-assets.read_assets.v1"] }],
+    grants: [],
+  };
+
+  it("opens Today at the app root and links it from the top bar", async () => {
+    script({ "/api/v1/me": [{ status: 200, body: me }], "/api/v1/dashboard": [quiet], "/api/v1/today": [{ status: 200, body: todayBody }] });
+    render(<App path="/app/" />);
+    expect(await screen.findByRole("heading", { name: /^today$/i })).toBeInTheDocument();
+    const nav = screen.getByRole("navigation", { name: /^main$/i });
+    expect(within(nav).getByRole("link", { name: "Today" })).toHaveAttribute("aria-current", "page");
+    await userEvent.click(within(nav).getByRole("button", { name: "Production" }));
+    expect(within(nav).getByRole("link", { name: /industry/i })).toHaveAttribute("href", "/app/industry");
+    expect(within(nav).getByRole("link", { name: /colonies/i })).toHaveAttribute("href", "/app/colonies");
+    expect(within(nav).getByRole("link", { name: /planning/i })).toHaveAttribute("href", "/app/planning");
+  });
+
+  it("opens the Industry page from its route", async () => {
+    script({
+      "/api/v1/me": [{ status: 200, body: me }],
+      "/api/v1/dashboard": [quiet],
+      "/api/v1/industry": [{ status: 200, body: { plans_enabled: true, blueprints: [], plans: [] } }],
+    });
+    render(<App path="/app/industry" />);
+    expect(await screen.findByRole("heading", { name: /^industry$/i })).toBeInTheDocument();
+    expect(await screen.findByText("No production plans yet.")).toBeInTheDocument();
+  });
+
+  it("groups settings by category and gives every option an information bubble", async () => {
+    script({
+      "/api/v1/me": [{ status: 200, body: me }],
+      "/api/v1/dashboard": [quiet],
+      "/api/v1/grants": [{ status: 200, body: grantsBody }],
+    });
+    render(<App path="/app/settings" />);
+    await screen.findByRole("heading", { name: /^settings$/i });
+    for (const name of ["Account", "EVE access", "Notifications"]) {
+      expect(await screen.findByRole("heading", { level: 2, name })).toBeInTheDocument();
+    }
+    expect(screen.queryByRole("heading", { name: "Industry" })).toBeNull();
+    const main = screen.getByRole("main");
+    const connects = await within(main).findAllByRole("button", { name: /^Connect / });
+    // every Connect action carries its own bubble
+    expect(within(main).getAllByRole("button", { name: /^About connecting / })).toHaveLength(connects.length);
+    const signOut = within(main).getByRole("button", { name: "Sign out" });
+    expect(within(main).getByRole("button", { name: "About active character" })).toBeInTheDocument();
+    expect(within(main).getByRole("button", { name: "About signing out" })).toBeInTheDocument();
+    expect(signOut).toBeInTheDocument();
+    await userEvent.click(within(main).getByRole("button", { name: "About signing out" }));
+    expect(within(main).getByRole("note")).toHaveTextContent(/ends this session/i);
   });
 });

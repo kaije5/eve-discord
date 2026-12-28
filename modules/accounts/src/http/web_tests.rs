@@ -462,6 +462,10 @@ async fn me_shows_only_the_signed_in_workspace() {
             "contracts": false,
             "logistics": false,
             "finance": false,
+            "today": false,
+            "industry": false,
+            "colonies": false,
+            "planning": false,
         })
     );
     assert_eq!(one["csrf_token"].as_str().unwrap().len(), 64);
