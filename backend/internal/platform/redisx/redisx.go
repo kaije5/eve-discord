@@ -10,6 +10,7 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"github.com/kaije5/eve-discord/backend/internal/platform/secret"
+	"github.com/kaije5/eve-discord/backend/internal/platform/txguard"
 )
 
 // Config selects the server and the client-side retry limits.
@@ -35,6 +36,7 @@ func Open(ctx context.Context, cfg Config) (*Client, error) {
 		opt.DialTimeout = cfg.DialTimeout
 	}
 	c := &Client{c: redis.NewClient(opt)}
+	c.c.AddHook(txHook{})
 	if err := c.Ping(ctx); err != nil {
 		_ = c.c.Close()
 		return nil, err
@@ -42,9 +44,37 @@ func Open(ctx context.Context, cfg Config) (*Client, error) {
 	return c, nil
 }
 
+// txHook refuses every command and pipeline issued with a context that belongs to a database
+// transaction (see txguard): the call would hold the transaction open for as long as Redis takes
+// and would run again when the transaction is retried.
+type txHook struct{}
+
+func (txHook) DialHook(next redis.DialHook) redis.DialHook { return next }
+
+func (txHook) ProcessHook(next redis.ProcessHook) redis.ProcessHook {
+	return func(ctx context.Context, cmd redis.Cmder) error {
+		if err := txguard.Refuse(ctx, "redis "+cmd.Name()); err != nil {
+			return err
+		}
+		return next(ctx, cmd)
+	}
+}
+
+func (txHook) ProcessPipelineHook(next redis.ProcessPipelineHook) redis.ProcessPipelineHook {
+	return func(ctx context.Context, cmds []redis.Cmder) error {
+		if err := txguard.Refuse(ctx, "redis pipeline"); err != nil {
+			return err
+		}
+		return next(ctx, cmds)
+	}
+}
+
 // Ping checks that the server answers.
 func (c *Client) Ping(ctx context.Context) error {
 	if err := c.c.Ping(ctx).Err(); err != nil {
+		if errors.Is(err, txguard.ErrInTransaction) {
+			return err
+		}
 		return errors.New("redis connection failed or timed out")
 	}
 	return nil

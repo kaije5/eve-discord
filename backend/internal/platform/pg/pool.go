@@ -43,6 +43,8 @@ type Pool struct {
 	acquireWait *observe.Histogram
 	acquireTO   time.Duration
 	counters    counters
+	// sleep waits between transaction retries. Tests replace it so none waits for a back-off.
+	sleep func(ctx context.Context, d time.Duration) error
 }
 
 // Open connects and verifies the connection. Errors name the cause and never the URL.
@@ -64,7 +66,7 @@ func Open(ctx context.Context, cfg Config) (*Pool, error) {
 	if err != nil {
 		return nil, openError(err)
 	}
-	p := &Pool{pool: pool, acquireWait: observe.StandardHistogram(), acquireTO: cfg.AcquireTimeout}
+	p := &Pool{pool: pool, acquireWait: observe.StandardHistogram(), acquireTO: cfg.AcquireTimeout, sleep: sleepCtx}
 	if err := p.Ping(ctx); err != nil {
 		pool.Close()
 		return nil, err

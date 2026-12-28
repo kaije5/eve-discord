@@ -10,14 +10,16 @@ import (
 	"testing"
 	"time"
 
+	_ "github.com/kaije5/eve-discord/backend/internal/platform/jobs/pgstore" // declares SQL
 	"github.com/kaije5/eve-discord/backend/internal/platform/pg"
 	"github.com/kaije5/eve-discord/backend/internal/platform/pgtest"
 	"github.com/kaije5/eve-discord/backend/internal/platform/secret"
 	"github.com/kaije5/eve-discord/backend/internal/platform/sqlcheck"
 )
 
-// The composition root (package app, linked by this test binary) imports every package that
-// declares SQL, so the statement registry is complete here.
+// This test binary links every package that declares production SQL, so the statement registry is
+// complete here. A package that declares statements must be imported by the composition root or
+// listed above; the manifest comparison fails until it is.
 
 const (
 	goManifest  = "../../../contracts/sql/go-statements.json"

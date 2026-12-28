@@ -1,3 +1,121 @@
 {
- "statements": {}
+ "statements": {
+  "jobs.outbox.claim": {
+   "sql_sha256": "03c7d8a6f3f7f324494402a23ab590f05feb1309a54ac0cb8c14d7569de976cb",
+   "params": [
+    "int8",
+    "_text",
+    "int8",
+    "int8"
+   ],
+   "columns": [
+    "id:int8",
+    "event_type:text",
+    "queue:text",
+    "envelope:text",
+    "idempotency_key:text",
+    "attempts:int8",
+    "available_at:int8"
+   ]
+  },
+  "jobs.outbox.delete_published": {
+   "sql_sha256": "41f8a6b941a08da172755227adb89614b41c33e39dc5d4f6bedccc62b9de4ac2",
+   "params": [
+    "int8",
+    "int8"
+   ],
+   "columns": []
+  },
+  "jobs.outbox.id_by_key": {
+   "sql_sha256": "468c1d868550bb06ff63abb169e69364092deca196779f21d23d4f30c60008fc",
+   "params": [
+    "text",
+    "text"
+   ],
+   "columns": [
+    "id:int8"
+   ]
+  },
+  "jobs.outbox.insert": {
+   "sql_sha256": "07045a99088e3886261cb3deb35c08d8740720e26c6c7298d280b4481834404a",
+   "params": [
+    "text",
+    "text",
+    "text",
+    "text",
+    "text",
+    "int8",
+    "int8"
+   ],
+   "columns": []
+  },
+  "jobs.outbox.mark_failed": {
+   "sql_sha256": "323cac41b59b4a63166aeedb7c8ef4c8d1d180ce31eaab3a45188ec10bd8056f",
+   "params": [
+    "int8",
+    "text",
+    "int8",
+    "int8",
+    "int8"
+   ],
+   "columns": []
+  },
+  "jobs.outbox.mark_published": {
+   "sql_sha256": "14d78035b0014ebd136b6c2db8d5d57e93627abccd6895f6b9072c52b60bf32c",
+   "params": [
+    "int8",
+    "int8"
+   ],
+   "columns": []
+  },
+  "jobs.outbox.mark_published_claimed": {
+   "sql_sha256": "f80d53bd80b55e6aa7ed428f19a6eef810564fa19f99bfac9f477a5571b581b1",
+   "params": [
+    "int8",
+    "int8",
+    "int8"
+   ],
+   "columns": []
+  },
+  "jobs.outbox.pending_count": {
+   "sql_sha256": "68ab9e5fc3011cdbceaef853d3dc9f732b1fd434ed53baf192332c7829c39e80",
+   "params": [],
+   "columns": [
+    "count:int8"
+   ]
+  },
+  "jobs.outbox.recover_unfinished": {
+   "sql_sha256": "fc8ef43bba49c0d96e2aa94d0865144f9e0da1fc1293ce950789b1af96204097",
+   "params": [
+    "int8"
+   ],
+   "columns": []
+  },
+  "jobs.outbox.release": {
+   "sql_sha256": "e08dc8e77789b93564408cb51653c304dc640662d24dfc328b3defa103b1e2fa",
+   "params": [
+    "int8",
+    "int8"
+   ],
+   "columns": []
+  },
+  "jobs.outbox.release_claimed": {
+   "sql_sha256": "4f2e4187305dcb5b70cdb53195eaa2737240e97a06de1557bbe4a6f96e4522d3",
+   "params": [
+    "int8",
+    "int8",
+    "int8"
+   ],
+   "columns": []
+  },
+  "pg.advisory_xact_lock": {
+   "sql_sha256": "a06e1d9f6f95e4c4c2b98310ebddcc9d963cc033582bf2e945e8bf3a301b4247",
+   "params": [
+    "int8"
+   ],
+   "columns": [
+    "pg_advisory_xact_lock:oid:2278"
+   ]
+  }
+ }
 }
