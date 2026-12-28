@@ -1,0 +1,691 @@
+{
+ "capability": "attention.today",
+ "version": 1,
+ "notes": "Sources answer for workspace a only; workspace b has no items. A source answer is {items:[...]} (optionally with generate), or {error: disabled|unavailable}. Ops: overview, snooze, unsnooze, snooze_range (see below), set_source, restart (a new service over the same snooze store). snooze_range snoozes prefix+i for i in [from, to). Item order in expect lists is display order. Keys start with the module that issued them.",
+ "scenarios": [
+  {
+   "name": "ranks_by_band_then_due_none_last_then_rank_then_key",
+   "clock_start_unix_ms": "1000",
+   "sources": [
+    {
+     "module": "m",
+     "answer": {
+      "items": [
+       {
+        "key": "worth",
+        "source": "m",
+        "band": "worth_a_look",
+        "rank": 1,
+        "due_unix_ms": null,
+        "title": "title worth",
+        "detail": null,
+        "link": "/app/x",
+        "observed_at_unix_ms": null,
+        "evidence": "a"
+       },
+       {
+        "key": "none-b",
+        "source": "m",
+        "band": "needs_now",
+        "rank": 1,
+        "due_unix_ms": null,
+        "title": "title none-b",
+        "detail": null,
+        "link": "/app/x",
+        "observed_at_unix_ms": null,
+        "evidence": "a"
+       },
+       {
+        "key": "none-a",
+        "source": "m",
+        "band": "needs_now",
+        "rank": 1,
+        "due_unix_ms": null,
+        "title": "title none-a",
+        "detail": null,
+        "link": "/app/x",
+        "observed_at_unix_ms": null,
+        "evidence": "a"
+       },
+       {
+        "key": "later",
+        "source": "m",
+        "band": "needs_now",
+        "rank": 1,
+        "due_unix_ms": "5000",
+        "title": "title later",
+        "detail": null,
+        "link": "/app/x",
+        "observed_at_unix_ms": null,
+        "evidence": "a"
+       },
+       {
+        "key": "overdue",
+        "source": "m",
+        "band": "needs_now",
+        "rank": 9,
+        "due_unix_ms": "10",
+        "title": "title overdue",
+        "detail": null,
+        "link": "/app/x",
+        "observed_at_unix_ms": null,
+        "evidence": "a"
+       },
+       {
+        "key": "tie-low-rank",
+        "source": "m",
+        "band": "needs_now",
+        "rank": 0,
+        "due_unix_ms": "5000",
+        "title": "title tie-low-rank",
+        "detail": null,
+        "link": "/app/x",
+        "observed_at_unix_ms": null,
+        "evidence": "a"
+       },
+       {
+        "key": "blocked",
+        "source": "m",
+        "band": "blocked",
+        "rank": 1,
+        "due_unix_ms": null,
+        "title": "title blocked",
+        "detail": null,
+        "link": "/app/x",
+        "observed_at_unix_ms": null,
+        "evidence": "a"
+       }
+      ]
+     }
+    }
+   ],
+   "steps": [
+    {
+     "op": "overview",
+     "ws": "a",
+     "expect": {
+      "items": [
+       "overdue",
+       "tie-low-rank",
+       "later",
+       "none-a",
+       "none-b",
+       "blocked",
+       "worth"
+      ],
+      "snoozed": []
+     }
+    }
+   ]
+  },
+  {
+   "name": "disabled_source_is_omitted_and_unavailable_source_is_reported",
+   "clock_start_unix_ms": "1000",
+   "sources": [
+    {
+     "module": "ok",
+     "answer": {
+      "items": [
+       {
+        "key": "ok:k",
+        "source": "ok",
+        "band": "needs_now",
+        "rank": 1,
+        "due_unix_ms": null,
+        "title": "title ok:k",
+        "detail": null,
+        "link": "/app/x",
+        "observed_at_unix_ms": null,
+        "evidence": "a"
+       }
+      ]
+     }
+    },
+    {
+     "module": "off",
+     "answer": {
+      "error": "disabled"
+     }
+    },
+    {
+     "module": "bad",
+     "answer": {
+      "error": "unavailable"
+     }
+    }
+   ],
+   "steps": [
+    {
+     "op": "overview",
+     "ws": "a",
+     "expect": {
+      "items": [
+       "ok:k"
+      ],
+      "snoozed": [],
+      "sources": [
+       {
+        "module": "ok",
+        "state": "ok"
+       },
+       {
+        "module": "bad",
+        "state": "unavailable"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "partial_failure_keeps_other_items_visible_and_retains_the_failed_sources_snoozes",
+   "clock_start_unix_ms": "1000",
+   "sources": [
+    {
+     "module": "colonies",
+     "answer": {
+      "items": [
+       {
+        "key": "colonies:c1",
+        "source": "colonies",
+        "band": "needs_now",
+        "rank": 1,
+        "due_unix_ms": null,
+        "title": "title colonies:c1",
+        "detail": null,
+        "link": "/app/x",
+        "observed_at_unix_ms": null,
+        "evidence": "a"
+       },
+       {
+        "key": "colonies:c2",
+        "source": "colonies",
+        "band": "needs_now",
+        "rank": 1,
+        "due_unix_ms": null,
+        "title": "title colonies:c2",
+        "detail": null,
+        "link": "/app/x",
+        "observed_at_unix_ms": null,
+        "evidence": "a"
+       }
+      ]
+     }
+    },
+    {
+     "module": "contracts",
+     "answer": {
+      "items": [
+       {
+        "key": "contracts:t1",
+        "source": "contracts",
+        "band": "needs_now",
+        "rank": 1,
+        "due_unix_ms": null,
+        "title": "title contracts:t1",
+        "detail": null,
+        "link": "/app/x",
+        "observed_at_unix_ms": null,
+        "evidence": "a"
+       }
+      ]
+     }
+    }
+   ],
+   "steps": [
+    {
+     "op": "snooze",
+     "ws": "a",
+     "key": "colonies:c1",
+     "expect": {
+      "ok": true
+     }
+    },
+    {
+     "op": "snooze",
+     "ws": "a",
+     "key": "contracts:t1",
+     "expect": {
+      "ok": true
+     }
+    },
+    {
+     "op": "set_source",
+     "module": "contracts",
+     "answer": {
+      "error": "unavailable"
+     }
+    },
+    {
+     "op": "overview",
+     "ws": "a",
+     "expect": {
+      "items": [
+       "colonies:c2"
+      ],
+      "snoozed": [
+       "colonies:c1"
+      ],
+      "sources": [
+       {
+        "module": "colonies",
+        "state": "ok"
+       },
+       {
+        "module": "contracts",
+        "state": "unavailable"
+       }
+      ]
+     }
+    },
+    {
+     "op": "set_source",
+     "module": "contracts",
+     "answer": {
+      "items": [
+       {
+        "key": "contracts:t1",
+        "source": "contracts",
+        "band": "needs_now",
+        "rank": 1,
+        "due_unix_ms": null,
+        "title": "title contracts:t1",
+        "detail": null,
+        "link": "/app/x",
+        "observed_at_unix_ms": null,
+        "evidence": "a"
+       }
+      ]
+     }
+    },
+    {
+     "op": "overview",
+     "ws": "a",
+     "expect": {
+      "items": [
+       "colonies:c2"
+      ],
+      "snoozed": [
+       "colonies:c1",
+       "contracts:t1"
+      ],
+      "sources": [
+       {
+        "module": "colonies",
+        "state": "ok"
+       },
+       {
+        "module": "contracts",
+        "state": "ok"
+       }
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "name": "snooze_survives_restart_and_changed_evidence_makes_the_item_reappear_for_good",
+   "clock_start_unix_ms": "1000",
+   "sources": [
+    {
+     "module": "m",
+     "answer": {
+      "items": [
+       {
+        "key": "m:k",
+        "source": "m",
+        "band": "needs_now",
+        "rank": 1,
+        "due_unix_ms": "2000",
+        "title": "title m:k",
+        "detail": null,
+        "link": "/app/x",
+        "observed_at_unix_ms": "900",
+        "evidence": "a"
+       }
+      ]
+     }
+    }
+   ],
+   "steps": [
+    {
+     "op": "snooze",
+     "ws": "a",
+     "key": "m:k",
+     "expect": {
+      "ok": true
+     }
+    },
+    {
+     "op": "restart"
+    },
+    {
+     "op": "overview",
+     "ws": "a",
+     "expect": {
+      "items": [],
+      "snoozed": [
+       "m:k"
+      ],
+      "observed_at": {
+       "m:k": "900"
+      }
+     }
+    },
+    {
+     "op": "set_source",
+     "module": "m",
+     "answer": {
+      "items": [
+       {
+        "key": "m:k",
+        "source": "m",
+        "band": "needs_now",
+        "rank": 1,
+        "due_unix_ms": "2000",
+        "title": "title m:k",
+        "detail": null,
+        "link": "/app/x",
+        "observed_at_unix_ms": "1500",
+        "evidence": "b"
+       }
+      ]
+     }
+    },
+    {
+     "op": "overview",
+     "ws": "a",
+     "expect": {
+      "items": [
+       "m:k"
+      ],
+      "snoozed": [],
+      "observed_at": {
+       "m:k": "1500"
+      }
+     }
+    },
+    {
+     "op": "set_source",
+     "module": "m",
+     "answer": {
+      "items": [
+       {
+        "key": "m:k",
+        "source": "m",
+        "band": "needs_now",
+        "rank": 1,
+        "due_unix_ms": "2000",
+        "title": "title m:k",
+        "detail": null,
+        "link": "/app/x",
+        "observed_at_unix_ms": "1600",
+        "evidence": "a"
+       }
+      ]
+     }
+    },
+    {
+     "op": "overview",
+     "ws": "a",
+     "expect": {
+      "items": [
+       "m:k"
+      ],
+      "snoozed": [],
+      "observed_at": {
+       "m:k": "1600"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "name": "a_successful_empty_answer_prunes_the_snooze",
+   "clock_start_unix_ms": "1000",
+   "sources": [
+    {
+     "module": "m",
+     "answer": {
+      "items": [
+       {
+        "key": "m:k",
+        "source": "m",
+        "band": "needs_now",
+        "rank": 1,
+        "due_unix_ms": null,
+        "title": "title m:k",
+        "detail": null,
+        "link": "/app/x",
+        "observed_at_unix_ms": null,
+        "evidence": "a"
+       }
+      ]
+     }
+    }
+   ],
+   "steps": [
+    {
+     "op": "snooze",
+     "ws": "a",
+     "key": "m:k",
+     "expect": {
+      "ok": true
+     }
+    },
+    {
+     "op": "set_source",
+     "module": "m",
+     "answer": {
+      "items": []
+     }
+    },
+    {
+     "op": "overview",
+     "ws": "a",
+     "expect": {
+      "items": [],
+      "snoozed": []
+     }
+    },
+    {
+     "op": "set_source",
+     "module": "m",
+     "answer": {
+      "items": [
+       {
+        "key": "m:k",
+        "source": "m",
+        "band": "needs_now",
+        "rank": 1,
+        "due_unix_ms": null,
+        "title": "title m:k",
+        "detail": null,
+        "link": "/app/x",
+        "observed_at_unix_ms": null,
+        "evidence": "a"
+       }
+      ]
+     }
+    },
+    {
+     "op": "overview",
+     "ws": "a",
+     "expect": {
+      "items": [
+       "m:k"
+      ],
+      "snoozed": []
+     }
+    }
+   ]
+  },
+  {
+   "name": "foreign_invented_and_unsnoozed_keys_are_all_not_found",
+   "clock_start_unix_ms": "1000",
+   "sources": [
+    {
+     "module": "m",
+     "answer": {
+      "items": [
+       {
+        "key": "m:k",
+        "source": "m",
+        "band": "needs_now",
+        "rank": 1,
+        "due_unix_ms": null,
+        "title": "title m:k",
+        "detail": null,
+        "link": "/app/x",
+        "observed_at_unix_ms": null,
+        "evidence": "a"
+       }
+      ]
+     }
+    }
+   ],
+   "steps": [
+    {
+     "op": "snooze",
+     "ws": "b",
+     "key": "m:k",
+     "expect": {
+      "err": "not_found"
+     }
+    },
+    {
+     "op": "snooze",
+     "ws": "a",
+     "key": "m:nope",
+     "expect": {
+      "err": "not_found"
+     }
+    },
+    {
+     "op": "unsnooze",
+     "ws": "a",
+     "key": "m:k",
+     "expect": {
+      "err": "not_found"
+     }
+    },
+    {
+     "op": "snooze",
+     "ws": "a",
+     "key": "m:k",
+     "expect": {
+      "ok": true
+     }
+    },
+    {
+     "op": "snooze",
+     "ws": "a",
+     "key": "m:k",
+     "expect": {
+      "ok": true
+     }
+    },
+    {
+     "op": "unsnooze",
+     "ws": "b",
+     "key": "m:k",
+     "expect": {
+      "err": "not_found"
+     }
+    },
+    {
+     "op": "overview",
+     "ws": "a",
+     "expect": {
+      "items": [],
+      "snoozed": [
+       "m:k"
+      ]
+     }
+    },
+    {
+     "op": "unsnooze",
+     "ws": "a",
+     "key": "m:k",
+     "expect": {
+      "ok": true
+     }
+    },
+    {
+     "op": "overview",
+     "ws": "a",
+     "expect": {
+      "items": [
+       "m:k"
+      ],
+      "snoozed": []
+     }
+    }
+   ]
+  },
+  {
+   "name": "the_200_snooze_limit_refuses_the_201st_but_allows_repeating_an_existing_one",
+   "clock_start_unix_ms": "1000",
+   "sources": [
+    {
+     "module": "m",
+     "answer": {
+      "items": [],
+      "generate": {
+       "count": 201,
+       "key_prefix": "m:k",
+       "band": "worth_a_look",
+       "title": "t",
+       "link": "/app/x",
+       "evidence": "e"
+      }
+     }
+    }
+   ],
+   "steps": [
+    {
+     "op": "snooze_range",
+     "ws": "a",
+     "key_prefix": "m:k",
+     "from": 0,
+     "to": 200,
+     "expect": {
+      "ok": true
+     }
+    },
+    {
+     "op": "snooze",
+     "ws": "a",
+     "key": "m:k200",
+     "expect": {
+      "err": "too_many"
+     }
+    },
+    {
+     "op": "snooze",
+     "ws": "a",
+     "key": "m:k0",
+     "expect": {
+      "ok": true
+     }
+    },
+    {
+     "op": "unsnooze",
+     "ws": "a",
+     "key": "m:k5",
+     "expect": {
+      "ok": true
+     }
+    },
+    {
+     "op": "snooze",
+     "ws": "a",
+     "key": "m:k200",
+     "expect": {
+      "ok": true
+     }
+    }
+   ]
+  }
+ ]
+}

@@ -1706,4 +1706,6 @@ mod stock_api {
     }
 }
 
+#[cfg(test)]
+mod contract_tests;
 mod trips_web_tests;

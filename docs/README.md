@@ -7,7 +7,7 @@ Source specification: [master prompt](product/master-prompt.md). Approved design
 ## Product
 
 <<<<<<< HEAD
-**Current delivery cycle** — [L02 to L03 Go migration plan](superpowers/plans/2026-12-28-go-migration.md) · [Reusable interfaces and acceptance cases](superpowers/specs/2026-12-28-go-interfaces.md) · [Production loop](superpowers/specs/2026-12-23-production-loop-design.md) · [L02 Today](adr/0039-today-attention-port.md) · [Go migration decision](adr/0040-go-backend-migration.md) · [Build baseline](development/build-baseline.md) · [Migration contracts](../contracts/README.md)
+**Current delivery cycle** — [L02 to L03 Go migration plan](superpowers/plans/2026-12-28-go-migration.md) · [Reusable interfaces and acceptance cases](superpowers/specs/2026-12-28-go-interfaces.md) · [Production loop](superpowers/specs/2026-12-23-production-loop-design.md) · [L02 Today](adr/0039-today-attention-port.md) · [Go migration decision](adr/0040-go-backend-migration.md) · [Go contracts and wire forms](adr/0041-go-contracts-and-wire-forms.md) · [Build baseline](development/build-baseline.md) · [Migration contracts](../contracts/README.md)
 =======
 **Current delivery cycle** — [L02 to L03 Go migration plan](superpowers/plans/2026-12-28-go-migration.md) · [Reusable interfaces and acceptance cases](superpowers/specs/2026-12-28-go-interfaces.md) · [Production loop](superpowers/specs/2026-12-23-production-loop-design.md) · [L02 Today](adr/0039-today-attention-port.md)
 >>>>>>> origin/main

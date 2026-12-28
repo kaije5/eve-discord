@@ -1,0 +1,28 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "title": "MarketBaselineUpdated payload v1",
+ "type": "object",
+ "required": [
+  "region_id",
+  "type_id",
+  "utc_day"
+ ],
+ "additionalProperties": false,
+ "properties": {
+  "region_id": {
+   "type": "integer",
+   "minimum": 0,
+   "maximum": 4294967295
+  },
+  "type_id": {
+   "type": "integer",
+   "minimum": 0,
+   "maximum": 4294967295
+  },
+  "utc_day": {
+   "type": "integer",
+   "minimum": -2147483648,
+   "maximum": 2147483647
+  }
+ }
+}

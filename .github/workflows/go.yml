@@ -1,0 +1,45 @@
+name: Go
+
+# Independent of ci.yml: no Rust toolchain, no cargo. The contract checks read Rust sources as
+# text (routes, job types), so a Rust change that adds a route or job type runs this workflow too.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - "backend/**"
+      - "contracts/**"
+      - "**/*.rs"
+      - ".github/workflows/go.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - name: gofmt
+        working-directory: backend
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then echo "gofmt needed:"; echo "$unformatted"; exit 1; fi
+      - name: vet
+        working-directory: backend
+        run: go vet ./...
+      - name: import boundaries
+        working-directory: backend
+        run: go run ./cmd/importcheck .
+      - name: tests (race, uncached)
+        working-directory: backend
+        # -count=1: the contract tests read files outside the module, which Go's test cache
+        # does not track.
+        run: go test -race -count=1 ./...
+      - name: no property-test failure files committed
+        run: |
+          if git ls-files backend | grep -q 'testdata/rapid/'; then echo "rapid failure files are committed"; exit 1; fi

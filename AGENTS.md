@@ -29,7 +29,14 @@ cargo test --workspace --all-features
 cargo build --workspace --release --locked
 bash scripts/check-docs.sh
 ```
-Go commands (`backend/`) are defined in G01.
+Go commands (run in `backend/`; none needs the Rust toolchain):
+```
+gofmt -l .                       # must print nothing
+go vet ./...
+go run ./cmd/importcheck .       # package boundaries; prints "importcheck: ok"
+go test -race -count=1 ./...     # -count=1: contract tests read files outside the module
+```
+Contracts live in `contracts/` ([README](contracts/README.md), [ADR 0041](docs/adr/0041-go-contracts-and-wire-forms.md)). A change to a route, job type, shared case or wire shape updates the contract file and both runners in the same commit.
 
 ## Testing requirements
 Test-driven: write a failing test, watch it fail for the expected reason, write the minimum code, watch it pass, then refactor. Cover unit, property-based (money, state transitions, duplicates), integration (PostgreSQL, Redis), mocked external APIs and end-to-end flows. Inject a clock; do not sleep in tests. Live tests against Discord or EVE are opt-in and never use production credentials in CI. Never mark a test as passing that was not run.

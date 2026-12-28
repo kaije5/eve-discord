@@ -1,0 +1,215 @@
+{
+ "capability": "money.isk",
+ "version": 1,
+ "notes": "ISK is integer hundredths. Cases from docs/superpowers/specs/2026-12-28-go-interfaces.md (ISK acceptance cases) plus hand-derived answers. Error names: empty, negative, too_precise, overflow, invalid.",
+ "parse_price": [
+  {
+   "text": "0.1",
+   "hundredths": "10"
+  },
+  {
+   "text": "0.10",
+   "hundredths": "10"
+  },
+  {
+   "text": "180000.50",
+   "hundredths": "18000050"
+  },
+  {
+   "text": "180000",
+   "hundredths": "18000000"
+  },
+  {
+   "text": "5.05",
+   "hundredths": "505"
+  },
+  {
+   "text": "92233720368547758.07",
+   "hundredths": "9223372036854775807"
+  },
+  {
+   "text": "-1",
+   "error": "negative"
+  },
+  {
+   "text": "1.001",
+   "error": "too_precise"
+  },
+  {
+   "text": "1e2",
+   "error": "invalid"
+  },
+  {
+   "text": "92233720368547758.08",
+   "error": "overflow"
+  },
+  {
+   "text": "",
+   "error": "empty"
+  },
+  {
+   "text": " 5",
+   "error": "invalid"
+  },
+  {
+   "text": "5.",
+   "error": "invalid"
+  },
+  {
+   "text": ".5",
+   "error": "invalid"
+  },
+  {
+   "text": "+5",
+   "error": "invalid"
+  },
+  {
+   "text": "9223372036854775807",
+   "error": "overflow"
+  }
+ ],
+ "lot_fee_allocation": [
+  {
+   "name": "three_one_unit_allocations_by_cumulative_floor",
+   "unit_cost": "1.00",
+   "lot_fee": "0.02",
+   "quantity": 3,
+   "takes": [
+    1,
+    1,
+    1
+   ],
+   "costs": [
+    "1.00",
+    "1.01",
+    "1.01"
+   ]
+  },
+  {
+   "name": "one_three_unit_allocation_totals_the_same",
+   "unit_cost": "1.00",
+   "lot_fee": "0.02",
+   "quantity": 3,
+   "takes": [
+    3
+   ],
+   "costs": [
+    "3.02"
+   ]
+  },
+  {
+   "name": "uneven_partition_adds_up",
+   "unit_cost": "2.50",
+   "lot_fee": "0.07",
+   "quantity": 4,
+   "takes": [
+    1,
+    2,
+    1
+   ],
+   "costs": [
+    "2.51",
+    "5.04",
+    "2.52"
+   ]
+  }
+ ],
+ "realized": [
+  {
+   "name": "sale_below_known_basis_with_confirmed_zero_fees_is_a_realized_loss",
+   "sale": "1.00",
+   "basis": "1.25",
+   "fees": "0.00",
+   "status": "realized",
+   "profit": "-0.25"
+  },
+  {
+   "name": "unknown_basis_leaves_the_sale_unresolved",
+   "sale": "1.00",
+   "basis": null,
+   "fees": "0.00",
+   "status": "unresolved_basis"
+  },
+  {
+   "name": "unconfirmed_fees_leave_the_sale_unresolved",
+   "sale": "1.00",
+   "basis": "1.25",
+   "fees": null,
+   "status": "unresolved_fees"
+  }
+ ],
+ "weighted_baseline": [
+  {
+   "name": "volumes_one_and_three",
+   "days": [
+    {
+     "average": "10.00",
+     "volume": 1
+    },
+    {
+     "average": "20.00",
+     "volume": 3
+    }
+   ],
+   "expected": "17.50"
+  },
+  {
+   "name": "no_days_gives_no_baseline",
+   "days": [],
+   "expected": null
+  },
+  {
+   "name": "zero_volume_gives_no_baseline",
+   "days": [
+    {
+     "average": "10.00",
+     "volume": 0
+    }
+   ],
+   "expected": null
+  },
+  {
+   "name": "half_up_at_the_hundredth",
+   "days": [
+    {
+     "average": "1.01",
+     "volume": 1
+    },
+    {
+     "average": "1.02",
+     "volume": 1
+    }
+   ],
+   "expected": "1.02"
+  }
+ ],
+ "install_cost": [
+  {
+   "name": "exactly_1_005_isk_before_rounding_gives_1_01",
+   "eiv_hundredths": "1005",
+   "cost_index_ppb": 100000000,
+   "job_cost_bonus_bp": 0,
+   "facility_tax_bp": 0,
+   "surcharge_bp": 0,
+   "expected_hundredths": "101"
+  },
+  {
+   "name": "below_the_half_rounds_down",
+   "eiv_hundredths": "1004",
+   "cost_index_ppb": 100000000,
+   "job_cost_bonus_bp": 0,
+   "facility_tax_bp": 0,
+   "surcharge_bp": 0,
+   "expected_hundredths": "100"
+  },
+  {
+   "name": "hand_value_one_million_isk",
+   "eiv_hundredths": "100000000",
+   "cost_index_ppb": 40000000,
+   "job_cost_bonus_bp": 300,
+   "facility_tax_bp": 250,
+   "surcharge_bp": 400,
+   "expected_hundredths": "10380000"
+  }
+ ]
+}

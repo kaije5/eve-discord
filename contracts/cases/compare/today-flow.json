@@ -1,0 +1,23 @@
+{
+ "name": "today-flow",
+ "notes": "Synthetic. Two workspaces, one recorded ESI answer each, a manual clock. The pilot sees one item, snoozes it, and the other workspace never sees it. A direct message goes out once.",
+ "seed": {
+  "clock_unix_ms": 1765000000000,
+  "workspaces": [
+   {"alias": "pilot-a", "characters": [2112000001]},
+   {"alias": "pilot-b", "characters": [2112000002]}
+  ],
+  "esi": [
+   {"path": "/latest/characters/2112000001/planets/", "status": 200, "body": [{"planet_id": 40000001, "extractor_expires_unix_ms": 1765000600000}]},
+   {"path": "/latest/characters/2112000002/planets/", "status": 200, "body": []}
+  ]
+ },
+ "steps": [
+  {"name": "who am i", "binds": {"/workspace/id": "pilot-a"}, "request": {"method": "GET", "path": "/api/v1/me", "as": "pilot-a"}},
+  {"name": "today shows the expiring extractor", "request": {"method": "GET", "path": "/api/v1/today", "as": "pilot-a"}},
+  {"name": "snooze it", "request": {"method": "PUT", "path": "/api/v1/today/snoozes/colonies%3Aextractor%3A2112000001%3A40000001", "as": "pilot-a"}},
+  {"name": "today hides it", "request": {"method": "GET", "path": "/api/v1/today", "as": "pilot-a"}},
+  {"name": "the other pilot sees nothing", "request": {"method": "GET", "path": "/api/v1/today", "as": "pilot-b"}},
+  {"name": "two minutes later nothing is sent again", "advance_ms": 120000, "request": {"method": "GET", "path": "/api/v1/today", "as": "pilot-a"}}
+ ]
+}

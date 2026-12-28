@@ -8,7 +8,11 @@ Versioned behavioral evidence for the [Go migration](../docs/superpowers/plans/2
 - `removed` and `approved-reset` need a `rationale`. Group equivalent Rust tests only by naming the group in `rationale`.
 - `bash scripts/go-coverage.sh check` runs in CI. It fails on a Rust test with no row, a row whose test vanished and is not `removed`, an unknown status, or a removal without a rationale.
 - `bash scripts/go-coverage.sh list` prints the current Rust test IDs. `init` creates the table once.
-- `capabilities.md` lists non-test capabilities (flags, CLI, schedules, routes, erasure) that need scenarios. Not covered by the check yet.
+- `capabilities.md` lists non-test capabilities (flags, CLI, schedules, routes, erasure) that need scenarios.
+- `cases/` holds shared behavior cases (strict JSON). A Rust runner and a Go runner read the same file: money, inventory availability and reservations, Today, market quote, HTTP examples, and a comparison scenario.
+- `http/` holds the route inventory (`routes.csv`) and the OpenAPI 3.1 description. `messages/` holds the job envelope, payload schemas, examples and registry.
+- Run the contract checks with `cd backend && go test -race -count=1 ./...` (no Rust needed). The Rust side: `cargo test -p contract-reference` (PostgreSQL cases need `TEST_POSTGRES_URL` and `-- --include-ignored`), `cargo test -p accounts contract_tests -- --include-ignored`, `cargo test -p companion --test job_contracts`.
+- To change a contract: edit the file, run both sides, update every consumer. A change that skips one side fails there.
 - `deployed-baseline.md` records the observed production release, schema and flags (G00.1).
 - Fixtures contain no secrets, real characters or database dumps.
 

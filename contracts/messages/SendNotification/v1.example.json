@@ -1,0 +1,14 @@
+{
+ "job_id": "00000000-0000-4000-8000-000000000004",
+ "job_type": "SendNotification",
+ "schema_version": 1,
+ "created_at": 1765000000000,
+ "scheduled_for": 1765000060000,
+ "attempt": 0,
+ "correlation_id": "00000000-0000-4000-9000-000000000004",
+ "idempotency_key": "example:SendNotification",
+ "payload": {
+  "event_id": 42,
+  "attempt": 0
+ }
+}

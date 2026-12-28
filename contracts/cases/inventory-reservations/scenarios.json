@@ -1,0 +1,132 @@
+{
+  "capability": "inventory.reservations",
+  "version": 1,
+  "notes": "Each scenario starts with fresh workspaces a and b, a manual clock at clock_start_unix_ms and reservations enabled. Ops: observe (a stock observation committed at time `at`, not part of the provider contract), floor, clock, reservations_enabled, reserve, release, consume, available and race (steps run concurrently, released together by a barrier; expect_outcomes is an unordered multiset). Reservation ids are aliases (`as`/`ref`); the real id is opaque, 32 lowercase hex. Error names: insufficient (with available), disabled, invalid, not_found, wrong_state, conflict.",
+  "groups": {
+    "G1": {"source": "character:2112625428", "location_id": "60003760", "type_id": 34},
+    "M1": {"source": "manual", "location_id": "1030000000000", "type_id": 34}
+  },
+  "scenarios": [
+    {
+      "name": "two_requests_for_the_last_units_exactly_one_wins",
+      "clock_start_unix_ms": "1000",
+      "steps": [
+        {"op": "observe", "ws": "a", "group": "G1", "eligible": 10, "at": "1000"},
+        {"op": "floor", "ws": "a", "type_id": 34, "quantity": 3},
+        {"op": "reserve", "ws": "a", "key": "seed", "owner": "trip-line-0", "group": "G1", "quantity": 2, "as": "r0", "expect": {"ok": {"state": "active"}}},
+        {"op": "available", "ws": "a", "group": "G1", "expect": {"eligible": 10, "reserved": 2, "floor": 3, "available": 5, "deficit": 0}},
+        {"op": "race", "steps": [
+          {"op": "reserve", "ws": "a", "key": "k-one", "owner": "trip-line-1", "group": "G1", "quantity": 4},
+          {"op": "reserve", "ws": "a", "key": "k-two", "owner": "trip-line-2", "group": "G1", "quantity": 4}
+        ], "expect_outcomes": [{"ok": {"state": "active"}}, {"err": "insufficient", "available": 1}]},
+        {"op": "available", "ws": "a", "group": "G1", "expect": {"eligible": 10, "reserved": 6, "floor": 3, "available": 1, "deficit": 0}}
+      ]
+    },
+    {
+      "name": "replay_returns_the_original_and_a_changed_body_conflicts",
+      "clock_start_unix_ms": "1000",
+      "steps": [
+        {"op": "observe", "ws": "a", "group": "G1", "eligible": 10, "at": "1000"},
+        {"op": "reserve", "ws": "a", "key": "k1", "owner": "trip-line-1", "group": "G1", "quantity": 4, "as": "r1", "expect": {"ok": {"state": "active"}}},
+        {"op": "reserve", "ws": "a", "key": "k1", "owner": "trip-line-1", "group": "G1", "quantity": 4, "as": "r1-again", "expect": {"ok": {"state": "active", "same_as": "r1"}}},
+        {"op": "available", "ws": "a", "group": "G1", "expect": {"eligible": 10, "reserved": 4, "floor": 0, "available": 6, "deficit": 0}},
+        {"op": "reserve", "ws": "a", "key": "k1", "owner": "trip-line-1", "group": "G1", "quantity": 5, "expect": {"err": "conflict"}},
+        {"op": "reserve", "ws": "a", "key": "k1", "owner": "trip-line-OTHER", "group": "G1", "quantity": 4, "expect": {"err": "conflict"}},
+        {"op": "reserve", "ws": "a", "key": "k1", "owner": "trip-line-1", "group": "M1", "quantity": 4, "expect": {"err": "conflict"}},
+        {"op": "release", "ws": "b", "ref": "r1", "expect": {"err": "not_found"}},
+        {"op": "consume", "ws": "b", "ref": "r1", "expect": {"err": "not_found"}},
+        {"op": "reserve", "ws": "b", "key": "k1", "owner": "trip-line-1", "group": "G1", "quantity": 4, "expect": {"err": "insufficient", "available": 0}},
+        {"op": "available", "ws": "a", "group": "G1", "expect": {"eligible": 10, "reserved": 4, "floor": 0, "available": 6, "deficit": 0}}
+      ]
+    },
+    {
+      "name": "replay_survives_the_reservation_finishing_and_switching_new_holds_off",
+      "clock_start_unix_ms": "1000",
+      "steps": [
+        {"op": "observe", "ws": "a", "group": "G1", "eligible": 10, "at": "1000"},
+        {"op": "reserve", "ws": "a", "key": "k1", "owner": "o", "group": "G1", "quantity": 4, "as": "r1", "expect": {"ok": {"state": "active"}}},
+        {"op": "release", "ws": "a", "ref": "r1", "expect": {"ok": true}},
+        {"op": "reservations_enabled", "value": false},
+        {"op": "reserve", "ws": "a", "key": "k1", "owner": "o", "group": "G1", "quantity": 4, "as": "r1-again", "expect": {"ok": {"state": "released", "same_as": "r1"}}},
+        {"op": "reserve", "ws": "a", "key": "k2", "owner": "o", "group": "G1", "quantity": 1, "expect": {"err": "disabled"}},
+        {"op": "available", "ws": "a", "group": "G1", "expect": {"eligible": 10, "reserved": 0, "floor": 0, "available": 10, "deficit": 0}}
+      ]
+    },
+    {
+      "name": "consume_at_the_snapshot_millisecond_stays_held_until_a_newer_observation",
+      "clock_start_unix_ms": "500",
+      "steps": [
+        {"op": "observe", "ws": "a", "group": "G1", "eligible": 10, "at": "1000"},
+        {"op": "reserve", "ws": "a", "key": "k1", "owner": "o", "group": "G1", "quantity": 4, "as": "r1", "expect": {"ok": {"state": "active"}}},
+        {"op": "clock", "set": "1000"},
+        {"op": "consume", "ws": "a", "ref": "r1", "expect": {"ok": true}},
+        {"op": "available", "ws": "a", "group": "G1", "expect": {"eligible": 10, "reserved": 4, "floor": 0, "available": 6, "deficit": 0}},
+        {"op": "release", "ws": "a", "ref": "r1", "expect": {"err": "wrong_state"}},
+        {"op": "available", "ws": "a", "group": "G1", "expect": {"eligible": 10, "reserved": 4, "floor": 0, "available": 6, "deficit": 0}},
+        {"op": "observe", "ws": "a", "group": "G1", "eligible": 6, "at": "1001"},
+        {"op": "available", "ws": "a", "group": "G1", "expect": {"eligible": 6, "reserved": 0, "floor": 0, "available": 6, "deficit": 0}}
+      ]
+    },
+    {
+      "name": "release_and_consume_are_idempotent_and_exclusive",
+      "clock_start_unix_ms": "1000",
+      "steps": [
+        {"op": "observe", "ws": "a", "group": "G1", "eligible": 10, "at": "1000"},
+        {"op": "reserve", "ws": "a", "key": "k1", "owner": "o", "group": "G1", "quantity": 1, "as": "r1", "expect": {"ok": {"state": "active"}}},
+        {"op": "reserve", "ws": "a", "key": "k2", "owner": "o", "group": "G1", "quantity": 1, "as": "r2", "expect": {"ok": {"state": "active"}}},
+        {"op": "release", "ws": "a", "ref": "r1", "expect": {"ok": true}},
+        {"op": "release", "ws": "a", "ref": "r1", "expect": {"ok": true}},
+        {"op": "consume", "ws": "a", "ref": "r1", "expect": {"err": "wrong_state"}},
+        {"op": "consume", "ws": "a", "ref": "r2", "expect": {"ok": true}},
+        {"op": "consume", "ws": "a", "ref": "r2", "expect": {"ok": true}},
+        {"op": "release", "ws": "a", "ref": "r2", "expect": {"err": "wrong_state"}}
+      ]
+    },
+    {
+      "name": "racing_release_and_consume_leave_exactly_one_final_state",
+      "clock_start_unix_ms": "1000",
+      "steps": [
+        {"op": "observe", "ws": "a", "group": "G1", "eligible": 10, "at": "1000"},
+        {"op": "reserve", "ws": "a", "key": "k1", "owner": "o", "group": "G1", "quantity": 1, "as": "r1", "expect": {"ok": {"state": "active"}}},
+        {"op": "race", "steps": [
+          {"op": "release", "ws": "a", "ref": "r1"},
+          {"op": "consume", "ws": "a", "ref": "r1"}
+        ], "expect_outcomes": [{"ok": true}, {"err": "wrong_state"}]}
+      ]
+    },
+    {
+      "name": "invalid_requests_are_refused_before_any_hold",
+      "clock_start_unix_ms": "1000",
+      "steps": [
+        {"op": "observe", "ws": "a", "group": "G1", "eligible": 10, "at": "1000"},
+        {"op": "reserve", "ws": "a", "key": "k1", "owner": "o", "group": "G1", "quantity": 0, "expect": {"err": "invalid"}},
+        {"op": "reserve", "ws": "a", "key": "k1", "owner": "o", "group": "G1", "quantity": 2147483648, "expect": {"err": "invalid"}},
+        {"op": "reserve", "ws": "a", "key": "", "owner": "o", "group": "G1", "quantity": 1, "expect": {"err": "invalid"}},
+        {"op": "reserve", "ws": "a", "key": "k1", "owner": "", "group": "G1", "quantity": 1, "expect": {"err": "invalid"}},
+        {"op": "reserve", "ws": "a", "key": "bad\u0007key", "owner": "o", "group": "G1", "quantity": 1, "expect": {"err": "invalid"}},
+        {"op": "reserve", "ws": "a", "key": "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk", "owner": "o", "group": "G1", "quantity": 1, "expect": {"err": "invalid"}},
+        {"op": "available", "ws": "a", "group": "G1", "expect": {"eligible": 10, "reserved": 0, "floor": 0, "available": 10, "deficit": 0}}
+      ]
+    },
+    {
+      "name": "reserved_units_no_longer_on_hand_become_a_deficit_and_block_new_holds",
+      "clock_start_unix_ms": "1000",
+      "steps": [
+        {"op": "observe", "ws": "a", "group": "G1", "eligible": 10, "at": "1000"},
+        {"op": "reserve", "ws": "a", "key": "k1", "owner": "o", "group": "G1", "quantity": 6, "as": "r1", "expect": {"ok": {"state": "active"}}},
+        {"op": "observe", "ws": "a", "group": "G1", "eligible": 4, "at": "2000"},
+        {"op": "available", "ws": "a", "group": "G1", "expect": {"eligible": 4, "reserved": 6, "floor": 0, "available": 0, "deficit": 2}},
+        {"op": "reserve", "ws": "a", "key": "k2", "owner": "o", "group": "G1", "quantity": 1, "expect": {"err": "insufficient", "available": 0}}
+      ]
+    },
+    {
+      "name": "unknown_stock_group_has_zero_available",
+      "clock_start_unix_ms": "1000",
+      "steps": [
+        {"op": "available", "ws": "a", "group": "M1", "expect": {"eligible": 0, "reserved": 0, "floor": 0, "available": 0, "deficit": 0}},
+        {"op": "reserve", "ws": "a", "key": "k1", "owner": "o", "group": "M1", "quantity": 1, "expect": {"err": "insufficient", "available": 0}},
+        {"op": "release", "ws": "a", "ref": "never-issued", "expect": {"err": "not_found"}}
+      ]
+    }
+  ]
+}

@@ -1,0 +1,330 @@
+{
+ "capability": "http.stock",
+ "version": 1,
+ "notes": "GET /api/v1/stock is where the L02 browser reads inventory availability (eligible, reserved, floor, available, deficit per line). There is no separate availability route. Place ids and the volume are text; unknown amounts are null, never 0.",
+ "examples": [
+  {
+   "name": "overview_carries_availability_numbers_ids_as_text_unknown_as_null_totals_above_the_request_limit_and_manual_entries",
+   "request": {
+    "method": "GET",
+    "path": "/api/v1/stock"
+   },
+   "response": {
+    "status": 200,
+    "headers": {
+     "cache-control": "no-store",
+     "x-content-type-options": "nosniff",
+     "content-type": "application/json"
+    },
+    "body": {
+     "lines": [
+      {
+       "source": "character",
+       "character_id": "2112625428",
+       "location_id": "60003760",
+       "location_class": "station",
+       "location_label": "Jita IV - Moon 4 - Caldari Navy Assembly Plant",
+       "has_alias": false,
+       "type_id": 34,
+       "type_name": "Tritanium",
+       "eligible": 10,
+       "assembled": 0,
+       "fitted": 0,
+       "hold": 0,
+       "non_transferable": 0,
+       "unresolved": 0,
+       "reserved": 2,
+       "available": 5,
+       "deficit": 0,
+       "floor": 3,
+       "eligible_change": -4,
+       "eligible_volume_micro_m3": "100000"
+      },
+      {
+       "source": "manual",
+       "character_id": null,
+       "location_id": "1030000000000",
+       "location_class": "other",
+       "location_label": null,
+       "has_alias": false,
+       "type_id": 35,
+       "type_name": null,
+       "eligible": 4,
+       "assembled": 0,
+       "fitted": 0,
+       "hold": 0,
+       "non_transferable": 0,
+       "unresolved": 0,
+       "reserved": 6,
+       "available": 0,
+       "deficit": 2,
+       "floor": 0,
+       "eligible_change": null,
+       "eligible_volume_micro_m3": null
+      },
+      {
+       "source": "character",
+       "character_id": "2112625428",
+       "location_id": "60003760",
+       "location_class": "station",
+       "location_label": "Jita IV - Moon 4 - Caldari Navy Assembly Plant",
+       "has_alias": false,
+       "type_id": 35,
+       "type_name": "Pyerite",
+       "eligible": 3000000000,
+       "assembled": 0,
+       "fitted": 0,
+       "hold": 0,
+       "non_transferable": 0,
+       "unresolved": 0,
+       "reserved": 0,
+       "available": 3000000000,
+       "deficit": 0,
+       "floor": 0,
+       "eligible_change": null,
+       "eligible_volume_micro_m3": "30000000000"
+      }
+     ],
+     "snapshots": [
+      {
+       "character_id": "2112625428",
+       "committed_at_unix_ms": "1765000000000",
+       "observed_at_unix_ms": "1764999990000",
+       "skipped_invalid": 0
+      },
+      {
+       "character_id": "2112625429",
+       "committed_at_unix_ms": "1765000000001",
+       "observed_at_unix_ms": null,
+       "skipped_invalid": 2
+      }
+     ],
+     "manual": [
+      {
+       "id": "m-1",
+       "location_id": "1030000000000",
+       "location_label": null,
+       "type_id": 35,
+       "type_name": "Pyerite",
+       "quantity": 1500000000,
+       "author": "Test Pilot",
+       "updated_at_unix_ms": "1765000000002",
+       "version": 3
+      }
+     ],
+     "floors": [
+      {
+       "type_id": 34,
+       "type_name": "Tritanium",
+       "quantity": 3
+      }
+     ],
+     "reservations_enabled": true
+    }
+   },
+   "console": {
+    "stock": {
+     "lines": [
+      {
+       "source": "character:2112625428",
+       "location_id": "60003760",
+       "location_class": "station",
+       "location_label": "Jita IV - Moon 4 - Caldari Navy Assembly Plant",
+       "has_alias": false,
+       "type_id": 34,
+       "type_name": "Tritanium",
+       "eligible": 10,
+       "assembled": 0,
+       "fitted": 0,
+       "hold": 0,
+       "non_transferable": 0,
+       "unresolved": 0,
+       "reserved": 2,
+       "available": 5,
+       "deficit": 0,
+       "floor": 3,
+       "eligible_change": -4,
+       "eligible_volume_micro_m3": "100000"
+      },
+      {
+       "source": "manual",
+       "location_id": "1030000000000",
+       "location_class": "other",
+       "location_label": null,
+       "has_alias": false,
+       "type_id": 35,
+       "type_name": null,
+       "eligible": 4,
+       "assembled": 0,
+       "fitted": 0,
+       "hold": 0,
+       "non_transferable": 0,
+       "unresolved": 0,
+       "reserved": 6,
+       "available": 0,
+       "deficit": 2,
+       "floor": 0,
+       "eligible_change": null,
+       "eligible_volume_micro_m3": null
+      },
+      {
+       "source": "character:2112625428",
+       "location_id": "60003760",
+       "location_class": "station",
+       "location_label": "Jita IV - Moon 4 - Caldari Navy Assembly Plant",
+       "has_alias": false,
+       "type_id": 35,
+       "type_name": "Pyerite",
+       "eligible": 3000000000,
+       "assembled": 0,
+       "fitted": 0,
+       "hold": 0,
+       "non_transferable": 0,
+       "unresolved": 0,
+       "reserved": 0,
+       "available": 3000000000,
+       "deficit": 0,
+       "floor": 0,
+       "eligible_change": null,
+       "eligible_volume_micro_m3": "30000000000"
+      }
+     ],
+     "snapshots": [
+      {
+       "character_id": "2112625428",
+       "committed_at_unix_ms": "1765000000000",
+       "observed_at_unix_ms": "1764999990000",
+       "skipped_invalid": 0
+      },
+      {
+       "character_id": "2112625429",
+       "committed_at_unix_ms": "1765000000001",
+       "observed_at_unix_ms": null,
+       "skipped_invalid": 2
+      }
+     ],
+     "floors": [
+      {
+       "type_id": 34,
+       "type_name": "Tritanium",
+       "quantity": 3
+      }
+     ],
+     "reservations_enabled": true,
+     "manual": [
+      {
+       "id": "m-1",
+       "location_id": "1030000000000",
+       "location_label": null,
+       "type_id": 35,
+       "type_name": "Pyerite",
+       "quantity": 1500000000,
+       "author": "Test Pilot",
+       "updated_at_unix_ms": "1765000000002",
+       "version": 3
+      }
+     ]
+    }
+   },
+   "as": "signed_in"
+  },
+  {
+   "name": "overview_without_a_session_is_401_unauthenticated",
+   "as": "anonymous",
+   "console": {
+    "stock": {
+     "lines": [
+      {
+       "source": "character:2112625428",
+       "location_id": "60003760",
+       "location_class": "station",
+       "location_label": "Jita IV - Moon 4 - Caldari Navy Assembly Plant",
+       "has_alias": false,
+       "type_id": 34,
+       "type_name": "Tritanium",
+       "eligible": 10,
+       "assembled": 0,
+       "fitted": 0,
+       "hold": 0,
+       "non_transferable": 0,
+       "unresolved": 0,
+       "reserved": 2,
+       "available": 5,
+       "deficit": 0,
+       "floor": 3,
+       "eligible_change": -4,
+       "eligible_volume_micro_m3": "100000"
+      },
+      {
+       "source": "manual",
+       "location_id": "1030000000000",
+       "location_class": "other",
+       "location_label": null,
+       "has_alias": false,
+       "type_id": 35,
+       "type_name": null,
+       "eligible": 4,
+       "assembled": 0,
+       "fitted": 0,
+       "hold": 0,
+       "non_transferable": 0,
+       "unresolved": 0,
+       "reserved": 6,
+       "available": 0,
+       "deficit": 2,
+       "floor": 0,
+       "eligible_change": null,
+       "eligible_volume_micro_m3": null
+      }
+     ],
+     "snapshots": [
+      {
+       "character_id": "2112625428",
+       "committed_at_unix_ms": "1765000000000",
+       "observed_at_unix_ms": "1764999990000",
+       "skipped_invalid": 0
+      }
+     ],
+     "floors": [
+      {
+       "type_id": 34,
+       "type_name": "Tritanium",
+       "quantity": 3
+      }
+     ],
+     "reservations_enabled": true,
+     "manual": []
+    }
+   },
+   "request": {
+    "method": "GET",
+    "path": "/api/v1/stock"
+   },
+   "response": {
+    "status": 401,
+    "headers": {
+     "cache-control": "no-store",
+     "x-content-type-options": "nosniff"
+    },
+    "body": {
+     "error": "unauthenticated"
+    }
+   }
+  },
+  {
+   "name": "overview_when_stock_cannot_be_read_is_503",
+   "request": {
+    "method": "GET",
+    "path": "/api/v1/stock"
+   },
+   "response": {
+    "status": 503,
+    "body": {
+     "error": "unavailable"
+    }
+   },
+   "console": {},
+   "as": "signed_in"
+  }
+ ]
+}

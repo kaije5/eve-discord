@@ -1,0 +1,877 @@
+{
+ "capability": "http.today",
+ "version": 1,
+ "notes": "Hand-written from docs/integrations/web-api.md (Today). `console` is what the module answers; the response is the contract. Item fields rank and evidence never reach the wire. Times are decimal strings or null.",
+ "examples": [
+  {
+   "name": "overview_lists_items_snoozed_items_and_source_states",
+   "request": {
+    "method": "GET",
+    "path": "/api/v1/today"
+   },
+   "response": {
+    "status": 200,
+    "headers": {
+     "cache-control": "no-store",
+     "x-content-type-options": "nosniff",
+     "content-type": "application/json"
+    },
+    "body": {
+     "items": [
+      {
+       "key": "colonies:extractor:1:2:3",
+       "source": "colonies",
+       "band": "needs_now",
+       "due_unix_ms": "1800000000000",
+       "title": "An extractor stops soon",
+       "detail": "Restart it.",
+       "link": "/app/colonies",
+       "observed_at_unix_ms": "1799999000000"
+      },
+      {
+       "key": "planning:g:1:missed",
+       "source": "planning",
+       "band": "blocked",
+       "due_unix_ms": null,
+       "title": "A pickup was missed",
+       "detail": null,
+       "link": "/app/planning",
+       "observed_at_unix_ms": null
+      }
+     ],
+     "snoozed": [
+      {
+       "key": "contracts:c:9:review",
+       "source": "contracts",
+       "band": "worth_a_look",
+       "due_unix_ms": "1800000100000",
+       "title": "A contract needs review",
+       "detail": "Review the settled contract.",
+       "link": "/app/contracts",
+       "observed_at_unix_ms": "1799999500000"
+      }
+     ],
+     "sources": [
+      {
+       "module": "colonies",
+       "state": "ok"
+      },
+      {
+       "module": "contracts",
+       "state": "unavailable"
+      }
+     ]
+    }
+   },
+   "console": {
+    "today": {
+     "items": [
+      {
+       "key": "colonies:extractor:1:2:3",
+       "source": "colonies",
+       "band": "needs_now",
+       "rank": 0,
+       "due_unix_ms": "1800000000000",
+       "title": "An extractor stops soon",
+       "detail": "Restart it.",
+       "link": "/app/colonies",
+       "observed_at_unix_ms": "1799999000000",
+       "evidence": "expiry=1;ending"
+      },
+      {
+       "key": "planning:g:1:missed",
+       "source": "planning",
+       "band": "blocked",
+       "rank": 1,
+       "due_unix_ms": null,
+       "title": "A pickup was missed",
+       "detail": null,
+       "link": "/app/planning",
+       "observed_at_unix_ms": null,
+       "evidence": "missed=1"
+      }
+     ],
+     "snoozed": [
+      {
+       "key": "contracts:c:9:review",
+       "source": "contracts",
+       "band": "worth_a_look",
+       "rank": 2,
+       "due_unix_ms": "1800000100000",
+       "title": "A contract needs review",
+       "detail": "Review the settled contract.",
+       "link": "/app/contracts",
+       "observed_at_unix_ms": "1799999500000",
+       "evidence": "v=3"
+      }
+     ],
+     "sources": [
+      {
+       "module": "colonies",
+       "state": "ok"
+      },
+      {
+       "module": "contracts",
+       "state": "unavailable"
+      }
+     ]
+    }
+   },
+   "as": "signed_in"
+  },
+  {
+   "name": "overview_with_nothing_to_show_is_three_empty_lists",
+   "request": {
+    "method": "GET",
+    "path": "/api/v1/today"
+   },
+   "response": {
+    "status": 200,
+    "body": {
+     "items": [],
+     "snoozed": [],
+     "sources": []
+    }
+   },
+   "console": {
+    "today": {
+     "items": [],
+     "snoozed": [],
+     "sources": []
+    }
+   },
+   "as": "signed_in"
+  },
+  {
+   "name": "overview_when_today_cannot_be_read_is_503_unavailable",
+   "request": {
+    "method": "GET",
+    "path": "/api/v1/today"
+   },
+   "response": {
+    "status": 503,
+    "headers": {
+     "cache-control": "no-store",
+     "x-content-type-options": "nosniff"
+    },
+    "body": {
+     "error": "unavailable"
+    }
+   },
+   "console": {
+    "today": {
+     "error": "unavailable"
+    }
+   },
+   "as": "signed_in"
+  },
+  {
+   "name": "overview_without_a_session_is_401_unauthenticated",
+   "as": "anonymous",
+   "console": {
+    "today": {
+     "items": [
+      {
+       "key": "colonies:extractor:1:2:3",
+       "source": "colonies",
+       "band": "needs_now",
+       "rank": 0,
+       "due_unix_ms": "1800000000000",
+       "title": "An extractor stops soon",
+       "detail": "Restart it.",
+       "link": "/app/colonies",
+       "observed_at_unix_ms": "1799999000000",
+       "evidence": "expiry=1;ending"
+      },
+      {
+       "key": "planning:g:1:missed",
+       "source": "planning",
+       "band": "blocked",
+       "rank": 1,
+       "due_unix_ms": null,
+       "title": "A pickup was missed",
+       "detail": null,
+       "link": "/app/planning",
+       "observed_at_unix_ms": null,
+       "evidence": "missed=1"
+      }
+     ],
+     "snoozed": [
+      {
+       "key": "contracts:c:9:review",
+       "source": "contracts",
+       "band": "worth_a_look",
+       "rank": 2,
+       "due_unix_ms": "1800000100000",
+       "title": "A contract needs review",
+       "detail": "Review the settled contract.",
+       "link": "/app/contracts",
+       "observed_at_unix_ms": "1799999500000",
+       "evidence": "v=3"
+      }
+     ],
+     "sources": [
+      {
+       "module": "colonies",
+       "state": "ok"
+      },
+      {
+       "module": "contracts",
+       "state": "unavailable"
+      }
+     ]
+    }
+   },
+   "request": {
+    "method": "GET",
+    "path": "/api/v1/today"
+   },
+   "response": {
+    "status": 401,
+    "headers": {
+     "cache-control": "no-store",
+     "x-content-type-options": "nosniff"
+    },
+    "body": {
+     "error": "unauthenticated"
+    },
+    "console_calls": []
+   }
+  },
+  {
+   "name": "snooze_answers_200_with_an_empty_object_and_decodes_the_key",
+   "request": {
+    "method": "PUT",
+    "path": "/api/v1/today/snoozes/colonies%3Aextractor%3A1%3A2%3A3"
+   },
+   "response": {
+    "status": 200,
+    "headers": {
+     "cache-control": "no-store",
+     "x-content-type-options": "nosniff"
+    },
+    "body": {},
+    "console_calls": [
+     "snooze colonies:extractor:1:2:3"
+    ]
+   },
+   "console": {
+    "today": {
+     "items": [
+      {
+       "key": "colonies:extractor:1:2:3",
+       "source": "colonies",
+       "band": "needs_now",
+       "rank": 0,
+       "due_unix_ms": "1800000000000",
+       "title": "An extractor stops soon",
+       "detail": "Restart it.",
+       "link": "/app/colonies",
+       "observed_at_unix_ms": "1799999000000",
+       "evidence": "expiry=1;ending"
+      },
+      {
+       "key": "planning:g:1:missed",
+       "source": "planning",
+       "band": "blocked",
+       "rank": 1,
+       "due_unix_ms": null,
+       "title": "A pickup was missed",
+       "detail": null,
+       "link": "/app/planning",
+       "observed_at_unix_ms": null,
+       "evidence": "missed=1"
+      }
+     ],
+     "snoozed": [
+      {
+       "key": "contracts:c:9:review",
+       "source": "contracts",
+       "band": "worth_a_look",
+       "rank": 2,
+       "due_unix_ms": "1800000100000",
+       "title": "A contract needs review",
+       "detail": "Review the settled contract.",
+       "link": "/app/contracts",
+       "observed_at_unix_ms": "1799999500000",
+       "evidence": "v=3"
+      }
+     ],
+     "sources": [
+      {
+       "module": "colonies",
+       "state": "ok"
+      },
+      {
+       "module": "contracts",
+       "state": "unavailable"
+      }
+     ]
+    }
+   },
+   "as": "signed_in"
+  },
+  {
+   "name": "snooze_of_a_key_that_is_not_listed_is_404_not_found",
+   "request": {
+    "method": "PUT",
+    "path": "/api/v1/today/snoozes/colonies%3Anope"
+   },
+   "response": {
+    "status": 404,
+    "body": {
+     "error": "not_found"
+    }
+   },
+   "console": {
+    "today": {
+     "items": [
+      {
+       "key": "colonies:extractor:1:2:3",
+       "source": "colonies",
+       "band": "needs_now",
+       "rank": 0,
+       "due_unix_ms": "1800000000000",
+       "title": "An extractor stops soon",
+       "detail": "Restart it.",
+       "link": "/app/colonies",
+       "observed_at_unix_ms": "1799999000000",
+       "evidence": "expiry=1;ending"
+      },
+      {
+       "key": "planning:g:1:missed",
+       "source": "planning",
+       "band": "blocked",
+       "rank": 1,
+       "due_unix_ms": null,
+       "title": "A pickup was missed",
+       "detail": null,
+       "link": "/app/planning",
+       "observed_at_unix_ms": null,
+       "evidence": "missed=1"
+      }
+     ],
+     "snoozed": [
+      {
+       "key": "contracts:c:9:review",
+       "source": "contracts",
+       "band": "worth_a_look",
+       "rank": 2,
+       "due_unix_ms": "1800000100000",
+       "title": "A contract needs review",
+       "detail": "Review the settled contract.",
+       "link": "/app/contracts",
+       "observed_at_unix_ms": "1799999500000",
+       "evidence": "v=3"
+      }
+     ],
+     "sources": [
+      {
+       "module": "colonies",
+       "state": "ok"
+      },
+      {
+       "module": "contracts",
+       "state": "unavailable"
+      }
+     ]
+    },
+    "action_error": "not_found"
+   },
+   "as": "signed_in"
+  },
+  {
+   "name": "snooze_past_the_limit_is_409_too_many",
+   "request": {
+    "method": "PUT",
+    "path": "/api/v1/today/snoozes/colonies%3Ax"
+   },
+   "response": {
+    "status": 409,
+    "body": {
+     "error": "too_many"
+    }
+   },
+   "console": {
+    "today": {
+     "items": [
+      {
+       "key": "colonies:extractor:1:2:3",
+       "source": "colonies",
+       "band": "needs_now",
+       "rank": 0,
+       "due_unix_ms": "1800000000000",
+       "title": "An extractor stops soon",
+       "detail": "Restart it.",
+       "link": "/app/colonies",
+       "observed_at_unix_ms": "1799999000000",
+       "evidence": "expiry=1;ending"
+      },
+      {
+       "key": "planning:g:1:missed",
+       "source": "planning",
+       "band": "blocked",
+       "rank": 1,
+       "due_unix_ms": null,
+       "title": "A pickup was missed",
+       "detail": null,
+       "link": "/app/planning",
+       "observed_at_unix_ms": null,
+       "evidence": "missed=1"
+      }
+     ],
+     "snoozed": [
+      {
+       "key": "contracts:c:9:review",
+       "source": "contracts",
+       "band": "worth_a_look",
+       "rank": 2,
+       "due_unix_ms": "1800000100000",
+       "title": "A contract needs review",
+       "detail": "Review the settled contract.",
+       "link": "/app/contracts",
+       "observed_at_unix_ms": "1799999500000",
+       "evidence": "v=3"
+      }
+     ],
+     "sources": [
+      {
+       "module": "colonies",
+       "state": "ok"
+      },
+      {
+       "module": "contracts",
+       "state": "unavailable"
+      }
+     ]
+    },
+    "action_error": "too_many"
+   },
+   "as": "signed_in"
+  },
+  {
+   "name": "snooze_when_today_is_down_is_503",
+   "request": {
+    "method": "PUT",
+    "path": "/api/v1/today/snoozes/colonies%3Ax"
+   },
+   "response": {
+    "status": 503,
+    "body": {
+     "error": "unavailable"
+    }
+   },
+   "console": {
+    "today": {
+     "items": [
+      {
+       "key": "colonies:extractor:1:2:3",
+       "source": "colonies",
+       "band": "needs_now",
+       "rank": 0,
+       "due_unix_ms": "1800000000000",
+       "title": "An extractor stops soon",
+       "detail": "Restart it.",
+       "link": "/app/colonies",
+       "observed_at_unix_ms": "1799999000000",
+       "evidence": "expiry=1;ending"
+      },
+      {
+       "key": "planning:g:1:missed",
+       "source": "planning",
+       "band": "blocked",
+       "rank": 1,
+       "due_unix_ms": null,
+       "title": "A pickup was missed",
+       "detail": null,
+       "link": "/app/planning",
+       "observed_at_unix_ms": null,
+       "evidence": "missed=1"
+      }
+     ],
+     "snoozed": [
+      {
+       "key": "contracts:c:9:review",
+       "source": "contracts",
+       "band": "worth_a_look",
+       "rank": 2,
+       "due_unix_ms": "1800000100000",
+       "title": "A contract needs review",
+       "detail": "Review the settled contract.",
+       "link": "/app/contracts",
+       "observed_at_unix_ms": "1799999500000",
+       "evidence": "v=3"
+      }
+     ],
+     "sources": [
+      {
+       "module": "colonies",
+       "state": "ok"
+      },
+      {
+       "module": "contracts",
+       "state": "unavailable"
+      }
+     ]
+    },
+    "action_error": "unavailable"
+   },
+   "as": "signed_in"
+  },
+  {
+   "name": "a_key_longer_than_200_bytes_is_404_and_never_reaches_the_console",
+   "request": {
+    "method": "PUT",
+    "path": "/api/v1/today/snoozes/kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk"
+   },
+   "response": {
+    "status": 404,
+    "body": {
+     "error": "not_found"
+    },
+    "console_calls": []
+   },
+   "console": {
+    "today": {
+     "items": [
+      {
+       "key": "colonies:extractor:1:2:3",
+       "source": "colonies",
+       "band": "needs_now",
+       "rank": 0,
+       "due_unix_ms": "1800000000000",
+       "title": "An extractor stops soon",
+       "detail": "Restart it.",
+       "link": "/app/colonies",
+       "observed_at_unix_ms": "1799999000000",
+       "evidence": "expiry=1;ending"
+      },
+      {
+       "key": "planning:g:1:missed",
+       "source": "planning",
+       "band": "blocked",
+       "rank": 1,
+       "due_unix_ms": null,
+       "title": "A pickup was missed",
+       "detail": null,
+       "link": "/app/planning",
+       "observed_at_unix_ms": null,
+       "evidence": "missed=1"
+      }
+     ],
+     "snoozed": [
+      {
+       "key": "contracts:c:9:review",
+       "source": "contracts",
+       "band": "worth_a_look",
+       "rank": 2,
+       "due_unix_ms": "1800000100000",
+       "title": "A contract needs review",
+       "detail": "Review the settled contract.",
+       "link": "/app/contracts",
+       "observed_at_unix_ms": "1799999500000",
+       "evidence": "v=3"
+      }
+     ],
+     "sources": [
+      {
+       "module": "colonies",
+       "state": "ok"
+      },
+      {
+       "module": "contracts",
+       "state": "unavailable"
+      }
+     ]
+    }
+   },
+   "as": "signed_in"
+  },
+  {
+   "name": "snooze_without_the_anti_forgery_token_is_403_forbidden_and_changes_nothing",
+   "request": {
+    "method": "PUT",
+    "path": "/api/v1/today/snoozes/colonies%3Ax",
+    "csrf": "missing"
+   },
+   "response": {
+    "status": 403,
+    "headers": {
+     "cache-control": "no-store",
+     "x-content-type-options": "nosniff"
+    },
+    "body": {
+     "error": "forbidden"
+    },
+    "console_calls": []
+   },
+   "console": {
+    "today": {
+     "items": [
+      {
+       "key": "colonies:extractor:1:2:3",
+       "source": "colonies",
+       "band": "needs_now",
+       "rank": 0,
+       "due_unix_ms": "1800000000000",
+       "title": "An extractor stops soon",
+       "detail": "Restart it.",
+       "link": "/app/colonies",
+       "observed_at_unix_ms": "1799999000000",
+       "evidence": "expiry=1;ending"
+      },
+      {
+       "key": "planning:g:1:missed",
+       "source": "planning",
+       "band": "blocked",
+       "rank": 1,
+       "due_unix_ms": null,
+       "title": "A pickup was missed",
+       "detail": null,
+       "link": "/app/planning",
+       "observed_at_unix_ms": null,
+       "evidence": "missed=1"
+      }
+     ],
+     "snoozed": [
+      {
+       "key": "contracts:c:9:review",
+       "source": "contracts",
+       "band": "worth_a_look",
+       "rank": 2,
+       "due_unix_ms": "1800000100000",
+       "title": "A contract needs review",
+       "detail": "Review the settled contract.",
+       "link": "/app/contracts",
+       "observed_at_unix_ms": "1799999500000",
+       "evidence": "v=3"
+      }
+     ],
+     "sources": [
+      {
+       "module": "colonies",
+       "state": "ok"
+      },
+      {
+       "module": "contracts",
+       "state": "unavailable"
+      }
+     ]
+    }
+   },
+   "as": "signed_in"
+  },
+  {
+   "name": "snooze_with_a_foreign_origin_is_403_forbidden",
+   "request": {
+    "method": "PUT",
+    "path": "/api/v1/today/snoozes/colonies%3Ax",
+    "origin": "wrong"
+   },
+   "response": {
+    "status": 403,
+    "body": {
+     "error": "forbidden"
+    },
+    "console_calls": []
+   },
+   "console": {
+    "today": {
+     "items": [
+      {
+       "key": "colonies:extractor:1:2:3",
+       "source": "colonies",
+       "band": "needs_now",
+       "rank": 0,
+       "due_unix_ms": "1800000000000",
+       "title": "An extractor stops soon",
+       "detail": "Restart it.",
+       "link": "/app/colonies",
+       "observed_at_unix_ms": "1799999000000",
+       "evidence": "expiry=1;ending"
+      },
+      {
+       "key": "planning:g:1:missed",
+       "source": "planning",
+       "band": "blocked",
+       "rank": 1,
+       "due_unix_ms": null,
+       "title": "A pickup was missed",
+       "detail": null,
+       "link": "/app/planning",
+       "observed_at_unix_ms": null,
+       "evidence": "missed=1"
+      }
+     ],
+     "snoozed": [
+      {
+       "key": "contracts:c:9:review",
+       "source": "contracts",
+       "band": "worth_a_look",
+       "rank": 2,
+       "due_unix_ms": "1800000100000",
+       "title": "A contract needs review",
+       "detail": "Review the settled contract.",
+       "link": "/app/contracts",
+       "observed_at_unix_ms": "1799999500000",
+       "evidence": "v=3"
+      }
+     ],
+     "sources": [
+      {
+       "module": "colonies",
+       "state": "ok"
+      },
+      {
+       "module": "contracts",
+       "state": "unavailable"
+      }
+     ]
+    }
+   },
+   "as": "signed_in"
+  },
+  {
+   "name": "unsnooze_answers_200_with_an_empty_object",
+   "request": {
+    "method": "DELETE",
+    "path": "/api/v1/today/snoozes/colonies%3Aextractor%3A1%3A2%3A3"
+   },
+   "response": {
+    "status": 200,
+    "headers": {
+     "cache-control": "no-store",
+     "x-content-type-options": "nosniff"
+    },
+    "body": {},
+    "console_calls": [
+     "unsnooze colonies:extractor:1:2:3"
+    ]
+   },
+   "console": {
+    "today": {
+     "items": [
+      {
+       "key": "colonies:extractor:1:2:3",
+       "source": "colonies",
+       "band": "needs_now",
+       "rank": 0,
+       "due_unix_ms": "1800000000000",
+       "title": "An extractor stops soon",
+       "detail": "Restart it.",
+       "link": "/app/colonies",
+       "observed_at_unix_ms": "1799999000000",
+       "evidence": "expiry=1;ending"
+      },
+      {
+       "key": "planning:g:1:missed",
+       "source": "planning",
+       "band": "blocked",
+       "rank": 1,
+       "due_unix_ms": null,
+       "title": "A pickup was missed",
+       "detail": null,
+       "link": "/app/planning",
+       "observed_at_unix_ms": null,
+       "evidence": "missed=1"
+      }
+     ],
+     "snoozed": [
+      {
+       "key": "contracts:c:9:review",
+       "source": "contracts",
+       "band": "worth_a_look",
+       "rank": 2,
+       "due_unix_ms": "1800000100000",
+       "title": "A contract needs review",
+       "detail": "Review the settled contract.",
+       "link": "/app/contracts",
+       "observed_at_unix_ms": "1799999500000",
+       "evidence": "v=3"
+      }
+     ],
+     "sources": [
+      {
+       "module": "colonies",
+       "state": "ok"
+      },
+      {
+       "module": "contracts",
+       "state": "unavailable"
+      }
+     ]
+    }
+   },
+   "as": "signed_in"
+  },
+  {
+   "name": "unsnooze_of_a_key_with_no_snooze_is_404_not_found",
+   "request": {
+    "method": "DELETE",
+    "path": "/api/v1/today/snoozes/colonies%3Anope"
+   },
+   "response": {
+    "status": 404,
+    "body": {
+     "error": "not_found"
+    }
+   },
+   "console": {
+    "today": {
+     "items": [
+      {
+       "key": "colonies:extractor:1:2:3",
+       "source": "colonies",
+       "band": "needs_now",
+       "rank": 0,
+       "due_unix_ms": "1800000000000",
+       "title": "An extractor stops soon",
+       "detail": "Restart it.",
+       "link": "/app/colonies",
+       "observed_at_unix_ms": "1799999000000",
+       "evidence": "expiry=1;ending"
+      },
+      {
+       "key": "planning:g:1:missed",
+       "source": "planning",
+       "band": "blocked",
+       "rank": 1,
+       "due_unix_ms": null,
+       "title": "A pickup was missed",
+       "detail": null,
+       "link": "/app/planning",
+       "observed_at_unix_ms": null,
+       "evidence": "missed=1"
+      }
+     ],
+     "snoozed": [
+      {
+       "key": "contracts:c:9:review",
+       "source": "contracts",
+       "band": "worth_a_look",
+       "rank": 2,
+       "due_unix_ms": "1800000100000",
+       "title": "A contract needs review",
+       "detail": "Review the settled contract.",
+       "link": "/app/contracts",
+       "observed_at_unix_ms": "1799999500000",
+       "evidence": "v=3"
+      }
+     ],
+     "sources": [
+      {
+       "module": "colonies",
+       "state": "ok"
+      },
+      {
+       "module": "contracts",
+       "state": "unavailable"
+      }
+     ]
+    },
+    "action_error": "not_found"
+   },
+   "as": "signed_in"
+  }
+ ]
+}

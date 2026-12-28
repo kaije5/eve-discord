@@ -8,13 +8,17 @@ Source commit `568938508285aac9120ea6911425753304bb5525`. Generated from `apps/c
 - **Probes:** `/healthz`, `/readyz`, `/metrics` (reserved paths, `http.rs`).
 - **Monitoring (private, admin-authorised):** `/api/v1/monitoring/{overview,markets,alerts,notifications,history,incidents}`.
 - **Web assets:** `/app`, `/app/`, `/app/{*path}`; unmatched `/api/{*rest}` answers JSON error.
-- **Sign-in:** `/auth/callback` (browser redirect), `POST /api/v1/session/login`, `/api/v1/session/logout`, `GET /api/v1/me`.
+- **Sign-in:** `GET /auth/callback` (browser redirect; the path is the configured redirect URI's path), `GET /api/v1/session/login` (redirect), `POST /api/v1/session/logout`, `GET /api/v1/me`.
 
 ## HTTP API (`/api/v1`)
 
-`dashboard`, `grants`, `grants/{grant_id}`, `stock`, `stock/manual`, `obligations`, `obligations/manual`, `obligations/{id}/acknowledge`, `trips` and `trips/{id}` with `allocate`, `cancel`, `exit`, `holds`, `holds/{hold}`, `lines`, `lines/{line}`, `suggestions`; `trip-lines/{line}/{collect,deliver,resolve}`, `industry`, `industry/plans/{id}/deliver`, `colonies`, `planning`, `finance`, `finance/{kind}/{id}/category`, `finance/lots`, `finance/sales`, `finance/sales/{id}/fees`, `finance/transfers`, `today`, `today/snoozes/{key}`.
+Every route and method is a row of [`http/routes.csv`](http/routes.csv) (60 rows plus the web assets and the two fallbacks) and an operation of [`http/v1.openapi.yaml`](http/v1.openapi.yaml). Go tests fail when the Rust routers, the inventory and the description disagree (`internal/routecheck`). `frozen` rows (sign-in, session, Today, snooze, stock) have complete schemas and golden examples in `cases/http/`; `inventoried` rows keep method and path and freeze their bodies before their module is ported. Methods per route, the monitoring reads and the routes the earlier list omitted (`stock/manual/{id}`, `stock/aliases/{location_id}`, `stock/floors/{type_id}`, `obligations/{id}`, `finance/{kind}/{id}`, `planning/goals/{goal}/lines/{line}/replan`) are in the inventory.
 
-Re-derive: `grep -rhoE '\.route\(\s*"[^"]+"' --include=*.rs apps modules crates | sort -u`. Methods per route and the frozen response shapes come from `apps/web/src/api.ts` in G01.3.
+There is no HTTP route for a market quote or inventory availability alone: quotes are in-process (`cases/market-quote/`), availability is read through `GET /api/v1/stock`.
+
+## Job messages
+
+[`messages/registry.json`](messages/registry.json) lists the 15 job types with queue, schema version, payload schema and example envelope. A test fails when a Rust `JOB_TYPE` is missing from it.
 
 ## Discord commands (poise)
 
@@ -42,9 +46,8 @@ Account deletion (`/eve-delete-account`, owner transfer, removal), grant purge (
 
 ## Open (not yet mapped to scenarios)
 
-- Methods and status codes per route; error body shapes.
+- Response bodies of the `inventoried` routes (frozen module by module); error body shapes of those routes.
 - Embed and component payloads for each Discord interaction.
-- Browser redirects and cookie attributes on sign-in and logout.
 - Disabled-module responses for each flag combination.
 - Private administration beyond monitoring reads.
 - Live-check items (ESI, Discord) tracked in [project status](../docs/project-status.md).
