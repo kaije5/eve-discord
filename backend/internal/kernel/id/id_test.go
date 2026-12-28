@@ -93,3 +93,27 @@ func TestGeneratorsAreInjectable(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestGrantIDsAreHexAndDistinctFromWorkspaces(t *testing.T) {
+	good := strings.Repeat("c", 32)
+	g, err := id.ParseGrant(good)
+	if err != nil || g.String() != good || g.IsZero() {
+		t.Fatalf("good: %v %v", g, err)
+	}
+	for _, bad := range []string{"", strings.Repeat("c", 31), strings.Repeat("C", 32), strings.Repeat("z", 32)} {
+		if _, err := id.ParseGrant(bad); !errors.Is(err, id.ErrInvalidGrant) {
+			t.Errorf("grant %q: %v", bad, err)
+		}
+	}
+	raw, _ := json.Marshal(g)
+	if string(raw) != `"`+good+`"` {
+		t.Fatalf("wire = %s", raw)
+	}
+	var back id.Grant
+	if err := json.Unmarshal(raw, &back); err != nil || back != g {
+		t.Fatalf("back = %v %v", back, err)
+	}
+	if err := json.Unmarshal([]byte(`"nope"`), &back); err == nil {
+		t.Fatal("accepted a malformed grant id")
+	}
+}
