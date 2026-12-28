@@ -1,0 +1,207 @@
+{
+ "capability": "http.session",
+ "version": 1,
+ "notes": "Sign-in, session identity and sign-out as the browser sees them. `as` says what the runner does first: signed_in (a completed browser sign-in), login_started (a started sign-in; <state> and the login cookie are filled in) or anonymous. Cookie values and the state are placeholders. Mutations send the valid Origin and X-CSRF-Token unless the request says otherwise.",
+ "examples": [
+  {
+   "name": "sign_in_start_redirects_to_eve_and_sets_the_login_cookie",
+   "as": "anonymous",
+   "request": {
+    "method": "GET",
+    "path": "/api/v1/session/login?return=/app/today"
+   },
+   "response": {
+    "status": 303,
+    "headers": {
+     "cache-control": "no-store",
+     "x-content-type-options": "nosniff",
+     "location": "https://login.example.test/authorize?state=<state>&code_challenge=challenge-1"
+    },
+    "set_cookie": [
+     "__Host-eve_login=<token>; Path=/; Max-Age=600; HttpOnly; SameSite=Lax; Secure"
+    ]
+   }
+  },
+  {
+   "name": "the_callback_opens_the_session_and_redirects_to_the_return_target",
+   "as": "login_started",
+   "request": {
+    "method": "GET",
+    "path": "/auth/callback?code=c&state=<state>"
+   },
+   "response": {
+    "status": 303,
+    "headers": {
+     "cache-control": "no-store",
+     "x-content-type-options": "nosniff",
+     "location": "/app/today"
+    },
+    "set_cookie": [
+     "__Host-eve_session=<token>; Path=/; Max-Age=43200; HttpOnly; SameSite=Lax; Secure",
+     "__Host-eve_login=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax; Secure"
+    ]
+   }
+  },
+  {
+   "name": "me_shows_the_workspace_characters_csrf_token_and_module_flags",
+   "as": "signed_in",
+   "request": {
+    "method": "GET",
+    "path": "/api/v1/me"
+   },
+   "response": {
+    "status": 200,
+    "headers": {
+     "cache-control": "no-store",
+     "x-content-type-options": "nosniff",
+     "content-type": "application/json"
+    },
+    "body": {
+     "workspace": {
+      "id": "<workspace_id>",
+      "created_at_unix_ms": "<unix_ms>"
+     },
+     "characters": [
+      {
+       "id": "5",
+       "name": "Test Pilot",
+       "primary": true
+      }
+     ],
+     "discord_connected": false,
+     "csrf_token": "<csrf_token>",
+     "modules": {
+      "grants": false,
+      "inventory": true,
+      "contracts": false,
+      "logistics": false,
+      "finance": false,
+      "today": true,
+      "industry": false,
+      "colonies": false,
+      "planning": false
+     }
+    }
+   },
+   "note": "the runner wires the Today and Stock consoles, so those two module flags are on"
+  },
+  {
+   "name": "me_without_a_session_is_401_unauthenticated",
+   "as": "anonymous",
+   "request": {
+    "method": "GET",
+    "path": "/api/v1/me"
+   },
+   "response": {
+    "status": 401,
+    "headers": {
+     "cache-control": "no-store",
+     "x-content-type-options": "nosniff",
+     "content-type": "application/json"
+    },
+    "body": {
+     "error": "unauthenticated"
+    },
+    "set_cookie": []
+   }
+  },
+  {
+   "name": "me_with_an_unknown_session_is_401_and_sets_no_cookie",
+   "as": "anonymous",
+   "cookie": "__Host-eve_session=not-a-session",
+   "request": {
+    "method": "GET",
+    "path": "/api/v1/me"
+   },
+   "response": {
+    "status": 401,
+    "body": {
+     "error": "unauthenticated"
+    },
+    "set_cookie": []
+   }
+  },
+  {
+   "name": "logout_answers_204_and_clears_the_session_cookie",
+   "as": "signed_in",
+   "request": {
+    "method": "POST",
+    "path": "/api/v1/session/logout"
+   },
+   "response": {
+    "status": 204,
+    "headers": {
+     "cache-control": "no-store",
+     "x-content-type-options": "nosniff"
+    },
+    "set_cookie": [
+     "__Host-eve_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax; Secure"
+    ]
+   }
+  },
+  {
+   "name": "logout_without_the_anti_forgery_token_is_403_forbidden",
+   "as": "signed_in",
+   "request": {
+    "method": "POST",
+    "path": "/api/v1/session/logout",
+    "csrf": "missing"
+   },
+   "response": {
+    "status": 403,
+    "headers": {
+     "cache-control": "no-store",
+     "x-content-type-options": "nosniff"
+    },
+    "body": {
+     "error": "forbidden"
+    }
+   }
+  },
+  {
+   "name": "logout_with_a_wrong_anti_forgery_token_is_403_forbidden",
+   "as": "signed_in",
+   "request": {
+    "method": "POST",
+    "path": "/api/v1/session/logout",
+    "csrf": "wrong"
+   },
+   "response": {
+    "status": 403,
+    "body": {
+     "error": "forbidden"
+    }
+   }
+  },
+  {
+   "name": "logout_by_get_is_not_allowed",
+   "as": "signed_in",
+   "request": {
+    "method": "GET",
+    "path": "/api/v1/session/logout"
+   },
+   "response": {
+    "status": 405
+   }
+  },
+  {
+   "name": "an_unknown_api_path_is_a_json_404_never_html",
+   "as": "anonymous",
+   "request": {
+    "method": "GET",
+    "path": "/api/v1/nope"
+   },
+   "response": {
+    "status": 404,
+    "headers": {
+     "cache-control": "no-store",
+     "x-content-type-options": "nosniff",
+     "content-type": "application/json"
+    },
+    "body": {
+     "error": "not_found"
+    }
+   }
+  }
+ ]
+}
