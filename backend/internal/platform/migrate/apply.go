@@ -14,7 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
-	"github.com/kaije5/eve-discord/backend/internal/platform/pg"
+	"github.com/kaije5/eve-discord/backend/internal/platform/pgerr"
 	"github.com/kaije5/eve-discord/backend/internal/platform/secret"
 )
 
@@ -110,7 +110,7 @@ func connect(ctx context.Context, url secret.Secret) (*pgx.Conn, error) {
 		if ctx.Err() != nil {
 			return nil, fmt.Errorf("migration stopped: %w", ctx.Err())
 		}
-		return nil, fmt.Errorf("postgres: %w", pg.ConnectError(err))
+		return nil, fmt.Errorf("postgres: %w", pgerr.Connect(err))
 	}
 	return conn, nil
 }
@@ -286,5 +286,5 @@ func queryErr(ctx context.Context, step string, err error) error {
 	if errors.As(err, &pe) {
 		return fmt.Errorf("could not %s (SQLSTATE %s)", step, pe.Code)
 	}
-	return fmt.Errorf("could not %s: %s", step, strings.TrimSpace(pg.ConnectError(err).Error()))
+	return fmt.Errorf("could not %s: %s", step, strings.TrimSpace(pgerr.Connect(err).Error()))
 }

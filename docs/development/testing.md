@@ -177,3 +177,7 @@ Tests that need PostgreSQL or Redis read `TEST_POSTGRES_URL` (a server URL with 
 `bash scripts/go-smoke.sh` builds the Go image and exercises `compose.go.yaml` in a project of its own with fake credentials (migrate once, serve, probes, refusal of an unmigrated database, backup, restore drill, database outage, graceful stop). The `compose-smoke` job in `.github/workflows/go.yml` runs it. It never touches `compose.yaml` or a real deployment.
 
 Changing a migration file or adding one: run `UPDATE_MIGRATION_MANIFEST=1 go test ./internal/platform/migrate -run Manifest` and review the diff. The manifest may only gain rows; a test compares it with the rows the Rust migrator wrote (`contracts/sql/sqlx-migrations.json`).
+
+### SQL checks (Go)
+
+All SQL is declared with `pg.Static` or `pg.NewFamily` and run by `pg.Stmt`; there is no way to run SQL text from a variable ([ADR 0033 amendment](../adr/0033-postgresql-and-checked-sql.md#amendment-the-go-statement-layer-g023)). To add a statement: declare it, write a test that runs it with real values, and regenerate the manifest with `UPDATE_SQL_MANIFEST=1 go test ./internal/app -run Manifest`. Give the package a `TestMain` that calls `sqlcheck.Main(m)`, so a statement or family variant that no test ran fails the package. If a statement ports one from the Rust reference, change its row in `contracts/sql/rust-statements.csv` from `unported` to `go` with the Go statement name; `go test ./internal/app -run Rust` fails on an unmapped, duplicated or unknown row.

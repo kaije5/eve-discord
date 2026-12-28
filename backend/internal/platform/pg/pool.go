@@ -10,10 +10,10 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/kaije5/eve-discord/backend/internal/platform/observe"
+	"github.com/kaije5/eve-discord/backend/internal/platform/pgerr"
 	"github.com/kaije5/eve-discord/backend/internal/platform/secret"
 )
 
@@ -80,27 +80,7 @@ func millis(d time.Duration) string {
 	return fmt.Sprintf("%d", ms)
 }
 
-// ConnectError turns a connection failure into a message that names the cause and never the URL
-// or any server-provided text. Other platform packages that open their own connection use it.
-func ConnectError(err error) error { return openError(err) }
-
-func openError(err error) error {
-	var pe *pgconn.PgError
-	if errors.As(err, &pe) {
-		switch pe.Code {
-		case "28P01", "28000":
-			return errors.New("database authentication failed")
-		case "3D000":
-			return errors.New("database not found")
-		case "53300":
-			return errors.New("database has too many connections")
-		case "57P03":
-			return errors.New("database is unavailable (starting up)")
-		}
-		return errors.New("database refused the connection")
-	}
-	return errors.New("database connection failed or timed out")
-}
+func openError(err error) error { return pgerr.Connect(err) }
 
 // Ping checks that a connection can be made and the server answers.
 func (p *Pool) Ping(ctx context.Context) error {

@@ -11,10 +11,14 @@ import (
 	"encoding/hex"
 	"net/url"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/kaije5/eve-discord/backend/internal/platform/migrate"
+	"github.com/kaije5/eve-discord/backend/internal/platform/secret"
 )
 
 // EnvURL is the environment variable naming the disposable server.
@@ -97,4 +101,41 @@ func Connect(tb testing.TB, db Database) *pgx.Conn {
 	}
 	tb.Cleanup(func() { _ = c.Close(context.Background()) })
 	return c
+}
+
+// Migrated creates a database with the shared migration history applied, as a deployment has it.
+func Migrated(tb testing.TB) Database {
+	tb.Helper()
+	db := NewEmpty(tb)
+	dir := migrationsDir(tb)
+	ms, err := migrate.LoadVerified(dir)
+	if err != nil {
+		tb.Fatalf("migrations: %v", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	if _, err := migrate.Apply(ctx, secret.New(db.URL), ms, nil); err != nil {
+		tb.Fatalf("migrate: %v", err)
+	}
+	return db
+}
+
+// migrationsDir finds migrations/postgres by walking up from the test's working directory.
+func migrationsDir(tb testing.TB) string {
+	tb.Helper()
+	dir, err := os.Getwd()
+	if err != nil {
+		tb.Fatal(err)
+	}
+	for {
+		cand := filepath.Join(dir, "migrations", "postgres")
+		if st, err := os.Stat(cand); err == nil && st.IsDir() {
+			return cand
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			tb.Fatal("migrations/postgres not found above the test directory")
+		}
+		dir = parent
+	}
 }

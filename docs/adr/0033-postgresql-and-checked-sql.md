@@ -63,6 +63,42 @@ at run time, in the integration tests), and the SQLite statements of the transfe
 Reconsider the macros when the SQLite code is gone and the ports have settled: the manifest then
 lists the statements to convert, a module at a time.
 
+## Amendment: the Go statement layer (G02.3)
+
+The Go backend ([ADR 0040](0040-go-backend-migration.md)) keeps the same property with a stricter
+mechanism, because it has no legacy call sites to port in bulk. The rules live in
+`internal/platform/pg` and `internal/platform/sqlcheck`:
+
+- **One way to run SQL.** A statement is declared once with literal text, `pg.Static(name, sql)` or
+  `pg.NewFamily(name, pg.Variant{Key, SQL}...)` for the few statements whose shape varies, and run
+  through a `Pool` or transaction by its `pg.Stmt`. No function takes SQL text at run time, so a
+  statement cannot be built from input. A family variant is chosen by a declared key; an unknown
+  key is a defect.
+- **Source scan.** `sqlcheck.Scan` parses the production sources and fails on a non-literal
+  declaration, on SQL text outside a declaration, on a driver import (`pgx`, `database/sql`)
+  outside `pg`, `pgerr`, `migrate` and `pgtest`, and on a test helper imported by production code.
+  Fixtures break each rule to show it fails.
+- **Prepared against a migrated database.** `sqlcheck.Build` prepares every production statement and
+  variant on a freshly migrated database and records the hash of its text and the parameter and
+  result types the server reports. `contracts/sql/go-statements.json` holds them;
+  `UPDATE_SQL_MANIFEST=1 go test ./internal/app -run Manifest` regenerates the file, and the diff
+  is the review.
+- **Binding and decoding are exercised.** Each statement is run by a test with real values
+  (`stmt_test.go` covers every wire type used: integers, text, booleans, timestamps, bytea,
+  numeric as text, jsonb and arrays, and NULL into pointers). The run counter on every statement and
+  variant is the execution evidence: a package that declares statements uses `sqlcheck.Main` as its
+  `TestMain`, which fails the run when a statement or variant it declares never ran. The evidence is
+  not judged without a database (a skipped local run) or with a `-run` filter; in CI the database
+  tests fail instead of skipping, so the check always applies there.
+- **Every Rust statement has a disposition.** `contracts/sql/rust-statements.csv` lists the 523
+  literal statements of `sql/checked-queries.json` and the 22 runtime-built ones of
+  `checked_sql.rs`. Each is mapped to a Go statement, to the module that will port it, or to a
+  documented retirement; a Go statement that no row accounts for fails the check. Ports update
+  their rows in the same change.
+
+Not covered: the migration runner's own few statements (the SQLx protocol, tested against the rows
+the real SQLx migrator wrote), and Go types of bound values beyond what the tests exercise.
+
 ## Alternatives
 SQLite with checked queries costs less to operate and retains a single writer.
 Diesel adds a repository rewrite. Supporting both engines permanently doubles
