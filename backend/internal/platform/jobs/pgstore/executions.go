@@ -33,6 +33,8 @@ WHERE status = 'running' AND started_at < $3`)
 	hasSucceeded = pg.Static("jobs.executions.has_succeeded",
 		`SELECT EXISTS(SELECT 1 FROM job_executions WHERE idempotency_key = $1 AND status = 'succeeded')
 OR EXISTS(SELECT 1 FROM job_completion_guards WHERE idempotency_key = $1)`)
+	executionStatus = pg.Static("jobs.executions.status",
+		`SELECT status FROM job_executions WHERE job_id = $1 AND attempt = $2`)
 	deleteFinished = pg.Static("jobs.executions.delete_finished",
 		`DELETE FROM job_executions WHERE (job_id, attempt) IN (SELECT job_id, attempt
 FROM job_executions WHERE finished_at IS NOT NULL AND finished_at < $1
@@ -100,4 +102,18 @@ func (x *Executions) HasSucceeded(ctx context.Context, key string) (bool, error)
 // and successes stay: successes are what idempotency needs.
 func (x *Executions) DeleteFinishedBefore(ctx context.Context, cutoff clock.Millis, batch int) (int64, error) {
 	return x.db.Exec(ctx, deleteFinished, int64(cutoff), int64(batch))
+}
+
+// Status is the recorded status of one attempt, or "" when it was never recorded. The supervisor
+// reads it before it runs a delivery: an attempt that already ended in a retry or a dead letter
+// is finished from its record, never run again.
+func (x *Executions) Status(ctx context.Context, jobID string, attempt uint32) (string, error) {
+	var status string
+	switch err := x.db.QueryRow(ctx, executionStatus, jobID, int64(attempt)).Scan(&status); {
+	case errors.Is(err, pg.ErrNoRows):
+		return "", nil
+	case err != nil:
+		return "", err
+	}
+	return status, nil
 }

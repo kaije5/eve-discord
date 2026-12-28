@@ -140,6 +140,26 @@ func Load(dotenv string, environ []string) (*Config, error) {
 	return FromPairs(pairs)
 }
 
+// BindAddr is the configured listen address, read the way Load reads it: dotenv first, the process
+// environment over it. It is empty when neither sets it. The container health probe uses it so it
+// asks the address the server listens on, without needing the rest of the configuration to be
+// valid.
+func BindAddr(dotenv string, environ []string) string {
+	pairs, _ := readDotenv(dotenv) // a file the server cannot read stops the server, not the probe
+	for _, kv := range environ {
+		if k, v, ok := strings.Cut(kv, "="); ok && strings.HasPrefix(k, prefix) {
+			pairs = append(pairs, Pair{k, v})
+		}
+	}
+	var out string
+	for _, p := range pairs {
+		if p.Key == key("APP", "BIND_ADDR") {
+			out = strings.TrimSpace(p.Value)
+		}
+	}
+	return out
+}
+
 func readDotenv(path string) ([]Pair, error) {
 	f, err := os.Open(path)
 	if errors.Is(err, fs.ErrNotExist) {

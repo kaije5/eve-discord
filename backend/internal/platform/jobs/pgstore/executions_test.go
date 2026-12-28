@@ -189,3 +189,22 @@ func TestDeleteFinishedBeforeKeepsRunningAndSucceededRows(t *testing.T) {
 		t.Fatalf("%d rows left, want the running and the succeeded one", left)
 	}
 }
+
+func TestStatusReportsTheRecordedStatusOfOneAttemptAndEmptyWhenThereIsNone(t *testing.T) {
+	e, x := executions(t)
+	ctx := context.Background()
+	if st, err := x.Status(ctx, uuid(1), 0); err != nil || st != "" {
+		t.Fatalf("an unknown attempt: %q %v", st, err)
+	}
+	_ = x.Start(ctx, envelope(1, "k1"), e.clk.Now())
+	if st, _ := x.Status(ctx, uuid(1), 0); st != "running" {
+		t.Fatalf("%q", st)
+	}
+	_ = x.Finish(ctx, uuid(1), 0, jobs.Outcome{Status: jobs.StatusRetry, Category: "TransientInfra", Message: "m", RetryAt: e.clk.Now()}, e.clk.Now())
+	if st, _ := x.Status(ctx, uuid(1), 0); st != "retry" {
+		t.Fatalf("%q", st)
+	}
+	if st, _ := x.Status(ctx, uuid(1), 1); st != "" {
+		t.Fatalf("another attempt of the same job reads %q", st)
+	}
+}

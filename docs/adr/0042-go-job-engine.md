@@ -15,6 +15,10 @@ The Go backend needs the job system before any module can be ported: typed versi
 
 **No sleeping.** A retry is a persisted delayed entry promoted by the polling loop. The loops wait through an injected `Pacer`, handler deadlines and heartbeats through an injected `Timer`, and time through `clock.Clock`; no test sleeps for time to pass, and a stopped process loses no retry because the outbox repairs the delayed set after a Redis loss.
 
+**Recorded attempts are not run again.** Before a delivery runs, the supervisor reads the stored status of its attempt. A retry was stored before the delayed entry was acknowledged, so a redelivered old message is only acknowledged; a dead letter whose copy failed is copied again (reason `recorded_dead_letter`) and acknowledged; neither reaches the handler. A message the engine rejects (unknown type, unsupported version, redelivery limit) is recorded before it leaves the stream, like a handler failure. Rust reopened such attempts.
+
+**Shutdown.** When the shutdown grace ends the supervisor stops waiting for a handler's own deadline and takes the same bounded stop path as a timeout, so shutdown ends within the grace plus `StopGrace`. Each pass starts at a different queue, so a busy queue cannot keep the others unread.
+
 **Redelivery limit.** A message delivered more than twice its attempt limit is dead-lettered as `redelivery_limit` without running. Deliveries that only waited for a free slot in the same process do not count toward it.
 
 **Error text.** Only a classified fault carries a message that may be stored or logged. Any other error, and every panic value, is replaced by a fixed sentence, because handlers wrap upstream bodies and identifiers.

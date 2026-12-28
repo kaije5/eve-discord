@@ -8,6 +8,8 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -91,17 +93,34 @@ func TestHealthcheckProbesLivenessOnTheConfiguredPort(t *testing.T) {
 	port := srv.Listener.Addr().(*net.TCPAddr).Port
 	// A wildcard bind address is probed through loopback.
 	for _, bind := range []string{fmt.Sprintf("0.0.0.0:%d", port), fmt.Sprintf("127.0.0.1:%d", port), fmt.Sprintf("[::]:%d", port)} {
-		if err := healthcheck(context.Background(), []string{"EVE_COMPANION__APP__BIND_ADDR=" + bind}); err != nil {
+		if err := healthcheck(context.Background(), "", []string{"EVE_COMPANION__APP__BIND_ADDR=" + bind}); err != nil {
 			t.Errorf("%s: %v", bind, err)
 		}
 	}
-	if err := healthcheck(context.Background(), []string{"EVE_COMPANION__APP__BIND_ADDR=127.0.0.1:1"}); err == nil {
+	if err := healthcheck(context.Background(), "", []string{"EVE_COMPANION__APP__BIND_ADDR=127.0.0.1:1"}); err == nil {
 		t.Error("an unreachable service reported healthy")
 	}
 	bad := httptest.NewServer(http.NotFoundHandler())
 	defer bad.Close()
-	if err := healthcheck(context.Background(), []string{"EVE_COMPANION__APP__BIND_ADDR=" + bad.Listener.Addr().String()}); err == nil {
+	if err := healthcheck(context.Background(), "", []string{"EVE_COMPANION__APP__BIND_ADDR=" + bad.Listener.Addr().String()}); err == nil {
 		t.Error("a non-200 answer reported healthy")
+	}
+}
+
+// The server reads its bind address from .env as well as the process environment; the probe must
+// ask the same places, with the environment winning, or a healthy server is reported dead.
+func TestHealthcheckReadsTheBindAddressFromDotenvLikeTheServerDoes(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("ok")) }))
+	defer srv.Close()
+	dotenv := filepath.Join(t.TempDir(), ".env")
+	if err := os.WriteFile(dotenv, []byte("# local\nEVE_COMPANION__APP__BIND_ADDR="+srv.Listener.Addr().String()+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := healthcheck(context.Background(), dotenv, nil); err != nil {
+		t.Fatalf("the address in .env was ignored: %v", err)
+	}
+	if err := healthcheck(context.Background(), dotenv, []string{"EVE_COMPANION__APP__BIND_ADDR=127.0.0.1:1"}); err == nil {
+		t.Fatal("the process environment must win over .env")
 	}
 }
 

@@ -70,6 +70,16 @@
    ],
    "columns": []
   },
+  "jobs.executions.status": {
+   "sql_sha256": "32a8112f557b044eca286f337f4fcbcfe4831ecf05553c652087da2616f8d203",
+   "params": [
+    "text",
+    "int8"
+   ],
+   "columns": [
+    "status:text"
+   ]
+  },
   "jobs.outbox.claim": {
    "sql_sha256": "03c7d8a6f3f7f324494402a23ab590f05feb1309a54ac0cb8c14d7569de976cb",
    "params": [

@@ -32,7 +32,7 @@ func WorkReport(ctx context.Context, cfg *config.Config, log *slog.Logger) (jobs
 	// A short budget: the report is most wanted when Redis is the problem, so it must not hang on it.
 	rctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	if rds, err := redisx.Open(rctx, redisx.Config{URL: cfg.Redis.URL, MaxRetries: 0}); err != nil {
+	if rds, err := redisx.Open(rctx, redisx.Config{URL: cfg.Redis.URL, MaxRetries: -1}); err != nil {
 		log.Warn("redis is not reachable; the report has no queue counts")
 	} else {
 		defer func() { _ = rds.Close() }()

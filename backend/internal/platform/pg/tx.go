@@ -174,13 +174,31 @@ func (t *Tx) Query(ctx context.Context, st Stmt, args ...any) (Rows, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", st.d.name, err)
 	}
-	st.d.runs.Add(1)
-	return &txRows{Rows: rows, name: st.d.name}, nil
+	return &txRows{Rows: rows, name: st.d.name, ev: evidence{runs: &st.d.runs}}, nil
 }
 
 type txRows struct {
 	pgx.Rows
 	name string
+	ev   evidence
+}
+
+func (r *txRows) Next() bool {
+	if r.Rows.Next() {
+		return true
+	}
+	if r.Rows.Err() == nil {
+		r.ev.record()
+	}
+	return false
+}
+
+func (r *txRows) Scan(dest ...any) error {
+	err := r.Rows.Scan(dest...)
+	if err == nil {
+		r.ev.record()
+	}
+	return err
 }
 
 func (r *txRows) Err() error {

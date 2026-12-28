@@ -14,7 +14,6 @@ import (
 	"net/netip"
 	"os"
 	"os/signal"
-	"strings"
 	"syscall"
 	"time"
 
@@ -53,7 +52,7 @@ func run(ctx context.Context, args, environ []string, stdout io.Writer, stderr i
 		return 1
 	}
 	if cmd == "healthcheck" {
-		if err := healthcheck(ctx, environ); err != nil {
+		if err := healthcheck(ctx, ".env", environ); err != nil {
 			fmt.Fprintln(stderr, "unhealthy:", err)
 			return 1
 		}
@@ -106,12 +105,10 @@ func run(ctx context.Context, args, environ []string, stdout io.Writer, stderr i
 
 // healthcheck asks the running service for /healthz on the configured bind port. The container
 // image has no shell or curl, so the HEALTHCHECK instruction runs this command.
-func healthcheck(ctx context.Context, environ []string) error {
+func healthcheck(ctx context.Context, dotenv string, environ []string) error {
 	bind := "127.0.0.1:8080"
-	for _, kv := range environ {
-		if v, ok := strings.CutPrefix(kv, "EVE_COMPANION__APP__BIND_ADDR="); ok && strings.TrimSpace(v) != "" {
-			bind = strings.TrimSpace(v)
-		}
+	if v := config.BindAddr(dotenv, environ); v != "" {
+		bind = v
 	}
 	ap, err := netip.ParseAddrPort(bind)
 	if err != nil {

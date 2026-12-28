@@ -3,6 +3,7 @@ package redisx_test
 import (
 	"context"
 	"errors"
+	"net"
 	"strings"
 	"testing"
 	"time"
@@ -73,5 +74,35 @@ func TestEveryCommandIsRefusedInsideADatabaseTransaction(t *testing.T) {
 	}
 	if err := c.Redis().Set(txguard.Unmark(inTx), key, "y", 0).Err(); err != nil {
 		t.Fatalf("SET after the commit: %v", err)
+	}
+}
+
+// A server that accepts the connection and never answers must not hold a caller past the
+// deadline of its context: the report command gives Redis three seconds, not the client's own
+// read timeout, and a negative retry count means no retry at all.
+func TestAContextDeadlineBoundsASilentServerAndNoRetriesCanBeAsked(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			defer c.Close() // never answers
+		}
+	}()
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	_, err = redisx.Open(ctx, redisx.Config{URL: secret.New("redis://" + ln.Addr().String()), MaxRetries: -1})
+	if err == nil {
+		t.Fatal("a server that never answers was opened")
+	}
+	if took := time.Since(start); took > 1500*time.Millisecond {
+		t.Fatalf("Open took %v with a 300ms context", took)
 	}
 }

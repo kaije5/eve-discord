@@ -757,3 +757,145 @@ func TestEndToEndFromTheOutboxToAFinishedJob(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 }
+
+// --- review follow-ups ------------------------------------------------------------------------
+
+type deadLetterLoser struct {
+	jobs.Transport
+	fail atomic.Int32
+}
+
+func (d *deadLetterLoser) DeadLetter(ctx context.Context, del jobs.Delivery, reason string, maxLen int64) error {
+	if d.fail.Add(-1) >= 0 {
+		return errors.New("simulated failure to copy the dead letter")
+	}
+	return d.Transport.DeadLetter(ctx, del, reason, maxLen)
+}
+
+func TestARedeliveredAttemptWhoseRetryWasAlreadyRecordedIsAcknowledgedWithoutRunningAgain(t *testing.T) {
+	r := newRig(t)
+	var calls atomic.Int32
+	h := func(context.Context, jobs.JobContext, job.Envelope) error {
+		calls.Add(1)
+		return fault.New(fault.TransientInfra, "try later")
+	}
+	ready := r.ready(reg("TestJob", jobs.Notifications, h, jobs.Options{}))
+	e := r.post(1, "k", "TestJob", jobs.Notifications)
+	r.step(jobs.NewSupervisor(r.exec, ackLoser{r.q}, r.lease, ready, r.cfg, r.deps())) // retry recorded, ack lost
+	before, _ := r.execution(e.JobID, 0)
+	if before.status != "retry" || before.retryAt == nil || r.delayedCount() != 1 || r.depth(jobs.Notifications) != 1 {
+		t.Fatalf("setup: %+v delayed %d depth %d", before, r.delayedCount(), r.depth(jobs.Notifications))
+	}
+	r.step(r.supervisor(ready)) // the old delivery comes back; the retry is not due yet
+	if calls.Load() != 1 {
+		t.Fatalf("the handler ran %d times: a recorded attempt must not run again", calls.Load())
+	}
+	after, _ := r.execution(e.JobID, 0)
+	if after.status != "retry" || *after.retryAt != *before.retryAt {
+		t.Fatalf("the recorded retry changed: %+v -> %+v", before, after)
+	}
+	if r.depth(jobs.Notifications) != 0 || r.delayedCount() != 1 {
+		t.Fatalf("depth %d delayed %d: the old delivery should be acknowledged and the retry kept", r.depth(jobs.Notifications), r.delayedCount())
+	}
+}
+
+func TestARedeliveredAttemptThatWasDeadLetteredFinishesItsCleanupWithoutRunningAgain(t *testing.T) {
+	r := newRig(t)
+	var calls atomic.Int32
+	h := func(context.Context, jobs.JobContext, job.Envelope) error {
+		calls.Add(1)
+		return fault.New(fault.PermanentInfra, "never works")
+	}
+	ready := r.ready(reg("TestJob", jobs.Notifications, h, jobs.Options{}))
+	lossy := &deadLetterLoser{Transport: r.q}
+	lossy.fail.Store(1)
+	e := r.post(1, "k", "TestJob", jobs.Notifications)
+	r.step(jobs.NewSupervisor(r.exec, lossy, r.lease, ready, r.cfg, r.deps()))
+	if got, _ := r.execution(e.JobID, 0); got.status != "dead_lettered" || r.depth(jobs.Notifications) != 1 || len(r.deadLetters()) != 0 {
+		t.Fatalf("setup: %+v depth %d dead letters %d", got, r.depth(jobs.Notifications), len(r.deadLetters()))
+	}
+	r.clk.Advance(time.Minute)
+	r.step(r.supervisor(ready))
+	if calls.Load() != 1 {
+		t.Fatalf("the handler ran %d times for an attempt already decided", calls.Load())
+	}
+	if r.depth(jobs.Notifications) != 0 || len(r.deadLetters()) != 1 {
+		t.Fatalf("depth %d dead letters %d", r.depth(jobs.Notifications), len(r.deadLetters()))
+	}
+}
+
+func TestARejectedMessageIsRecordedBeforeItLeavesTheStream(t *testing.T) {
+	r := newRig(t)
+	fe := &failingExecutions{Executions: r.exec}
+	fe.failFinish.Store(1)
+	ready := r.ready(reg("TestJob", jobs.Notifications, ok, jobs.Options{}))
+	r.post(2, "k", "NoSuchJob", jobs.Notifications)
+	r.step(jobs.NewSupervisor(fe, r.q, r.lease, ready, r.cfg, r.deps()))
+	if r.depth(jobs.Notifications) != 1 || len(r.deadLetters()) != 0 {
+		t.Fatalf("depth %d dead letters %d: the message left Redis although its result was not stored", r.depth(jobs.Notifications), len(r.deadLetters()))
+	}
+	r.clk.Advance(time.Minute)
+	r.step(r.supervisor(ready))
+	if got, found := r.execution(uuid(2), 0); !found || got.status != "dead_lettered" || len(r.deadLetters()) != 1 || r.depth(jobs.Notifications) != 0 {
+		t.Fatalf("%+v %v dead letters %d depth %d", got, found, len(r.deadLetters()), r.depth(jobs.Notifications))
+	}
+}
+
+func TestShutdownDoesNotWaitOutTheTimeoutOfAHandlerThatIgnoresCancellation(t *testing.T) {
+	r := newRig(t)
+	timer := newControlledTimer()
+	r.cfg.StopGrace = 3 * time.Second
+	release := make(chan struct{})
+	started := make(chan struct{})
+	h := func(context.Context, jobs.JobContext, job.Envelope) error {
+		close(started)
+		<-release // ignores ctx
+		return nil
+	}
+	s := r.supervisor(r.ready(reg("TestJob", jobs.Notifications, h, jobs.Options{Timeout: 7 * time.Second})))
+	s.SetTimer(timer.New)
+	s.SetPacer(func(ctx context.Context, _ time.Duration) error {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Millisecond):
+			return nil
+		}
+	})
+	r.post(1, "k", "TestJob", jobs.Notifications)
+	ctx, stop := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- s.Run(ctx, 5*time.Second) }()
+	<-started
+	stop()
+	timer.Fire(5 * time.Second) // the shutdown grace ends; the 7 s handler timeout never fires
+	timer.Fire(3 * time.Second) // the bounded wait after cancellation
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("Run kept waiting for the handler's own timeout after the shutdown grace ended")
+	}
+	if s := r.m.Snapshot(); s.Leaked != 1 {
+		t.Fatalf("%+v", s)
+	}
+	close(release)
+}
+
+func TestABusyQueueDoesNotKeepTheOtherQueuesUnreadPassAfterPass(t *testing.T) {
+	r := newRig(t)
+	var busy, other atomic.Int32
+	hb := func(context.Context, jobs.JobContext, job.Envelope) error { busy.Add(1); return nil }
+	ho := func(context.Context, jobs.JobContext, job.Envelope) error { other.Add(1); return nil }
+	s := r.supervisor(r.ready(
+		reg("Busy", jobs.MarketOrders, hb, jobs.Options{Concurrency: 16}),
+		reg("Other", jobs.Notifications, ho, jobs.Options{Concurrency: 16})))
+	for i := 1; i <= 40; i++ {
+		r.post(i, fmt.Sprintf("b%d", i), "Busy", jobs.MarketOrders)
+	}
+	r.post(100, "o1", "Other", jobs.Notifications)
+	r.step(s)
+	r.step(s)
+	if other.Load() != 1 {
+		t.Fatalf("after two passes the quiet queue's job had not run (busy ran %d): the first queue starved it", busy.Load())
+	}
+}

@@ -73,6 +73,9 @@ type Supervisor struct {
 	cursors     map[Queue]string
 	lastReclaim clock.Millis
 	reclaimed   bool
+	// first is the queue each pass reads first. It moves on every pass, so a busy queue that uses
+	// up a pass's read budget cannot keep the queues behind it unread.
+	first int
 }
 
 // NewSupervisor returns a supervisor for the registered job types.
@@ -187,7 +190,9 @@ func (s *Supervisor) Tick(ctx context.Context) (int, error) {
 	// Read a full batch even when no slot is free: what cannot start waits in deferred (bounded),
 	// and entries of other job types behind a backlog get their turn.
 	budget := max(cap(s.global)-len(s.global), readBatch)
-	for _, q := range s.reg.queues {
+	queues := s.reg.queues
+	for i := range queues {
+		q := queues[(s.first+i)%len(queues)]
 		if budget == 0 {
 			break
 		}
@@ -233,6 +238,9 @@ func (s *Supervisor) Tick(ctx context.Context) (int, error) {
 				s.addWait(d)
 			}
 		}
+	}
+	if len(queues) > 0 {
+		s.first = (s.first + 1) % len(queues)
 	}
 	return spawned, nil
 }
@@ -331,6 +339,17 @@ func safeMessage(err error) string {
 }
 
 func (s *Supervisor) deadLetter(d Delivery, env *job.Envelope, reason string, category fault.Category) error {
+	// The result is stored before the message leaves the stream, as for a handler failure: if
+	// PostgreSQL is down the message stays pending and is decided again.
+	if env != nil {
+		now := s.d.Clock.Now()
+		if err := s.exec.Start(s.base, *env, now); err != nil {
+			return err
+		}
+		if err := s.exec.Finish(s.base, env.JobID, env.Attempt, Outcome{Status: StatusDeadLettered, Category: categoryName(category), Message: reason}, now); err != nil {
+			return err
+		}
+	}
 	if err := s.tr.DeadLetter(s.base, d, reason, s.cfg.StreamMaxLen); err != nil {
 		return err
 	}
@@ -338,13 +357,6 @@ func (s *Supervisor) deadLetter(d Delivery, env *job.Envelope, reason string, ca
 	if env == nil {
 		s.d.Log.Error("message dead-lettered", "reason", reason, "entry", d.EntryID)
 		return nil
-	}
-	now := s.d.Clock.Now()
-	if err := s.exec.Start(s.base, *env, now); err != nil {
-		return err
-	}
-	if err := s.exec.Finish(s.base, env.JobID, env.Attempt, Outcome{Status: StatusDeadLettered, Category: categoryName(category), Message: reason}, now); err != nil {
-		return err
 	}
 	s.d.Log.Error("job dead-lettered", "job_id", env.JobID, "job_type", env.JobType, "correlation_id", env.CorrelationID,
 		"category", category.String(), "reason", reason)
@@ -395,6 +407,21 @@ func (s *Supervisor) process(d Delivery, typeSem chan struct{}) error {
 		return err
 	} else if done {
 		return s.skipDuplicate(d, env)
+	}
+	// An attempt whose end is already recorded is finished from the record, never run again. A
+	// retry was stored before its delayed entry's acknowledgement, so only the old delivery is
+	// left to acknowledge; a dead letter may still need its copy.
+	switch status, err := s.exec.Status(ctx, env.JobID, env.Attempt); {
+	case err != nil:
+		return err
+	case status == string(StatusRetry):
+		return s.tr.Ack(ctx, d)
+	case status == string(StatusDeadLettered):
+		if err := s.tr.DeadLetter(ctx, d, "recorded_dead_letter", s.cfg.StreamMaxLen); err != nil {
+			return err
+		}
+		s.d.Metrics.deadLettered.Add(1)
+		return nil
 	}
 	maxAttempts := s.cfg.DefaultMaxAttempts
 	if registration.Options.MaxAttempts > 0 {
@@ -507,6 +534,19 @@ func (s *Supervisor) runHandler(r Registration, env job.Envelope, lease Lease) (
 		interrupted = true
 		s.d.Metrics.timeouts.Add(1)
 		result = fault.New(fault.TransientInfra, "handler timed out")
+	case <-s.base.Done():
+		// The shutdown grace ended and the whole supervisor is cancelled: stop waiting for the
+		// handler's own deadline and take the bounded stop path below. A handler that finished
+		// in the same instant keeps its result.
+		select {
+		case result = <-done:
+			if result != nil && fault.IsCancellation(result) {
+				result = fault.New(fault.TransientInfra, "handler was cancelled")
+			}
+		default:
+			interrupted = true
+			result = fault.New(fault.TransientInfra, "stopped by shutdown")
+		}
 	case <-lost:
 		interrupted = true
 		s.d.Metrics.leaseLost.Add(1)

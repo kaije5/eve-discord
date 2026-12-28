@@ -126,6 +126,8 @@ type Executions interface {
 	// success for one key.
 	Finish(ctx context.Context, jobID string, attempt uint32, out Outcome, now clock.Millis) error
 	HasSucceeded(ctx context.Context, key string) (bool, error)
+	// Status is the recorded status of one attempt, or "" when it was never recorded.
+	Status(ctx context.Context, jobID string, attempt uint32) (string, error)
 	// AbandonRunningBefore closes attempts left running by a dead worker, started before cutoff.
 	AbandonRunningBefore(ctx context.Context, cutoff, now clock.Millis) (int64, error)
 }

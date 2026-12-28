@@ -15,7 +15,9 @@ import (
 
 // Config selects the server and the client-side retry limits.
 type Config struct {
-	URL         secret.Secret
+	URL secret.Secret
+	// MaxRetries is the client's retry count. Zero keeps the library default; a negative number
+	// turns retries off.
 	MaxRetries  int
 	DialTimeout time.Duration
 }
@@ -29,9 +31,12 @@ func Open(ctx context.Context, cfg Config) (*Client, error) {
 	if err != nil {
 		return nil, errors.New("redis URL is invalid")
 	}
-	if cfg.MaxRetries > 0 {
+	if cfg.MaxRetries != 0 {
 		opt.MaxRetries = cfg.MaxRetries
 	}
+	// A command is bounded by the deadline of its context, not only by the client's own read
+	// timeout, so a caller with a short budget (the work report) is never held past it.
+	opt.ContextTimeoutEnabled = true
 	if cfg.DialTimeout > 0 {
 		opt.DialTimeout = cfg.DialTimeout
 	}

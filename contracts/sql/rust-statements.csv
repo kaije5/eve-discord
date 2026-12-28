@@ -546,3 +546,4 @@ dyn:modules/market-data/src/postgres/catalog.rs::replace,dynamic,marketdata,unpo
 dyn:modules/market-data/src/postgres/subscriptions.rs::lock_creation,dynamic,marketdata,unported,marketdata,
 go:jobs.evidence.outbox_counts,new,platform,new,jobs.evidence.outbox_counts,"Counts outbox rows by status and queue for the operator work report (G02.6); the Rust build exposes only the pending count."
 go:jobs.evidence.execution_counts,new,platform,new,jobs.evidence.execution_counts,"Counts job attempts by status and job type for the operator work report (G02.6)."
+go:jobs.executions.status,new,platform,new,jobs.executions.status,"Reads the recorded status of one attempt so a redelivered attempt whose retry or dead letter is already stored is finished from the record and never run again (review of G02.5); Rust reopened such attempts."

@@ -165,6 +165,8 @@ func TestExecutionIsCountedPerStatementAndPerVariant(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	for rows.Next() { // an empty table: the statement ran and its (empty) result was read
+	}
 	rows.Close()
 	after := ExecutionCounts()
 	for name, want := range map[string]uint64{"test.bind.create": 1, "test.bind.count": 2, "test.family.order/id": 1, "test.family.order/id_desc": 0} {
@@ -197,5 +199,57 @@ func TestDescribeReportsTheServersView(t *testing.T) {
 	}
 	if _, err := p.Describe(ctx, tBad); err == nil {
 		t.Error("a statement the server cannot prepare was described")
+	}
+}
+
+// A statement that returns rows counts as run only when its result was read: a row decoded, or an
+// empty result read to the end. A result nobody read, or one that failed to decode, is no evidence
+// that the statement's result shape works.
+func TestAQueryCountsAsRunOnlyOnceItsResultWasRead(t *testing.T) {
+	p := open(t, nil)
+	ctx := context.Background()
+	if _, err := p.Exec(ctx, tCreate); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Exec(ctx, tInsert, int64(7), "l", true, time.Unix(0, 0).UTC(), []byte{}, "0", `{}`, []int64{}, []string{}); err != nil {
+		t.Fatal(err)
+	}
+	ran := func(name string, f func()) uint64 {
+		before := ExecutionCounts()[name]
+		f()
+		return ExecutionCounts()[name] - before
+	}
+	if n := ran("test.bind.count", func() {
+		rows, err := p.Query(ctx, tCount)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rows.Close() // never read
+	}); n != 0 {
+		t.Errorf("a result nobody read counted %d", n)
+	}
+	if n := ran("test.bind.count", func() {
+		var wrong time.Time // count(*) is a bigint: decoding it into a time must fail
+		if err := p.QueryRow(ctx, tCount).Scan(&wrong); err == nil {
+			t.Fatal("a bigint decoded into a time")
+		}
+	}); n != 0 {
+		t.Errorf("a result that failed to decode counted %d", n)
+	}
+	if n := ran("test.bind.count", func() {
+		var c int64
+		if err := p.QueryRow(ctx, tCount).Scan(&c); err != nil {
+			t.Fatal(err)
+		}
+	}); n != 1 {
+		t.Errorf("a decoded result counted %d, want 1", n)
+	}
+	if n := ran("test.bind.select", func() {
+		var id int64
+		if err := p.QueryRow(ctx, tSelect, int64(99)).Scan(&id); !errors.Is(err, ErrNoRows) {
+			t.Fatalf("%v", err)
+		}
+	}); n != 1 {
+		t.Errorf("an empty result read to the end counted %d, want 1", n)
 	}
 }

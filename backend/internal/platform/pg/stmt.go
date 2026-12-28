@@ -213,8 +213,22 @@ func (p *Pool) Query(ctx context.Context, st Stmt, args ...any) (Rows, error) {
 		conn.Release()
 		return nil, fmt.Errorf("%s: %w", st.d.name, err)
 	}
-	st.d.runs.Add(1)
-	return &poolRows{Rows: rows, release: conn.Release, name: st.d.name}, nil
+	return &poolRows{Rows: rows, release: conn.Release, name: st.d.name, ev: evidence{runs: &st.d.runs}}, nil
+}
+
+// evidence counts a statement that returns rows as run once its result was read: a row decoded, or
+// an empty result read to the end. A result nobody read, or one that failed to decode, proves
+// nothing about the statement's result shape.
+type evidence struct {
+	runs *atomic.Uint64
+	done bool
+}
+
+func (e *evidence) record() {
+	if !e.done {
+		e.done = true
+		e.runs.Add(1)
+	}
 }
 
 type poolRows struct {
@@ -222,6 +236,25 @@ type poolRows struct {
 	release func()
 	name    string
 	once    sync.Once
+	ev      evidence
+}
+
+func (r *poolRows) Next() bool {
+	if r.Rows.Next() {
+		return true
+	}
+	if r.Rows.Err() == nil {
+		r.ev.record() // read to the end: an empty result is a result
+	}
+	return false
+}
+
+func (r *poolRows) Scan(dest ...any) error {
+	err := r.Rows.Scan(dest...)
+	if err == nil {
+		r.ev.record()
+	}
+	return err
 }
 
 func (r *poolRows) Close() {
