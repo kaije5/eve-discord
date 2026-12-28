@@ -1,0 +1,125 @@
+{
+ "envelope": "envelope.v1.schema.json",
+ "jobs": [
+  {
+   "job_type": "grants.rotate_keys",
+   "queue": "Maintenance",
+   "schema_version": 1,
+   "min_schema_version": 1,
+   "payload_schema": "grants.rotate_keys/v1.schema.json",
+   "example": "grants.rotate_keys/v1.example.json"
+  },
+  {
+   "job_type": "grants.sync",
+   "queue": "AuthRefresh",
+   "schema_version": 1,
+   "min_schema_version": 1,
+   "payload_schema": "grants.sync/v1.schema.json",
+   "example": "grants.sync/v1.example.json"
+  },
+  {
+   "job_type": "EvaluateMarketAlerts",
+   "queue": "AlertsEvaluate",
+   "schema_version": 1,
+   "min_schema_version": 1,
+   "payload_schema": "EvaluateMarketAlerts/v1.schema.json",
+   "example": "EvaluateMarketAlerts/v1.example.json"
+  },
+  {
+   "job_type": "SendNotification",
+   "queue": "Notifications",
+   "schema_version": 1,
+   "min_schema_version": 1,
+   "payload_schema": "SendNotification/v1.schema.json",
+   "example": "SendNotification/v1.example.json"
+  },
+  {
+   "job_type": "SyncStaticData",
+   "queue": "StaticData",
+   "schema_version": 1,
+   "min_schema_version": 1,
+   "payload_schema": "SyncStaticData/v1.schema.json",
+   "example": "SyncStaticData/v1.example.json"
+  },
+  {
+   "job_type": "FetchMarketOrders",
+   "queue": "MarketOrders",
+   "schema_version": 1,
+   "min_schema_version": 1,
+   "payload_schema": "FetchMarketOrders/v1.schema.json",
+   "example": "FetchMarketOrders/v1.example.json"
+  },
+  {
+   "job_type": "FetchMarketHistory",
+   "queue": "MarketHistory",
+   "schema_version": 1,
+   "min_schema_version": 1,
+   "payload_schema": "FetchMarketHistory/v1.schema.json",
+   "example": "FetchMarketHistory/v1.example.json"
+  },
+  {
+   "job_type": "SampleMonitoring",
+   "queue": "Maintenance",
+   "schema_version": 1,
+   "min_schema_version": 1,
+   "payload_schema": "SampleMonitoring/v1.schema.json",
+   "example": "SampleMonitoring/v1.example.json"
+  },
+  {
+   "job_type": "ContractsReminderTick",
+   "queue": "Maintenance",
+   "schema_version": 1,
+   "min_schema_version": 1,
+   "payload_schema": "ContractsReminderTick/v1.schema.json",
+   "example": "ContractsReminderTick/v1.example.json"
+  },
+  {
+   "job_type": "ColoniesReminderTick",
+   "queue": "Maintenance",
+   "schema_version": 1,
+   "min_schema_version": 1,
+   "payload_schema": "ColoniesReminderTick/v1.schema.json",
+   "example": "ColoniesReminderTick/v1.example.json"
+  },
+  {
+   "job_type": "IndustryRecipeCheck",
+   "queue": "Maintenance",
+   "schema_version": 1,
+   "min_schema_version": 1,
+   "payload_schema": "IndustryRecipeCheck/v1.schema.json",
+   "example": "IndustryRecipeCheck/v1.example.json"
+  },
+  {
+   "job_type": "IndustryCostRefresh",
+   "queue": "Maintenance",
+   "schema_version": 1,
+   "min_schema_version": 1,
+   "payload_schema": "IndustryCostRefresh/v1.schema.json",
+   "example": "IndustryCostRefresh/v1.example.json"
+  },
+  {
+   "job_type": "RunRetention",
+   "queue": "Maintenance",
+   "schema_version": 1,
+   "min_schema_version": 1,
+   "payload_schema": "RunRetention/v1.schema.json",
+   "example": "RunRetention/v1.example.json"
+  },
+  {
+   "job_type": "MarketSnapshotUpdated",
+   "queue": "AlertsEvaluate",
+   "schema_version": 1,
+   "min_schema_version": 1,
+   "payload_schema": "MarketSnapshotUpdated/v1.schema.json",
+   "example": "MarketSnapshotUpdated/v1.example.json"
+  },
+  {
+   "job_type": "MarketBaselineUpdated",
+   "queue": "AlertsEvaluate",
+   "schema_version": 1,
+   "min_schema_version": 1,
+   "payload_schema": "MarketBaselineUpdated/v1.schema.json",
+   "example": "MarketBaselineUpdated/v1.example.json"
+  }
+ ]
+}

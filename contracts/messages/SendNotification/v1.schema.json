@@ -1,0 +1,22 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "title": "SendNotification payload v1",
+ "type": "object",
+ "required": [
+  "event_id",
+  "attempt"
+ ],
+ "additionalProperties": false,
+ "properties": {
+  "event_id": {
+   "type": "integer",
+   "minimum": -9007199254740991,
+   "maximum": 9007199254740991
+  },
+  "attempt": {
+   "type": "integer",
+   "minimum": 0,
+   "maximum": 4294967295
+  }
+ }
+}

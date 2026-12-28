@@ -36,9 +36,7 @@ func ParseRust(sources map[string]string) ([]Route, error) {
 	seen := map[string]Route{}
 	add := func(r Route) { seen[r.String()] = r }
 	for name, src := range sources {
-		if loc := testModule.FindStringIndex(src); loc != nil {
-			src = src[:loc[0]]
-		}
+		src = StripTestModules(src)
 		consts := map[string]string{}
 		for _, m := range constStr.FindAllStringSubmatch(src, -1) {
 			consts[m[1]] = m[2]
@@ -144,6 +142,40 @@ func topLevelMethods(s string) []string {
 		}
 	}
 	return out
+}
+
+// StripTestModules removes every `#[cfg(test)] mod name { ... }` body, matching braces and
+// skipping string literals, so production code that follows a test module is still read.
+func StripTestModules(src string) string {
+	for {
+		loc := testModule.FindStringIndex(src)
+		if loc == nil {
+			return src
+		}
+		depth, i := 1, loc[1]
+		for ; i < len(src) && depth > 0; i++ {
+			switch src[i] {
+			case '"':
+				for i++; i < len(src) && src[i] != '"'; i++ {
+					if src[i] == '\\' {
+						i++
+					}
+				}
+			case '\'':
+				// A char literal like '{' ; lifetimes ('a) have no closing quote nearby.
+				if i+2 < len(src) && src[i+2] == '\'' {
+					i += 2
+				} else if i+3 < len(src) && src[i+1] == '\\' && src[i+3] == '\'' {
+					i += 3
+				}
+			case '{':
+				depth++
+			case '}':
+				depth--
+			}
+		}
+		src = src[:loc[0]] + src[i:]
+	}
 }
 
 // closing returns the index of the parenthesis that closes a call whose opening one was just

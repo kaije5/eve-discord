@@ -75,6 +75,22 @@ fn dispatch() {
 	}
 }
 
+func TestStripTestModulesKeepsProductionCodeAfterThem(t *testing.T) {
+	src := "fn a() {}\n#[cfg(test)]\nmod tests {\n  fn t() { let s = \"}\"; if x { y } }\n}\nfn b() { .route(\"/after\", get(x)) }\n"
+	got := routecheck.StripTestModules(src)
+	if strings.Contains(got, "fn t()") || !strings.Contains(got, "fn a()") || !strings.Contains(got, "/after") {
+		t.Fatalf("got %q", got)
+	}
+}
+
+func TestProductionRoutesAfterATestModuleAreSeen(t *testing.T) {
+	src := map[string]string{"x.rs": "#[cfg(test)]\nmod tests { fn t() { r.route(\"/t\", get(x)); } }\nfn p() { r.route(\"/p\", get(x)); }"}
+	got, err := routecheck.ParseRust(src)
+	if err != nil || len(got) != 1 || got[0].Path != "/p" {
+		t.Fatalf("%v %v", got, err)
+	}
+}
+
 func TestCompareReportsBothDirections(t *testing.T) {
 	a := []routecheck.Route{{Method: "GET", Path: "/x"}, {Method: "GET", Path: "/y"}}
 	b := []routecheck.Route{{Method: "GET", Path: "/x"}, {Method: "POST", Path: "/z"}}

@@ -1,0 +1,8 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "title": "grants.rotate_keys payload v1",
+ "type": "object",
+ "required": [],
+ "additionalProperties": false,
+ "properties": {}
+}

@@ -1,0 +1,22 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "title": "EvaluateMarketAlerts payload v1",
+ "type": "object",
+ "required": [
+  "region_id",
+  "type_id"
+ ],
+ "additionalProperties": false,
+ "properties": {
+  "region_id": {
+   "type": "integer",
+   "minimum": 0,
+   "maximum": 4294967295
+  },
+  "type_id": {
+   "type": "integer",
+   "minimum": 0,
+   "maximum": 4294967295
+  }
+ }
+}
