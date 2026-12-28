@@ -1,0 +1,111 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/kaije5/eve-discord/backend/internal/platform/pgtest"
+	"github.com/kaije5/eve-discord/backend/internal/platform/redistest"
+)
+
+type syncBuf struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (s *syncBuf) Write(p []byte) (int, error) { s.mu.Lock(); defer s.mu.Unlock(); return s.b.Write(p) }
+func (s *syncBuf) String() string              { s.mu.Lock(); defer s.mu.Unlock(); return s.b.String() }
+
+func TestNoArgumentsStartTheService(t *testing.T) {
+	cmd, err := command(nil)
+	if err != nil || cmd != "serve" {
+		t.Fatalf("%q %v", cmd, err)
+	}
+}
+
+func TestTheRemovedDBCommandsAndAnyOtherArgumentAreRefused(t *testing.T) {
+	if _, err := command([]string{"db", "backup", "a", "b"}); err == nil || !strings.Contains(err.Error(), "removed") {
+		t.Fatalf("db: %v", err)
+	}
+	if _, err := command([]string{"--help"}); err == nil || !strings.Contains(err.Error(), "--help") {
+		t.Fatalf("--help: %v", err)
+	}
+}
+
+func TestMissingConfigurationExitsNonZeroNamingTheKeyOnly(t *testing.T) {
+	var out, errb bytes.Buffer
+	code := run(context.Background(), nil, []string{"EVE_COMPANION__DATABASE__URL=postgres://u:pw-canary@h/db"}, &out, &errb)
+	if code == 0 || !strings.Contains(errb.String(), "EVE_COMPANION__APP__ENVIRONMENT") || strings.Contains(errb.String(), "pw-canary") {
+		t.Fatalf("code %d stderr %q", code, errb.String())
+	}
+}
+
+func TestRunServesUntilCancelledThenExitsZero(t *testing.T) {
+	db, ns := pgtest.NewEmpty(t), redistest.New(t)
+	p := "EVE_COMPANION__"
+	environ := []string{
+		p + "APP__ENVIRONMENT=test", p + "APP__BIND_ADDR=127.0.0.1:0", p + "APP__PUBLIC_BASE_URL=http://localhost:8080",
+		p + "DISCORD__APPLICATION_ID=1", p + "DISCORD__BOT_TOKEN=t", p + "EVE__CLIENT_ID=i", p + "EVE__CLIENT_SECRET=s",
+		p + "EVE__REDIRECT_URI=http://localhost:8080/auth/callback", p + "DATABASE__URL=" + db.URL,
+		p + "REDIS__URL=" + ns.URL, p + "REDIS__KEY_NAMESPACE=" + ns.Prefix,
+		p + "SECURITY__ENCRYPTION_KEY=MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
+		p + "DATABASE__MIGRATIONS_DIR=../../../migrations/postgres",
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	var out, errb syncBuf
+	done := make(chan int, 1)
+	go func() { done <- run(ctx, nil, environ, &out, &errb) }()
+	deadline := time.Now().Add(10 * time.Second)
+	for !strings.Contains(errb.String()+out.String(), "listening") && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	cancel()
+	select {
+	case code := <-done:
+		if code != 0 {
+			t.Fatalf("exit %d: %s%s", code, out.String(), errb.String())
+		}
+	case <-time.After(15 * time.Second):
+		t.Fatal("did not exit")
+	}
+}
+
+func TestHealthcheckProbesLivenessOnTheConfiguredPort(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/healthz" {
+			_, _ = w.Write([]byte("ok"))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+	port := srv.Listener.Addr().(*net.TCPAddr).Port
+	// A wildcard bind address is probed through loopback.
+	for _, bind := range []string{fmt.Sprintf("0.0.0.0:%d", port), fmt.Sprintf("127.0.0.1:%d", port), fmt.Sprintf("[::]:%d", port)} {
+		if err := healthcheck(context.Background(), []string{"EVE_COMPANION__APP__BIND_ADDR=" + bind}); err != nil {
+			t.Errorf("%s: %v", bind, err)
+		}
+	}
+	if err := healthcheck(context.Background(), []string{"EVE_COMPANION__APP__BIND_ADDR=127.0.0.1:1"}); err == nil {
+		t.Error("an unreachable service reported healthy")
+	}
+	bad := httptest.NewServer(http.NotFoundHandler())
+	defer bad.Close()
+	if err := healthcheck(context.Background(), []string{"EVE_COMPANION__APP__BIND_ADDR=" + bad.Listener.Addr().String()}); err == nil {
+		t.Error("a non-200 answer reported healthy")
+	}
+}
+
+func TestHealthcheckIsAKnownCommand(t *testing.T) {
+	if cmd, err := command([]string{"healthcheck"}); err != nil || cmd != "healthcheck" {
+		t.Fatalf("%q %v", cmd, err)
+	}
+}

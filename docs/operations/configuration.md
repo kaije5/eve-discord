@@ -97,5 +97,16 @@ Rules:
 | `EVE_COMPANION__COLONIES__SCHEMATICS_FILE` | file path | unset | no | JSON recipe data (format in ADR 0035). Unset: every factory recipe is unknown and nothing is forecast for factories. A file that cannot be read or is invalid stops start-up when colonies are enabled. |
 | `EVE_COMPANION__COLONIES__STALE_AFTER_HOURS` | positive integer | 6 | no | Hours before a colony layout is flagged stale. |
 
+## Go backend ([ADR 0040](../adr/0040-go-backend-migration.md))
+
+The Go replacement in `backend/` reads the same `EVE_COMPANION__*` keys with the same defaults and cross-checks, so one environment file starts either backend. It adds two keys, which the Rust application rejects as unknown:
+
+| Key | Values | Default | Required | Meaning |
+|---|---|---|---|---|
+| `EVE_COMPANION__DATABASE__MIGRATE_ON_START` | `true` or `false` | true | no | `true`: the server applies pending migrations at start, under the same PostgreSQL advisory lock as the Rust migrator. `false`: one designated migrator (`companion migrate`, see [deployment](deployment.md#go-deployment-isolated)) owns the schema, and the server only verifies the history and refuses to start on a pending, failed or altered one. |
+| `EVE_COMPANION__DATABASE__MIGRATIONS_DIR` | directory | `migrations/postgres` | no | The shared SQL history (`migrations/postgres`). The Go image copies it to `/app/migrations/postgres`. The runner refuses a directory whose files differ from the checksums compiled into the binary, so a wrong or edited directory cannot migrate a database. |
+
+In this build (G02) only the platform runs: HTTP probes, migrations, jobs and the web shell. A feature module that is switched on but not yet ported (`GRANTS`, `INVENTORY`, `CONTRACTS`, `FINANCE`, `LOGISTICS`, `INDUSTRY`, `COLONIES`, `PLANNING`) stops start-up with a message naming it, instead of starting without it. `WEB__ENABLED=true` serves the existing web shell under `/app/`; the sign-in and API routes arrive with their modules. The Discord and EVE keys are still required and validated, and are not used until G03.
+
 ## Compose overrides
 `compose.yaml` loads the env file (`.env`, or the file named by `COMPANION_ENV_FILE`) and then sets three values itself, which therefore win over the file: `EVE_COMPANION__REDIS__URL` (the `redis` service), `EVE_COMPANION__DATABASE__URL` (built from `POSTGRES_PASSWORD`, user `eve_companion`, the `postgres` service and `COMPANION_DB_NAME`) and `EVE_COMPANION__APP__BIND_ADDR` (`0.0.0.0:8080` inside the container). Compose substitutes `POSTGRES_PASSWORD` and `COMPANION_DB_NAME` from `.env` or from `--env-file`; they are not read from `COMPANION_ENV_FILE`, so pass the same file with `--env-file` when you use another one. Variables that belong to Compose itself and are not application settings: `POSTGRES_PASSWORD` (required: use `openssl rand -hex 32`, since it is placed in a URL), `COMPANION_DB_NAME` (default `eve_companion`; set to a restored database to switch to it), `COMPANION_POSTGRES_VOLUME` (default `eve-companion-postgres`), `COMPANION_ENV_FILE` and `COMPANION_HOST_PORT` (default 8766, bound to `127.0.0.1`). The retired `EVE_COMPANION__DATABASE__PATH` is refused. See `docs/operations/deployment.md`.

@@ -160,3 +160,16 @@ What this says and does not say:
 - The 10,000-alert run is also the first memory measurement at the target population: about 560-574 MiB peak for the whole test process, which includes the mock ESI server, the recording sink and all test bookkeeping, so it overstates the application. It is not a capacity promise.
 - Database size is lower with sampling only because fewer simulated rounds ran; the monitoring history itself is small (400 KiB for 14 days in the sampler-alone run, so about 200 KiB at the seven-day retention).
 - Not measured: real ESI and Discord latency, a multi-day soak, a long-lived process on production hardware.
+
+## Go backend
+
+Run in `backend/` (no Rust toolchain needed):
+
+```
+gofmt -l .                       # must print nothing
+go vet ./...
+go run ./cmd/importcheck .       # package boundaries
+go test -race -count=1 ./...
+```
+
+Tests that need PostgreSQL or Redis read `TEST_POSTGRES_URL` (a server URL with rights to create databases, for example `postgres://postgres:...@127.0.0.1:5432/postgres`) and `TEST_REDIS_URL`. `internal/platform/pgtest` creates one private database per test and drops it afterwards; `internal/platform/redistest` gives each test its own key prefix and wipes it. Use throwaway containers (PostgreSQL 17 with `max_connections=300`, Redis 7); never point these at a real deployment. Locally a test that finds the variable unset **skips** and says why. When `CI` is set, it **fails** instead, so a missing server in the workflow cannot pass silently. Tests inject clocks and never sleep for time to pass.

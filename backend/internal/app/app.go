@@ -1,0 +1,119 @@
+// Package app is the composition root: it builds the platform from the validated configuration,
+// wires the modules the build provides, and supervises start-up and shutdown. It contains no
+// business decision. Mandatory wiring that is missing stops start-up; nothing is replaced by a
+// silent empty implementation.
+package app
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"net"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/kaije5/eve-discord/backend/internal/platform/config"
+	"github.com/kaije5/eve-discord/backend/internal/platform/httpserver"
+	"github.com/kaije5/eve-discord/backend/internal/platform/observe"
+	"github.com/kaije5/eve-discord/backend/internal/platform/pg"
+	"github.com/kaije5/eve-discord/backend/internal/platform/redisx"
+	"github.com/kaije5/eve-discord/backend/internal/platform/webassets"
+)
+
+// provided lists the feature switches this build can honour. The modules of G03 to G05 add
+// themselves here when they are wired; until then a switch that is on stops start-up.
+var provided = map[string]bool{"web": true}
+
+// Unsupported returns the enabled features this build does not provide, sorted.
+func Unsupported(cfg *config.Config) []string {
+	var out []string
+	for _, f := range cfg.EnabledFeatures() {
+		if !provided[f] {
+			out = append(out, f)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// Running is a started process: listening, with its services supervised in the background.
+type Running struct {
+	addr net.Addr
+	done chan struct{}
+	err  error
+}
+
+// Addr is the address the HTTP server listens on.
+func (r *Running) Addr() net.Addr { return r.addr }
+
+// Wait returns when every service has stopped, with the first failure. It can be called more
+// than once. Cancel the context given to Start to stop the services.
+func (r *Running) Wait() error { <-r.done; return r.err }
+
+// Start connects the dependencies and begins serving. It fails fast, naming the dependency
+// (never its address or credentials), and everything stops when ctx is cancelled.
+func Start(ctx context.Context, cfg *config.Config, log *slog.Logger) (*Running, error) {
+	if missing := Unsupported(cfg); len(missing) > 0 {
+		return nil, fmt.Errorf("feature(s) %s are switched on but not provided by this build; switch them off or run the Rust build", strings.Join(missing, ", "))
+	}
+	var site *webassets.Site
+	if cfg.Web.Enabled {
+		var err error
+		if site, err = webassets.Load(cfg.Web.AssetsDir); err != nil {
+			return nil, fmt.Errorf("web: %w", err)
+		}
+	}
+	db, err := pg.Open(ctx, pg.Config{
+		URL: cfg.Database.URL, MaxConns: int32(cfg.Database.MaxConnections), AcquireTimeout: cfg.Database.AcquireTimeout,
+		StatementTimeout: cfg.Database.StatementTimeout, LockTimeout: cfg.Database.LockTimeout, IdleInTxTimeout: cfg.Database.IdleInTxTimeout,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("postgres: %w", err)
+	}
+	rds, err := redisx.Open(ctx, redisx.Config{URL: cfg.Redis.URL, MaxRetries: int(cfg.Redis.RetryMaxAttempts)})
+	if err != nil {
+		db.Close()
+		return nil, fmt.Errorf("redis: %w", err)
+	}
+	closeAll := func() { db.Close(); _ = rds.Close() }
+
+	ops := httpserver.Ops{
+		Timeout: 2 * time.Second,
+		Probes: []httpserver.Probe{
+			{Name: "postgres", Check: db.Ping},
+			{Name: "redis", Check: rds.Ping},
+		},
+		Metrics: func(ctx context.Context) string {
+			var p observe.Prom
+			db.RenderMetrics(ctx, &p)
+			return p.String()
+		},
+	}
+	var mounts []httpserver.Mount
+	if site != nil {
+		mounts = append(mounts,
+			httpserver.Mount{Pattern: "GET /app", Aliases: []string{"GET /app/{path...}"}, Handler: site.Handler()},
+			httpserver.APIFallback())
+	}
+	handler, err := httpserver.Build(ops, mounts...)
+	if err != nil {
+		closeAll()
+		return nil, err
+	}
+	ln, err := httpserver.Listen(cfg.App.BindAddr.String())
+	if err != nil {
+		closeAll()
+		return nil, err
+	}
+	log.Info("listening", "addr", ln.Addr().String(), "environment", string(cfg.App.Environment))
+	r := &Running{addr: ln.Addr(), done: make(chan struct{})}
+	go func() {
+		err := httpserver.Serve(ctx, ln, handler, cfg.App.ShutdownTimeout)
+		closeAll()
+		log.Info("stopped")
+		r.err = err
+		close(r.done)
+	}()
+	return r, nil
+}

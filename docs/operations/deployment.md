@@ -59,6 +59,20 @@ No limits are set in `compose.yaml`. Measured usage and the recommended host siz
 ### Compose smoke test
 `bash scripts/compose-smoke.sh` builds the image and starts an isolated project (own network, containers and data volume, removed afterwards). It generates its own database password and checks the rendered configuration, PostgreSQL (accepts connections, page checksums, no published port, internal network, data surviving recreation), Redis (ping, AOF, no published port, data surviving recreation), that the application migrated the database, that start-up with the database down fails with a storage error and no password and recovers when the database returns, the non-root user, the read-only application files, the absence of secrets in logs, and the backup and restore scripts (permissions, restore into a fresh database with its checks, refusal to overwrite, refusal of a damaged backup). With fake credentials the application cannot log in to Discord, so the HTTP checks are reported as BLOCKED. Set `SMOKE_ENV_FILE` to a real env file to run `/healthz`, `/readyz`, `/metrics` and the graceful stop as well.
 
+## Go deployment (isolated)
+
+[ADR 0040](../adr/0040-go-backend-migration.md) replaces the Rust backend in steps. Until the cutover (plan G07), `compose.go.yaml` is a second, independent deployment of the Go backend. `compose.yaml`, the Rust `Dockerfile` and the Rust image are not touched by it. The two files use different Compose project names (`eve-companion` and `eve-companion-go`), different volumes and different default host ports, so starting one never stops or changes the other. The Go deployment reads its own environment file (default `.env.go`). It accepts the same keys as the Rust one ([configuration](configuration.md#go-backend-adr-0040)).
+
+```
+docker compose -f compose.go.yaml --env-file .env.go up -d --build
+```
+
+- **Image.** `backend/Dockerfile` builds the web assets and a static Go binary (`CGO_ENABLED=0`) and ships them on a distroless, non-root base (uid 65532). The migration files are copied into the image. The container health check is `companion healthcheck`, which calls `/healthz` on the configured bind port.
+- **Services.** `postgres` and `redis` carry the same names, database user and settings as `compose.yaml`, so `scripts/backup.sh` and `scripts/restore.sh` work against it with `COMPOSE="docker compose -f compose.go.yaml -p eve-companion-go --env-file .env.go"`.
+- **Entry point.** `companion` with no argument serves. `companion healthcheck` probes the running server. `companion migrate` applies the migrations and exits. The service refuses to start with a feature switched on that the Go build does not implement yet, and with any mandatory setting missing. Errors name the key, never the value.
+- **Probes.** `/healthz` (process is up), `/readyz` (PostgreSQL and Redis answer) and `/metrics` (Prometheus text, no per-user labels). The `/api/v1/monitoring` routes need an authorizer that is not wired in G02; they answer 404, as an unknown API route does.
+- **Stopping.** SIGTERM stops accepting connections and drains requests for `EVE_COMPANION__APP__SHUTDOWN_TIMEOUT_SECS`; after that, connections are closed with a 503 and the process exits non-zero.
+
 ## Registry deployment
 
 On HACKTOP (Linux amd64), use a checkout of the matching release tag. Keep the private environment file outside the checkout with mode 0600. Set production mode, JSON logs, the HTTPS Funnel base URL and exact callback above, real Discord and EVE credentials, a contact user agent and a unique encryption key. Keep the key across upgrades. Use a dedicated test Discord application for a private candidate.
