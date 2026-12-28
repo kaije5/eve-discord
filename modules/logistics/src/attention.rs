@@ -1,4 +1,4 @@
-//! What the logistics module tells the Today page (L02, ADR 0038): trips whose goods are still in
+//! What the logistics module tells the Today page (L02, ADR 0039): trips whose goods are still in
 //! the pilot's custody (collected, not yet delivered, returned or lost).
 
 use std::sync::Arc;

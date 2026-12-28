@@ -1,4 +1,4 @@
--- L02 Today page (ADR 0038). A snooze is the pilot's own decision: it hides one item while the
+-- L02 Today page (ADR 0039). A snooze is the pilot's own decision: it hides one item while the
 -- evidence the item rests on stays equal. Owned by a workspace and removed with it.
 CREATE TABLE today_snoozes (
     workspace_id TEXT   NOT NULL

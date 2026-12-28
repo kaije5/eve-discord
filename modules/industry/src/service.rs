@@ -63,7 +63,7 @@ fn stored(phase: Phase) -> Stored {
     }
 }
 
-fn blueprint_view(b: BlueprintRow) -> BlueprintView {
+pub(crate) fn blueprint_view(b: BlueprintRow) -> BlueprintView {
     BlueprintView {
         id: b.id,
         blueprint_type_id: b.blueprint_type_id,

@@ -1,4 +1,4 @@
-# ADR 0038: Today page and the attention port
+# ADR 0039: Today page and the attention port
 
 ## Status
 Proposed 2026-12-23 for L02, written without a live owner; the owner confirms at review. Builds on [ADR 0027](0027-companion-web-and-discord.md) (shared services), [ADR 0033](0033-postgresql-and-checked-sql.md) and the [production loop design](../superpowers/specs/2026-12-23-production-loop-design.md). No new infrastructure and no new crate dependency. The number and the migration (`0050`) may be renumbered at merge, because L01 runs in parallel.

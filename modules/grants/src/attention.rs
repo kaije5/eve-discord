@@ -1,4 +1,4 @@
-//! What the grants module tells the Today page (L02, ADR 0038): permissions that need the pilot
+//! What the grants module tells the Today page (L02, ADR 0039): permissions that need the pilot
 //! to reconnect, and syncs that are stale or failing. Nothing here shows a token or a scope.
 
 use std::sync::Arc;

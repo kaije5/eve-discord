@@ -1,4 +1,4 @@
-//! The Today routes (L02, ADR 0038): `/api/v1/today` and its snoozes. The workspace is the
+//! The Today routes (L02, ADR 0039): `/api/v1/today` and its snoozes. The workspace is the
 //! session's, never the request's. A snooze key only names an item; the console answers
 //! `NotFound` for a key that is not a current item of the workspace.
 

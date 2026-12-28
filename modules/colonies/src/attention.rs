@@ -1,4 +1,4 @@
-//! What the colonies module tells the Today page (L02, ADR 0038): extractor programs that end
+//! What the colonies module tells the Today page (L02, ADR 0039): extractor programs that end
 //! within a day or already ended, and colony conditions the pilot can fix. Items are derived from
 //! the current layouts, so an extractor that a sync shows restarted simply stops being listed.
 

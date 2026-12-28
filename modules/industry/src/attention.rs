@@ -1,4 +1,4 @@
-//! What the industry module tells the Today page (L02, ADR 0038): jobs whose end time passed and
+//! What the industry module tells the Today page (L02, ADR 0039): jobs whose end time passed and
 //! whose output was not delivered. That output is not stock until the pilot records it.
 
 use std::sync::Arc;

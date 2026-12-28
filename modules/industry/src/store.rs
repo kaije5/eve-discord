@@ -113,7 +113,10 @@ pub struct IndustryStore {
 type Done<T> = Result<Result<T, IndustryError>, StorageError>;
 
 /// Locks the workspace row; false when the workspace no longer exists.
-async fn lock_workspace(conn: &mut PgConnection, w: &WorkspaceId) -> Result<bool, sqlx::Error> {
+pub(crate) async fn lock_workspace(
+    conn: &mut PgConnection,
+    w: &WorkspaceId,
+) -> Result<bool, sqlx::Error> {
     Ok(sqlx::query(
         "SELECT 1::BIGINT FROM accounts_workspaces WHERE workspace_id = $1 FOR NO KEY UPDATE",
     )
@@ -130,7 +133,7 @@ fn kind_text(kind: BlueprintKind) -> &'static str {
     }
 }
 
-fn modifiers_text(modifiers: &[u32]) -> String {
+pub(crate) fn modifiers_text(modifiers: &[u32]) -> String {
     modifiers
         .iter()
         .map(u32::to_string)
@@ -138,7 +141,7 @@ fn modifiers_text(modifiers: &[u32]) -> String {
         .join(",")
 }
 
-fn modifiers_parse(text: &str) -> Result<Vec<u32>, IndustryError> {
+pub(crate) fn modifiers_parse(text: &str) -> Result<Vec<u32>, IndustryError> {
     if text.is_empty() {
         return Ok(Vec::new());
     }

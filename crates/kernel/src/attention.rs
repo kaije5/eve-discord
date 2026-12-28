@@ -1,4 +1,4 @@
-//! Ports and shared types for the Today page (L02, ADR 0038). Each module implements
+//! Ports and shared types for the Today page (L02, ADR 0039). Each module implements
 //! [`AttentionSource`] over its own data; the `today` module merges the answers and the web layer
 //! reaches them through [`TodayConsole`]. Items are derived on every read: they leave when the
 //! evidence behind them changes, never because someone clicked "done".

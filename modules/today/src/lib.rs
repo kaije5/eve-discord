@@ -1,4 +1,4 @@
-//! Today module (L02, ADR 0038): merges what every module says needs the pilot into three bands,
+//! Today module (L02, ADR 0039): merges what every module says needs the pilot into three bands,
 //! applies snoozes and ranks. Depends on `kernel` only; modules reach it through
 //! [`kernel::AttentionSource`] and the web layer through [`kernel::TodayConsole`].
 

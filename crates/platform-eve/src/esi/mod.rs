@@ -6,6 +6,7 @@ mod assets;
 mod budget;
 mod contracts;
 mod error;
+mod industry;
 mod market;
 mod planets;
 mod stats;
@@ -26,6 +27,10 @@ pub use assets::{AssetLocationType, AssetsFetch, EsiAsset};
 pub use budget::{Permit, RateBudget};
 pub use contracts::{ContractsFetch, EsiContract, EsiContractItem};
 pub use error::EsiError;
+pub use industry::{
+    BlueprintsFetch, EsiBlueprint, EsiCostIndex, EsiJob, EsiPrice, EsiStanding, JobsFetch,
+    PricesFetch, SkillsFetch, StandingsFetch, SystemsFetch,
+};
 pub use market::{EsiOrder, HistoryDay, HistoryResult, OrderRange, OrdersFetch, OrdersResult};
 pub use planets::{EsiExtractor, EsiLayout, EsiPin, EsiPlanetSummary, EsiRoute, PlanetsFetch};
 pub use stats::{EsiOutcome, EsiStats};

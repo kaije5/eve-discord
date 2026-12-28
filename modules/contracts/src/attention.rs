@@ -1,4 +1,4 @@
-//! What the contracts module tells the Today page (L02, ADR 0038): accepted obligations whose
+//! What the contracts module tells the Today page (L02, ADR 0039): accepted obligations whose
 //! deadline is within a day or past, and contracts whose records need a look.
 
 use std::sync::Arc;

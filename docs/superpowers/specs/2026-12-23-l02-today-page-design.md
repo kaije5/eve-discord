@@ -1,6 +1,6 @@
 # L02 · Today page, module pages, settings rule · design
 
-**Status:** written 2026-12-23 without a live owner. The calls the [production loop design](2026-12-23-production-loop-design.md#l02--today-page-module-pages-settings-rule) left to L02 are made here as proposals, each with its alternatives, and are recorded in [ADR 0038](../../adr/0038-today-attention-port.md). The owner confirms or changes them at review; open questions are at the end. This is a plan for work on branch `feat/l02-today-page`, not a shipped feature until it merges.
+**Status:** written 2026-12-23 without a live owner. The calls the [production loop design](2026-12-23-production-loop-design.md#l02--today-page-module-pages-settings-rule) left to L02 are made here as proposals, each with its alternatives, and are recorded in [ADR 0039](../../adr/0039-today-attention-port.md). The owner confirms or changes them at review; open questions are at the end. This is a plan for work on branch `feat/l02-today-page`, not a shipped feature until it merges.
 
 ## Intent
 

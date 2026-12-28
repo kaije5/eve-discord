@@ -1,4 +1,4 @@
-//! What the planning module tells the Today page (L02, ADR 0038): the exceptions of active goals.
+//! What the planning module tells the Today page (L02, ADR 0039): the exceptions of active goals.
 //! Reading goals refreshes them first (ADR 0037), so the exceptions are current.
 
 use std::sync::Arc;

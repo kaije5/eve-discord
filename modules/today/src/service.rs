@@ -1,5 +1,5 @@
 //! Merges the sources into ranked bands, applies snoozes and prunes the ones whose problem is
-//! gone. Nothing is stored about items themselves (ADR 0038).
+//! gone. Nothing is stored about items themselves (ADR 0039).
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
