@@ -57,7 +57,7 @@ The CI workflow runs again on a version tag. It accepts the workspace version pr
 
 ## Upgrade from `v0.1.0-rc.5` to L02 (`v0.1.0-rc.6`)
 
-Prepared 2026-12-28 for the owner. Nothing here has been deployed, tagged or pushed. Production runs `v0.1.0-rc.5` (migrations 1, 2, 3, 10, 20). L02 adds migrations `0030`, `0031`, `0040`–`0045` and `0050` (P08 planner, L01 fill-in, L02 Today). The migrations are forward-only: after they run, rc.5 cannot start on that database.
+Prepared and executed 2026-12-28: tagged `v0.1.0-rc.6`, image digest `sha256:5fed9a9624801cb0141d14907061af58085337006fdd4d1840d8cf6ee796539e`, deployed 17:36 CET. Production runs `v0.1.0-rc.5` (migrations 1, 2, 3, 10, 20). L02 adds migrations `0030`, `0031`, `0040`–`0045` and `0050` (P08 planner, L01 fill-in, L02 Today). The migrations are forward-only: after they run, rc.5 cannot start on that database.
 
 **Evidence gathered before the window**
 

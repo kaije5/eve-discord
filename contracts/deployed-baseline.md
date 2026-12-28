@@ -1,5 +1,7 @@
 # Deployed baseline (G00.1)
 
+> **Updated 2026-12-28 17:36 CET: production now runs `v0.1.0-rc.6` (L02), commit `d9a2d1e`, image `ghcr.io/kaije5/eve-discord@sha256:5fed9a9624801cb0141d14907061af58085337006fdd4d1840d8cf6ee796539e`.** Migrations 1, 2, 3, 10, 20, 30, 31, 40–45, 50 are applied, all successful. The rc.5 description below is the pre-upgrade state. Pre-switch backup: `companion-20261228T162423Z.dump` (checksum verified). rc.5 fallback digest: `sha256:220b14f7…`; rollback is restore-only.
+
 Observed read-only on the production host on 2026-12-28. No secret values, hostnames or user data recorded.
 
 ## Running release
