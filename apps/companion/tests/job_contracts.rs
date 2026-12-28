@@ -3,6 +3,8 @@
 //! matches the registry's schema version and queue. The Go suite validates the same files against
 //! the JSON schemas and scans the Rust sources for job types missing from the registry.
 
+#![allow(clippy::expect_used, clippy::unwrap_used)]
+
 use std::path::PathBuf;
 
 use companion::colonies_job::ColoniesReminderTick;
