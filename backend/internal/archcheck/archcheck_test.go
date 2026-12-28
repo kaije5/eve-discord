@@ -107,6 +107,25 @@ func TestLayerRules(t *testing.T) {
 	}
 }
 
+func TestTestkitIsForTestsOnly(t *testing.T) {
+	prod := p("internal/modules/a/domain", "internal/testkit/cases")
+	if v := run(prod, p("internal/testkit/cases")); len(v) == 0 {
+		t.Fatal("production import of testkit not detected")
+	}
+	test := p("internal/modules/a/domain")
+	test.TestImports = qualify([]string{"internal/testkit/cases"})
+	xtest := p("internal/modules/a/application")
+	xtest.XTestImports = qualify([]string{"internal/testkit/actors"})
+	if v := run(test, xtest, p("internal/testkit/cases"), p("internal/testkit/actors", "internal/kernel/authority"), p("internal/kernel/authority")); len(v) != 0 {
+		t.Fatalf("testkit refused from tests: %+v", v)
+	}
+	// testkit itself may use only kernel packages.
+	bad := p("internal/testkit/cases", "internal/modules/a/domain")
+	if v := run(bad, p("internal/modules/a/domain")); len(v) == 0 {
+		t.Fatal("testkit importing a module not detected")
+	}
+}
+
 func TestKernelAllowsOnlyStandardLibrary(t *testing.T) {
 	k := p("internal/kernel/money")
 	k.Imports = []string{"fmt", "github.com/other/lib"}

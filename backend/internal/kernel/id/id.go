@@ -12,6 +12,7 @@ import (
 	"errors"
 	"math"
 	"strconv"
+	"sync"
 )
 
 var (
@@ -175,6 +176,7 @@ func (Random) Hex() string {
 
 // Sequence is a deterministic Generator: SHA-256(seed || counter), truncated. Not for production.
 type Sequence struct {
+	mu   sync.Mutex
 	seed string
 	n    uint64
 }
@@ -182,6 +184,8 @@ type Sequence struct {
 func NewSequence(seed string) *Sequence { return &Sequence{seed: seed} }
 
 func (s *Sequence) Hex() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	var c [8]byte
 	binary.BigEndian.PutUint64(c[:], s.n)
 	s.n++

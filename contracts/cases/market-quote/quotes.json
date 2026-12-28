@@ -1,0 +1,376 @@
+{
+ "capability": "market.quote",
+ "version": 1,
+ "notes": "A spot quote is price (ISK text or null, never zero), observed_at, freshness (fresh, stale with age_ms, unavailable) for one market scope and side. Scope: region, npc_stations or location:<id>. Orders at or above 1000000000000 are player structures. Prices are ISK text.",
+ "cases": [
+  {
+   "name": "sell_is_the_lowest_price_in_the_region",
+   "orders": [
+    {
+     "location_id": "60003760",
+     "is_buy": false,
+     "price": "4.00",
+     "volume_remain": 10,
+     "min_volume": 1
+    },
+    {
+     "location_id": "60008494",
+     "is_buy": false,
+     "price": "3.80",
+     "volume_remain": 10,
+     "min_volume": 1
+    },
+    {
+     "location_id": "60003760",
+     "is_buy": false,
+     "price": "4.50",
+     "volume_remain": 10,
+     "min_volume": 1
+    },
+    {
+     "location_id": "60003760",
+     "is_buy": true,
+     "price": "3.50",
+     "volume_remain": 10,
+     "min_volume": 1
+    }
+   ],
+   "scope": "region",
+   "side": "sell",
+   "observed_at_unix_ms": "1000000",
+   "now_unix_ms": "1000000",
+   "freshness_limit_ms": 900000,
+   "expected": {
+    "price": "3.80",
+    "observed_at_unix_ms": "1000000",
+    "freshness": "fresh",
+    "age_ms": null
+   }
+  },
+  {
+   "name": "buy_is_the_highest_price_in_the_region",
+   "orders": [
+    {
+     "location_id": "60003760",
+     "is_buy": false,
+     "price": "4.00",
+     "volume_remain": 10,
+     "min_volume": 1
+    },
+    {
+     "location_id": "60003760",
+     "is_buy": true,
+     "price": "3.50",
+     "volume_remain": 10,
+     "min_volume": 1
+    },
+    {
+     "location_id": "60008494",
+     "is_buy": true,
+     "price": "3.60",
+     "volume_remain": 10,
+     "min_volume": 1
+    }
+   ],
+   "scope": "region",
+   "side": "buy",
+   "observed_at_unix_ms": "1000000",
+   "now_unix_ms": "1000000",
+   "freshness_limit_ms": 900000,
+   "expected": {
+    "price": "3.60",
+    "observed_at_unix_ms": "1000000",
+    "freshness": "fresh",
+    "age_ms": null
+   }
+  },
+  {
+   "name": "npc_stations_excludes_player_structures",
+   "orders": [
+    {
+     "location_id": "60003760",
+     "is_buy": false,
+     "price": "4.00",
+     "volume_remain": 10,
+     "min_volume": 1
+    },
+    {
+     "location_id": "1030000000000",
+     "is_buy": false,
+     "price": "3.00",
+     "volume_remain": 10,
+     "min_volume": 1
+    }
+   ],
+   "scope": "npc_stations",
+   "side": "sell",
+   "observed_at_unix_ms": "1000000",
+   "now_unix_ms": "1000000",
+   "freshness_limit_ms": 900000,
+   "expected": {
+    "price": "4.00",
+    "observed_at_unix_ms": "1000000",
+    "freshness": "fresh",
+    "age_ms": null
+   }
+  },
+  {
+   "name": "a_location_scope_sees_only_that_location",
+   "orders": [
+    {
+     "location_id": "60003760",
+     "is_buy": false,
+     "price": "4.00",
+     "volume_remain": 10,
+     "min_volume": 1
+    },
+    {
+     "location_id": "60008494",
+     "is_buy": false,
+     "price": "3.80",
+     "volume_remain": 10,
+     "min_volume": 1
+    }
+   ],
+   "scope": "location:60003760",
+   "side": "sell",
+   "observed_at_unix_ms": "1000000",
+   "now_unix_ms": "1000000",
+   "freshness_limit_ms": 900000,
+   "expected": {
+    "price": "4.00",
+    "observed_at_unix_ms": "1000000",
+    "freshness": "fresh",
+    "age_ms": null
+   }
+  },
+  {
+   "name": "a_location_with_no_matching_order_has_no_price_never_zero",
+   "orders": [
+    {
+     "location_id": "60003760",
+     "is_buy": false,
+     "price": "4.00",
+     "volume_remain": 10,
+     "min_volume": 1
+    }
+   ],
+   "scope": "location:60008494",
+   "side": "sell",
+   "observed_at_unix_ms": "1000000",
+   "now_unix_ms": "1000000",
+   "freshness_limit_ms": 900000,
+   "expected": {
+    "price": null,
+    "observed_at_unix_ms": "1000000",
+    "freshness": "fresh",
+    "age_ms": null
+   }
+  },
+  {
+   "name": "no_orders_on_the_side_is_no_price_never_zero",
+   "orders": [
+    {
+     "location_id": "60003760",
+     "is_buy": false,
+     "price": "4.00",
+     "volume_remain": 10,
+     "min_volume": 1
+    }
+   ],
+   "scope": "region",
+   "side": "buy",
+   "observed_at_unix_ms": "1000000",
+   "now_unix_ms": "1000000",
+   "freshness_limit_ms": 900000,
+   "expected": {
+    "price": null,
+    "observed_at_unix_ms": "1000000",
+    "freshness": "fresh",
+    "age_ms": null
+   }
+  },
+  {
+   "name": "a_buy_order_with_minimum_volume_above_one_is_not_eligible",
+   "orders": [
+    {
+     "location_id": "60003760",
+     "is_buy": true,
+     "price": "9.00",
+     "volume_remain": 10,
+     "min_volume": 2
+    },
+    {
+     "location_id": "60003760",
+     "is_buy": true,
+     "price": "3.00",
+     "volume_remain": 10,
+     "min_volume": 1
+    }
+   ],
+   "scope": "region",
+   "side": "buy",
+   "observed_at_unix_ms": "1000000",
+   "now_unix_ms": "1000000",
+   "freshness_limit_ms": 900000,
+   "expected": {
+    "price": "3.00",
+    "observed_at_unix_ms": "1000000",
+    "freshness": "fresh",
+    "age_ms": null
+   }
+  },
+  {
+   "name": "an_order_with_no_units_remaining_is_not_eligible",
+   "orders": [
+    {
+     "location_id": "60003760",
+     "is_buy": false,
+     "price": "1.00",
+     "volume_remain": 0,
+     "min_volume": 1
+    },
+    {
+     "location_id": "60003760",
+     "is_buy": false,
+     "price": "2.00",
+     "volume_remain": 5,
+     "min_volume": 1
+    }
+   ],
+   "scope": "region",
+   "side": "sell",
+   "observed_at_unix_ms": "1000000",
+   "now_unix_ms": "1000000",
+   "freshness_limit_ms": 900000,
+   "expected": {
+    "price": "2.00",
+    "observed_at_unix_ms": "1000000",
+    "freshness": "fresh",
+    "age_ms": null
+   }
+  },
+  {
+   "name": "an_age_equal_to_the_limit_is_still_fresh",
+   "orders": [
+    {
+     "location_id": "60003760",
+     "is_buy": false,
+     "price": "4.00",
+     "volume_remain": 10,
+     "min_volume": 1
+    }
+   ],
+   "scope": "region",
+   "side": "sell",
+   "observed_at_unix_ms": "1000000",
+   "now_unix_ms": "1900000",
+   "freshness_limit_ms": 900000,
+   "expected": {
+    "price": "4.00",
+    "observed_at_unix_ms": "1000000",
+    "freshness": "fresh",
+    "age_ms": null
+   }
+  },
+  {
+   "name": "one_millisecond_past_the_limit_is_stale_with_its_age",
+   "orders": [
+    {
+     "location_id": "60003760",
+     "is_buy": false,
+     "price": "4.00",
+     "volume_remain": 10,
+     "min_volume": 1
+    }
+   ],
+   "scope": "region",
+   "side": "sell",
+   "observed_at_unix_ms": "1000000",
+   "now_unix_ms": "1900001",
+   "freshness_limit_ms": 900000,
+   "expected": {
+    "price": "4.00",
+    "observed_at_unix_ms": "1000000",
+    "freshness": "stale",
+    "age_ms": 900001
+   }
+  },
+  {
+   "name": "an_observation_stamped_in_the_future_is_fresh",
+   "orders": [
+    {
+     "location_id": "60003760",
+     "is_buy": false,
+     "price": "4.00",
+     "volume_remain": 10,
+     "min_volume": 1
+    }
+   ],
+   "scope": "region",
+   "side": "sell",
+   "observed_at_unix_ms": "2000000",
+   "now_unix_ms": "1000000",
+   "freshness_limit_ms": 900000,
+   "expected": {
+    "price": "4.00",
+    "observed_at_unix_ms": "2000000",
+    "freshness": "fresh",
+    "age_ms": null
+   }
+  },
+  {
+   "name": "the_maximum_representable_price_stays_exact",
+   "orders": [
+    {
+     "location_id": "60003760",
+     "is_buy": false,
+     "price": "92233720368547758.07",
+     "volume_remain": 10,
+     "min_volume": 1
+    }
+   ],
+   "scope": "region",
+   "side": "sell",
+   "observed_at_unix_ms": "1000000",
+   "now_unix_ms": "1000000",
+   "freshness_limit_ms": 900000,
+   "expected": {
+    "price": "92233720368547758.07",
+    "observed_at_unix_ms": "1000000",
+    "freshness": "fresh",
+    "age_ms": null
+   }
+  },
+  {
+   "name": "no_snapshot_is_unavailable_with_no_price_and_no_time",
+   "orders": [],
+   "scope": "region",
+   "side": "sell",
+   "observed_at_unix_ms": null,
+   "now_unix_ms": "1000000",
+   "freshness_limit_ms": 900000,
+   "expected": {
+    "price": null,
+    "observed_at_unix_ms": null,
+    "freshness": "unavailable",
+    "age_ms": null
+   }
+  },
+  {
+   "name": "a_snapshot_with_no_orders_is_fresh_but_has_no_price",
+   "orders": [],
+   "scope": "region",
+   "side": "sell",
+   "observed_at_unix_ms": "1000000",
+   "now_unix_ms": "1000000",
+   "freshness_limit_ms": 900000,
+   "expected": {
+    "price": null,
+    "observed_at_unix_ms": "1000000",
+    "freshness": "fresh",
+    "age_ms": null
+   }
+  }
+ ]
+}

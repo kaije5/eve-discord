@@ -1,0 +1,79 @@
+{
+  "capability": "inventory.availability",
+  "version": 1,
+  "notes": "One type at a time. A group is {source, location_id, type_id}; source is \"manual\" or \"character:<id>\". Quantities are whole units. Order of expected rows is not significant.",
+  "cases": [
+    {
+      "name": "spec_worked_example_eligible_10_reserved_2_floor_3_gives_5",
+      "floor": 3,
+      "groups": [{"group": {"source": "character:2112625428", "location_id": "60003760", "type_id": 34}, "eligible": 10, "observed_at_unix_ms": "10", "active_reserved": 2, "consumed_pending": 0}],
+      "expected": [{"group": {"source": "character:2112625428", "location_id": "60003760", "type_id": 34}, "eligible": 10, "reserved": 2, "floor": 3, "available": 5, "deficit": 0}]
+    },
+    {
+      "name": "plain_stock_is_all_available",
+      "floor": 0,
+      "groups": [{"group": {"source": "character:1", "location_id": "1", "type_id": 34}, "eligible": 100, "observed_at_unix_ms": "10", "active_reserved": 0, "consumed_pending": 0}],
+      "expected": [{"group": {"source": "character:1", "location_id": "1", "type_id": 34}, "eligible": 100, "reserved": 0, "floor": 0, "available": 100, "deficit": 0}]
+    },
+    {
+      "name": "consumed_but_not_yet_observed_still_counts",
+      "floor": 0,
+      "groups": [{"group": {"source": "character:1", "location_id": "1", "type_id": 34}, "eligible": 100, "observed_at_unix_ms": "10", "active_reserved": 10, "consumed_pending": 15}],
+      "expected": [{"group": {"source": "character:1", "location_id": "1", "type_id": 34}, "eligible": 100, "reserved": 25, "floor": 0, "available": 75, "deficit": 0}]
+    },
+    {
+      "name": "never_below_zero_and_floor_is_capped_by_free_units",
+      "floor": 50,
+      "groups": [{"group": {"source": "character:1", "location_id": "1", "type_id": 34}, "eligible": 10, "observed_at_unix_ms": "10", "active_reserved": 4, "consumed_pending": 0}],
+      "expected": [{"group": {"source": "character:1", "location_id": "1", "type_id": 34}, "eligible": 10, "reserved": 4, "floor": 6, "available": 0, "deficit": 0}]
+    },
+    {
+      "name": "deficit_is_reported_and_not_deducted_twice",
+      "floor": 0,
+      "groups": [{"group": {"source": "character:1", "location_id": "1", "type_id": 34}, "eligible": 4, "observed_at_unix_ms": "10", "active_reserved": 6, "consumed_pending": 0}],
+      "expected": [{"group": {"source": "character:1", "location_id": "1", "type_id": 34}, "eligible": 4, "reserved": 6, "floor": 0, "available": 0, "deficit": 2}]
+    },
+    {
+      "name": "floor_is_taken_from_the_largest_free_group_first",
+      "floor": 30,
+      "groups": [
+        {"group": {"source": "character:1", "location_id": "1", "type_id": 34}, "eligible": 100, "observed_at_unix_ms": "10", "active_reserved": 0, "consumed_pending": 0},
+        {"group": {"source": "manual", "location_id": "2", "type_id": 34}, "eligible": 10, "observed_at_unix_ms": "10", "active_reserved": 0, "consumed_pending": 0}
+      ],
+      "expected": [
+        {"group": {"source": "character:1", "location_id": "1", "type_id": 34}, "eligible": 100, "reserved": 0, "floor": 30, "available": 70, "deficit": 0},
+        {"group": {"source": "manual", "location_id": "2", "type_id": 34}, "eligible": 10, "reserved": 0, "floor": 0, "available": 10, "deficit": 0}
+      ]
+    },
+    {
+      "name": "floor_spills_over_to_the_next_group",
+      "floor": 25,
+      "groups": [
+        {"group": {"source": "character:1", "location_id": "1", "type_id": 34}, "eligible": 20, "observed_at_unix_ms": "10", "active_reserved": 0, "consumed_pending": 0},
+        {"group": {"source": "manual", "location_id": "2", "type_id": 34}, "eligible": 10, "observed_at_unix_ms": "10", "active_reserved": 0, "consumed_pending": 0}
+      ],
+      "expected": [
+        {"group": {"source": "character:1", "location_id": "1", "type_id": 34}, "eligible": 20, "reserved": 0, "floor": 20, "available": 0, "deficit": 0},
+        {"group": {"source": "manual", "location_id": "2", "type_id": 34}, "eligible": 10, "reserved": 0, "floor": 5, "available": 5, "deficit": 0}
+      ]
+    },
+    {
+      "name": "equal_free_units_break_ties_by_group_key_character_before_manual",
+      "floor": 4,
+      "groups": [
+        {"group": {"source": "manual", "location_id": "1", "type_id": 34}, "eligible": 10, "observed_at_unix_ms": "10", "active_reserved": 0, "consumed_pending": 0},
+        {"group": {"source": "character:7", "location_id": "9", "type_id": 34}, "eligible": 10, "observed_at_unix_ms": "10", "active_reserved": 0, "consumed_pending": 0}
+      ],
+      "expected": [
+        {"group": {"source": "character:7", "location_id": "9", "type_id": 34}, "eligible": 10, "reserved": 0, "floor": 4, "available": 6, "deficit": 0},
+        {"group": {"source": "manual", "location_id": "1", "type_id": 34}, "eligible": 10, "reserved": 0, "floor": 0, "available": 10, "deficit": 0}
+      ]
+    },
+    {
+      "name": "quantities_above_the_browser_safe_integer_stay_exact",
+      "floor": 0,
+      "groups": [{"group": {"source": "manual", "location_id": "1030000000000", "type_id": 34}, "eligible": 9007199254740993, "observed_at_unix_ms": "10", "active_reserved": 3, "consumed_pending": 0}],
+      "expected": [{"group": {"source": "manual", "location_id": "1030000000000", "type_id": 34}, "eligible": 9007199254740993, "reserved": 3, "floor": 0, "available": 9007199254740990, "deficit": 0}]
+    }
+  ]
+}

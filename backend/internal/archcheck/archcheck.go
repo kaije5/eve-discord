@@ -93,9 +93,15 @@ func isAuthority(c class) bool { return c.path == "internal/kernel/authority" }
 
 // allowed reports whether a package of class a may import class b directly. Empty string means
 // allowed; otherwise it is the rule name.
-func allowed(a, b class) string {
+func allowed(a, b class, test bool) string {
 	if a.layer == other {
 		return ""
+	}
+	if b.layer == testkit && a.layer != testkit {
+		if test {
+			return ""
+		}
+		return "layer: testkit is for tests only"
 	}
 	if b.layer == composition && a.layer != composition {
 		return "layer: only cmd may import the composition root"
@@ -179,7 +185,7 @@ func Check(module string, pkgs []Pkg) []Violation {
 				}
 				continue
 			}
-			if rule := allowed(from, to); rule != "" {
+			if rule := allowed(from, to, e.test); rule != "" {
 				out = append(out, Violation{path, rule, label + path + " -> " + e.to})
 			}
 			if from.module != "" {
