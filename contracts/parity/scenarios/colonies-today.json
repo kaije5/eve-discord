@@ -1,0 +1,23 @@
+{
+ "name": "colonies-today",
+ "notes": "Colonies read; Today shows the expiring extractor, snooze and unsnooze it, a read prunes nothing early, then time passes: the reminder tick sends one private message once, the extractor expires and Today changes. Replays of snooze and unsnooze.",
+ "covers": ["GET /api/v1/colonies", "GET /api/v1/today", "PUT /api/v1/today/snoozes/{key}", "DELETE /api/v1/today/snoozes/{key}"],
+ "seed": {
+  "clock_unix_ms": 1765000000000,
+  "workspaces": [{"alias": "pilot-a", "characters": [2112000001]}, {"alias": "pilot-b", "characters": [2112000002]}],
+  "esi": []
+ },
+ "steps": [
+  {"name": "colonies", "expect_status": 200, "request": {"method": "GET", "path": "/api/v1/colonies", "as": "pilot-a"}},
+  {"name": "today", "expect_status": 200, "request": {"method": "GET", "path": "/api/v1/today", "as": "pilot-a"}},
+  {"name": "other pilot sees nothing", "expect_status": 200, "request": {"method": "GET", "path": "/api/v1/today", "as": "pilot-b"}},
+  {"name": "snooze", "expect_status": 200, "replay": true, "request": {"method": "PUT", "path": "/api/v1/today/snoozes/colonies%3Aextractor%3A2112000001%3A40000001%3A1", "as": "pilot-a"}},
+  {"name": "other pilot cannot snooze it", "expect_status": 404, "request": {"method": "PUT", "path": "/api/v1/today/snoozes/colonies%3Aextractor%3A2112000001%3A40000001%3A1", "as": "pilot-b"}},
+  {"name": "today hides it", "expect_status": 200, "request": {"method": "GET", "path": "/api/v1/today", "as": "pilot-a"}},
+  {"name": "unsnooze", "expect_status": 200, "expect_replay_status": 404, "replay": true, "request": {"method": "DELETE", "path": "/api/v1/today/snoozes/colonies%3Aextractor%3A2112000001%3A40000001%3A1", "as": "pilot-a"}},
+  {"name": "snooze again", "expect_status": 200, "request": {"method": "PUT", "path": "/api/v1/today/snoozes/colonies%3Aextractor%3A2112000001%3A40000001%3A1", "as": "pilot-a"}},
+  {"name": "two hours and fifteen minutes later the reminder is sent", "advance_ms": 8100000, "expect_status": 200, "request": {"method": "GET", "path": "/api/v1/today", "as": "pilot-a"}},
+  {"name": "after the expiry", "advance_ms": 3600000, "expect_status": 200, "request": {"method": "GET", "path": "/api/v1/today", "as": "pilot-a"}},
+  {"name": "colonies after the expiry", "expect_status": 200, "request": {"method": "GET", "path": "/api/v1/colonies", "as": "pilot-a"}}
+ ]
+}

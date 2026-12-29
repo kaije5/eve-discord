@@ -1,0 +1,90 @@
+{
+ "notes": "The only differences the parity harness may ignore, each with the reason. Everything else is compared exactly: ISK, ordering, time boundaries, quantities, ownership, evidence and the count of effects. A rule names one table and one column, or one JSON key; a test refuses a rule that names a column of a business quantity. Generated 32-hex identifiers are not listed: they are mapped to aliases by order of first appearance, in responses and in durable state alike, so a row that points at another row still points at it after mapping (identity relationships are preserved).",
+ "response_keys": [
+  {
+   "key": "csrf_token",
+   "reason": "random per session; only its presence matters and the scenario's next mutation proves it works"
+  }
+ ],
+ "columns": [
+  {
+   "table": "job_executions",
+   "column": "error_message",
+   "reason": "diagnostic wording of a failed job (the Rust text adds a prefix such as \"upstream failure: \"); the error_category, attempt, retry and final status columns are compared"
+  },
+  {
+   "table": "outbox",
+   "column": "id",
+   "reason": "surrogate counter shared with the schedule-tick rows filtered out above; the Rust and Go start-up tick sets differ in size, so the numbers differ while the order of the remaining rows is compared by their content"
+  }
+ ],
+ "tables": [
+  {
+   "table": "_sqlx_migrations",
+   "reason": "installed_on and execution_time are the migrator's own bookkeeping; the history rows are compared by a separate contract (contracts/sql/sqlx-migrations.json)"
+  },
+  {
+   "table": "monitoring_state",
+   "reason": "written by the monitoring sampler, an open gap (contracts/parity/known-gaps.json)"
+  },
+  {
+   "table": "monitoring_buckets",
+   "reason": "same: monitoring sampler"
+  },
+  {
+   "table": "monitoring_bucket_series",
+   "reason": "same: monitoring sampler"
+  },
+  {
+   "table": "monitoring_incidents",
+   "reason": "same: monitoring sampler"
+  }
+ ],
+ "jitter": [
+  {
+   "table": "scheduled_jobs",
+   "column": "next_run_at",
+   "interval_column": "interval_ms",
+   "reason": "the scheduler adds random jitter to the first run of a schedule so schedules do not fire together; only the bound [start + interval, now + 1.1 * interval] is compared"
+  }
+ ],
+ "row_filters": [
+  {
+   "table": "outbox",
+   "column": "idempotency_key",
+   "pattern": "^[a-z.-]+@[0-9]+$",
+   "reason": "schedule ticks (key <schedule>@<due ms>) are fired by the wall-clock scheduler loop at start-up and race the first request; what a tick does (messages, rows) is compared in the steps that advance the clock past a due time"
+  },
+  {
+   "table": "job_executions",
+   "column": "idempotency_key",
+   "pattern": "^[a-z.-]+@[0-9]+$",
+   "reason": "same as outbox: the execution record of a schedule tick"
+  },
+  {
+   "table": "job_completion_guards",
+   "column": "idempotency_key",
+   "pattern": "^[a-z.-]+@[0-9]+$",
+   "reason": "same as outbox: the completion guard of a schedule tick"
+  },
+  {
+   "table": "scheduled_jobs",
+   "column": "schedule_key",
+   "pattern": "^(grants-rotate-keys|monitoring-sample|retention|sde-sync)$",
+   "reason": "schedules the Go backend does not have yet; they are tracked as open gaps in contracts/parity/known-gaps.json and a test fails when the set changes"
+  }
+ ],
+ "quiesce_ignore": "^(sde-sync|retention|monitoring-sample|grants-rotate-keys)@",
+ "json_columns": [
+  {
+   "table": "outbox",
+   "column": "envelope",
+   "reason": "JSON text: the encoders order object members differently; content is compared in full after decoding"
+  },
+  {
+   "table": "scheduled_jobs",
+   "column": "payload",
+   "reason": "JSON text, same"
+  }
+ ]
+}

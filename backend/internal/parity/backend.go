@@ -1,0 +1,609 @@
+package parity
+
+import (
+	"bytes"
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/kaije5/eve-discord/backend/internal/app"
+	"github.com/kaije5/eve-discord/backend/internal/compare"
+	"github.com/kaije5/eve-discord/backend/internal/platform/config"
+	"github.com/kaije5/eve-discord/backend/internal/platform/pgtest"
+	"github.com/kaije5/eve-discord/backend/internal/platform/redistest"
+	"github.com/kaije5/eve-discord/backend/internal/platform/sso/ssotest"
+)
+
+const (
+	envPrefix = "EVE_COMPANION__"
+	// publicOrigin is the configured public origin of both backends. Sign-in redirects point at
+	// it; the harness rewrites them to the backend's real listening address.
+	publicOrigin = "http://localhost:8080"
+)
+
+// Kind names a backend under comparison.
+type Kind string
+
+const (
+	Go   Kind = "go"
+	Rust Kind = "rust"
+)
+
+// Backend is one backend under comparison, with a database, a Redis namespace, a stand-in SSO and
+// a recording Discord of its own. It implements compare.Target, compare.Starter and
+// compare.Observer.
+type Backend struct {
+	kind    Kind
+	tb      testing.TB
+	rules   *Rules
+	rustBin string // path of the built Rust parity server (Rust only)
+
+	db   pgtest.Database
+	ns   redistest.Namespace
+	conn *pgx.Conn
+	sso  *ssotest.Server
+	dc   *discordRecorder
+
+	base    string // http://host:port of the application
+	control string // Rust control interface
+	stop    func()
+	logs    *lockedBuffer
+
+	sessions map[string]*session
+	env      *compare.Env
+	start    int64 // the scenario's first instant, Unix ms
+	client   *http.Client
+}
+
+type session struct {
+	cookie *http.Cookie
+	csrf   string
+}
+
+// NewBackend prepares a backend of the given kind. rustBin is the path of the Rust parity server
+// binary (see scripts/parity-rust.sh) and is only used for Rust.
+func NewBackend(tb testing.TB, kind Kind, rules *Rules, rustBin string) *Backend {
+	return &Backend{kind: kind, tb: tb, rules: rules, rustBin: rustBin, sessions: map[string]*session{},
+		client: &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }, Timeout: 30 * time.Second}}
+}
+
+// Conn is the backend's own database connection, for tests that look at durable state.
+func (b *Backend) Conn() *pgx.Conn { return b.conn }
+
+type lockedBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (l *lockedBuffer) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *lockedBuffer) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
+}
+
+func freeAddr() (string, error) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return "", err
+	}
+	defer l.Close()
+	return l.Addr().String(), nil
+}
+
+// Start creates the database from the shared migration history, loads the synthetic snapshot,
+// starts the stand-ins and the application.
+func (b *Backend) Start(ctx context.Context, env *compare.Env, sc compare.Scenario) error {
+	b.env = env
+	b.start = sc.Seed.ClockUnixMs
+	b.db = pgtest.Migrated(b.tb)
+	b.ns = redistest.New(b.tb)
+	var err error
+	b.conn, err = pgx.Connect(ctx, b.db.URL)
+	if err != nil {
+		return err
+	}
+	b.tb.Cleanup(func() { _ = b.conn.Close(context.Background()) })
+	snapshot, err := os.ReadFile(filepath.Join(repoRoot(), "contracts", "parity", "snapshot.sql"))
+	if err != nil {
+		return err
+	}
+	if _, err := b.conn.Exec(ctx, string(snapshot)); err != nil {
+		return fmt.Errorf("the synthetic snapshot did not load: %w", err)
+	}
+	b.sso = ssotest.New(b.tb, env.Clock)
+	b.dc = newDiscordRecorder(b.tb)
+
+	dist := filepath.Join(b.tb.TempDir(), "dist")
+	if err := os.MkdirAll(dist, 0o755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(dist, "index.html"), []byte("<title>shell</title>"), 0o644); err != nil {
+		return err
+	}
+	addr := "127.0.0.1:0"
+	if b.kind == Rust {
+		if addr, err = freeAddr(); err != nil {
+			return err
+		}
+	}
+	pairs := map[string]string{
+		"APP__ENVIRONMENT": "test", "APP__BIND_ADDR": addr, "APP__PUBLIC_BASE_URL": publicOrigin,
+		"APP__SHUTDOWN_TIMEOUT_SECS": "2",
+		"DISCORD__APPLICATION_ID":    "111", "DISCORD__BOT_TOKEN": "parity-bot-token",
+		"EVE__CLIENT_ID": b.sso.ClientID, "EVE__CLIENT_SECRET": b.sso.Secret,
+		"EVE__REDIRECT_URI": publicOrigin + "/auth/callback", "EVE__ESI_BASE_URL": env.ESI.URL(),
+		"DATABASE__URL": b.db.URL,
+		"REDIS__URL":    b.ns.URL, "REDIS__KEY_NAMESPACE": b.ns.Prefix,
+		"SECURITY__ENCRYPTION_KEY": "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=",
+		"WEB__ENABLED":             "true", "WEB__ASSETS_DIR": dist, "WEB__SESSION_TTL_SECS": "604800",
+		"WORKERS__SCHEDULER_INTERVAL_SECS": "1", "WORKERS__OUTBOX_POLL_INTERVAL_MS": "50",
+	}
+	for k, v := range defaultFlags {
+		pairs[k] = v
+	}
+	for k, v := range sc.Seed.Config {
+		pairs[k] = v
+	}
+	switch b.kind {
+	case Go:
+		return b.startGo(ctx, env, pairs)
+	case Rust:
+		return b.startRust(ctx, env, sc, pairs)
+	}
+	return fmt.Errorf("unknown backend %q", b.kind)
+}
+
+// defaultFlags switches every module on, as the deployment does.
+var defaultFlags = map[string]string{
+	"GRANTS__ENABLED": "true", "INVENTORY__ENABLED": "true", "INVENTORY__RESERVATIONS_ENABLED": "true",
+	"CONTRACTS__ENABLED": "true", "CONTRACTS__IMPORTS_ENABLED": "true", "CONTRACTS__REMINDERS_ENABLED": "true",
+	"LOGISTICS__ENABLED": "true", "LOGISTICS__DISPATCH_ENABLED": "true",
+	"INDUSTRY__ENABLED": "true", "INDUSTRY__PLANS_ENABLED": "true",
+	"COLONIES__ENABLED": "true", "COLONIES__REMINDERS_ENABLED": "true",
+	"FINANCE__ENABLED": "true", "FINANCE__IMPORTS_ENABLED": "true",
+	"PLANNING__ENABLED": "true", "PLANNING__SUGGESTIONS_ENABLED": "true",
+}
+
+func (b *Backend) startGo(ctx context.Context, env *compare.Env, pairs map[string]string) error {
+	pub, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return err
+	}
+	pairs["DISCORD__PUBLIC_KEY"] = hex.EncodeToString(pub)
+	pairs["DATABASE__MIGRATIONS_DIR"] = filepath.Join(repoRoot(), "migrations", "postgres")
+	var kv []config.Pair
+	for k, v := range pairs {
+		kv = append(kv, config.Pair{Key: envPrefix + k, Value: v})
+	}
+	cfg, err := config.FromPairs(kv)
+	if err != nil {
+		return err
+	}
+	b.logs = &lockedBuffer{}
+	run, stop := context.WithCancel(context.WithoutCancel(ctx))
+	r, err := app.StartWith(run, cfg, slog.New(slog.NewJSONHandler(b.logs, &slog.HandlerOptions{Level: slog.LevelInfo})),
+		app.Options{Clock: env.Clock, SDEBaseURL: "http://127.0.0.1:1", SSOBaseURL: b.sso.URL, DiscordBaseURL: b.dc.srv.URL, ESIBaseURL: env.ESI.URL()})
+	if err != nil {
+		stop()
+		return fmt.Errorf("go backend: %w", err)
+	}
+	b.base = "http://" + r.Addr().String()
+	b.stop = func() { stop(); _ = r.Wait() }
+	return nil
+}
+
+func (b *Backend) startRust(ctx context.Context, env *compare.Env, sc compare.Scenario, pairs map[string]string) error {
+	if b.rustBin == "" {
+		return fmt.Errorf("no Rust parity server: build it with scripts/parity-rust.sh and set PARITY_RUST_SERVER")
+	}
+	control, err := freeAddr()
+	if err != nil {
+		return err
+	}
+	cmd := exec.Command(b.rustBin, "--ignored", "--exact", "--nocapture", "serve_the_reference_for_the_parity_runner")
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME"), "PARITY_CONTROL_ADDR=" + control,
+		fmt.Sprintf("PARITY_CLOCK_MS=%d", sc.Seed.ClockUnixMs), "PARITY_SSO_BASE_URL=" + b.sso.URL, "PARITY_SDE_BASE_URL=http://127.0.0.1:1", "RUST_BACKTRACE=1"}
+	for k, v := range pairs {
+		cmd.Env = append(cmd.Env, envPrefix+k+"="+v)
+	}
+	b.logs = &lockedBuffer{}
+	cmd.Stdout, cmd.Stderr = b.logs, b.logs
+	cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	done := make(chan struct{})
+	go func() { _ = cmd.Wait(); close(done) }()
+	b.stop = func() {
+		_, _ = b.client.Post("http://"+control+"/stop", "text/plain", nil)
+		select {
+		case <-done:
+		case <-time.After(10 * time.Second):
+			_ = cmd.Process.Kill()
+			<-done
+		}
+	}
+	b.control = "http://" + control
+	b.base = "http://" + pairs["APP__BIND_ADDR"]
+	// Ready: the readiness probe answers 200.
+	deadline := time.Now().Add(60 * time.Second)
+	for {
+		select {
+		case <-done:
+			return fmt.Errorf("the Rust reference stopped while starting:\n%s", tail(b.logs.String()))
+		default:
+		}
+		if resp, err := b.client.Get(b.base + "/readyz"); err == nil {
+			resp.Body.Close()
+			if resp.StatusCode == 200 {
+				return nil
+			}
+		}
+		if time.Now().After(deadline) {
+			b.stop()
+			return fmt.Errorf("the Rust reference did not become ready:\n%s", tail(b.logs.String()))
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+func tail(s string) string {
+	if len(s) > 1200 {
+		return "..." + s[len(s)-1200:]
+	}
+	return s
+}
+
+// Stop stops the application.
+func (b *Backend) Stop(context.Context) error {
+	if b.stop != nil {
+		b.stop()
+	}
+	return nil
+}
+
+// Logs is what the application wrote, for a failing run.
+func (b *Backend) Logs() string {
+	if b.logs == nil {
+		return ""
+	}
+	return b.logs.String()
+}
+
+// syncClock moves a Rust backend's manual clock to the environment's.
+func (b *Backend) syncClock() error {
+	if b.kind != Rust {
+		return nil
+	}
+	resp, err := b.client.Post(fmt.Sprintf("%s/clock?ms=%d", b.control, int64(b.env.Clock.Now())), "text/plain", nil)
+	if err != nil {
+		return err
+	}
+	resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return fmt.Errorf("clock: %d", resp.StatusCode)
+	}
+	return nil
+}
+
+func (b *Backend) rewrite(location string) (string, error) {
+	u, err := url.Parse(location)
+	if err != nil {
+		return "", err
+	}
+	return b.base + u.RequestURI(), nil
+}
+
+// signIn runs the whole browser sign-in of the workspace's first character against the real
+// endpoints and the stand-in SSO.
+func (b *Backend) signIn(alias string) (*session, error) {
+	chars := b.env.Characters[alias]
+	if len(chars) == 0 {
+		return nil, nil
+	}
+	start, err := b.client.Get(b.base + "/api/v1/session/login")
+	if err != nil {
+		return nil, err
+	}
+	start.Body.Close()
+	binding := cookieNamed(start, "eve_login")
+	if start.StatusCode != 303 || binding == nil {
+		return nil, fmt.Errorf("sign-in start: %d, login cookie %v", start.StatusCode, binding)
+	}
+	b.sso.NextLogin(ssotest.Claims{Character: chars[0], Name: alias, Owner: "owner-" + alias})
+	authorize, err := b.client.Get(start.Header.Get("Location"))
+	if err != nil {
+		return nil, err
+	}
+	authorize.Body.Close()
+	back, err := b.rewrite(authorize.Header.Get("Location"))
+	if err != nil {
+		return nil, err
+	}
+	req, _ := http.NewRequest("GET", back, nil)
+	req.AddCookie(binding)
+	done, err := b.client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	done.Body.Close()
+	cookie := cookieNamed(done, "eve_session")
+	if done.StatusCode != 303 || cookie == nil {
+		return nil, fmt.Errorf("sign-in callback: %d, session cookie %v", done.StatusCode, cookie)
+	}
+	s := &session{cookie: cookie}
+	resp, err := b.send(s, "GET", "/api/v1/me", nil)
+	if err != nil {
+		return nil, err
+	}
+	var me struct {
+		CSRF string `json:"csrf_token"`
+	}
+	if err := json.Unmarshal(resp.Body, &me); err != nil || me.CSRF == "" {
+		return nil, fmt.Errorf("me after sign-in: %d %s", resp.Status, resp.Body)
+	}
+	s.csrf = me.CSRF
+	return s, nil
+}
+
+func cookieNamed(resp *http.Response, name string) *http.Cookie {
+	for _, c := range resp.Cookies() {
+		if c.Name == name && c.MaxAge >= 0 && c.Value != "" {
+			return c
+		}
+	}
+	return nil
+}
+
+func (b *Backend) send(s *session, method, path string, body []byte) (compare.Response, error) {
+	var rd io.Reader
+	if len(body) > 0 {
+		rd = bytes.NewReader(body)
+	}
+	req, err := http.NewRequest(method, b.base+path, rd)
+	if err != nil {
+		return compare.Response{}, err
+	}
+	if len(body) > 0 {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	if s != nil {
+		req.AddCookie(s.cookie)
+		if method != "GET" && method != "HEAD" {
+			req.Header.Set("Origin", publicOrigin)
+			if s.csrf != "" {
+				req.Header.Set("X-CSRF-Token", s.csrf)
+			}
+		}
+	}
+	resp, err := b.client.Do(req)
+	if err != nil {
+		return compare.Response{}, err
+	}
+	defer resp.Body.Close()
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return compare.Response{}, err
+	}
+	out := compare.Response{Status: resp.StatusCode}
+	if len(bytes.TrimSpace(raw)) > 0 {
+		out.Body = raw
+	}
+	return out, nil
+}
+
+// Do sends one request as the workspace's signed-in pilot. A workspace with no characters sends
+// it anonymously.
+func (b *Backend) Do(_ context.Context, env *compare.Env, req compare.Request) (compare.Response, error) {
+	if err := b.syncClock(); err != nil {
+		return compare.Response{}, err
+	}
+	s := b.sessions[req.As]
+	if s == nil {
+		var err error
+		if s, err = b.signIn(req.As); err != nil {
+			return compare.Response{}, fmt.Errorf("sign in as %s: %w", req.As, err)
+		}
+		b.sessions[req.As] = s
+	}
+	path := strings.ReplaceAll(req.Path, "{ws}", env.Workspaces[req.As])
+	resp, err := b.send(s, req.Method, path, req.Body)
+	if err != nil {
+		return resp, err
+	}
+	if len(resp.Body) > 0 {
+		var v any
+		if json.Unmarshal(resp.Body, &v) == nil {
+			resp.Body, _ = json.Marshal(b.rules.strip(v))
+		}
+	}
+	return resp, nil
+}
+
+// State is the durable state after a step: every table the rules do not exclude. Background work
+// the step set off is waited for first: the outbox must be empty and the dump must be the same
+// twice in a row.
+func (b *Backend) State(ctx context.Context, _ *compare.Env) (map[string]any, error) {
+	var prev string
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		if err := b.quiesced(ctx); err != nil {
+			if time.Now().After(deadline) {
+				return nil, fmt.Errorf("background work did not finish: %w\n%s", err, tail(b.logs.String()))
+			}
+			time.Sleep(60 * time.Millisecond)
+			continue
+		}
+		st, err := DumpState(ctx, b.conn, b.rules, b.start, int64(b.env.Clock.Now()))
+		if err != nil {
+			return nil, err
+		}
+		raw, _ := json.Marshal(st)
+		if string(raw) == prev {
+			return st, nil
+		}
+		prev = string(raw)
+		if time.Now().After(deadline) {
+			return nil, fmt.Errorf("the durable state did not settle:\n%s", tail(b.logs.String()))
+		}
+		time.Sleep(60 * time.Millisecond)
+	}
+}
+
+// quiesced is nil when no schedule is due and every queued job has run to its end: the state a
+// step leaves is then complete. Jobs are found in the outbox; each must be published and have an
+// execution record that is not still running.
+func (b *Backend) quiesced(ctx context.Context) error {
+	ignore := b.rules.QuiesceIgnore
+	if ignore == "" {
+		ignore = "^$"
+	}
+	var due, open int
+	if err := b.conn.QueryRow(ctx, `SELECT count(*) FROM scheduled_jobs WHERE enabled = 1 AND next_run_at <= $1 AND schedule_key !~ $2`,
+		int64(b.env.Clock.Now()), "^(grants-rotate-keys|monitoring-sample|retention|sde-sync)$").Scan(&due); err != nil {
+		return err
+	}
+	if due > 0 {
+		return fmt.Errorf("%d schedules are due", due)
+	}
+	if err := b.conn.QueryRow(ctx, `SELECT count(*) FROM outbox o WHERE o.idempotency_key !~ $1 AND (o.status <> 'published'
+		OR NOT EXISTS (SELECT 1 FROM job_executions j WHERE j.job_id = o.event_id AND j.status <> 'running'))`, ignore).Scan(&open); err != nil {
+		return err
+	}
+	if open > 0 {
+		return fmt.Errorf("%d queued jobs have not finished", open)
+	}
+	return nil
+}
+
+// Facts reports the private messages the backend sent, in order, in one shape for both.
+func (b *Backend) Facts(ctx context.Context, _ *compare.Env) (map[string]any, error) {
+	var dms []any
+	if b.kind == Rust {
+		resp, err := b.client.Get(b.control + "/dms")
+		if err != nil {
+			return nil, err
+		}
+		defer resp.Body.Close()
+		if err := json.NewDecoder(resp.Body).Decode(&dms); err != nil {
+			return nil, err
+		}
+	} else {
+		dms = b.dc.messages()
+	}
+	if dms == nil {
+		dms = []any{}
+	}
+	return map[string]any{"direct_messages": dms}, nil
+}
+
+// discordRecorder stands in for Discord for a Go backend: it answers like Discord and records the
+// private messages, in the same shape the Rust recorder reports them.
+type discordRecorder struct {
+	srv  *httptest.Server
+	mu   sync.Mutex
+	sent []any
+	// channels maps the channel id handed out to the user it was opened for.
+	channels map[string]string
+	next     int
+}
+
+func newDiscordRecorder(tb testing.TB) *discordRecorder {
+	d := &discordRecorder{channels: map[string]string{}}
+	d.srv = httptest.NewServer(http.HandlerFunc(d.serve))
+	tb.Cleanup(d.srv.Close)
+	return d
+}
+
+func (d *discordRecorder) serve(w http.ResponseWriter, r *http.Request) {
+	raw, _ := io.ReadAll(r.Body)
+	var body map[string]any
+	_ = json.Unmarshal(raw, &body)
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	w.Header().Set("Content-Type", "application/json")
+	switch {
+	case r.Method == http.MethodPut:
+		_, _ = w.Write([]byte(`[]`))
+	case r.URL.Path == "/users/@me/channels":
+		d.next++
+		ch := fmt.Sprintf("%d", 900+d.next)
+		d.channels[ch], _ = body["recipient_id"].(string)
+		_, _ = fmt.Fprintf(w, `{"id":%q}`, ch)
+	case strings.HasSuffix(r.URL.Path, "/messages"):
+		parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+		ch := parts[len(parts)-2]
+		d.sent = append(d.sent, shapeDM(d.channels[ch], body))
+		_, _ = w.Write([]byte(`{"id":"901"}`))
+	default:
+		w.WriteHeader(404)
+	}
+}
+
+func (d *discordRecorder) messages() []any {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return append([]any(nil), d.sent...)
+}
+
+// shapeDM puts a Discord message body in the shape the Rust recorder reports: user, title, body
+// and the buttons' ids and labels.
+func shapeDM(user string, body map[string]any) map[string]any {
+	out := map[string]any{"user": user, "title": "", "body": "", "actions": []any{}}
+	if embeds, ok := body["embeds"].([]any); ok && len(embeds) > 0 {
+		if e, ok := embeds[0].(map[string]any); ok {
+			out["title"], _ = e["title"].(string)
+			out["body"], _ = e["description"].(string)
+		}
+	} else if c, ok := body["content"].(string); ok {
+		out["body"] = c
+	}
+	var actions []any
+	var walk func(any)
+	walk = func(v any) {
+		switch x := v.(type) {
+		case []any:
+			for _, e := range x {
+				walk(e)
+			}
+		case map[string]any:
+			if id, ok := x["custom_id"].(string); ok {
+				label, _ := x["label"].(string)
+				actions = append(actions, map[string]any{"id": id, "label": label})
+			}
+			if c, ok := x["components"]; ok {
+				walk(c)
+			}
+		}
+	}
+	walk(body["components"])
+	if actions != nil {
+		out["actions"] = actions
+	}
+	return out
+}
