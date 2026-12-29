@@ -2,7 +2,8 @@
 # Build and test timing for the Go migration (G00.5, G04.3).
 #
 #   BENCH_DIR=<empty or new dir on a disk filesystem> bench-build.sh go|rust [reps]
-#   bench-build.sh summary <csv>        median and slowest of every case
+#   bench-build.sh summary <csv>
+# rust-sep: only the two-worktree cases, each worktree with a target directory of its own (the Rust best case)        median and slowest of every case
 #
 # Prints "case,run,seconds" on stdout and notes on stderr. Everything it builds lives under BENCH_DIR
 # (caches, worktrees, binaries), which is removed afterwards unless BENCH_KEEP=1; nothing is written
@@ -38,7 +39,7 @@ if [ "${1:-}" = summary ]; then
 fi
 
 mode=${1:?usage: bench-build.sh go|rust [reps]}; reps=${2:-5}
-case "$mode" in go|rust) ;; *) echo "mode must be go or rust" >&2; exit 2;; esac
+case "$mode" in go|rust|rust-sep) ;; *) echo "mode must be go, rust or rust-sep" >&2; exit 2;; esac
 dir=${BENCH_DIR:?set BENCH_DIR to an empty or new directory on a disk filesystem}
 mkdir -p "$dir"
 [ -z "$(ls -A "$dir")" ] || { echo "BENCH_DIR must be empty" >&2; exit 1; }
@@ -206,6 +207,31 @@ guard_rust() { # the number of tests a cargo test run executed; fail when none r
   [ "${n:-0}" -gt 0 ] || { echo "filter ran no tests" >&2; tail -5 "$1" >&2; exit 1; }
   echo "$n"
 }
+if [ "$mode" = rust-sep ]; then
+  a=$(newtree sepA); b=$(newtree sepB)
+  (cd "$a" && cargo fetch --locked >/dev/null 2>&1) || true
+  export CARGO_NET_OFFLINE=true
+  inw() { local w=$1 d=$2; shift 2; (cd "$w" && CARGO_TARGET_DIR="$d" "$@"); } # command in a worktree with its own target dir
+  for w in "$a:$dir/target-a" "$b:$dir/target-b"; do
+    inw "${w%%:*}" "${w#*:}" sh -c 'cargo check -p companion --locked && cargo test -p market-alerts --lib --locked --no-run && cargo build -p companion --locked' >/dev/null 2>&1
+  done
+  echo "# two separate target dirs after priming: $(size_of "$dir/target-a") and $(size_of "$dir/target-b")" >&2
+  echo "case,run,seconds"
+  for i in $(seq "$reps"); do
+    append "$a/$leaf" "#[allow(dead_code)] fn bench_probe_sa_${i}() -> u32 { $i }"; append "$b/$leaf" "#[allow(dead_code)] fn bench_probe_sb_${i}() -> u32 { $i }"
+    ta=$(inw "$a" "$dir/target-a" t cargo test -p market-alerts --lib --locked "$filter"); guard_rust "$dir/last.out" >/dev/null
+    tb=$(inw "$b" "$dir/target-b" t cargo test -p market-alerts --lib --locked "$filter"); guard_rust "$dir/last.out" >/dev/null
+    emit two-sep-seq-test "$i" "$ta"; emit two-sep-seq-test "$i" "$tb"
+    append "$a/$leaf" "#[allow(dead_code)] fn bench_probe_pa_${i}() -> u32 { $i }"; append "$b/$leaf" "#[allow(dead_code)] fn bench_probe_pb_${i}() -> u32 { $i }"
+    s=$(now)
+    (cd "$a" && CARGO_TARGET_DIR="$dir/target-a" cargo test -p market-alerts --lib --locked "$filter" >"$dir/pa.out" 2>&1; echo "$(secs "$s" "$(now)")" >"$dir/pa.t") &
+    (cd "$b" && CARGO_TARGET_DIR="$dir/target-b" cargo test -p market-alerts --lib --locked "$filter" >"$dir/pb.out" 2>&1; echo "$(secs "$s" "$(now)")" >"$dir/pb.t") &
+    wait
+    guard_rust "$dir/pa.out" >/dev/null; guard_rust "$dir/pb.out" >/dev/null
+    emit two-sep-par-test "$i" "$(cat "$dir/pa.t")"; emit two-sep-par-test "$i" "$(cat "$dir/pb.t")"
+  done
+  exit 0
+fi
 main=$(newtree main)
 (cd "$main" && cargo fetch --locked >/dev/null 2>&1) || true
 export CARGO_NET_OFFLINE=true # downloads are present; nothing may touch the network
