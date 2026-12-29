@@ -1847,6 +1847,918 @@
    ],
    "columns": []
   },
+  "industry.adopt.clear_materials": {
+   "sql_sha256": "7d24f7fcd55590cc02668d9627600a0e9fca645d98a6bf74f54f7f80b7db1407",
+   "params": [
+    "text"
+   ],
+   "columns": []
+  },
+  "industry.adopt.existing": {
+   "sql_sha256": "487aefb6bf1f47e5d061bddf25e57c01beb3538dd0ba35f6ae7a9685be3099e5",
+   "params": [
+    "text",
+    "int8",
+    "int8"
+   ],
+   "columns": [
+    "blueprint_id:text"
+   ]
+  },
+  "industry.adopt.insert": {
+   "sql_sha256": "581115215c118027a370efeb476e1c22f4b7605718f78682d726815d6ba0f057",
+   "params": [
+    "text",
+    "text",
+    "int8",
+    "int8",
+    "int8",
+    "text",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "text",
+    "int8",
+    "int8"
+   ],
+   "columns": []
+  },
+  "industry.adopt.items": {
+   "sql_sha256": "6a0a7740ea40e278f89048b655764de676db79b78ba9b71ee36cf5e7ccc4c7fb",
+   "params": [
+    "text",
+    "int8"
+   ],
+   "columns": [
+    "source_item_id:int8"
+   ]
+  },
+  "industry.adopt.live_plan": {
+   "sql_sha256": "8345dcfd5792c38e433ebbc04b0ebc47a90eddfe960b96140eb8d684f86f8d58",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "int8:int8"
+   ]
+  },
+  "industry.adopt.live_plans": {
+   "sql_sha256": "007dc2fccfb7fe527865730e778f2430b38b4eb1b0ed1044754318e2d4a907d9",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "plan_id:text",
+    "runs:int8",
+    "source_character_id:int8",
+    "source_item_id:int8"
+   ]
+  },
+  "industry.adopt.update": {
+   "sql_sha256": "f056234ba47923d8532231c9ca564cc3a60669669427b4fc56c4e76a6e8c014d",
+   "params": [
+    "text",
+    "int8",
+    "int8",
+    "int8",
+    "text",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "industry.blueprints.by_id": {
+   "sql_sha256": "3f4a40235e030cee91faa58b077d0ed12c8252d81cb46161a38f9923f269c1d6",
+   "params": [
+    "text",
+    "text"
+   ],
+   "columns": [
+    "blueprint_id:text",
+    "blueprint_type_id:int8",
+    "product_type_id:int8",
+    "product_per_run:int8",
+    "kind:text",
+    "runs_remaining:int8",
+    "me_level:int8",
+    "te_level:int8",
+    "owner_character_id:int8",
+    "recipe_version:text"
+   ]
+  },
+  "industry.blueprints.committed_runs": {
+   "sql_sha256": "02241dd617df68c88b45b4c5eac334d00e4db2708ad210491d6439d3714f4110",
+   "params": [
+    "text",
+    "text"
+   ],
+   "columns": [
+    "sum:int8"
+   ]
+  },
+  "industry.blueprints.ids": {
+   "sql_sha256": "e95525d4616e1f3a553c1de40bb34bc9fa797db17128a7642a4db434ea74ee9c",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "blueprint_id:text"
+   ]
+  },
+  "industry.blueprints.insert": {
+   "sql_sha256": "9734e498c977c4d90686144d3d688a794646ea9b05a5388b7e1a2c08517acffa",
+   "params": [
+    "text",
+    "text",
+    "int8",
+    "int8",
+    "int8",
+    "text",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "industry.blueprints.insert_material": {
+   "sql_sha256": "fe9dbda7779758053d60b0a53980c5bcbf87cc2c752470be285d1352bcd6a491",
+   "params": [
+    "text",
+    "text",
+    "int8",
+    "int8"
+   ],
+   "columns": []
+  },
+  "industry.blueprints.lock": {
+   "sql_sha256": "3858803c9828167ebf3fedc0d7fd54b55dcf533cba17d84089f2b063e16faf12",
+   "params": [
+    "text",
+    "text"
+   ],
+   "columns": [
+    "int8:int8"
+   ]
+  },
+  "industry.blueprints.materials": {
+   "sql_sha256": "4951a95150560226ef1cf5f92f3c09f3a8965dbb3dbce9e01fe2ded1351a3d49",
+   "params": [
+    "text",
+    "text"
+   ],
+   "columns": [
+    "type_id:int8",
+    "base_quantity:int8"
+   ]
+  },
+  "industry.claims.claim": {
+   "sql_sha256": "4fcc88c93afecb9551551264070f93ac5b4d5404e4a0f88b5758e2f475854d9d",
+   "params": [
+    "text",
+    "int8",
+    "int8",
+    "text"
+   ],
+   "columns": [
+    "plan_id:text"
+   ]
+  },
+  "industry.claims.list": {
+   "sql_sha256": "1c36f3bcb09b4344f6b26c6766031cf26652794a8406e99d9dd02282768732ef",
+   "params": [
+    "text",
+    "int8"
+   ],
+   "columns": [
+    "job_id:int8",
+    "plan_id:text"
+   ]
+  },
+  "industry.claims.release": {
+   "sql_sha256": "3331864b0351c6bf406a3ec5fbadfe24fdf0fa3e14b54e2d019f9d11a98ed2e3",
+   "params": [
+    "text"
+   ],
+   "columns": []
+  },
+  "industry.cost.delete_indices": {
+   "sql_sha256": "9e598e93a23f623a8627540e843e8d53adc0cfc1dea88c08b7b6a616a75dd723",
+   "params": [],
+   "columns": []
+  },
+  "industry.cost.delete_prices": {
+   "sql_sha256": "ed068225c808fb2589d28bc2528d2593ccefd6ab120c4342c48e17696d6b20cc",
+   "params": [],
+   "columns": []
+  },
+  "industry.cost.index": {
+   "sql_sha256": "881acc5508c59c990099a4cbaf27c64af2428f81cc5e2ef7315d40a57e5923cb",
+   "params": [
+    "int8"
+   ],
+   "columns": [
+    "manufacturing_ppb:int8"
+   ]
+  },
+  "industry.cost.insert_indices": {
+   "sql_sha256": "5a0d7169727a53b03a099f07ab58358bbca7eb826e3d43ad37f8b8e9a43f1e8e",
+   "params": [
+    "_int8",
+    "_int8"
+   ],
+   "columns": []
+  },
+  "industry.cost.insert_prices": {
+   "sql_sha256": "8445a0aab3b21a5f848e55717064cdde391286d42a643e1e1fbf6cbe23182c20",
+   "params": [
+    "_int8",
+    "_int8"
+   ],
+   "columns": []
+  },
+  "industry.cost.prices": {
+   "sql_sha256": "aec6007262d56386c0303bfa2f30a3a7814704e46c6e2a34354a720fdc67483b",
+   "params": [
+    "_int8"
+   ],
+   "columns": [
+    "type_id:int8",
+    "adjusted_hundredths:int8"
+   ]
+  },
+  "industry.cost.state": {
+   "sql_sha256": "5b4d926f4ee73d0f69acbb742d748b1a1957cb965e216f944a027c90e9fa3940",
+   "params": [],
+   "columns": [
+    "indices_observed_at:int8",
+    "prices_observed_at:int8",
+    "loaded_at:int8"
+   ]
+  },
+  "industry.cost.upsert_state": {
+   "sql_sha256": "c480e34e72c5fa71bc17a24e5f4881b74bd43dde25e8a46dadd7b6165c22ebfc",
+   "params": [
+    "int8",
+    "int8",
+    "int8"
+   ],
+   "columns": []
+  },
+  "industry.erase.blueprints": {
+   "sql_sha256": "6ff7bbca11b1cadcd9be3ed2e3cdd3aad84fedf3f6ead2f26180bc963c31dce4",
+   "params": [
+    "text"
+   ],
+   "columns": []
+  },
+  "industry.erase.character_blueprints": {
+   "sql_sha256": "574ad2e7f74b353314ef55e9b4de7939d879dd679bf481d141ae0d5b631a6606",
+   "params": [
+    "text"
+   ],
+   "columns": []
+  },
+  "industry.erase.character_jobs": {
+   "sql_sha256": "5cb5096c82452003c244575ce726a3f2c3850cf319fb6e88d01426f8d7afcb67",
+   "params": [
+    "text"
+   ],
+   "columns": []
+  },
+  "industry.erase.character_skills": {
+   "sql_sha256": "cb6f98b0b9f7f5a000fb2c32406330d4c2d590425ae38ae9261bf6743cf5c822",
+   "params": [
+    "text"
+   ],
+   "columns": []
+  },
+  "industry.erase.character_standings": {
+   "sql_sha256": "7b33cb4a527bccb9e5f3f2ee80bb13916552b6ee52106052ec62ea9e0cc11241",
+   "params": [
+    "text"
+   ],
+   "columns": []
+  },
+  "industry.erase.facility_profiles": {
+   "sql_sha256": "db762f5ab3ad4bcde66f1f1b47614fe1eb46ae74185414c61046dd8babe5bddb",
+   "params": [
+    "text"
+   ],
+   "columns": []
+  },
+  "industry.erase.observation_state": {
+   "sql_sha256": "c3d573375ac6197910256e212de8e9b0abc6d7c50d1941bbb0525c3cd7352716",
+   "params": [
+    "text"
+   ],
+   "columns": []
+  },
+  "industry.erase.plan_inputs": {
+   "sql_sha256": "66d04e97751915e66cd19309ede9619aeae4c47496cf795ffc5ed31d8e222694",
+   "params": [
+    "text"
+   ],
+   "columns": []
+  },
+  "industry.erase.plans": {
+   "sql_sha256": "b5f50707621e5c1efd88efc3504e9a618f27970e9b6cdd75d809f9924189c283",
+   "params": [
+    "text"
+   ],
+   "columns": []
+  },
+  "industry.erase.recipe_materials": {
+   "sql_sha256": "f919cc8d0264b3bd8665fcb1a54a1b180f6aeab1ca82892fd1b87309aadc5b8f",
+   "params": [
+    "text"
+   ],
+   "columns": []
+  },
+  "industry.obs.blueprints": {
+   "sql_sha256": "d6d4eafef08cd23775389eb40001fa7f818f2fd9417d2149991c3077f896b917",
+   "params": [
+    "text",
+    "int8"
+   ],
+   "columns": [
+    "item_id:int8",
+    "type_id:int8",
+    "location_id:int8",
+    "location_flag:text",
+    "quantity:int8",
+    "runs:int8",
+    "me_level:int2",
+    "te_level:int2"
+   ]
+  },
+  "industry.obs.delete_blueprints": {
+   "sql_sha256": "8a5d5d59dccfbf6a9831f8122c8b8d68a4ef8945f0e46bca1ce06159e01be273",
+   "params": [
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "industry.obs.delete_jobs": {
+   "sql_sha256": "703dfb272b53f274f07b76291701e30c1507f6a3872ff518c4d9eb319133db46",
+   "params": [
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "industry.obs.delete_skills": {
+   "sql_sha256": "847a3f95d6f1625391e7a01b374241fcff38b3afa1cf1896b174f8aa4416898a",
+   "params": [
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "industry.obs.delete_standings": {
+   "sql_sha256": "087c600571064ab6c7fd7f61f5a2594fbe158e116ec4a118de886007bc7502f2",
+   "params": [
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "industry.obs.delete_state": {
+   "sql_sha256": "5fe0a14d9cfc7ed2d5285cfaa409cba743810822c4ee58aa6bc32b1df8d0af2e",
+   "params": [
+    "text",
+    "int8",
+    "text"
+   ],
+   "columns": []
+  },
+  "industry.obs.insert_blueprints": {
+   "sql_sha256": "e5f9b66bceb6f0e22cad2a13d12127fa89e79c79dd63f4967807ff390a574db4",
+   "params": [
+    "text",
+    "int8",
+    "_int8",
+    "_int8",
+    "_int8",
+    "_text",
+    "_int8",
+    "_int8",
+    "_int2",
+    "_int2"
+   ],
+   "columns": []
+  },
+  "industry.obs.insert_jobs": {
+   "sql_sha256": "5f48478bf1710583fe8290f9a7b9f0ebeeac63a159b12c6616c188db05e59e14",
+   "params": [
+    "text",
+    "int8",
+    "_int8",
+    "_int8",
+    "_int8",
+    "_int8",
+    "_int8",
+    "_int8",
+    "_int8",
+    "_text",
+    "_int8",
+    "_int8"
+   ],
+   "columns": []
+  },
+  "industry.obs.insert_skills": {
+   "sql_sha256": "7c7f5e3d18569e5caeb42bb97e607f3cf93897269c120ebf4b32c607ad4c71d8",
+   "params": [
+    "text",
+    "int8",
+    "_int8",
+    "_int2"
+   ],
+   "columns": []
+  },
+  "industry.obs.insert_standings": {
+   "sql_sha256": "af8e957d45e85848649943fe47339441851cd72a090ac56c5bdf34e7b15fecf0",
+   "params": [
+    "text",
+    "int8",
+    "_int8",
+    "_text",
+    "_int8"
+   ],
+   "columns": []
+  },
+  "industry.obs.jobs": {
+   "sql_sha256": "757e870b34cbfbf911fce190b763644a440abc3b0ff7568c93a2db2480b55bd4",
+   "params": [
+    "text",
+    "int8"
+   ],
+   "columns": [
+    "job_id:int8",
+    "activity_id:int8",
+    "blueprint_item_id:int8",
+    "blueprint_type_id:int8",
+    "product_type_id:int8",
+    "runs:int8",
+    "facility_id:int8",
+    "status:text",
+    "starts_at:int8",
+    "ends_at:int8"
+   ]
+  },
+  "industry.obs.record_state": {
+   "sql_sha256": "cf264e9d200feb5a5ba4657b571eab68f986fb80d14902efe3929c0f43416223",
+   "params": [
+    "text",
+    "int8",
+    "text",
+    "int8",
+    "int8",
+    "int8"
+   ],
+   "columns": []
+  },
+  "industry.obs.skills": {
+   "sql_sha256": "dda845d35c0279207a61f54a3f1fc0fe76028f9eaa13667cec448b464bb34939",
+   "params": [
+    "text",
+    "int8"
+   ],
+   "columns": [
+    "skill_id:int8",
+    "level:int2"
+   ]
+  },
+  "industry.obs.standings": {
+   "sql_sha256": "ae3202eb8a85938ecf0341ee785c517079cbf1e9dccb4a4260ae05cabb537200",
+   "params": [
+    "text",
+    "int8"
+   ],
+   "columns": [
+    "from_id:int8",
+    "from_type:text",
+    "standing_milli:int8"
+   ]
+  },
+  "industry.obs.state": {
+   "sql_sha256": "9a6ecdc8f876eae16405d95362a90f85d866e1f1588ea43496cc4f2e589596b6",
+   "params": [
+    "text",
+    "int8",
+    "text"
+   ],
+   "columns": [
+    "observed_at:int8",
+    "synced_at:int8",
+    "row_count:int8"
+   ]
+  },
+  "industry.plans.blueprint_kind": {
+   "sql_sha256": "0e50a69bf3af98a87f4dc7b65d0b78bf366796e88ced07fc561b72b601bdff4b",
+   "params": [
+    "text",
+    "text"
+   ],
+   "columns": [
+    "kind:text"
+   ]
+  },
+  "industry.plans.by_id": {
+   "sql_sha256": "051a5734283ea2070ce994aeae8be939bb81783a3452a9b1739dffd1a4d5261b",
+   "params": [
+    "text",
+    "text"
+   ],
+   "columns": [
+    "plan_id:text",
+    "blueprint_id:text",
+    "name:text",
+    "runs:int8",
+    "modifiers_bp:text",
+    "install_fee_hundredths:int8",
+    "source_kind:text",
+    "source_character_id:int8",
+    "location_id:int8",
+    "state:text",
+    "ends_at:int8",
+    "delivered_quantity:int8",
+    "version:int8",
+    "product_type_id:int8",
+    "product_per_run:int8"
+   ]
+  },
+  "industry.plans.cancel": {
+   "sql_sha256": "782c42275ec94fd667d178bd57b059533ac2c7897d3322cca3cf87bc0f93b433",
+   "params": [
+    "text",
+    "text",
+    "int8",
+    "_text"
+   ],
+   "columns": []
+  },
+  "industry.plans.delete": {
+   "sql_sha256": "9508ac6bb49766c98623860a36fb446ca43d0293732adb539bdfde6254a4b7f2",
+   "params": [
+    "text"
+   ],
+   "columns": []
+  },
+  "industry.plans.delete_inputs": {
+   "sql_sha256": "e0a04f2d210b3fd70932ac38ce362735355ea25a1acc070c7c8c409331e4c793",
+   "params": [
+    "text"
+   ],
+   "columns": []
+  },
+  "industry.plans.deliver": {
+   "sql_sha256": "a6ee16e902715f2addbd08bfde5ec9e576b502fa458529c61ee75d68e5fc4ce6",
+   "params": [
+    "text",
+    "text",
+    "int8",
+    "int8"
+   ],
+   "columns": []
+  },
+  "industry.plans.ids": {
+   "sql_sha256": "4720e2f6531bb839ec3db2c1aeb98a2648f8a2d1369ba521718de2bb32b90d6a",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "plan_id:text"
+   ]
+  },
+  "industry.plans.inputs": {
+   "sql_sha256": "10cc5ecf3123b5a2d4f2e4e44f4e5463a2b02fd97842e6951a96500f1227d91e",
+   "params": [
+    "text",
+    "text"
+   ],
+   "columns": [
+    "type_id:int8",
+    "quantity:int8",
+    "reservation_id:text",
+    "settled:int8"
+   ]
+  },
+  "industry.plans.insert_input": {
+   "sql_sha256": "167bdc4fbee98f643ea5988560246ae831ede21294a9a0b961498b360724b29e",
+   "params": [
+    "text",
+    "text",
+    "int8",
+    "int8"
+   ],
+   "columns": []
+  },
+  "industry.plans.insert_pending": {
+   "sql_sha256": "ad1e65581a731ebfb21aa739543de89de596a4a511a8182016e93bfb17474e3e",
+   "params": [
+    "text",
+    "text",
+    "text",
+    "text",
+    "int8",
+    "text",
+    "int8",
+    "text",
+    "int8",
+    "int8",
+    "int8"
+   ],
+   "columns": []
+  },
+  "industry.plans.install": {
+   "sql_sha256": "e0884aa26b01652178e7613147a17491b85877031c89d4efb586d75a74aeb276",
+   "params": [
+    "text",
+    "text",
+    "int8",
+    "int8",
+    "int8"
+   ],
+   "columns": []
+  },
+  "industry.plans.mark_reserved": {
+   "sql_sha256": "f7c1231f11786fb2c69541317ee74615918bb7d366000e0be6c3bcd698f5022a",
+   "params": [
+    "text",
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "industry.plans.pending_lock": {
+   "sql_sha256": "fd59ccac5fdc4305585aee47ded2319edcc71e654f0fdb14d640a5ba85a9a201",
+   "params": [
+    "text",
+    "text"
+   ],
+   "columns": [
+    "plan_id:text"
+   ]
+  },
+  "industry.plans.set_reservation": {
+   "sql_sha256": "25ee92ad9a726a0dcf9bb681439f3a75a8805eed1bfb2c85f05c6916e8072e79",
+   "params": [
+    "text",
+    "text",
+    "int8",
+    "text"
+   ],
+   "columns": []
+  },
+  "industry.plans.settle_input": {
+   "sql_sha256": "946c56c265ebe0c63d864dede2b2ddbdb6f3855f11bf82f7a6377bcac3c521af",
+   "params": [
+    "text",
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "industry.plans.settle_unheld": {
+   "sql_sha256": "6579ee5b738054cd7384418722ef28ad063fbf10e54ae1924137541d1203de55",
+   "params": [
+    "text",
+    "text"
+   ],
+   "columns": []
+  },
+  "industry.plans.spend_copy_runs": {
+   "sql_sha256": "c9b2ab455d3f0fc6bf4095e23e537e5385e7ccd79553e699e7698a22daf609b6",
+   "params": [
+    "text",
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "industry.plans.unsettled": {
+   "sql_sha256": "b9d55dff44d3338dd8144e1ac30b7c87a467aa8eab5312326da66f8ce7c3bebd",
+   "params": [
+    "int8",
+    "int8",
+    "text"
+   ],
+   "columns": [
+    "workspace_id:text",
+    "plan_id:text"
+   ]
+  },
+  "industry.profiles.by_name": {
+   "sql_sha256": "b3d05aa1e5929dea7c7cbf29c8c937435468a3e8f84b2833a1153101ca8607c2",
+   "params": [
+    "text",
+    "text"
+   ],
+   "columns": [
+    "name:text",
+    "system_id:int8",
+    "facility_tax_bp:int8",
+    "job_cost_bonus_bp:int8",
+    "surcharge_bp:int8",
+    "material_modifiers_bp:text",
+    "time_modifiers_bp:text",
+    "is_npc_station:bool"
+   ]
+  },
+  "industry.profiles.count": {
+   "sql_sha256": "bc23be268ecd71320bfa077c2947fefd3129e235845f084a0c791ccbccfec0e2",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "count:int8"
+   ]
+  },
+  "industry.profiles.exists": {
+   "sql_sha256": "8169714eb0361abeb9e3bdde7e1c0f18ddd690a040643dbb01534a4e6640a7be",
+   "params": [
+    "text",
+    "text"
+   ],
+   "columns": [
+    "int8:int8"
+   ]
+  },
+  "industry.profiles.list": {
+   "sql_sha256": "ef9d1db989ed4899fe1a99a42dcd1b8ae9fa2debc2f49ee18290e88ea60a1dea",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "name:text",
+    "system_id:int8",
+    "facility_tax_bp:int8",
+    "job_cost_bonus_bp:int8",
+    "surcharge_bp:int8",
+    "material_modifiers_bp:text",
+    "time_modifiers_bp:text",
+    "is_npc_station:bool"
+   ]
+  },
+  "industry.profiles.upsert": {
+   "sql_sha256": "2b9e8aaee9744e6fe4d8a6ab356fc7df4ac67322062f5718711a0a0b3aec57f0",
+   "params": [
+    "text",
+    "text",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "text",
+    "text",
+    "bool"
+   ],
+   "columns": []
+  },
+  "industry.removal.cancel_plans": {
+   "sql_sha256": "1fed608ee2e504a51f2cf3919c76b69625f91afe3bd5e7cc7aa21a79df6406bf",
+   "params": [
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "industry.removal.delete_states": {
+   "sql_sha256": "92d79f818b4d461917c1f6ebfdbc55e0b2dbbb662efdbf7f5880f54ae6d36c3b",
+   "params": [
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "industry.removal.drop_owner": {
+   "sql_sha256": "47894db6f111fd6a7afed917da068b13467b1fce9f7049fdad715e35c398fe21",
+   "params": [
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "industry.removal.drop_source": {
+   "sql_sha256": "f3ea502c06aa68304a36781fb4eba44990f6b37ba2486d725ef78efa32efd19d",
+   "params": [
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "industry.removal.settle_inputs": {
+   "sql_sha256": "1579a9a11827ecfd9d4f0a9a45b1ad5525f8a03f5b3ea906b3e11846556e2cff",
+   "params": [
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "industry.sde.confirm": {
+   "sql_sha256": "912f96e8c082c49ebc509e205df873912c2484b1442607141a3b29a47bea0e45",
+   "params": [
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "industry.sde.delete_recipes": {
+   "sql_sha256": "b41376f6e09c8239c69c807a3c77a8aca1c6e63073859a7c4e66d23a16ca7bce",
+   "params": [],
+   "columns": []
+  },
+  "industry.sde.insert_materials": {
+   "sql_sha256": "7f672c9843bbfed4301e1df1419e090b8747e20963b58ec2d28c0d18e3501eec",
+   "params": [
+    "_int8",
+    "_int8",
+    "_int8"
+   ],
+   "columns": []
+  },
+  "industry.sde.insert_recipes": {
+   "sql_sha256": "e25047976c122a1c3a756b62830510b46f7b64f3a7ee41a5374e0b48ce0ba7cc",
+   "params": [
+    "_int8",
+    "_int8",
+    "_int8",
+    "_int8"
+   ],
+   "columns": []
+  },
+  "industry.sde.recipe_head": {
+   "sql_sha256": "94510d78c926b351190f1915236d2b02f3d03d47f45b23496e2f56b96148baa8",
+   "params": [
+    "int8"
+   ],
+   "columns": [
+    "product_type_id:int8",
+    "product_per_run:int8",
+    "time_seconds:int8"
+   ]
+  },
+  "industry.sde.recipe_materials": {
+   "sql_sha256": "96169e1de7c1e42b4cd81d719680f1fdfae10fd0ef021db822103937bc02c8ca",
+   "params": [
+    "int8"
+   ],
+   "columns": [
+    "type_id:int8",
+    "base_quantity:int8"
+   ]
+  },
+  "industry.sde.release": {
+   "sql_sha256": "7b4674a7dbfc4912adf0cdf2c42bde5b066b923ca4675b7c780f18f5fa682ae9",
+   "params": [],
+   "columns": [
+    "release_id:text"
+   ]
+  },
+  "industry.sde.state": {
+   "sql_sha256": "419a89805b5b1c5abbf11812be365255a5f7aea8df2fbe9d9d447e31e0a44636",
+   "params": [],
+   "columns": [
+    "release_id:text",
+    "table_version:text",
+    "loaded_at:int8",
+    "checked_at:int8"
+   ]
+  },
+  "industry.sde.state_lock": {
+   "sql_sha256": "cb9b3bc9cfc90c90d3fe678edb6c70920e1be2f95f9ad680f9a1ec30b53ec54d",
+   "params": [],
+   "columns": [
+    "table_version:text"
+   ]
+  },
+  "industry.sde.upsert_state": {
+   "sql_sha256": "a2136e6d0438a19143ed1d130aeadc31dbc1e09a8f10fcf1ff0df27128bada4d",
+   "params": [
+    "text",
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "industry.workspace.lock": {
+   "sql_sha256": "a257049dc2fd1cdb9b1be5d0c1d129fc1ca0ddb6b7960751b276aa1b7fd734f8",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "int8:int8"
+   ]
+  },
   "inventory.aliases.delete": {
    "sql_sha256": "24bca4ec1073e96ad6a64b32e05b58e00e3bde25ab57fcc754a0a3a2f3fcf6cb",
    "params": [

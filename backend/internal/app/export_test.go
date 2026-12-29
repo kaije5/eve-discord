@@ -6,6 +6,7 @@ import (
 	"github.com/kaije5/eve-discord/backend/internal/kernel/id"
 	colapp "github.com/kaije5/eve-discord/backend/internal/modules/colonies/application"
 	conapp "github.com/kaije5/eve-discord/backend/internal/modules/contracts/application"
+	indapp "github.com/kaije5/eve-discord/backend/internal/modules/industry/application"
 	alertsapp "github.com/kaije5/eve-discord/backend/internal/modules/marketalerts/application"
 )
 
@@ -28,3 +29,10 @@ func (r *Running) Colonies() *colapp.Service { return r.colonies }
 // Contracts is the wired obligations console, for end-to-end tests that stand in for the Discord
 // commands of a later gate; nil when the module is off.
 func (r *Running) Contracts() *conapp.Service { return r.contracts }
+
+// Industry is the wired industry service, for end-to-end tests that stand in for the Discord
+// commands of a later gate.
+func (r *Running) Industry() *indapp.Service { return r.industry }
+
+// IndustryFill is the wired fill-in service.
+func (r *Running) IndustryFill() *indapp.FillService { return r.fill }
