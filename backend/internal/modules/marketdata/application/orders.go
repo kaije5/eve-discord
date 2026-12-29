@@ -114,7 +114,7 @@ func (c *OrdersCollector) Collect(ctx context.Context, j FetchJob, correlation s
 	}
 	var ev *Event
 	if c.publish {
-		payload, err := json.Marshal(market.SnapshotUpdated{Region: uint32(m.Region), Type: uint32(m.Type), ObservedAt: res.ObservedAt})
+		payload, err := json.Marshal(market.SnapshotUpdated{Region: uint32(m.Region), Type: uint32(m.Type), ObservedAt: int64(res.ObservedAt)})
 		if err != nil {
 			return 0, err
 		}

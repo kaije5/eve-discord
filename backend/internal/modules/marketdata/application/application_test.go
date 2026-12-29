@@ -187,7 +187,7 @@ func TestAStoredSnapshotCarriesTheBestPricesAndOneEventKeyedByTheObservation(t *
 		t.Fatalf("event = %+v", ev)
 	}
 	var p market.SnapshotUpdated
-	if err := json.Unmarshal(ev.Envelope.Payload, &p); err != nil || p.Region != 10000002 || p.Type != 34 || p.ObservedAt != t0-1000 {
+	if err := json.Unmarshal(ev.Envelope.Payload, &p); err != nil || p.Region != 10000002 || p.Type != 34 || p.ObservedAt != int64(t0-1000) {
 		t.Fatalf("payload = %s %v", ev.Envelope.Payload, err)
 	}
 	if len(ev.Envelope.JobID) != 36 || ev.Envelope.SchemaVersion != 1 || ev.Envelope.JobType != "MarketSnapshotUpdated" {

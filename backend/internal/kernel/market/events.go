@@ -1,12 +1,9 @@
 package market
 
-import (
-	"github.com/kaije5/eve-discord/backend/internal/kernel/clock"
-)
-
 // The two messages market data publishes when new evidence exists. They are only triggers: a
 // consumer reads the current data, so a duplicate, late or reordered message cannot move anything
 // backwards (docs/architecture/market-data.md). Shapes are frozen in contracts/messages.
+
 // EventQueue is the registry name of the queue both messages travel on.
 const EventQueue = "AlertsEvaluate"
 
@@ -15,11 +12,12 @@ const (
 	BaselineUpdatedType = "MarketBaselineUpdated"
 )
 
-// SnapshotUpdated is written with each stored snapshot.
+// SnapshotUpdated is written with each stored snapshot. ObservedAt is Unix milliseconds as a JSON
+// integer, which is what the contract says; clock.Millis would write a decimal string.
 type SnapshotUpdated struct {
-	Region     uint32       `json:"region_id"`
-	Type       uint32       `json:"type_id"`
-	ObservedAt clock.Millis `json:"observed_at"`
+	Region     uint32 `json:"region_id"`
+	Type       uint32 `json:"type_id"`
+	ObservedAt int64  `json:"observed_at"`
 }
 
 // BaselineUpdated is written at most once per market and UTC day.

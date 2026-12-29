@@ -45,6 +45,8 @@ type Running struct {
 	addr net.Addr
 	done chan struct{}
 	err  error
+	// link is the wired market alerts; only tests reach it (export_test.go).
+	link *marketLink
 }
 
 // Addr is the address the HTTP server listens on.
@@ -194,7 +196,7 @@ func StartWith(ctx context.Context, cfg *config.Config, log *slog.Logger, opts O
 		return nil, err
 	}
 	log.Info("listening", "addr", ln.Addr().String(), "environment", string(cfg.App.Environment))
-	r := &Running{addr: ln.Addr(), done: make(chan struct{})}
+	r := &Running{addr: ln.Addr(), done: make(chan struct{}), link: ident.link}
 	go func() {
 		err := httpserver.Serve(ctx, ln, handler, cfg.App.ShutdownTimeout)
 		// The loops stop before the connections they use are closed.
