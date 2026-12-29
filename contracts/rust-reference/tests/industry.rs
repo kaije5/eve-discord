@@ -83,7 +83,12 @@ fn run_limit_cases() {
         let remaining = c["runs_remaining"]
             .as_str()
             .map(|s| s.parse::<u64>().unwrap());
-        let got = validate_runs(kind, remaining, num(c, "committed_runs"), num(c, "requested"));
+        let got = validate_runs(
+            kind,
+            remaining,
+            num(c, "committed_runs"),
+            num(c, "requested"),
+        );
         let want = &c["expected"];
         match got {
             Ok(()) => assert_eq!(want, &json!({ "ok": true }), "{name}"),
@@ -114,7 +119,9 @@ fn diff_json(d: &PreviewDiff) -> Value {
             type_id,
             ours,
             in_game,
-        } => json!({ "kind": "differs", "type_id": type_id.get(), "ours": ours.to_string(), "in_game": in_game.to_string() }),
+        } => {
+            json!({ "kind": "differs", "type_id": type_id.get(), "ours": ours.to_string(), "in_game": in_game.to_string() })
+        }
         PreviewDiff::NotInPreview { type_id, ours } => {
             json!({ "kind": "not_in_preview", "type_id": type_id.get(), "ours": ours.to_string() })
         }
