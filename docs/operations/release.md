@@ -75,3 +75,23 @@ Prepared and executed 2026-12-28: tagged `v0.1.0-rc.6`, image digest `sha256:5fe
 5. Verify `/readyz`, all three services healthy, the Today page and a `/eve-profile` command. Confirm `_sqlx_migrations` shows versions up to 50, all successful.
 
 **Rollback.** Stop the application, restore the final backup with `scripts/restore.sh` into a new database, select a fresh Redis namespace, set `COMPANION_DB_NAME`, and start the old digest above (see [backup and restore](backup-restore.md)). Activity after the backup is lost, so do not start the new image until the backup is copied.
+
+## Go cutover window (draft, not yet rehearsed)
+
+> **Status: DRAFT. Not rehearsed, not authorised.** This is the operator checklist that G06.5 prepares for the rehearsals of G06.6. It authorises no switch, no tag and no deployment. G07 needs the owner's release decision and a rehearsed, measured version of this section. The commands are in [backup and restore](backup-restore.md#cutover-to-the-go-backend-draft-not-yet-rehearsed); the reasons are in [ADR 0044](../adr/0044-cutover-ledger-and-retirement.md).
+
+**Preconditions (all recorded, none assumed).** G06.1 to G06.4 signed off. The candidate image digest and the `cutover` binary were built from the same commit and that commit passed the Go and Rust gates. A protected rehearsal copy was restored and the dry run and the apply were timed on it. The owner chose the downtime window and the fresh Redis namespace. A restore of a Go-era backup without Rust was shown.
+
+**Window**
+
+1. Announce maintenance. Put ingress into maintenance. Stop schedulers and consumers, wait for in-flight work to drain, stop Rust and disable its restart. Write down the last confirmed external effects (the last Discord message and ESI call), for comparison with the uncertain-send count.
+2. Final backup after quiescence, verified, copied off the host. Restore into a new database. Keep the original database, Rust image digest, configuration and keys untouched.
+3. Dry run of `cutover` on the copy. Compare every count with the rehearsal. Abort on an unexplained difference or a blocker.
+4. Apply. If interrupted, run the same command again. Record the report.
+5. Start Go on the copy with `EVE_COMPANION__DATABASE__REQUIRE_CUTOVER=true`, the fresh namespace and ingress, external sends, sync and workers still gated. Check `/readyz`, schema diagnostics, auth rejection of old sessions and the zero-legacy-publication report (`companion work-report`: no pending legacy outbox row, nothing running).
+6. Open once, in stages: controlled sign-in and reauthorisation, scheduler, workers, delivery. Check the first successful sync after consent, a new market crossing, one private test DM, blocked-recipient behaviour, Today refresh, a backup and worker progress. Confirm no Rust process rejoined.
+7. Observe for at least one full day and one successful run of each critical recurring workflow before Rust is retired (G08).
+
+**Abort criteria** (any one stops the rollout): a cross-workspace read, an ISK difference, a duplicate send, an unbounded backlog, a lost purge, a failed backup or restore, a blocker the dry run did not show, a `work after the fence` refusal, or a marker that names the wrong namespace. Before Go has accepted a write or sent anything, roll back to the original database and Rust image with another unused Redis namespace.
+
+**What the owner must provide and approve for the protected rehearsal copy** (nothing has been created or requested): see the G06.5 pull request. In short, an explicit approval to restore one recent production backup into a protected, access-limited, disposable database for rehearsal only; a place for it that is not the production host's database or backups directory; agreement on who may see counts (never rows) from it; the rule that the Go rehearsal never starts with live Discord or ESI credentials and never sends; and a deadline by which the copy is dropped.

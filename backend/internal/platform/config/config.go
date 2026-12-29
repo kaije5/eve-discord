@@ -73,6 +73,10 @@ type Database struct {
 	// verifies the history and refuses to start on a pending or altered one.
 	MigrateOnStart bool
 	MigrationsDir  string
+	// RequireCutover refuses to start unless the database carries the completion marker of the
+	// cutover tool (internal/platform/cutover) for this process's Redis namespace. Switch it on for
+	// every database that came from the Rust backend; leave it off for a database Go created.
+	RequireCutover bool
 }
 
 type Redis struct {
@@ -423,6 +427,9 @@ func loadDatabase(e *env, c *Config) error {
 	}
 	if d.MigrationsDir = e.opt("DATABASE", "MIGRATIONS_DIR"); d.MigrationsDir == "" {
 		d.MigrationsDir = "migrations/postgres"
+	}
+	if d.RequireCutover, err = e.flag("DATABASE", "REQUIRE_CUTOVER", false); err != nil {
+		return err
 	}
 	return nil
 }

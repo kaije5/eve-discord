@@ -6,6 +6,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -21,6 +22,7 @@ import (
 	planapp "github.com/kaije5/eve-discord/backend/internal/modules/planning/application"
 	todayapp "github.com/kaije5/eve-discord/backend/internal/modules/today/application"
 	"github.com/kaije5/eve-discord/backend/internal/platform/config"
+	"github.com/kaije5/eve-discord/backend/internal/platform/cutover"
 	"github.com/kaije5/eve-discord/backend/internal/platform/httpserver"
 	"github.com/kaije5/eve-discord/backend/internal/platform/jobs"
 	"github.com/kaije5/eve-discord/backend/internal/platform/migrate"
@@ -98,6 +100,25 @@ func prepareSchema(ctx context.Context, cfg *config.Config, log *slog.Logger) er
 	return nil
 }
 
+// requireCutover is the start gate of a database that came from the Rust backend. With
+// DATABASE__REQUIRE_CUTOVER on, nothing starts (and nothing is migrated) until the cutover tool
+// has written its completion marker for this process's Redis namespace. Read-only.
+func requireCutover(ctx context.Context, cfg *config.Config) error {
+	if !cfg.Database.RequireCutover {
+		return nil
+	}
+	switch err := cutover.RequireComplete(ctx, cfg.Database.URL, cfg.Redis.KeyNamespace); {
+	case err == nil:
+		return nil
+	case errors.Is(err, cutover.ErrNamespaceMismatch):
+		return fmt.Errorf("cutover: the completion marker names a different Redis namespace than EVE_COMPANION__REDIS__KEY_NAMESPACE: %w", err)
+	case errors.Is(err, cutover.ErrNotComplete):
+		return fmt.Errorf("cutover: this database has no completion marker; run the cutover tool first (docs/operations/backup-restore.md): %w", err)
+	default:
+		return fmt.Errorf("cutover: %w", err)
+	}
+}
+
 // Migrate is the `companion migrate` command: apply the shared history once and report.
 func Migrate(ctx context.Context, cfg *config.Config, log *slog.Logger) (migrate.Report, error) {
 	ms, err := migrate.LoadVerified(cfg.Database.MigrationsDir)
@@ -128,6 +149,9 @@ func StartWith(ctx context.Context, cfg *config.Config, log *slog.Logger, opts O
 		if site, err = webassets.Load(cfg.Web.AssetsDir); err != nil {
 			return nil, fmt.Errorf("web: %w", err)
 		}
+	}
+	if err := requireCutover(ctx, cfg); err != nil {
+		return nil, err
 	}
 	if err := prepareSchema(ctx, cfg, log); err != nil {
 		return nil, err

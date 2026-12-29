@@ -89,6 +89,7 @@ func TestMinimalConfigurationUsesTheDocumentedDefaults(t *testing.T) {
 		{"event days", c.Database.EventRetentionDays, uint32(90)},
 		{"migrate on start", c.Database.MigrateOnStart, true},
 		{"migrations dir", c.Database.MigrationsDir, "migrations/postgres"},
+		{"require cutover", c.Database.RequireCutover, false},
 		{"namespace", c.Redis.KeyNamespace, "eve"},
 		{"stream max", c.Redis.StreamMaxLen, uint64(10000)},
 		{"redis retries", c.Redis.RetryMaxAttempts, uint32(5)},
@@ -186,7 +187,7 @@ func TestInvalidValuesAreRejectedWithoutEchoingThem(t *testing.T) {
 		{"DISCORD__APPLICATION_ID", "0"}, {"DISCORD__APPLICATION_ID", "abc"}, {"DISCORD__DEV_GUILD_ID", "0"},
 		{"DATABASE__URL", "mysql://u:secret-pass@h/db"}, {"DATABASE__URL", "postgres://u:secret-pass@h"},
 		{"DATABASE__MAX_CONNECTIONS", "0"}, {"DATABASE__MAX_CONNECTIONS", "4294967296"},
-		{"DATABASE__MIGRATE_ON_START", "maybe"},
+		{"DATABASE__MIGRATE_ON_START", "maybe"}, {"DATABASE__REQUIRE_CUTOVER", "maybe"},
 		{"REDIS__URL", "http://secret-pass@h"}, {"REDIS__STREAM_MAX_LEN", "0"},
 		{"WORKERS__RETRY_BASE_SECS", "700"}, {"WORKERS__RECLAIM_IDLE_SECS", "60"},
 		{"MARKET__ORDERS_REFRESH_SECS", "299"}, {"MARKET__SUPPORTED_PERIODS_DAYS", "7,0"},
@@ -409,7 +410,7 @@ func TestKnownKeysCoverEveryRustKeyAndAreDocumented(t *testing.T) {
 		}
 		delete(known, m[1])
 	}
-	goOnly := map[string]bool{p + "DATABASE__MIGRATE_ON_START": true, p + "DATABASE__MIGRATIONS_DIR": true, p + "DISCORD__PUBLIC_KEY": true}
+	goOnly := map[string]bool{p + "DATABASE__MIGRATE_ON_START": true, p + "DATABASE__MIGRATIONS_DIR": true, p + "DATABASE__REQUIRE_CUTOVER": true, p + "DISCORD__PUBLIC_KEY": true}
 	for k := range known {
 		if !goOnly[k] {
 			t.Errorf("Go key %s is not in the Go-only list", k)
