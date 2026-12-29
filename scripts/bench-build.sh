@@ -64,7 +64,7 @@ t() { local s e; s=$(now); "$@" >"$dir/last.out" 2>&1 || { echo "FAILED: $*" >&2
 emit() { [ -n "$3" ] || { echo "no time recorded for $1 run $2" >&2; exit 1; }; echo "$1,$2,$3"; }
 size_of() { du -sh "$1" | cut -f1; }
 bytes_of() { stat -c %s "$1"; }
-append() { printf '%s\n' "$2" >> "$1"; }
+append() { printf '\n%s\n' "$2" >> "$1"; } # blank line first: gofmt rejects a comment glued to a closing brace
 
 # ---------------------------------------------------------------------------------------------- Go
 if [ "$mode" = go ]; then
