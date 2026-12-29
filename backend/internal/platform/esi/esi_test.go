@@ -416,3 +416,72 @@ func TestConfigurationIsValidated(t *testing.T) {
 		}
 	}
 }
+
+func TestAPublicPagedReadSendsTheValidatorOnTheFirstPageOnlyAndReturnsTheETag(t *testing.T) {
+	r := newRig(t, 0, 1<<20, func(w http.ResponseWriter, req *http.Request) {
+		p, _ := strconv.Atoi(req.URL.Query().Get("page"))
+		w.Header().Set("Last-Modified", lm0)
+		w.Header().Set("ETag", `"book-1"`)
+		w.Header().Set("X-Pages", "3")
+		_, _ = fmt.Fprintf(w, `[{"page":%d}]`, p)
+	})
+	got, err := r.c.GetAllPagesPublic(context.Background(), pathFor, "market-order", `"old"`, 50)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.NotModified || len(got.Pages) != 3 || got.ETag != `"book-1"` || got.LastModified != lm0 || got.ObservedAt != clock.Millis(1_797_345_262_000) {
+		t.Fatalf("%+v", got)
+	}
+	for i, req := range r.seen {
+		want := ""
+		if i == 0 {
+			want = `"old"`
+		}
+		if req.Header.Get("If-None-Match") != want || req.Header.Get("Authorization") != "" {
+			t.Fatalf("request %d: If-None-Match %q Authorization %q", i, req.Header.Get("If-None-Match"), req.Header.Get("Authorization"))
+		}
+	}
+}
+
+func TestAPublicPagedReadThatGets304StopsAtOnceWithTheNewWindow(t *testing.T) {
+	r := newRig(t, 0, 1<<20, func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Expires", "Tue, 15 Dec 2026 14:39:22 GMT")
+		w.WriteHeader(http.StatusNotModified)
+	})
+	got, err := r.c.GetAllPagesPublic(context.Background(), pathFor, "market-order", `"old"`, 50)
+	if err != nil || !got.NotModified || len(got.Pages) != 0 || got.Expires == 0 || r.count() != 1 {
+		t.Fatalf("%+v %v %d", got, err, r.count())
+	}
+}
+
+func TestAPublicPagedReadRefusesMorePagesThanTheCallerAllows(t *testing.T) {
+	r := pagedServer(t, func(int) string { return lm0 }, func(int) int { return 51 }, never)
+	_, err := r.c.GetAllPagesPublic(context.Background(), pathFor, "market-order", "", 50)
+	var e *esi.Error
+	if !errors.As(err, &e) || e.Kind != esi.KindProtocol || r.count() != 1 {
+		t.Fatalf("%v (%d requests)", err, r.count())
+	}
+}
+
+func TestAPublicPagedReadRejectsAChangedSnapshotAndAFailedPage(t *testing.T) {
+	r := pagedServer(t, func(p int) string {
+		if p == 2 {
+			return "Tue, 15 Dec 2026 14:40:00 GMT"
+		}
+		return lm0
+	}, func(int) int { return 2 }, never)
+	got, err := r.c.GetAllPagesPublic(context.Background(), pathFor, "market-order", "", 50)
+	var e *esi.Error
+	if !errors.As(err, &e) || e.Kind != esi.KindInconsistent || len(got.Pages) != 0 {
+		t.Fatalf("%+v %v", got, err)
+	}
+	r = pagedServer(t, func(int) string { return lm0 }, func(int) int { return 2 }, func(p int) int {
+		if p == 2 {
+			return 503
+		}
+		return 0
+	})
+	if _, err := r.c.GetAllPagesPublic(context.Background(), pathFor, "market-order", "", 50); !errors.As(err, &e) || e.Kind != esi.KindServer {
+		t.Fatalf("%v", err)
+	}
+}

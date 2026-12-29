@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/kaije5/eve-discord/backend/internal/kernel/clock"
 	"github.com/kaije5/eve-discord/backend/internal/platform/config"
 	"github.com/kaije5/eve-discord/backend/internal/platform/httpserver"
 	"github.com/kaije5/eve-discord/backend/internal/platform/jobs"
@@ -44,6 +45,8 @@ type Running struct {
 	addr net.Addr
 	done chan struct{}
 	err  error
+	// link is the wired market alerts; only tests reach it (export_test.go).
+	link *marketLink
 }
 
 // Addr is the address the HTTP server listens on.
@@ -125,7 +128,17 @@ func StartWith(ctx context.Context, cfg *config.Config, log *slog.Logger, opts O
 		closeAll()
 		return nil, err
 	}
+	clk := opts.Clock
+	if clk == nil {
+		clk = clock.System{}
+	}
+	mk, err := wireMarket(db, cfg, opts, ident, clk, log)
+	if err != nil {
+		closeAll()
+		return nil, err
+	}
 	opts.Jobs = append(append([]jobs.Registration(nil), opts.Jobs...), ident.jobs...)
+	opts.Jobs = append(opts.Jobs, mk.jobs...)
 	eng, err := newEngine(db, rds, cfg, log, opts)
 	if err != nil {
 		closeAll()
@@ -168,6 +181,13 @@ func StartWith(ctx context.Context, cfg *config.Config, log *slog.Logger, opts O
 			return nil, fmt.Errorf("discord command registration failed: %w", err)
 		}
 	}
+	// Demand and schedules are repaired before the loops start, so a crash between an alert's commit
+	// and its hold, or a changed refresh interval, is settled before anything runs.
+	if err := mk.reconcile(ctx); err != nil {
+		_ = ln.Close()
+		closeAll()
+		return nil, err
+	}
 	engCtx, stopEngine := context.WithCancel(ctx)
 	if err := eng.start(engCtx, cfg.App.ShutdownTimeout); err != nil {
 		stopEngine()
@@ -176,7 +196,7 @@ func StartWith(ctx context.Context, cfg *config.Config, log *slog.Logger, opts O
 		return nil, err
 	}
 	log.Info("listening", "addr", ln.Addr().String(), "environment", string(cfg.App.Environment))
-	r := &Running{addr: ln.Addr(), done: make(chan struct{})}
+	r := &Running{addr: ln.Addr(), done: make(chan struct{}), link: ident.link}
 	go func() {
 		err := httpserver.Serve(ctx, ln, handler, cfg.App.ShutdownTimeout)
 		// The loops stop before the connections they use are closed.

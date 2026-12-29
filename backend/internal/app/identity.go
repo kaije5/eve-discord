@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/kaije5/eve-discord/backend/internal/kernel/clock"
-	"github.com/kaije5/eve-discord/backend/internal/kernel/fault"
 	"github.com/kaije5/eve-discord/backend/internal/kernel/id"
 	accdiscord "github.com/kaije5/eve-discord/backend/internal/modules/accounts/adapters/discord"
 	acceve "github.com/kaije5/eve-discord/backend/internal/modules/accounts/adapters/eve"
@@ -51,6 +50,10 @@ type identity struct {
 	jobs   []jobs.Registration
 	// register publishes the slash commands; nil when no interactions endpoint is served.
 	register func(context.Context) error
+	// acc, sink and link are what market alerts needs from accounts and Discord.
+	acc  *accapp.Service
+	sink *discord.Client
+	link *marketLink
 }
 
 // wireIdentity builds accounts, grants and the Discord side from the configuration. It touches no
@@ -94,7 +97,7 @@ func wireIdentity(db *pg.Pool, rds *redisx.Client, cfg *config.Config, opts Opti
 	var accListeners []accapp.RemovalListener
 	var accErasers []accapp.WorkspaceEraser
 	var grantCallback accweb.GrantCallback
-	out := &identity{}
+	out := &identity{link: &marketLink{}, sink: dc}
 	grantStore := grantspg.New(db)
 	if cfg.Grants.Enabled {
 		ring, err := grantsvault.FromSecrets(cfg.Security.EncryptionKey, cfg.Security.PreviousEncryptionKey)
@@ -120,10 +123,11 @@ func wireIdentity(db *pg.Pool, rds *redisx.Client, cfg *config.Config, opts Opti
 	}
 
 	acc := accapp.New(accapp.Deps{Store: accpg.New(db, id.Random{}), OneTime: state, Sessions: accsessions.New(state), Counter: state,
-		Identity: acceve.NewIdentity(ssoClient), Secrets: acceve.Secrets{}, Sink: dc, Alerts: noAlerts{}, Clock: clk,
-		WorkspaceErasers: accErasers, Listeners: accListeners}, accapp.Config{
+		Identity: acceve.NewIdentity(ssoClient), Secrets: acceve.Secrets{}, Sink: dc, Alerts: out.link, Clock: clk,
+		WorkspaceErasers: accErasers, UserErasers: []accapp.UserEraser{out.link}, Listeners: accListeners}, accapp.Config{
 		StateTTL: cfg.Security.OAuthStateTTL, SessionTTL: cfg.Web.SessionTTL, CommandsPerMinute: int(cfg.Security.CommandRateLimitPerMinute),
 		SignInPerMinute: int(cfg.Web.SignInPerAddressPerMinute), Scopes: cfg.Eve.Scopes})
+	out.acc, out.link.acc = acc, acc
 
 	if cfg.Web.Enabled {
 		if grants != nil {
@@ -207,12 +211,4 @@ func (g grantCallbackBridge) Finish(ctx context.Context, session, state, code st
 		return rej.Message, fmt.Errorf("%w", accweb.ErrGrantRejected)
 	}
 	return "", err
-}
-
-// noAlerts reports the alert count as unknown: the alerts module is ported in G04, and an unknown
-// count is shown as unknown on the dashboard, never as a made-up number.
-type noAlerts struct{}
-
-func (noAlerts) ActiveAlerts(context.Context, id.Workspace) (uint32, error) {
-	return 0, fault.New(fault.PermanentInfra, "alerts are not provided by this build")
 }

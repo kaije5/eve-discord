@@ -3,6 +3,7 @@ package pgstore_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sync"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	"github.com/kaije5/eve-discord/backend/internal/kernel/job"
 	"github.com/kaije5/eve-discord/backend/internal/platform/jobs"
 	"github.com/kaije5/eve-discord/backend/internal/platform/jobs/pgstore"
+	"github.com/kaije5/eve-discord/backend/internal/platform/pg"
 	"github.com/kaije5/eve-discord/backend/internal/platform/pgtest"
 )
 
@@ -221,5 +223,55 @@ func TestInsertIfAbsentKeepsAnExistingScheduleAndUpsertReplacesIt(t *testing.T) 
 	_ = pgtest.Connect(t, e.db).QueryRow(ctx, `SELECT enabled, interval_ms FROM scheduled_jobs WHERE schedule_key = 'x'`).Scan(&enabled, &interval)
 	if enabled != 0 || interval != time.Hour.Milliseconds() {
 		t.Fatalf("upsert must replace the definition but keep the enabled flag: enabled %d interval %d", enabled, interval)
+	}
+}
+
+func TestScheduleHelpersRunInTheCallersTransactionAndRollBackWithIt(t *testing.T) {
+	e, s := schedules(t)
+	ctx := context.Background()
+	now := e.clk.Now()
+	boom := errors.New("boom")
+	err := e.pool.InTx(ctx, pg.TxOptions{}, func(ctx context.Context, tx *pg.Tx) error {
+		added, err := pgstore.InsertScheduleIfAbsent(ctx, tx, spec("m:1", jobs.MarketOrders, time.Minute, now), now)
+		if err != nil || !added {
+			t.Fatalf("added=%v err=%v", added, err)
+		}
+		return boom
+	})
+	if !errors.Is(err, boom) {
+		t.Fatalf("err=%v", err)
+	}
+	if n, _ := s.CountEnabled(ctx); n != 0 {
+		t.Fatalf("a rolled-back transaction left %d schedules", n)
+	}
+
+	err = e.pool.InTx(ctx, pg.TxOptions{}, func(ctx context.Context, tx *pg.Tx) error {
+		for _, k := range []string{"m:1", "m:2", "other"} {
+			if _, err := pgstore.InsertScheduleIfAbsent(ctx, tx, spec(k, jobs.MarketOrders, time.Minute, now), now); err != nil {
+				return err
+			}
+		}
+		again, err := pgstore.InsertScheduleIfAbsent(ctx, tx, spec("m:1", jobs.MarketOrders, time.Hour, now.Plus(time.Hour)), now)
+		if err != nil || again {
+			t.Fatalf("an existing key must be left alone: again=%v err=%v", again, err)
+		}
+		keys, err := pgstore.ScheduleKeysWithPrefix(ctx, tx, "m:")
+		if err != nil || len(keys) != 2 || keys[0] != "m:1" || keys[1] != "m:2" {
+			t.Fatalf("keys=%v err=%v", keys, err)
+		}
+		if err := pgstore.SetScheduleInterval(ctx, tx, "m:1", 5*time.Minute, now); err != nil {
+			return err
+		}
+		if err := pgstore.AdvanceSchedule(ctx, tx, "m:2", now.Plus(time.Hour)); err != nil {
+			return err
+		}
+		return pgstore.RemoveSchedule(ctx, tx, "other")
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	due, err := s.Due(ctx, now, 10, []jobs.Queue{jobs.MarketOrders})
+	if err != nil || len(due) != 1 || due[0].Key != "m:1" || due[0].Interval != 5*time.Minute || due[0].NextRunAt != now {
+		t.Fatalf("due=%+v err=%v (interval must change, next run must not, m:2 was pushed out, other was removed)", due, err)
 	}
 }

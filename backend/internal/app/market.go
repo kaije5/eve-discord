@@ -1,0 +1,172 @@
+package app
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"net/url"
+	"time"
+
+	"github.com/kaije5/eve-discord/backend/internal/kernel/authority"
+	"github.com/kaije5/eve-discord/backend/internal/kernel/clock"
+	"github.com/kaije5/eve-discord/backend/internal/kernel/fault"
+	"github.com/kaije5/eve-discord/backend/internal/kernel/id"
+	accapp "github.com/kaije5/eve-discord/backend/internal/modules/accounts/application"
+	accdomain "github.com/kaije5/eve-discord/backend/internal/modules/accounts/domain"
+	alertsjobs "github.com/kaije5/eve-discord/backend/internal/modules/marketalerts/adapters/jobs"
+	alertspg "github.com/kaije5/eve-discord/backend/internal/modules/marketalerts/adapters/pgstore"
+	alertsapp "github.com/kaije5/eve-discord/backend/internal/modules/marketalerts/application"
+	marketesi "github.com/kaije5/eve-discord/backend/internal/modules/marketdata/adapters/esi"
+	marketjobs "github.com/kaije5/eve-discord/backend/internal/modules/marketdata/adapters/jobs"
+	marketpg "github.com/kaije5/eve-discord/backend/internal/modules/marketdata/adapters/pgstore"
+	marketapp "github.com/kaije5/eve-discord/backend/internal/modules/marketdata/application"
+	"github.com/kaije5/eve-discord/backend/internal/platform/config"
+	"github.com/kaije5/eve-discord/backend/internal/platform/esi"
+	"github.com/kaije5/eve-discord/backend/internal/platform/jobs"
+	"github.com/kaije5/eve-discord/backend/internal/platform/pg"
+)
+
+const (
+	defaultESIBase = "https://esi.evetech.net"
+	// historyRefresh is how often a market's daily history is asked for: ESI refreshes it once a day.
+	historyRefresh = 24 * time.Hour
+	// esiMaxBody bounds one ESI response; a full page of 1,000 orders is a few hundred kilobytes.
+	esiMaxBody = 8 << 20
+)
+
+// marketLink joins accounts and market alerts, which need each other: accounts asks how many
+// alerts a workspace has and tells alerts to erase a user, alerts asks accounts whether a user may
+// be sent a message. Accounts is built first with the link; the link is filled in once alerts
+// exists, before the process serves anything. An unfilled link refuses rather than answers.
+type marketLink struct {
+	acc    *accapp.Service
+	alerts *alertsapp.Service
+	eraser *alertsapp.Eraser
+}
+
+func (*marketLink) Module() string { return "market-alerts" }
+
+// ActiveAlerts implements accounts' AlertCounter. Alerts belong to a Discord user, a workspace to
+// whoever attached one, so the count goes through the workspace's own view.
+func (l *marketLink) ActiveAlerts(ctx context.Context, ws id.Workspace) (uint32, error) {
+	if l.acc == nil || l.alerts == nil {
+		return 0, fault.New(fault.PermanentInfra, "alerts are not wired")
+	}
+	view, err := l.acc.WorkspaceView(ctx, authority.Mint(ws), ws)
+	if err != nil {
+		return 0, fault.Wrap(fault.TransientInfra, "the workspace could not be read", err)
+	}
+	if view.Discord == nil {
+		return 0, nil
+	}
+	return l.alerts.ActiveCount(ctx, *view.Discord)
+}
+
+// EraseUser implements accounts' UserEraser.
+func (l *marketLink) EraseUser(ctx context.Context, user id.DiscordUser) (uint64, error) {
+	if l.eraser == nil {
+		return 0, fault.New(fault.PermanentInfra, "alerts are not wired")
+	}
+	return l.eraser.EraseUser(ctx, user)
+}
+
+// policy answers alerts' questions about a user from accounts.
+type policy struct{ acc *accapp.Service }
+
+func permissionOf(p accapp.NotificationPermission) (alertsapp.Permission, error) {
+	switch p {
+	case accapp.NoConsent:
+		return alertsapp.NoConsent, nil
+	case accapp.Allowed:
+		return alertsapp.Allowed, nil
+	case accapp.Blocked:
+		return alertsapp.Blocked, nil
+	}
+	return 0, fault.New(fault.PermanentInfra, "unknown notification permission")
+}
+
+func (p policy) Permission(ctx context.Context, user id.DiscordUser) (alertsapp.Permission, error) {
+	v, err := p.acc.NotificationPermission(ctx, user)
+	if err != nil {
+		return 0, fault.Wrap(fault.TransientInfra, "the notification permission could not be read", err)
+	}
+	return permissionOf(v)
+}
+
+func blockCode(r alertsapp.BlockReason) accdomain.DeliveryCode {
+	switch r {
+	case alertsapp.BlockedByUser:
+		return accdomain.CodeBlocked
+	case alertsapp.AppUninstalled:
+		return accdomain.CodeAppUninstalled
+	}
+	return accdomain.CodeOther
+}
+
+func (p policy) Block(ctx context.Context, user id.DiscordUser, reason alertsapp.BlockReason, at clock.Millis) error {
+	if err := p.acc.BlockDelivery(ctx, user, blockCode(reason), at); err != nil {
+		return fault.Wrap(fault.TransientInfra, "the delivery block could not be recorded", err)
+	}
+	return nil
+}
+
+// market is the wired market data and market alerts modules.
+type market struct {
+	jobs []jobs.Registration
+	// reconcile repairs the demand and the schedules from what is stored; run it at every start.
+	reconcile func(context.Context) error
+}
+
+// wireMarket builds market data and market alerts. It touches no network: reconcile does the
+// database work and the ESI client only connects when a collection job runs.
+func wireMarket(db *pg.Pool, cfg *config.Config, opts Options, ident *identity, clk clock.Clock, log *slog.Logger) (*market, error) {
+	base := cfg.Eve.ESIBaseURL
+	if opts.ESIBaseURL != "" {
+		u, err := url.Parse(opts.ESIBaseURL)
+		if err != nil {
+			return nil, fmt.Errorf("esi: the base URL is not valid")
+		}
+		base = u
+	}
+	if base == nil {
+		base, _ = url.Parse(defaultESIBase)
+	}
+	client, err := esi.New(esi.Config{BaseURL: base, UserAgent: cfg.Eve.UserAgent, CompatibilityDate: cfg.Eve.CompatibilityDate,
+		Timeout: cfg.Eve.RequestTimeout, TokenReserve: cfg.Market.TokenReserve, MaxBodyBytes: esiMaxBody}, clk)
+	if err != nil {
+		return nil, fmt.Errorf("esi: %w", err)
+	}
+	ids := jobs.RandomIDs{}
+	dataStore := marketpg.New(db, marketapp.Planner{OrdersInterval: cfg.Market.OrdersRefresh, HistoryInterval: historyRefresh})
+	source := marketesi.New(client)
+	// Events are published: the alerts below consume them.
+	orders := marketapp.NewOrdersCollector(dataStore, source, clk, ids, true, log)
+	history := marketapp.NewHistoryCollector(dataStore, source, clk, ids, cfg.Market.SupportedPeriodsDays, true)
+	reader := marketapp.NewReader(dataStore, clk, cfg.Market.FreshnessLimit)
+	demand := marketapp.NewDemand(dataStore, clk)
+
+	alertStore := alertspg.New(db, ids)
+	sync := alertsapp.NewDemandSync(alertStore, demand)
+	pol := policy{acc: ident.acc}
+	evaluator := alertsapp.NewEvaluator(alertStore, reader, pol, sync, clk, log)
+	service := alertsapp.NewService(alertsapp.ServiceDeps{Store: alertStore, Demand: demand, Sync: sync, Catalog: dataStore, Clock: clk, IDs: ids},
+		alertsapp.Settings{Cooldown: cfg.Market.AlertCooldown, MaxPerUser: cfg.Market.MaxAlertsPerUser, PeriodsDays: cfg.Market.SupportedPeriodsDays})
+	delivery := alertsapp.NewDelivery(alertsapp.DeliveryDeps{Store: alertStore, Catalog: dataStore, Policy: pol, Sink: ident.sink, Clock: clk, Log: log})
+	ident.link.alerts = service
+	ident.link.eraser = alertsapp.NewEraser(alertStore, demand, clk)
+
+	m := &market{reconcile: func(ctx context.Context) error {
+		if _, err := sync.Reconcile(ctx); err != nil {
+			return fmt.Errorf("market alerts: %w", err)
+		}
+		report, err := demand.Reconcile(ctx)
+		if err != nil {
+			return fmt.Errorf("market data: %w", err)
+		}
+		log.Info("market schedules reconciled", "created", report.Created, "removed", report.Removed)
+		return nil
+	}}
+	m.jobs = append(m.jobs, marketjobs.OrdersRegistration(orders), marketjobs.HistoryRegistration(history))
+	m.jobs = append(m.jobs, alertsjobs.Registrations(evaluator, delivery)...)
+	return m, nil
+}

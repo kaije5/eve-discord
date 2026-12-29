@@ -1,0 +1,17 @@
+package app
+
+import (
+	"context"
+
+	"github.com/kaije5/eve-discord/backend/internal/kernel/id"
+	alertsapp "github.com/kaije5/eve-discord/backend/internal/modules/marketalerts/application"
+)
+
+// Alerts is the wired alert service, for end-to-end tests that stand in for the Discord commands
+// of a later gate.
+func (r *Running) Alerts() *alertsapp.Service { return r.link.alerts }
+
+// EraseUser runs the user erasure market alerts registers with accounts.
+func (r *Running) EraseUser(ctx context.Context, u id.DiscordUser) (uint64, error) {
+	return r.link.EraseUser(ctx, u)
+}
