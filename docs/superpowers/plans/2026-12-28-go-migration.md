@@ -104,6 +104,8 @@ Each row includes its feature flags, commands, HTTP routes, jobs, persistence, e
 
 **Exit** — All twelve L02 modules are wired. Repeat the two-workspace deletion test across every module. Verify no feature needs another module's database adapter or concrete service type.
 
+**G05 result (2026-12-29)** — All twelve L02 modules are wired in the Go composition root; the two-workspace deletion repeats across every table that carries a workspace id (it passes partly through foreign-key cascades, which the erasers' own store tests complement); `importcheck` now also refuses a composition-root file that imports another module's database adapter, and found two such uses, now fixed. Open items carried to G06, in [project status](../../project-status.md): the grants per-source sync state (three Today items are not ported), 979 `unported` coverage rows still to be sorted, and the browser journeys that were not exercised. Build re-measurement and the proceed recommendation: [build baseline](../../development/build-baseline.md#g05-exit-measurement). The decision is the owner's; G06 has not started.
+
 ## G06 · Prove parity and rehearse recovery
 
 - [ ] **G06.1** Run the pinned Rust reference and Go candidate against separate disposable PostgreSQL databases seeded from the same synthetic snapshot. Use separate Redis namespaces, fixed time, isolated ports, synthetic users and no live external delivery. Never mirror production requests. Even Today reads can refresh planning and prune snoozes.

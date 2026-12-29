@@ -279,6 +279,19 @@ Shared cases come first. `contracts/cases/planning-rules/rules.json` is read by 
 - **Web** (`adapters/web`): a console double. The session and the anti-forgery token, strict JSON shapes with text quantities and `null` for unknown, empty lists and never `null`, the replan body parsed before the console sees it, a malformed id answers `404`, and failures map to stable codes without the cause.
 - **End to end** (`internal/app/planning_e2e_test.go`): the whole process with the real inventory, industry, colonies and logistics modules and a manual clock. The deletion and the outbox tests use the system clock because they sign Discord interactions with the wall time. The deletion test counts all five `planning_*` tables for both workspaces, and the outbox test validates every envelope against `contracts/messages`. The project status lists what the other tests cover.
 
+### Today (Go) and the G05 exit
+
+Shared cases come first. `contracts/cases/http/today.json` (13 frozen examples) and `contracts/cases/attention-today/scenarios.json` are the inputs; the expected values come from the Rust L02 behaviour, never from Go output.
+
+- **Application and memory store:** the shared scenarios run against the real service (ranking by band, due time, rank and key; snooze until the evidence changes; pruning only when the source answered; the snooze limit; unknown keys).
+- **Store** (`adapters/pgstore`, real PostgreSQL): put, list and delete per workspace, the eraser, and concurrent snoozes of different keys that must not exceed the limit of 200. Each declared statement must run, or `sqlcheck` fails the package.
+- **Web** (`adapters/web`): a console double replays all 13 frozen examples (status, headers, body and the calls that reach the console), the workspace taken from the session only, the key boundary at 200 and 201 bytes, and no error cause in any body.
+- **Grants source** (`modules/grants/application`): the reconnect-needed item, a healthy grant and a recovery, the actor's own grants, a hidden cause and a cancelled caller.
+- **End to end** (`internal/app/today_e2e_test.go`): the process with all six sources and a manual clock; the project status lists the cases. A source is broken by renaming its table inside the test, which proves isolation without a fake.
+- **G05 exit** (`internal/app/g05_exit_e2e_test.go`): the two-workspace account deletion across every module. It reads every table with a `workspace_id` column from `information_schema`, seeds both workspaces and refuses to pass when a non-transient table was not seeded, so a new module cannot be forgotten. Limit: part of the cleaning comes from foreign-key cascades; the erasers are proved by their store tests.
+- **Wiring rule** (`internal/archcheck/wiring_test.go`): `go run ./cmd/importcheck .` refuses a non-test file of `internal/app` that imports another module's adapter. The tests show it accepting a module's own adapter and refusing a foreign one, an unlisted file and a shared identifier that is not on the list.
+- **Browser harness** (`internal/app/browser_serve_test.go`): skipped unless `G05E_BROWSER_SERVE` (a file for the session details) and `G05E_BROWSER_ASSETS` (the built `apps/web/dist`) are set. It serves a seeded process on `127.0.0.1:58731` until `<file>.stop` appears. It is a tool for looking at the shell, not a check; the project status lists what was and was not exercised.
+
 ### Build timing (Go and Rust)
 
 `bash scripts/bench-build.sh go|rust|rust-sep [reps]` measures the cases the plan lists; results and method are in [build baseline](build-baseline.md). It needs `BENCH_DIR` on a disk filesystem, builds in detached worktrees of HEAD, removes its directory afterwards and never writes to the repository. A test case counts the tests it executed and fails when none ran or any was skipped.

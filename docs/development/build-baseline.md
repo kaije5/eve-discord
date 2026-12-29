@@ -127,6 +127,53 @@ Conditions and risks the owner should weigh:
 
 Re-estimate of the remaining effort: the earlier 3 to 6 week hypothesis is **not tightened** by this gate, and no date is proposed. What G04 shows: eight modules remain, in five dependency waves (Today last); `contracts/coverage.csv` still lists 1,630 of 1,874 Rust tests as `unported` (244 `passed`); the end-to-end test against the real infrastructure found one defect that the unit tests had hidden (a timestamp written as a string), so each module needs one; build time is no longer the limiting factor, review and integration are. The estimate should be redone after the first wave of G05 from review time and the number of integration defects per module.
 
+## G05 exit measurement
+
+Measured at the end of G05 with `BENCH_DIR=<ext4 directory> bash scripts/bench-build.sh go 5` (five repetitions, ext4 on NVMe, 8 threads, load 1.0 at the start, commit `6c9e360` of branch `feat/g05e-today`, with disposable PostgreSQL and Redis containers). The service now holds all twelve L02 modules. The Rust side was not re-measured; the G04.3 Rust control stands. The script deleted its working directory afterwards. The binary was 21,420,623 bytes (21 MiB), the cache after the cold build 239 MB and the cache after the edit cases 775 MB. The full run executed 100 packages (16 without tests). The domain focused run executed 14 tests, the application one 32, and the database one 5.
+
+| Case | G04.3 (four modules) | G05 exit (twelve modules) median | Slowest |
+|---|---|---|---|
+| Cold build, empty cache | 20.5 s | 21.14 s | 27.75 s |
+| Cold vet | n/a | 25.34 s | 28.35 s |
+| Fresh worktree, warm cache: build | 2.33 s | 3.71 s | 4.40 s |
+| Fresh worktree: vet | 1.50 s | 2.31 s | 2.62 s |
+| Fresh worktree with `-trimpath` | 0.76 s | 0.86 s | 0.91 s |
+| Leaf edit, then build of `./...` | n/a | 1.43 s | 1.48 s |
+| Kernel API edit, then build of `./...` | n/a | 1.65 s | 2.09 s |
+| Leaf edit, then focused test (total) | 0.40 s | 0.38 s | 0.40 s |
+| Kernel API edit, then focused test (application) | 0.47 s | 0.41 s | 0.48 s |
+| Focused database test: compile / run | 0.96 s / 1.12 s | 0.92 s / 1.07 s | 1.24 s / 1.29 s |
+| Leaf edit, then runnable binary | 1.23 s | 1.57 s | 1.61 s |
+| Kernel API edit, then runnable binary | 1.15 s | 1.61 s | 1.66 s |
+| Full verification: gofmt / vet / importcheck | n/a | 0.14 s / 2.09 s / 0.61 s | 0.21 s / 4.13 s / 0.84 s |
+| Full verification: test compile (`-run '^$'`) | n/a | 23.79 s | 25.39 s |
+| Full verification: race run, warm cache | 53.8 s | 155.82 s | 161.00 s |
+| Two worktrees at once: focused test / binary | 0.51 s / 1.45 s | 0.50 s / 1.68 s | 0.55 s / 1.99 s |
+| Two worktrees one after the other: focused test / binary | 0.41 s / 1.16 s | 0.40 s / 1.45 s | 0.41 s / 1.83 s |
+| Two brand-new worktrees at once | 4.06 s each | 7.21 s each | 8.17 s |
+
+Budgets (G04.4) against the new figures:
+
+| Budget | Result |
+|---|---|
+| 15 s cached fresh-worktree check | **Met.** 3.71 s build and 2.31 s vet (slowest 4.40 s and 2.62 s). |
+| 5 s edited focused test | **Met.** 0.38 s, 0.41 s and 1.07 s for a database-backed test (slowest 1.29 s). |
+| 10 s warm runnable build | **Met.** 1.57 s and 1.61 s (slowest 1.66 s). |
+
+All three budgets also hold with two worktrees at once (focused test 0.50 s, binary 1.68 s). The G04.4 condition "a doubling of the service stays within budget" held: the service grew from four to twelve modules, the cold build did not change measurably (21.14 s against 20.5 s) and the fresh-worktree and binary figures grew by 1.3× to 1.6×.
+
+What grew: **the full race run, from 53.8 s to 155.82 s (2.9×)**, and two fresh worktrees building at once (4.06 s to 7.21 s each). The race run is dominated by the end-to-end and store tests, each of which starts a real process or creates a database. It is not a budget of the plan, and it runs once before a push and once per CI job, but it is the step that now limits the feedback loop.
+
+**Recommendation to the owner: proceed to G06.** Evidence: the three budgets are met with a margin of 4× to 8× and under two simultaneous worktrees; the build speed advantage over Rust did not shrink as the service tripled. Conditions to weigh: (1) the full race run is 2.6 minutes and grows with every end-to-end test, so G06 should watch it and, if it passes about 5 minutes, split the end-to-end packages from the rest or raise the package parallelism before adding more scenario tests; (2) the comparison with Rust is still the matched market scenario of G04.3, not the whole service (the whole-service comparison belongs to G06); (3) the figures are medians of five runs on a development machine whose load was not controlled, so differences of 20% or less are noise. This is a recommendation; the decision is the owner's.
+
+### Effort re-estimate for G06 to G08
+
+Redone from the review and integration evidence of waves A to E (one pull request per module, #55 to #60 and this one):
+
+- **What the waves showed.** Construction of a module was no longer the hard part; defects appeared at the integration edge, not inside a module: the timestamp written as a string (G04), the cross-module adapter built in the composition root that the new wiring rule found in wave E, the grants sync state that Go never records (found only when Today needed it), the planning source that reads (and so writes) on every Today read, and seeded fixtures that had to be corrected in every end-to-end test. Every module needed its own end-to-end test against the real infrastructure.
+- **What remains, with no date.** G06 (parity and reconciliation): sort the 979 `unported` rows into covered, no Go counterpart and gap (the largest groups are accounts 172, the app composition 164, the ESI client 123, market alerts 88, storage 84, the kernel 81, grants 80, market data 76 and jobs 49); close the known gaps (the grants per-source sync state and its three Today items, the Discord alert commands, the static-data import, the monitoring readers and the depth-ladder levels from the G04 list, the one industry sync row); run the live checks; run the comparison runner on every `frozen` route; and rehearse cutover and recovery. G07 (switch) and G08 (retire Rust) depend on those results.
+- **Estimate.** The earlier hypothesis of 3 to 6 weeks for the whole migration is **not tightened to a date**. What can be said: the remaining work is verification and gap closing rather than construction, its cost is review and integration time, and the largest uncertainty is how many of the 979 rows turn out to be real gaps. The estimate should be redone after the first G06 reconciliation pass, when that number is known.
+
 ## L02 control as first recorded (G00.5, 2026-12-28)
 
 Kept for history. Commit `d924538`, Rust only, dev profile, `--locked`, no shared target, other worktrees idle, load not otherwise controlled. Each edit case appended **a comment line** to `modules/market-alerts/src/domain.rs`, which lets incremental compilation reuse nearly everything, so these figures understate the cost of a real edit and are not comparable with the table above.
