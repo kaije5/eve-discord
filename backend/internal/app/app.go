@@ -16,6 +16,7 @@ import (
 	"github.com/kaije5/eve-discord/backend/internal/kernel/clock"
 	colapp "github.com/kaije5/eve-discord/backend/internal/modules/colonies/application"
 	conapp "github.com/kaije5/eve-discord/backend/internal/modules/contracts/application"
+	indapp "github.com/kaije5/eve-discord/backend/internal/modules/industry/application"
 	"github.com/kaije5/eve-discord/backend/internal/platform/config"
 	"github.com/kaije5/eve-discord/backend/internal/platform/httpserver"
 	"github.com/kaije5/eve-discord/backend/internal/platform/jobs"
@@ -28,7 +29,7 @@ import (
 
 // provided lists the feature switches this build can honour. The modules of G03 to G05 add
 // themselves here when they are wired; until then a switch that is on stops start-up.
-var provided = map[string]bool{"web": true, "grants": true, "finance": true, "colonies": true, "inventory": true, "contracts": true}
+var provided = map[string]bool{"web": true, "grants": true, "finance": true, "colonies": true, "inventory": true, "contracts": true, "industry": true}
 
 // Unsupported returns the enabled features this build does not provide, sorted.
 func Unsupported(cfg *config.Config) []string {
@@ -55,6 +56,10 @@ type Running struct {
 	colonies *colapp.Service
 	// contracts is the wired obligations console, nil with the module off; only tests reach it.
 	contracts *conapp.Service
+	// industry and fill are the wired industry services, nil with the module off; only tests reach
+	// them.
+	industry *indapp.Service
+	fill     *indapp.FillService
 }
 
 // Addr is the address the HTTP server listens on.
@@ -143,7 +148,8 @@ func StartWith(ctx context.Context, cfg *config.Config, log *slog.Logger, opts O
 	}
 	colParts := newColoniesParts(db, clk)
 	conParts := newContractsParts(db, clk)
-	ident, err := wireIdentity(db, rds, cfg, opts, fin, colParts, conParts)
+	indParts := newIndustryParts(db, clk)
+	ident, err := wireIdentity(db, rds, cfg, opts, fin, colParts, conParts, indParts)
 	if err != nil {
 		closeAll()
 		return nil, err
@@ -168,10 +174,16 @@ func StartWith(ctx context.Context, cfg *config.Config, log *slog.Logger, opts O
 		closeAll()
 		return nil, err
 	}
+	ind, err := wireIndustry(indParts, db, cfg, opts, ident, inv, clk, log)
+	if err != nil {
+		closeAll()
+		return nil, err
+	}
 	opts.Jobs = append(append([]jobs.Registration(nil), opts.Jobs...), ident.jobs...)
 	opts.Jobs = append(opts.Jobs, mk.jobs...)
 	opts.Jobs = append(opts.Jobs, col.jobs...)
 	opts.Jobs = append(opts.Jobs, con.jobs...)
+	opts.Jobs = append(opts.Jobs, ind.jobs...)
 	eng, err := newEngine(db, rds, cfg, log, opts)
 	if err != nil {
 		closeAll()
@@ -196,6 +208,7 @@ func StartWith(ctx context.Context, cfg *config.Config, log *slog.Logger, opts O
 	mounts = append(mounts, col.mounts...)
 	mounts = append(mounts, con.mounts...)
 	mounts = append(mounts, inv.mounts...)
+	mounts = append(mounts, ind.mounts...)
 	if site != nil {
 		mounts = append(mounts,
 			httpserver.Mount{Pattern: "GET /app", Aliases: []string{"GET /app/{path...}"}, Handler: site.Handler()},
@@ -235,6 +248,11 @@ func StartWith(ctx context.Context, cfg *config.Config, log *slog.Logger, opts O
 		closeAll()
 		return nil, err
 	}
+	if err := ind.ensure(ctx); err != nil {
+		_ = ln.Close()
+		closeAll()
+		return nil, err
+	}
 	engCtx, stopEngine := context.WithCancel(ctx)
 	if err := eng.start(engCtx, cfg.App.ShutdownTimeout); err != nil {
 		stopEngine()
@@ -243,7 +261,7 @@ func StartWith(ctx context.Context, cfg *config.Config, log *slog.Logger, opts O
 		return nil, err
 	}
 	log.Info("listening", "addr", ln.Addr().String(), "environment", string(cfg.App.Environment))
-	r := &Running{addr: ln.Addr(), done: make(chan struct{}), link: ident.link, stock: inv.stock, colonies: col.service, contracts: con.service}
+	r := &Running{addr: ln.Addr(), done: make(chan struct{}), link: ident.link, stock: inv.stock, colonies: col.service, contracts: con.service, industry: ind.service, fill: ind.fill}
 	go func() {
 		err := httpserver.Serve(ctx, ln, handler, cfg.App.ShutdownTimeout)
 		// The loops stop before the connections they use are closed.

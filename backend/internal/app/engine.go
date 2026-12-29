@@ -30,6 +30,9 @@ type Options struct {
 	// ESIBaseURL points the shared ESI client at a controlled server (tests); empty means the
 	// configured EVE__ESI_BASE_URL.
 	ESIBaseURL string
+	// SDEBaseURL points the industry recipe reader at a controlled server (tests); empty means
+	// the real static data export host.
+	SDEBaseURL string
 
 	// shared is set by StartWith: what the modules of one process share (the one ESI client).
 	shared *esiHolder

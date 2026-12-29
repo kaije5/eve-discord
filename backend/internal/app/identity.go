@@ -67,7 +67,7 @@ type identity struct {
 
 // wireIdentity builds accounts, grants and the Discord side from the configuration. It touches no
 // network; register does, at start.
-func wireIdentity(db *pg.Pool, rds *redisx.Client, cfg *config.Config, opts Options, fin *financeParts, col *coloniesParts, con *contractsParts) (*identity, error) {
+func wireIdentity(db *pg.Pool, rds *redisx.Client, cfg *config.Config, opts Options, fin *financeParts, col *coloniesParts, con *contractsParts, ind *industryParts) (*identity, error) {
 	clk := opts.Clock
 	if clk == nil {
 		clk = clock.System{}
@@ -105,8 +105,8 @@ func wireIdentity(db *pg.Pool, rds *redisx.Client, cfg *config.Config, opts Opti
 	var grants *grantsapp.Service
 	var accListeners []accapp.RemovalListener
 	// Colonies' eraser and listener are registered even with the module off: deletion must work.
-	accErasers := []accapp.WorkspaceEraser{col.eraser, con.eraser}
-	accListeners = append(accListeners, col.eraser, con.eraser)
+	accErasers := []accapp.WorkspaceEraser{col.eraser, con.eraser, ind.eraser}
+	accListeners = append(accListeners, col.eraser, con.eraser, ind.eraser)
 	var grantCallback accweb.GrantCallback
 	out := &identity{link: &marketLink{}, sink: dc, assets: &assetsLink{}}
 
@@ -126,7 +126,7 @@ func wireIdentity(db *pg.Pool, rds *redisx.Client, cfg *config.Config, opts Opti
 		// always registered, so a disabled module still clears its data on a disconnect.
 		var offers []grantsdomain.Feature
 		var sources []grantsapp.Source
-		purgers := []grantsapp.Purger{fin.wallet, col.eraser, invCleanup, con.eraser}
+		purgers := []grantsapp.Purger{fin.wallet, col.eraser, ind.eraser, invCleanup, con.eraser}
 		if cfg.Inventory.Enabled {
 			offers = append(offers, grantsdomain.Feature{Name: invapp.AssetsFeature, Scopes: []string{invapp.AssetsScope}})
 			sources = append(sources, out.assets)
@@ -144,7 +144,9 @@ func wireIdentity(db *pg.Pool, rds *redisx.Client, cfg *config.Config, opts Opti
 			offers = append(offers, con.offer())
 			sources = append(sources, con.source)
 		}
-		grantStore.WithSyncPlan(mergePlans(fin.syncPlan(), col.syncPlan(cfg.Colonies.Enabled), inventorySyncPlan(cfg.Inventory.Enabled), con.syncPlan(importsContracts)))
+		offers = append(offers, ind.offers(cfg)...)
+		sources = append(sources, ind.sources(cfg)...)
+		grantStore.WithSyncPlan(mergePlans(fin.syncPlan(), col.syncPlan(cfg.Colonies.Enabled), inventorySyncPlan(cfg.Inventory.Enabled), con.syncPlan(importsContracts), ind.syncPlan(cfg)))
 		features, err := grantsdomain.NewFeatures(offers)
 		if err != nil {
 			return nil, fmt.Errorf("grants: %w", err)
@@ -158,6 +160,7 @@ func wireIdentity(db *pg.Pool, rds *redisx.Client, cfg *config.Config, opts Opti
 			Features: features, Sources: sources, Purgers: purgers, StateTTL: cfg.Security.OAuthStateTTL})
 		col.guard.grants = grants
 		con.guard.grants = grants
+		ind.guard.grants = grants
 		accListeners = append(accListeners, grants)
 		accErasers = append(accErasers, grants)
 		out.jobs = append(out.jobs, grantsjobs.SyncRegistration(grants))
