@@ -428,9 +428,11 @@ func TestAConsentedColonyIsReadAndExpiryRemindsOnceAndARestartedExtractorNeverSe
 	// expiry close unsent, and a new pair exists.
 	w.esi.set(colA, colPlanet, layoutWithExpiry(w.at(0), w.at(48*time.Hour)))
 	w.syncAndWait(t, grant, gen)
-	if n := w.count(t, `SELECT COUNT(*) FROM colonies_reminders WHERE state = 'pending' AND expiry_at <> $1`, expiry.UnixMilli()); n != 2 {
-		t.Fatalf("pending reminders of the new expiry = %d, want 2", n)
-	}
+	// An earlier periodic sync can still be finishing, and it read the old layout; the sync that
+	// follows the change is the one awaited here.
+	w.eventually(t, "the reminders of the new expiry", func() bool {
+		return w.count(t, `SELECT COUNT(*) FROM colonies_reminders WHERE state = 'pending' AND expiry_at <> $1`, expiry.UnixMilli()) == 2
+	})
 	if n := w.count(t, `SELECT COUNT(*) FROM colonies_reminders WHERE state = 'pending' AND expiry_at = $1`, expiry.UnixMilli()); n != 0 {
 		t.Fatalf("%d reminders of the old expiry are still pending", n)
 	}
@@ -445,9 +447,10 @@ func TestAConsentedColonyIsReadAndExpiryRemindsOnceAndARestartedExtractorNeverSe
 	if got := len(w.dm.to("111")); got != 2 {
 		t.Fatalf("messages in total = %d, want 2", got)
 	}
-	if n := w.count(t, `SELECT COUNT(*) FROM colonies_reminders WHERE state = 'sent'`); n != 2 {
-		t.Fatalf("sent reminders = %d, want 2", n)
-	}
+	// The message reaches Discord before the row is marked sent, so the record is awaited.
+	w.eventually(t, "both reminders to be recorded as sent", func() bool {
+		return w.count(t, `SELECT COUNT(*) FROM colonies_reminders WHERE state = 'sent'`) == 2
+	})
 	if n := w.count(t, `SELECT COUNT(*) FROM colonies_reminders WHERE state = 'sent' AND expiry_at = $1`, expiry.UnixMilli()); n != 1 {
 		t.Fatalf("the old expiry has %d sent reminders, want only the one sent before the restart", n)
 	}
