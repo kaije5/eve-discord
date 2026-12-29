@@ -18,7 +18,7 @@ import (
 )
 
 // Options carry what the modules of later gates provide and what tests replace. The zero value is
-// the production build as of G02: no job types, the system clock.
+// the production build: the job types of the wired modules, the system clock.
 type Options struct {
 	// Jobs are the job types the process runs. Every module registers its own here.
 	Jobs []jobs.Registration
@@ -27,6 +27,9 @@ type Options struct {
 	// SSOBaseURL and DiscordBaseURL point the EVE SSO and Discord clients at a controlled server
 	// (tests); empty means the real services.
 	SSOBaseURL, DiscordBaseURL string
+	// ESIBaseURL points the shared ESI client at a controlled server (tests); empty means the
+	// configured EVE__ESI_BASE_URL.
+	ESIBaseURL string
 }
 
 // jobsConfig maps the WORKERS__* and REDIS__* settings onto the engine's own configuration.

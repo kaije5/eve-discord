@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/kaije5/eve-discord/backend/internal/kernel/clock"
+	"github.com/kaije5/eve-discord/backend/internal/kernel/id"
 	"github.com/kaije5/eve-discord/backend/internal/kernel/money"
 )
 
@@ -42,6 +43,23 @@ func (s Scope) Includes(loc uint64) bool {
 	}
 	return false
 }
+
+// Kind is the storage name of the scope's kind: region, npc-stations or location. The zero
+// scope has none.
+func (s Scope) Kind() string {
+	switch s.kind {
+	case region:
+		return "region"
+	case npcStations:
+		return "npc-stations"
+	case location:
+		return "location"
+	}
+	return ""
+}
+
+// LocationID is the location of a location scope, false for every other kind.
+func (s Scope) LocationID() (uint64, bool) { return s.location, s.kind == location }
 
 // String is the wire name: region, npc_stations or location:<id>.
 func (s Scope) String() string {
@@ -96,4 +114,22 @@ type Observation struct {
 	Price      *money.Price
 	ObservedAt *clock.Millis
 	Freshness  Freshness
+}
+
+// Market is one shared market: a region and an item type. It is the unit of collection, so two
+// users watching the same item in the same region share one.
+type Market struct {
+	Region id.Region
+	Type   id.Type
+}
+
+// Baseline is the volume-weighted regional average over a window of complete UTC days.
+// ComputedAt is the stored revision (when the history was last recomputed), zero when the
+// baseline was computed in memory and never stored.
+type Baseline struct {
+	Average     money.Price
+	WindowDays  uint32
+	DaysUsed    uint32
+	TotalVolume uint64
+	ComputedAt  clock.Millis
 }

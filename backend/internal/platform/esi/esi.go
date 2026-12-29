@@ -326,7 +326,7 @@ func (c *Client) build(status int, body []byte, h http.Header) Response {
 
 // Paged is a multi-page result read as one consistent snapshot.
 type Paged struct {
-	// Pages are the response bodies in page order.
+	// Pages are the response bodies in page order. Empty when NotModified.
 	Pages [][]byte
 	// LastModified is the snapshot's Last-Modified, equal on every page.
 	LastModified string
@@ -334,6 +334,10 @@ type Paged struct {
 	ObservedAt clock.Millis
 	// Expires is the first page's Expires.
 	Expires clock.Millis
+	// ETag is the first page's validator (public reads).
+	ETag string
+	// NotModified: the first page answered 304 to the conditional request; nothing else was read.
+	NotModified bool
 }
 
 func pagesOf(r Response) int {
@@ -348,17 +352,38 @@ func pagesOf(r Response) int {
 // otherwise it returns an error and no pages, so a caller can never commit a half-read or mixed
 // snapshot.
 func (c *Client) GetAllPages(ctx context.Context, pathFor func(page int) string, group string, token secret.Secret) (Paged, error) {
-	first, err := c.GetAuthed(ctx, pathFor(1), group, token)
+	return c.readPages(MaxPages, pathFor, func(path string, _ bool) (Response, error) {
+		return c.GetAuthed(ctx, path, group, token)
+	})
+}
+
+// GetAllPagesPublic is GetAllPages for a public route, at most maxPages pages (a larger X-Pages is
+// a protocol error). ifNoneMatch makes the first page conditional; a 304 ends the read with
+// NotModified and the new cache window. Later pages are never conditional.
+func (c *Client) GetAllPagesPublic(ctx context.Context, pathFor func(page int) string, group, ifNoneMatch string, maxPages int) (Paged, error) {
+	return c.readPages(min(maxPages, MaxPages), pathFor, func(path string, first bool) (Response, error) {
+		if first {
+			return c.Get(ctx, path, group, ifNoneMatch)
+		}
+		return c.Get(ctx, path, group, "")
+	})
+}
+
+func (c *Client) readPages(maxPages int, pathFor func(int) string, get func(path string, first bool) (Response, error)) (Paged, error) {
+	first, err := get(pathFor(1), true)
 	if err != nil {
 		return Paged{}, err
 	}
+	if first.Status == http.StatusNotModified {
+		return Paged{NotModified: true, Expires: first.Expires, ETag: first.ETag}, nil
+	}
 	pages := pagesOf(first)
-	if pages < 1 || pages > MaxPages {
+	if pages < 1 || pages > maxPages {
 		return Paged{}, fail(KindProtocol, "unexpected number of pages")
 	}
-	out := Paged{Pages: [][]byte{first.Body}, LastModified: first.LastModified, Expires: first.Expires}
+	out := Paged{Pages: [][]byte{first.Body}, LastModified: first.LastModified, Expires: first.Expires, ETag: first.ETag}
 	for p := 2; p <= pages; p++ {
-		next, err := c.GetAuthed(ctx, pathFor(p), group, token)
+		next, err := get(pathFor(p), false)
 		if err != nil {
 			return Paged{}, err
 		}

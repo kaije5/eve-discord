@@ -66,14 +66,7 @@ type Schedules struct{ db SchedDB }
 func NewSchedules(db SchedDB) *Schedules { return &Schedules{db: db} }
 
 func (s *Schedules) write(ctx context.Context, st pg.Stmt, sp ScheduleSpec, now clock.Millis) (int64, error) {
-	if len(sp.Payload) == 0 || sp.Payload[0] != '{' {
-		return 0, ErrBadEnvelope
-	}
-	var interval any
-	if sp.Interval > 0 {
-		interval = sp.Interval.Milliseconds()
-	}
-	return s.db.Exec(ctx, st, sp.Key, sp.Queue.Suffix(), sp.JobType, int64(sp.SchemaVersion), string(sp.Payload), interval, int64(sp.FirstRunAt), int64(now))
+	return writeSchedule(ctx, s.db, st, sp, now)
 }
 
 // Upsert inserts or replaces a schedule's definition and next run. An existing row keeps its
