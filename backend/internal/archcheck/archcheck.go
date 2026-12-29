@@ -7,7 +7,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"sort"
 	"strings"
 )
@@ -279,7 +281,23 @@ func CheckDir(dir string) ([]Violation, error) {
 		}
 		pkgs = append(pkgs, p)
 	}
-	return Check(module, pkgs), nil
+	out := Check(module, pkgs)
+	if root := filepath.Join(dir, "internal", "app"); dirExists(root) && module == backendModule {
+		w, err := CheckWiring(module, root, BackendWiring)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, w...)
+	}
+	return out, nil
+}
+
+// backendModule is the Go module whose composition root BackendWiring describes.
+const backendModule = "github.com/kaije5/eve-discord/backend"
+
+func dirExists(p string) bool {
+	st, err := os.Stat(p)
+	return err == nil && st.IsDir()
 }
 
 func goCmd(dir string, args ...string) ([]byte, error) {

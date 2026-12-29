@@ -30,7 +30,8 @@ import (
 	"github.com/kaije5/eve-discord/backend/internal/platform/sso/ssotest"
 )
 
-const origin = "http://localhost:8080"
+// origin is the configured public origin; only the browser harness changes it.
+var origin = "http://localhost:8080"
 
 // fakeDiscord records what the application sends to Discord and answers like it.
 type fakeDiscord struct {

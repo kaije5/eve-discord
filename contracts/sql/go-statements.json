@@ -5215,6 +5215,61 @@
    "columns": [
     "int8:int8"
    ]
+  },
+  "today.snoozes.count": {
+   "sql_sha256": "1595037736a2a815b3d0414f66a7728435a778becbb0246b9e644eabcb9e44d3",
+   "params": [
+    "text",
+    "text"
+   ],
+   "columns": [
+    "count:int8",
+    "coalesce:bool"
+   ]
+  },
+  "today.snoozes.erase": {
+   "sql_sha256": "541e6ff80a7604772db36e19c329b5a09e01d6415821b669312562497bfab93f",
+   "params": [
+    "text"
+   ],
+   "columns": []
+  },
+  "today.snoozes.list": {
+   "sql_sha256": "347e6408a8b2aac02322e99fc866b593d7513be7338ce682178fbaf9ed58f24a",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "item_key:text",
+    "evidence:text"
+   ]
+  },
+  "today.snoozes.remove": {
+   "sql_sha256": "c5c831c07b737c216b02f183a38036f3332d1eb4b292acdd2a6884235d324ea5",
+   "params": [
+    "text",
+    "_text"
+   ],
+   "columns": []
+  },
+  "today.snoozes.upsert": {
+   "sql_sha256": "443ddeaa1033362dda96c34969073336c24dd97248bf383fedce499d222feaab",
+   "params": [
+    "text",
+    "text",
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "today.workspace.lock": {
+   "sql_sha256": "e63c80fa3826d3cacdb8f4615ea7944e321a84fbaba071d1208f5700c348bcf9",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "int8:int8"
+   ]
   }
  }
 }

@@ -10,6 +10,7 @@ import (
 	logapp "github.com/kaije5/eve-discord/backend/internal/modules/logistics/application"
 	alertsapp "github.com/kaije5/eve-discord/backend/internal/modules/marketalerts/application"
 	planapp "github.com/kaije5/eve-discord/backend/internal/modules/planning/application"
+	todayapp "github.com/kaije5/eve-discord/backend/internal/modules/today/application"
 )
 
 // Alerts is the wired alert service, for end-to-end tests that stand in for the Discord commands
@@ -45,6 +46,9 @@ func (r *Running) Logistics() *logapp.Service { return r.logistics }
 
 // Planning is the wired goal service, for end-to-end tests; nil when the module is off.
 func (r *Running) Planning() *planapp.Service { return r.planning }
+
+// Today is the wired Today console, for end-to-end tests.
+func (r *Running) Today() *todayapp.Service { return r.today }
 
 // WithoutFeature makes the build stop providing one feature until the returned function runs. Every
 // feature of the configuration is built now, so the refusal of an unbuilt one can only be shown
