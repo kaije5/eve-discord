@@ -96,6 +96,8 @@ The routes exist only when `EVE_COMPANION__WEB__ENABLED=true`. When it is off, `
 | `POST /api/v1/trips/{id}/cancel` | Cancels the trip, releasing uncollected reservations. Collected goods stay in custody. | `200` the trip | `409 conflict`, `404`, `403` |
 | `GET /api/v1/trips/{id}/suggestions` | Stock available at the origin that fits the holds. Read-only. | `200` JSON | `404`, `401` |
 | `POST /api/v1/trip-lines/{line}/collect`, `…/deliver`, `…/resolve` | Confirms a step as totals: `{"expected": P, "target": T}`, plus `"lost": true\|false` for `resolve`. `expected` is the total the caller saw. | `200` the trip | `409 conflict` (the line is at neither P nor T), `422 blocked`, `400 rejected`, `404`, `403` |
+The Go backend decodes trip bodies strictly: a field the route does not know is `400 bad_request`, where the Rust backend ignored it. A paused dispatch (`LOGISTICS__DISPATCH_ENABLED=false`) refuses creating a trip, adding a line and allocating with `409 paused`; reading, collecting, delivering and cancelling stay open.
+
 Ids are strings and the timestamp is UTC unix milliseconds as a string. The owner claim, the Discord user id and the session token are never returned. Errors are `{"error": "<code>"}` with the codes above and no other text, except `rejected` from the grants routes, which adds `message`: one fixed, user-safe sentence.
 
 ### Stock (P03)

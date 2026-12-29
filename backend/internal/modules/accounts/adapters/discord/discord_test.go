@@ -427,3 +427,58 @@ func TestHelpListsEveryRegisteredCommandAndHowToStart(t *testing.T) {
 		}
 	}
 }
+
+// extension is another module's command and button, served through the account router.
+type extension struct{ calls []string }
+
+func (e *extension) Commands() []platform.Command {
+	return []platform.Command{{Name: "eve-extra", Description: "An extra command"}}
+}
+
+func (e *extension) Command(_ context.Context, in platform.Interaction) platform.Reply {
+	e.calls = append(e.calls, "command "+in.Command)
+	return platform.Reply{Title: "Extra"}
+}
+
+func (e *extension) OwnsButton(customID string) bool { return strings.HasPrefix(customID, "extra:") }
+
+func (e *extension) Button(_ context.Context, in platform.Interaction) platform.Reply {
+	e.calls = append(e.calls, "button "+in.CustomID)
+	return platform.Reply{Title: "Pressed"}
+}
+
+func TestAnExtensionCommandIsAdmittedListedAndAnsweredByTheExtension(t *testing.T) {
+	g := newRig()
+	ext := &extension{}
+	g.r.WithExtension(ext)
+	if got := text(g.command(alice, "eve-extra")); got != "Extra " || g.acc.count("admit") != 1 {
+		t.Fatalf("%q, admitted %d times", got, g.acc.count("admit"))
+	}
+	g.acc.admitErr = domain.ErrRateLimited
+	if got := text(g.command(alice, "eve-extra")); !strings.Contains(got, "too quickly") || len(ext.calls) != 1 {
+		t.Fatalf("a refused caller reached the extension: %q %v", got, ext.calls)
+	}
+	g.acc.admitErr = nil
+	if got := text(g.command(alice, "eve-help")); !strings.Contains(got, "/eve-extra: An extra command") {
+		t.Fatalf("help does not list the extension command: %q", got)
+	}
+}
+
+func TestAnExtensionButtonGoesToItsOwnerAndAccountButtonsStayAccounts(t *testing.T) {
+	g := newRig()
+	ext := &extension{}
+	g.r.WithExtension(ext)
+	if got := text(g.press(alice, "extra:1")); got != "Pressed " {
+		t.Fatalf("%q", got)
+	}
+	if got := text(g.press(alice, "acct:logout_yes:1001:nope")); strings.Contains(got, "Pressed") || len(ext.calls) != 1 {
+		t.Fatalf("an account button reached the extension: %q %v", got, ext.calls)
+	}
+}
+
+func TestWithoutAnExtensionItsCommandIsUnknown(t *testing.T) {
+	g := newRig()
+	if got := text(g.command(alice, "eve-extra")); !strings.Contains(got, "not available") || g.acc.count("admit") != 0 {
+		t.Fatalf("%q", got)
+	}
+}

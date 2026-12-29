@@ -261,6 +261,15 @@ Shared cases come first. `contracts/cases/industry-rules/rules.json` (100 cases)
 
 Controls run: removing the same-origin check of the SDE adapter, strict unknown-field decoding of the delivery body, and changing the install consumption to a release each made a named test fail; the files were restored. Removing the eraser from the composition root did not fail the two-workspace test (the tables cascade from the workspace), so the eraser is proved by its store tests only.
 
+### Logistics (Go)
+
+Shared cases come first. `contracts/cases/logistics-rules/rules.json` is read by the Rust runner `contracts/rust-reference/tests/logistics.rs` (`cargo test --locked -p contract-reference --test logistics`; the expected values come from the L02 crate, never from Go) and by `internal/modules/logistics/domain/cases_test.go` with strict decoding. Volumes are integer micro cubic metres and travel as text. A property test checks that the units that fit never exceed the remaining space.
+
+- **Application** (`application`): the allocator against a consumer-side double of the reservation capability (idempotency key and owner, all-or-nothing with a live context for the give-back, a failed give-back reported, the line moving to the next revision at most three times) and the Today source (items, Rust evidence strings, a failure that hides its cause, a cancelled caller that stays cancelled).
+- **Store and service** (`adapters/pgstore`, real PostgreSQL, because an application test may not import an adapter): a fake inventory that honours idempotency keys and can be told to fail a reserve or a release. The tests are listed in the project status; each declared statement must run, or `sqlcheck` fails the package.
+- **Web and Discord:** the web tests use a console double (session and anti-forgery token, parsed values reach the console, malformed ids never do, failures map to stable codes, the module off has no routes). The Discord tests check the card limits (25 buttons, 1800 characters), that a button is not proof of ownership, and that every failure is a fixed sentence.
+- **End to end** (`internal/app/logistics_e2e_test.go`): the whole process with the real inventory and contracts modules; the project status lists what it covers. The deletion test counts all six `logistics_*` tables for both workspaces, and the outbox test validates every envelope against `contracts/messages`.
+
 ### Build timing (Go and Rust)
 
 `bash scripts/bench-build.sh go|rust|rust-sep [reps]` measures the cases the plan lists; results and method are in [build baseline](build-baseline.md). It needs `BENCH_DIR` on a disk filesystem, builds in detached worktrees of HEAD, removes its directory afterwards and never writes to the repository. A test case counts the tests it executed and fails when none ran or any was skipped.

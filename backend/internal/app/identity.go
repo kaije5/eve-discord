@@ -63,11 +63,13 @@ type identity struct {
 	link *marketLink
 	// assets is the inventory asset source, bound once the ESI client exists (wireInventory).
 	assets *assetsLink
+	// trips is the /eve-trips command, bound once logistics is wired and only when it is on.
+	trips *lateTrips
 }
 
 // wireIdentity builds accounts, grants and the Discord side from the configuration. It touches no
 // network; register does, at start.
-func wireIdentity(db *pg.Pool, rds *redisx.Client, cfg *config.Config, opts Options, fin *financeParts, col *coloniesParts, con *contractsParts, ind *industryParts) (*identity, error) {
+func wireIdentity(db *pg.Pool, rds *redisx.Client, cfg *config.Config, opts Options, fin *financeParts, col *coloniesParts, con *contractsParts, ind *industryParts, trips *logisticsParts) (*identity, error) {
 	clk := opts.Clock
 	if clk == nil {
 		clk = clock.System{}
@@ -105,10 +107,10 @@ func wireIdentity(db *pg.Pool, rds *redisx.Client, cfg *config.Config, opts Opti
 	var grants *grantsapp.Service
 	var accListeners []accapp.RemovalListener
 	// Colonies' eraser and listener are registered even with the module off: deletion must work.
-	accErasers := []accapp.WorkspaceEraser{col.eraser, con.eraser, ind.eraser}
-	accListeners = append(accListeners, col.eraser, con.eraser, ind.eraser)
+	accErasers := []accapp.WorkspaceEraser{col.eraser, con.eraser, ind.eraser, trips.eraser}
+	accListeners = append(accListeners, col.eraser, con.eraser, ind.eraser, trips.eraser)
 	var grantCallback accweb.GrantCallback
-	out := &identity{link: &marketLink{}, sink: dc, assets: &assetsLink{}}
+	out := &identity{link: &marketLink{}, sink: dc, assets: &assetsLink{}, trips: &lateTrips{}}
 
 	// Inventory's deletion hooks work with the module switched off: stock data that exists must go
 	// when a workspace, a character or a grant goes.
@@ -197,7 +199,7 @@ func wireIdentity(db *pg.Pool, rds *redisx.Client, cfg *config.Config, opts Opti
 
 	if key := cfg.Discord.PublicKey; key != nil {
 		nonce := func() (string, error) { return id.Random{}.Hex(), nil }
-		router := accdiscord.New(acc, state, nonce, confirmTTL)
+		router := accdiscord.New(acc, state, nonce, confirmTTL).WithExtension(out.trips)
 		if cfg.Web.Enabled {
 			router.WithDashboard(strings.TrimSuffix(cfg.App.PublicBaseURL.String(), "/") + "/app/")
 		}
@@ -207,7 +209,8 @@ func wireIdentity(db *pg.Pool, rds *redisx.Client, cfg *config.Config, opts Opti
 			guild = fmt.Sprint(cfg.Discord.DevGuildID)
 		}
 		out.register = func(ctx context.Context) error {
-			return dc.RegisterCommands(ctx, appID, guild, accdiscord.Commands(cfg.Web.Enabled))
+			// Asked now, not when the router was built: logistics binds its command after identity.
+			return dc.RegisterCommands(ctx, appID, guild, router.Registered())
 		}
 	}
 	return out, nil

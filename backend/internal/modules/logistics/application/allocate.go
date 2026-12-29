@@ -52,25 +52,38 @@ func Key(trip, line string, revision uint64) string {
 	return fmt.Sprintf("logistics:%s:%s:%d", trip, line, revision)
 }
 
-// Allocate reserves every line, all or nothing: when one line cannot be held the holds made in
-// this call are given back and the failure is returned unchanged (errors.As finds
-// *inventory.InsufficientError). Repeating a completed call changes nothing.
-func (al *Allocator) Allocate(ctx context.Context, a actor.Actor, trip string, lines []Line) ([]Held, error) {
+// Reserve holds every line in order and stops at the first that cannot be held. The holds made
+// before the failure are returned with the error and are NOT given back: a caller that must keep
+// the give-back durable (the trip service queues each release in its own transaction first) takes
+// them from here. The failure is returned unchanged (errors.As finds *inventory.InsufficientError).
+// Repeating a completed call changes nothing: a line's key finds its reservation again.
+func (al *Allocator) Reserve(ctx context.Context, a actor.Actor, trip string, lines []Line) ([]Held, error) {
 	var made []Held
 	for _, line := range lines {
 		h, err := al.hold(ctx, a, trip, line)
 		if err != nil {
-			// Give back with a fresh context: the caller may have been cancelled.
-			ids := make([]id.Reservation, len(made))
-			for i, m := range made {
-				ids[i] = m.Reservation
-			}
-			if left := al.ReleaseAll(ctx, a, ids); len(left) > 0 {
-				return nil, &CleanupError{Cause: err, Unreleased: left}
-			}
-			return nil, err
+			return made, err
 		}
 		made = append(made, h)
+	}
+	return made, nil
+}
+
+// Allocate reserves every line, all or nothing: when one line cannot be held the holds made in
+// this call are given back and the failure is returned unchanged (errors.As finds
+// *inventory.InsufficientError). Repeating a completed call changes nothing.
+func (al *Allocator) Allocate(ctx context.Context, a actor.Actor, trip string, lines []Line) ([]Held, error) {
+	made, err := al.Reserve(ctx, a, trip, lines)
+	if err != nil {
+		// Give back with a fresh context: the caller may have been cancelled.
+		ids := make([]id.Reservation, len(made))
+		for i, m := range made {
+			ids[i] = m.Reservation
+		}
+		if left := al.ReleaseAll(ctx, a, ids); len(left) > 0 {
+			return nil, &CleanupError{Cause: err, Unreleased: left}
+		}
+		return nil, err
 	}
 	return made, nil
 }

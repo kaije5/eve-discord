@@ -536,6 +536,7 @@ dependencies = [
  "industry",
  "inventory",
  "kernel",
+ "logistics",
  "market-data",
  "platform-storage",
  "serde",

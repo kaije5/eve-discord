@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -240,3 +241,37 @@ func TestTheRouterRunsWithTheRequestContextAndAPanicIsContained(t *testing.T) {
 }
 
 var _ = time.Second
+
+func TestButtonsAreSplitIntoRowsOfFiveAndCappedAtTwentyFive(t *testing.T) {
+	s := newSigner(t)
+	var buttons []discord.Button
+	for i := 0; i < 30; i++ {
+		buttons = append(buttons, discord.Button{CustomID: fmt.Sprintf("trip:c:%d", i), Label: "b"})
+	}
+	h := discord.NewInteractionHandler(s.pub, routerFunc(func(context.Context, discord.Interaction) discord.Reply {
+		return discord.Reply{Title: "Trips", Buttons: buttons}
+	}), s.clk)
+	rec := s.post(h, `{"type":2,"data":{"name":"eve-trips"},"user":{"id":"42"}}`, nil)
+	var out struct {
+		Data struct {
+			Components []struct {
+				Components []map[string]any `json:"components"`
+			} `json:"components"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	rows := out.Data.Components
+	if len(rows) != 5 {
+		t.Fatalf("%d rows, want 5: %s", len(rows), rec.Body)
+	}
+	for i, row := range rows {
+		if len(row.Components) != 5 {
+			t.Fatalf("row %d has %d buttons", i, len(row.Components))
+		}
+	}
+	if last := rows[4].Components[4]["custom_id"]; last != "trip:c:24" {
+		t.Fatalf("the 25th button is %v", last)
+	}
+}

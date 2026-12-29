@@ -567,6 +567,14 @@ func (s *Service) DiscordWorkspace(ctx context.Context, user id.DiscordUser) (id
 	return ws, storeErr(err)
 }
 
+// FindDiscordWorkspace is the workspace of a Discord user who already has one. Unlike
+// DiscordWorkspace it creates nothing, so a command that only reads (or a button pressed by a
+// stranger) does not give anyone a workspace.
+func (s *Service) FindDiscordWorkspace(ctx context.Context, user id.DiscordUser) (id.Workspace, bool, error) {
+	ws, found, err := s.d.Store.DiscordWorkspace(ctx, user)
+	return ws, found, storeErr(err)
+}
+
 // WorkspaceView is the requested workspace as seen by the actor. A workspace other than the
 // actor's own is refused with the same ErrNotFound as one that does not exist, so its existence is
 // not revealed.

@@ -18,6 +18,7 @@ futures-util.workspace = true
 industry = { path = "../../modules/industry" }
 inventory = { path = "../../modules/inventory" }
 kernel = { path = "../../crates/kernel" }
+logistics = { path = "../../modules/logistics" }
 market-data = { path = "../../modules/market-data" }
 platform-storage = { path = "../../crates/platform-storage", features = ["testing"] }
 serde.workspace = true
