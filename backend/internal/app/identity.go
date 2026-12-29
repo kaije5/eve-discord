@@ -10,6 +10,7 @@ import (
 
 	"github.com/kaije5/eve-discord/backend/internal/kernel/clock"
 	"github.com/kaije5/eve-discord/backend/internal/kernel/id"
+	"github.com/kaije5/eve-discord/backend/internal/kernel/webauth"
 	accdiscord "github.com/kaije5/eve-discord/backend/internal/modules/accounts/adapters/discord"
 	acceve "github.com/kaije5/eve-discord/backend/internal/modules/accounts/adapters/eve"
 	accpg "github.com/kaije5/eve-discord/backend/internal/modules/accounts/adapters/pgstore"
@@ -24,6 +25,8 @@ import (
 	grantsweb "github.com/kaije5/eve-discord/backend/internal/modules/grants/adapters/web"
 	grantsapp "github.com/kaije5/eve-discord/backend/internal/modules/grants/application"
 	grantsdomain "github.com/kaije5/eve-discord/backend/internal/modules/grants/domain"
+	invpg "github.com/kaije5/eve-discord/backend/internal/modules/inventory/adapters/pgstore"
+	invapp "github.com/kaije5/eve-discord/backend/internal/modules/inventory/application"
 	"github.com/kaije5/eve-discord/backend/internal/platform/config"
 	"github.com/kaije5/eve-discord/backend/internal/platform/discord"
 	"github.com/kaije5/eve-discord/backend/internal/platform/httpserver"
@@ -42,6 +45,8 @@ const (
 	DiscordPath = "/discord/interactions"
 	// confirmTTL is how long a confirmation button stays usable.
 	confirmTTL = 5 * time.Minute
+	// assetsSyncInterval is how often a character's assets are read: ESI caches them for an hour.
+	assetsSyncInterval = time.Hour
 )
 
 // identity is the wired accounts and grants modules: what they mount, register and start.
@@ -54,6 +59,11 @@ type identity struct {
 	acc  *accapp.Service
 	sink *discord.Client
 	link *marketLink
+	// auth is the signed-in session check that modules with browser routes are given; nil when the
+	// web is off.
+	auth webauth.Authenticator
+	// assets is the inventory asset source, bound once the ESI client exists (wireInventory).
+	assets *assetsLink
 }
 
 // wireIdentity builds accounts, grants and the Discord side from the configuration. It touches no
@@ -97,16 +107,31 @@ func wireIdentity(db *pg.Pool, rds *redisx.Client, cfg *config.Config, opts Opti
 	var accListeners []accapp.RemovalListener
 	var accErasers []accapp.WorkspaceEraser
 	var grantCallback accweb.GrantCallback
-	out := &identity{link: &marketLink{}, sink: dc}
-	grantStore := grantspg.New(db)
+	out := &identity{link: &marketLink{}, sink: dc, assets: &assetsLink{}}
+
+	// Inventory's deletion hooks work with the module switched off: stock data that exists must go
+	// when a workspace, a character or a grant goes.
+	invCleanup := invapp.NewEraser(invpg.New(db))
+	accErasers = append(accErasers, invCleanup)
+	accListeners = append(accListeners, invCleanup)
+
+	var syncSources []grantspg.SyncSource
+	var offers []grantsdomain.Feature
+	var sources []grantsapp.Source
+	if cfg.Inventory.Enabled {
+		offers = append(offers, grantsdomain.Feature{Name: invapp.AssetsFeature, Scopes: []string{invapp.AssetsScope}})
+		syncSources = append(syncSources, grantspg.SyncSource{Name: invapp.SourceName, Feature: invapp.AssetsFeature, Interval: assetsSyncInterval})
+		sources = append(sources, out.assets)
+	}
+	grantStore := grantspg.New(db, grantspg.WithSyncSources(syncSources))
 	if cfg.Grants.Enabled {
 		ring, err := grantsvault.FromSecrets(cfg.Security.EncryptionKey, cfg.Security.PreviousEncryptionKey)
 		if err != nil {
 			return nil, fmt.Errorf("grants: %w", err)
 		}
-		// Feature modules add their offers here as they are ported; until then a grant can be
-		// listed and removed but none can be requested.
-		features, err := grantsdomain.NewFeatures(nil)
+		// Feature modules add their offers above as they are ported; a feature whose module is off
+		// is not offered, so no grant can be requested for it.
+		features, err := grantsdomain.NewFeatures(offers)
 		if err != nil {
 			return nil, fmt.Errorf("grants: %w", err)
 		}
@@ -116,7 +141,7 @@ func wireIdentity(db *pg.Pool, rds *redisx.Client, cfg *config.Config, opts Opti
 		}
 		grants = grantsapp.New(grantsapp.Deps{Store: grantStore, Vault: ring, Characters: grantStore, SSO: grantseve.NewSSO(ssoClient),
 			Secrets: grantseve.Secrets{}, OneTime: state, Leases: leaseBridge{redisq.NewLeases(rds.Redis(), keys)}, Clock: clk,
-			Features: features, StateTTL: cfg.Security.OAuthStateTTL})
+			Features: features, Purgers: []grantsapp.Purger{invCleanup}, Sources: sources, StateTTL: cfg.Security.OAuthStateTTL})
 		accListeners = append(accListeners, grants)
 		accErasers = append(accErasers, grants)
 		out.jobs = append(out.jobs, grantsjobs.SyncRegistration(grants))
@@ -140,6 +165,7 @@ func wireIdentity(db *pg.Pool, rds *redisx.Client, cfg *config.Config, opts Opti
 				Grants: cfg.Grants.Enabled, Inventory: cfg.Inventory.Enabled, Contracts: cfg.Contracts.Enabled, Logistics: cfg.Logistics.Enabled,
 				Finance: cfg.Finance.Enabled, Industry: cfg.Industry.Enabled, Colonies: cfg.Colonies.Enabled, Planning: cfg.Planning.Enabled}}, grantCallback)
 		out.mounts = append(out.mounts, web.Mounts()...)
+		out.auth = web
 		if grants != nil {
 			out.mounts = append(out.mounts, grantsweb.New(web, grants).Mounts()...)
 		}

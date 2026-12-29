@@ -139,6 +139,34 @@ func TestAHoldOnAGroupMissingFromTheLatestSnapshotIsADeficit(t *testing.T) {
 	}
 }
 
+// A hold that was consumed before a newer snapshot which no longer has the type at all leaves no
+// shortfall: the goods are gone because they were used, not because they went missing.
+func TestAConsumedHoldOnAGroupMissingFromANewerSnapshotLeavesNoShortfall(t *testing.T) {
+	r := newRig(t)
+	ws := r.workspace()
+	ctx := context.Background()
+	clk := clock.NewManual(t0 + 20)
+	svc := service(r, clk)
+	g := inventory.GroupKey{Source: inventory.CharacterSource(alice), LocationID: jita, TypeID: trit}
+	if err := r.store.Commit(ctx, commit(ws, alice, t0, nil, grp(jita, trit, 100))); err != nil {
+		t.Fatal(err)
+	}
+	res, err := reserve(t, svc, ws, "a", g, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Consume(ctx, as(ws), res.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.store.Commit(ctx, commit(ws, alice, t0+30, nil, grp(jita, pye, 5))); err != nil {
+		t.Fatal(err)
+	}
+	av, err := svc.Available(ctx, as(ws), g)
+	if err != nil || av.Eligible != 0 || av.Reserved != 0 || av.Available != 0 || av.Deficit != 0 {
+		t.Fatalf("%+v %v", av, err)
+	}
+}
+
 func TestAReservationOfAnotherWorkspaceIsNotFoundAndIdempotencyIsPerWorkspace(t *testing.T) {
 	r := newRig(t)
 	a, b := r.workspace(), r.workspace()

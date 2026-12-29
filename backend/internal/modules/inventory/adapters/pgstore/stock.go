@@ -12,7 +12,8 @@ import (
 	"github.com/kaije5/eve-discord/backend/internal/platform/pg"
 )
 
-const manualColumns = `stock_id, location_id, type_id, quantity, author, created_at, updated_at, version`
+// The column list of a manual row is written out in each statement: the SQL scanner accepts only
+// literals, and the order is the one manualFrom reads.
 
 var (
 	allGroups = pg.Static("inventory.overview.groups",
@@ -23,7 +24,7 @@ ORDER BY s.character_id, g.root_location_id, g.root_kind, g.type_id`)
 	allSnapshots = pg.Static("inventory.overview.snapshots",
 		`SELECT character_id, observed_at, committed_at, skipped_invalid, is_current FROM inventory_snapshots WHERE workspace_id = $1 ORDER BY character_id`)
 	listManual = pg.Static("inventory.manual.list",
-		`SELECT `+manualColumns+` FROM inventory_manual_stock WHERE workspace_id = $1 ORDER BY location_id, type_id`)
+		`SELECT stock_id, location_id, type_id, quantity, author, created_at, updated_at, version FROM inventory_manual_stock WHERE workspace_id = $1 ORDER BY location_id, type_id`)
 	listAliases = pg.Static("inventory.aliases.list",
 		`SELECT location_id, alias FROM inventory_aliases WHERE workspace_id = $1 ORDER BY location_id`)
 	listFloors = pg.Static("inventory.floors.list",
@@ -34,7 +35,7 @@ ORDER BY s.character_id, g.root_location_id, g.root_kind, g.type_id`)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $7, 1)`)
 	updateManual = pg.Static("inventory.manual.update",
 		`UPDATE inventory_manual_stock SET quantity = $1, author = $2, updated_at = $3, version = version + 1
-WHERE stock_id = $4 AND workspace_id = $5 AND version = $6 RETURNING `+manualColumns)
+WHERE stock_id = $4 AND workspace_id = $5 AND version = $6 RETURNING stock_id, location_id, type_id, quantity, author, created_at, updated_at, version`)
 	deleteManual = pg.Static("inventory.manual.delete",
 		`DELETE FROM inventory_manual_stock WHERE stock_id = $1 AND workspace_id = $2 AND version = $3`)
 	manualExists = pg.Static("inventory.manual.exists",

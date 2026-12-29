@@ -12,7 +12,8 @@ import (
 	"github.com/kaije5/eve-discord/backend/internal/platform/pg"
 )
 
-const reservationColumns = `reservation_id, source_character_id, location_id, type_id, quantity, state, request_digest, owner_ref, idempotency_key, created_at, updated_at`
+// The column list of a reservation row is written out in each statement: the SQL scanner accepts
+// only literals, and the order is the one recordOf reads.
 
 var (
 	statesStock = pg.Static("inventory.states.stock",
@@ -32,9 +33,9 @@ WHERE workspace_id = $1 AND ($2::BIGINT IS NULL OR type_id = $2) AND state IN ('
 		`SELECT type_id, quantity FROM inventory_floors WHERE workspace_id = $1 AND ($2::BIGINT IS NULL OR type_id = $2)`)
 
 	reservationByKey = pg.Static("inventory.reservations.by_key",
-		`SELECT `+reservationColumns+` FROM inventory_reservations WHERE workspace_id = $1 AND idempotency_key = $2`)
+		`SELECT reservation_id, source_character_id, location_id, type_id, quantity, state, request_digest, owner_ref, idempotency_key, created_at, updated_at FROM inventory_reservations WHERE workspace_id = $1 AND idempotency_key = $2`)
 	reservationByID = pg.Static("inventory.reservations.by_id",
-		`SELECT `+reservationColumns+` FROM inventory_reservations WHERE workspace_id = $1 AND reservation_id = $2`)
+		`SELECT reservation_id, source_character_id, location_id, type_id, quantity, state, request_digest, owner_ref, idempotency_key, created_at, updated_at FROM inventory_reservations WHERE workspace_id = $1 AND reservation_id = $2`)
 	insertReservation = pg.Static("inventory.reservations.insert",
 		`INSERT INTO inventory_reservations (reservation_id, workspace_id, idempotency_key, request_digest, owner_ref, source_character_id, location_id, type_id, quantity, state, created_at, updated_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11)`)

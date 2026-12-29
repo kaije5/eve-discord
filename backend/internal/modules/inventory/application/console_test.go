@@ -209,7 +209,8 @@ func TestReservationsFloorsAndDeficitsShowOnTheLine(t *testing.T) {
 	if synced.Reserved != 2 || synced.Floor != 3 || synced.Available != 5 || synced.Deficit != 0 {
 		t.Errorf("synced line: %+v", synced)
 	}
-	if manual.Reserved != 6 || manual.Available != 0 || manual.Deficit != 2 {
+	// The floor of Tritanium is not taken from the Pyerite group.
+	if manual.Reserved != 6 || manual.Available != 0 || manual.Deficit != 2 || manual.Floor != 0 {
 		t.Errorf("manual line: %+v", manual)
 	}
 	if len(ov.Floors) != 1 || ov.Floors[0].Quantity != 3 || ov.Floors[0].TypeName == nil || *ov.Floors[0].TypeName != "Tritanium" {

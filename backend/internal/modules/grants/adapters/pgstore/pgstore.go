@@ -6,15 +6,19 @@ package pgstore
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/kaije5/eve-discord/backend/internal/kernel/clock"
 	"github.com/kaije5/eve-discord/backend/internal/kernel/id"
 	"github.com/kaije5/eve-discord/backend/internal/modules/grants/application"
 	"github.com/kaije5/eve-discord/backend/internal/modules/grants/domain"
+	"github.com/kaije5/eve-discord/backend/internal/platform/jobs"
+	jobstore "github.com/kaije5/eve-discord/backend/internal/platform/jobs/pgstore"
 	"github.com/kaije5/eve-discord/backend/internal/platform/pg"
 )
 
@@ -56,11 +60,84 @@ ON CONFLICT (workspace_id, character_id) DO UPDATE SET features = excluded.featu
 // written at the same moment.
 func workspaceKey(ws id.Workspace) int64 { return pg.KeyOf("grants", "workspace", ws.String()) }
 
+// syncJobType is the job the recurring syncs run (contracts/messages/grants.sync).
+const syncJobType = "grants.sync"
+
+// SyncSource describes one source whose data is synced on a schedule while a grant enables its
+// feature. It carries only what scheduling needs: the grants use case finds the source by name.
+type SyncSource struct {
+	Name     string
+	Feature  string
+	Interval time.Duration
+}
+
+// Option changes how a store is built.
+type Option func(*Store)
+
+// WithSyncSources makes Connect write one recurring grants.sync schedule per source whose feature
+// the new grant enables, in the transaction that writes the grant.
+func WithSyncSources(sources []SyncSource) Option {
+	return func(s *Store) { s.sources = append(s.sources, sources...) }
+}
+
 // Store implements application.Store.
-type Store struct{ db *pg.Pool }
+type Store struct {
+	db      *pg.Pool
+	sources []SyncSource
+}
 
 // New returns a store.
-func New(db *pg.Pool) *Store { return &Store{db: db} }
+func New(db *pg.Pool, opts ...Option) *Store {
+	s := &Store{db: db}
+	for _, o := range opts {
+		o(s)
+	}
+	return s
+}
+
+func syncPrefix(g id.Grant) string { return "grants-sync:" + g.String() + ":" }
+
+// removeSchedules deletes every sync schedule of a grant, whatever sources it had.
+func removeSchedules(ctx context.Context, tx *pg.Tx, g id.Grant) error {
+	keys, err := jobstore.ScheduleKeysWithPrefix(ctx, tx, syncPrefix(g))
+	if err != nil {
+		return err
+	}
+	for _, k := range keys {
+		if err := jobstore.RemoveSchedule(ctx, tx, k); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// addSchedules writes the first run of each configured source of the grant's features.
+func (s *Store) addSchedules(ctx context.Context, tx *pg.Tx, g domain.Grant, now clock.Millis) error {
+	for _, src := range s.sources {
+		if !contains(g.Features, src.Feature) {
+			continue
+		}
+		payload, err := json.Marshal(map[string]any{"grant_id": g.ID.String(), "source": src.Name, "expected_generation": g.Generation})
+		if err != nil {
+			return err
+		}
+		spec := jobstore.ScheduleSpec{Key: syncPrefix(g.ID) + src.Name, Queue: jobs.AuthRefresh, JobType: syncJobType, SchemaVersion: 1,
+			Payload: payload, Interval: src.Interval, FirstRunAt: now}
+		if _, err := jobstore.InsertScheduleIfAbsent(ctx, tx, spec, now); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func contains(list []string, v string) bool {
+	for _, x := range list {
+		if x == v {
+			return true
+		}
+	}
+	return false
+}
 
 var (
 	_ application.Store      = (*Store)(nil)
@@ -169,6 +246,9 @@ func (s *Store) Connect(ctx context.Context, g application.NewGrant) (domain.Gra
 			if _, err := tx.Exec(ctx, deleteGrant, old.grant.ID.String()); err != nil {
 				return err
 			}
+			if err := removeSchedules(ctx, tx, old.grant.ID); err != nil {
+				return err
+			}
 		case !errors.Is(err, pg.ErrNoRows):
 			return err
 		}
@@ -185,7 +265,7 @@ func (s *Store) Connect(ctx context.Context, g application.NewGrant) (domain.Gra
 		}
 		granted = domain.Grant{ID: g.ID, Workspace: g.Workspace, Character: g.Character, OwnerHash: g.OwnerHash,
 			Scopes: append([]string(nil), g.Scopes...), Generation: gen, Status: domain.Active, Features: features, CreatedAt: g.Now, UpdatedAt: g.Now}
-		return nil
+		return s.addSchedules(ctx, tx, granted, g.Now)
 	})
 	if err != nil {
 		return domain.Grant{}, nil, wrap("connect", err)
@@ -267,8 +347,20 @@ func (s *Store) SaveRefresh(ctx context.Context, g id.Grant, expectedGen int64, 
 
 // MarkNeedsReauth implements application.Store.
 func (s *Store) MarkNeedsReauth(ctx context.Context, g id.Grant, expectedGen int64, now clock.Millis) (bool, error) {
-	n, err := s.db.Exec(ctx, markReauth, int64(now), g.String(), expectedGen)
-	return n == 1, wrap("mark needs reauth", err)
+	var marked bool
+	err := s.db.InTx(ctx, pg.TxOptions{}, func(ctx context.Context, tx *pg.Tx) error {
+		n, err := tx.Exec(ctx, markReauth, int64(now), g.String(), expectedGen)
+		if err != nil {
+			return err
+		}
+		marked = n == 1
+		if !marked {
+			return nil
+		}
+		// A grant that needs consent again cannot sync; the new consent writes new schedules.
+		return removeSchedules(ctx, tx, g)
+	})
+	return marked, wrap("mark needs reauth", err)
 }
 
 // removeRows deletes the rows and records the purge each owes, inside tx.
@@ -292,6 +384,9 @@ func removeRows(ctx context.Context, tx *pg.Tx, rs []row) error {
 			return err
 		}
 		if _, err := tx.Exec(ctx, deleteGrant, r.grant.ID.String()); err != nil {
+			return err
+		}
+		if err := removeSchedules(ctx, tx, r.grant.ID); err != nil {
 			return err
 		}
 		if len(features) == 0 {

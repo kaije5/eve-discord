@@ -115,6 +115,10 @@ type market struct {
 	jobs []jobs.Registration
 	// reconcile repairs the demand and the schedules from what is stored; run it at every start.
 	reconcile func(context.Context) error
+	// esi and catalog are shared with the modules that read the same upstream or the same static
+	// data through ports of their own (inventory).
+	esi     *esi.Client
+	catalog *marketpg.Store
 }
 
 // wireMarket builds market data and market alerts. It touches no network: reconcile does the
@@ -155,7 +159,7 @@ func wireMarket(db *pg.Pool, cfg *config.Config, opts Options, ident *identity, 
 	ident.link.alerts = service
 	ident.link.eraser = alertsapp.NewEraser(alertStore, demand, clk)
 
-	m := &market{reconcile: func(ctx context.Context) error {
+	m := &market{esi: client, catalog: dataStore, reconcile: func(ctx context.Context) error {
 		if _, err := sync.Reconcile(ctx); err != nil {
 			return fmt.Errorf("market alerts: %w", err)
 		}

@@ -15,3 +15,6 @@ func (r *Running) Alerts() *alertsapp.Service { return r.link.alerts }
 func (r *Running) EraseUser(ctx context.Context, u id.DiscordUser) (uint64, error) {
 	return r.link.EraseUser(ctx, u)
 }
+
+// Stock is the reservation service of the inventory module; nil when the module is off.
+func (r *Running) Stock() *Stock { return r.stock }

@@ -26,7 +26,7 @@ import (
 
 // provided lists the feature switches this build can honour. The modules of G03 to G05 add
 // themselves here when they are wired; until then a switch that is on stops start-up.
-var provided = map[string]bool{"web": true, "grants": true}
+var provided = map[string]bool{"web": true, "grants": true, "inventory": true}
 
 // Unsupported returns the enabled features this build does not provide, sorted.
 func Unsupported(cfg *config.Config) []string {
@@ -45,8 +45,10 @@ type Running struct {
 	addr net.Addr
 	done chan struct{}
 	err  error
-	// link is the wired market alerts; only tests reach it (export_test.go).
-	link *marketLink
+	// link is the wired market alerts and stock the wired reservation service; only tests reach them
+	// (export_test.go). Later waves hand stock to the modules that reserve.
+	link  *marketLink
+	stock *Stock
 }
 
 // Addr is the address the HTTP server listens on.
@@ -137,6 +139,11 @@ func StartWith(ctx context.Context, cfg *config.Config, log *slog.Logger, opts O
 		closeAll()
 		return nil, err
 	}
+	inv, err := wireInventory(db, cfg, ident, mk, clk)
+	if err != nil {
+		closeAll()
+		return nil, err
+	}
 	opts.Jobs = append(append([]jobs.Registration(nil), opts.Jobs...), ident.jobs...)
 	opts.Jobs = append(opts.Jobs, mk.jobs...)
 	eng, err := newEngine(db, rds, cfg, log, opts)
@@ -159,6 +166,7 @@ func StartWith(ctx context.Context, cfg *config.Config, log *slog.Logger, opts O
 		},
 	}
 	mounts := append([]httpserver.Mount(nil), ident.mounts...)
+	mounts = append(mounts, inv.mounts...)
 	if site != nil {
 		mounts = append(mounts,
 			httpserver.Mount{Pattern: "GET /app", Aliases: []string{"GET /app/{path...}"}, Handler: site.Handler()},
@@ -196,7 +204,7 @@ func StartWith(ctx context.Context, cfg *config.Config, log *slog.Logger, opts O
 		return nil, err
 	}
 	log.Info("listening", "addr", ln.Addr().String(), "environment", string(cfg.App.Environment))
-	r := &Running{addr: ln.Addr(), done: make(chan struct{}), link: ident.link}
+	r := &Running{addr: ln.Addr(), done: make(chan struct{}), link: ident.link, stock: inv.stock}
 	go func() {
 		err := httpserver.Serve(ctx, ln, handler, cfg.App.ShutdownTimeout)
 		// The loops stop before the connections they use are closed.

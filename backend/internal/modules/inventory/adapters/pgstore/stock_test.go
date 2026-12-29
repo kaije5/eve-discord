@@ -7,7 +7,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/kaije5/eve-discord/backend/internal/kernel/clock"
+	"github.com/kaije5/eve-discord/backend/internal/kernel/id"
+	"github.com/kaije5/eve-discord/backend/internal/kernel/inventory"
 	"github.com/kaije5/eve-discord/backend/internal/modules/inventory/application"
+	"github.com/kaije5/eve-discord/backend/internal/modules/inventory/domain"
 )
 
 func entry(loc uint64, qty uint64) application.ManualEntry {
@@ -196,5 +200,52 @@ func TestOverviewShowsImportedAndManualStockHoldsAndFloorsFromOneRead(t *testing
 	other := r.workspace()
 	if o, _ := r.store.Overview(ctx, other); len(o.States) != 0 || len(o.Current) != 0 || len(o.Manual) != 0 {
 		t.Fatalf("%+v", o)
+	}
+}
+
+// namesOnly is a catalog that knows no item or station.
+type namesOnly struct{}
+
+func (namesOnly) ItemName(context.Context, id.Type) (string, bool, error)   { return "", false, nil }
+func (namesOnly) StationName(context.Context, uint64) (string, bool, error) { return "", false, nil }
+func (namesOnly) Volume(context.Context, id.Type) (uint64, bool, error)     { return 0, false, nil }
+
+// A corporation structure is not in the character's own list: its hangar content points at an item id
+// no row has, and a stack in a ship's cargo does the same. The hangar stack is available at the
+// structure under the owner's alias and can be held once; the cargo stack is never available.
+func TestStockInAnUnlistedStructureIsAvailableAtItsAliasAndReservedOnce(t *testing.T) {
+	r := newRig(t)
+	ws := r.workspace()
+	ctx := context.Background()
+	const missing = uint64(1_048_286_371_646)
+	row := func(item, qty uint64, flag string) domain.AssetRow {
+		return domain.AssetRow{ItemID: item, TypeID: trit, Quantity: qty, LocationID: missing, LocationKind: domain.LocationItem, Flag: flag}
+	}
+	resolved, _ := domain.Resolve([]domain.AssetRow{row(1, 100, "Hangar"), row(2, 7, "Cargo")}, nil)
+	if err := r.store.Commit(ctx, commit(ws, alice, t0, nil, domain.Group(resolved)...)); err != nil {
+		t.Fatal(err)
+	}
+	console := application.NewConsole(r.store, namesOnly{}, clock.NewManual(t0+1), true)
+	if err := console.SetAlias(ctx, as(ws), missing, "Muncher"); err != nil {
+		t.Fatal(err)
+	}
+	svc := service(r, clock.NewManual(t0+1))
+	g := inventory.GroupKey{Source: inventory.CharacterSource(alice), LocationID: missing, TypeID: trit}
+	if _, err := reserve(t, svc, ws, "once", g, 60); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := reserve(t, svc, ws, "once", g, 60); err != nil {
+		t.Fatalf("a replay of the same request: %v", err)
+	}
+	ov, err := console.Overview(ctx, as(ws))
+	if err != nil || len(ov.Lines) != 1 {
+		t.Fatalf("%+v %v", ov.Lines, err)
+	}
+	l := ov.Lines[0]
+	if l.LocationLabel == nil || *l.LocationLabel != "Muncher" || l.Class != domain.ClassOther {
+		t.Fatalf("label and class: %+v", l)
+	}
+	if l.Eligible != 100 || l.Unresolved != 7 || l.Reserved != 60 || l.Available != 40 {
+		t.Fatalf("numbers: %+v", l)
 	}
 }

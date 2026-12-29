@@ -147,11 +147,12 @@ func (h *hookSSO) Refresh(ctx context.Context, r secret.Secret) (application.Tok
 }
 
 type source struct {
-	mu    sync.Mutex
-	name  string
-	feat  string
-	calls []syncCall
-	err   error
+	mu     sync.Mutex
+	name   string
+	feat   string
+	calls  []syncCall
+	err    error
+	onSync func() // runs inside Sync, to play something happening while the source works
 }
 
 type syncCall struct {
@@ -166,6 +167,9 @@ func (s *source) Sync(_ context.Context, a authority.Actor, ch id.Character, tok
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.calls = append(s.calls, syncCall{a.Workspace(), ch, token.Reveal()})
+	if s.onSync != nil {
+		s.onSync()
+	}
 	return s.err
 }
 
@@ -201,7 +205,7 @@ type rig struct {
 	oneTime *oneTime
 }
 
-func newRig(t *testing.T) *rig {
+func newRig(t *testing.T, opts ...pgstore.Option) *rig {
 	t.Helper()
 	db := pgtest.Migrated(t)
 	pool, err := pg.Open(context.Background(), pg.Config{URL: secret.New(db.URL), MaxConns: 16, AcquireTimeout: 5 * time.Second,
@@ -224,7 +228,7 @@ func newRig(t *testing.T) *rig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	store := pgstore.New(pool)
+	store := pgstore.New(pool, opts...)
 	r := &rig{t: t, store: store, srv: srv, sso: &hookSSO{SSO: eve.NewSSO(client)}, clk: clk, leases: &leaser{held: map[string]bool{}},
 		purger: &purger{}, src: &source{name: "inventory-sync", feat: "inventory"}, vault: ring, raw: pgtest.Connect(t, db),
 		oneTime: &oneTime{m: map[string]string{}}}
