@@ -1,0 +1,55 @@
+{
+ "capability": "logistics.rules",
+ "version": 1,
+ "notes": "Pure trip rules (ADR 0032): whole units that fit a hold, which item types a hold accepts, the age of a manual exit report, which routes need a fresh exit, where a trip stands (derived, never stored) and whether collected goods are still in the pilot's custody. Volumes are integer micro cubic metres and travel as text so a browser or a 32-bit reader cannot round them. A zero unit volume is unknown, never 'fits without limit'. A report dated after now (clock skew) is not evidence of age. Only recorded wormhole crossings count; an unknown number never blocks. A line's quantities are cumulative totals: collected of quantity, and of the collected units delivered, returned and lost.",
+ "fit": [
+  {"name": "whole_units_in_the_remaining_space", "capacity": "1000000000", "used": "400000000", "unit_volume": "3000000", "expected": "200"},
+  {"name": "an_overfull_hold_fits_nothing", "capacity": "1000", "used": "2000", "unit_volume": "1", "expected": "0"},
+  {"name": "a_full_hold_fits_nothing", "capacity": "1000", "used": "1000", "unit_volume": "1", "expected": "0"},
+  {"name": "an_exact_fit", "capacity": "10", "used": "0", "unit_volume": "5", "expected": "2"},
+  {"name": "a_remainder_is_dropped_not_rounded_up", "capacity": "10", "used": "0", "unit_volume": "3", "expected": "3"},
+  {"name": "a_unit_larger_than_the_hold_fits_none", "capacity": "10", "used": "0", "unit_volume": "11", "expected": "0"},
+  {"name": "a_zero_volume_is_unknown", "capacity": "1000", "used": "0", "unit_volume": "0", "expected": null},
+  {"name": "the_largest_hold_and_the_smallest_unit", "capacity": "18446744073709551615", "used": "0", "unit_volume": "1", "expected": "18446744073709551615"}
+ ],
+ "hold_accepts": [
+  {"name": "a_general_hold_accepts_any_type", "accepted": null, "type_id": 81143, "expected": true},
+  {"name": "a_specialised_hold_accepts_its_listed_type", "accepted": [25268], "type_id": 25268, "expected": true},
+  {"name": "a_specialised_hold_refuses_everything_else", "accepted": [25268], "type_id": 81143, "expected": false},
+  {"name": "an_empty_list_accepts_nothing", "accepted": [], "type_id": 25268, "expected": false}
+ ],
+ "exit_state": [
+  {"name": "a_report_made_now_is_fresh", "reported_at": "1000000", "now": "1000000", "limit_secs": 14400, "expected": "fresh"},
+  {"name": "exactly_at_the_limit_is_fresh", "reported_at": "1000000", "now": "15400000", "limit_secs": 14400, "expected": "fresh"},
+  {"name": "one_millisecond_past_the_limit_is_stale", "reported_at": "1000000", "now": "15400001", "limit_secs": 14400, "expected": "stale"},
+  {"name": "a_report_from_the_future_is_fresh", "reported_at": "2000", "now": "1000", "limit_secs": 14400, "expected": "fresh"},
+  {"name": "a_one_minute_limit", "reported_at": "0", "now": "60001", "limit_secs": 60, "expected": "stale"}
+ ],
+ "needs_fresh_exit": [
+  {"name": "no_notes_never_block", "outbound": {"gate_jumps": null, "wormhole_crossings": null}, "inbound": {"gate_jumps": null, "wormhole_crossings": null}, "expected": false},
+  {"name": "gates_only_never_block", "outbound": {"gate_jumps": 9, "wormhole_crossings": 0}, "inbound": {"gate_jumps": 9, "wormhole_crossings": 0}, "expected": false},
+  {"name": "an_inbound_wormhole_needs_a_fresh_exit", "outbound": {"gate_jumps": 9, "wormhole_crossings": 0}, "inbound": {"gate_jumps": null, "wormhole_crossings": 2}, "expected": true},
+  {"name": "an_outbound_wormhole_needs_a_fresh_exit", "outbound": {"gate_jumps": null, "wormhole_crossings": 2}, "inbound": {"gate_jumps": null, "wormhole_crossings": null}, "expected": true},
+  {"name": "unknown_crossings_with_known_jumps_never_block", "outbound": {"gate_jumps": 4, "wormhole_crossings": null}, "inbound": {"gate_jumps": 4, "wormhole_crossings": null}, "expected": false}
+ ],
+ "trip_phase": [
+  {"name": "no_lines_is_a_draft", "cancelled": false, "lines": [], "expected": "draft"},
+  {"name": "an_unallocated_outbound_line_is_a_draft", "cancelled": false, "lines": [{"leg": "outbound", "quantity": 10, "allocated": false, "collected": 0, "delivered": 0, "returned": 0, "lost": 0}], "expected": "draft"},
+  {"name": "an_allocated_outbound_line_is_allocated", "cancelled": false, "lines": [{"leg": "outbound", "quantity": 10, "allocated": true, "collected": 0, "delivered": 0, "returned": 0, "lost": 0}], "expected": "allocated"},
+  {"name": "a_return_only_trip_has_nothing_to_allocate", "cancelled": false, "lines": [{"leg": "return", "quantity": 5, "allocated": true, "collected": 0, "delivered": 0, "returned": 0, "lost": 0}], "expected": "allocated"},
+  {"name": "the_outbound_load_taken_but_not_the_shopping", "cancelled": false, "lines": [{"leg": "outbound", "quantity": 10, "allocated": true, "collected": 10, "delivered": 0, "returned": 0, "lost": 0}, {"leg": "return", "quantity": 5, "allocated": true, "collected": 0, "delivered": 0, "returned": 0, "lost": 0}], "expected": "partially_picked_up"},
+  {"name": "everything_collected_is_in_transit", "cancelled": false, "lines": [{"leg": "outbound", "quantity": 10, "allocated": true, "collected": 10, "delivered": 0, "returned": 0, "lost": 0}, {"leg": "return", "quantity": 5, "allocated": true, "collected": 5, "delivered": 0, "returned": 0, "lost": 0}], "expected": "in_transit"},
+  {"name": "a_partial_delivery", "cancelled": false, "lines": [{"leg": "outbound", "quantity": 10, "allocated": true, "collected": 10, "delivered": 0, "returned": 0, "lost": 0}, {"leg": "return", "quantity": 5, "allocated": true, "collected": 5, "delivered": 2, "returned": 0, "lost": 0}], "expected": "partially_delivered"},
+  {"name": "a_returned_unit_counts_as_resolved", "cancelled": false, "lines": [{"leg": "outbound", "quantity": 10, "allocated": true, "collected": 10, "delivered": 0, "returned": 1, "lost": 0}], "expected": "partially_delivered"},
+  {"name": "every_unit_resolved_is_reconciled", "cancelled": false, "lines": [{"leg": "outbound", "quantity": 10, "allocated": true, "collected": 10, "delivered": 10, "returned": 0, "lost": 0}, {"leg": "return", "quantity": 5, "allocated": true, "collected": 5, "delivered": 3, "returned": 1, "lost": 1}], "expected": "reconciled"},
+  {"name": "cancelled_wins_over_everything", "cancelled": true, "lines": [{"leg": "outbound", "quantity": 10, "allocated": true, "collected": 10, "delivered": 10, "returned": 0, "lost": 0}], "expected": "cancelled"},
+  {"name": "a_line_added_after_collection_does_not_send_the_trip_back_to_draft", "cancelled": false, "lines": [{"leg": "outbound", "quantity": 10, "allocated": true, "collected": 10, "delivered": 0, "returned": 0, "lost": 0}, {"leg": "outbound", "quantity": 5, "allocated": false, "collected": 0, "delivered": 0, "returned": 0, "lost": 0}], "expected": "partially_picked_up"}
+ ],
+ "custody_open": [
+  {"name": "collected_and_unresolved", "lines": [{"leg": "outbound", "quantity": 10, "allocated": true, "collected": 10, "delivered": 0, "returned": 0, "lost": 0}], "expected": true},
+  {"name": "partly_resolved_is_still_open", "lines": [{"leg": "outbound", "quantity": 10, "allocated": true, "collected": 10, "delivered": 6, "returned": 2, "lost": 0}], "expected": true},
+  {"name": "fully_resolved_is_closed", "lines": [{"leg": "outbound", "quantity": 10, "allocated": true, "collected": 10, "delivered": 6, "returned": 2, "lost": 2}], "expected": false},
+  {"name": "nothing_collected_is_closed", "lines": [{"leg": "outbound", "quantity": 10, "allocated": true, "collected": 0, "delivered": 0, "returned": 0, "lost": 0}], "expected": false},
+  {"name": "no_lines_is_closed", "lines": [], "expected": false}
+ ]
+}

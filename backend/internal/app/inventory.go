@@ -51,6 +51,8 @@ func (l *assetsLink) Sync(ctx context.Context, a actor.Actor, ch id.Character, t
 type inventoryModule struct {
 	mounts []httpserver.Mount
 	stock  *Stock
+	// console is the stock overview, which other modules read through their own interfaces.
+	console *invapp.Console
 }
 
 // wireInventory builds the stock console, binds the asset source and exposes the reservation
@@ -69,7 +71,8 @@ func wireInventory(db *pg.Pool, cfg *config.Config, ident *identity, mk *market,
 	ident.assets.bind(invapp.NewAssetsSource(invesi.NewAssets(mk.esi), mk.catalog, store, clk))
 	console := invapp.NewConsole(store, mk.catalog, clk, cfg.Inventory.ReservationsEnabled)
 	return &inventoryModule{
-		mounts: invweb.New(ident.auth, console).Mounts(),
-		stock:  NewStock(store, clk, id.Random{}, cfg.Inventory.ReservationsEnabled),
+		mounts:  invweb.New(ident.auth, console).Mounts(),
+		stock:   NewStock(store, clk, id.Random{}, cfg.Inventory.ReservationsEnabled),
+		console: console,
 	}, nil
 }

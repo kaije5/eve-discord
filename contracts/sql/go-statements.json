@@ -3466,6 +3466,563 @@
    ],
    "columns": []
   },
+  "logistics.character.bump_trip": {
+   "sql_sha256": "b9a8931f7c2293ab8b23156118f90390d483d8dc17e2c6b41945aad2d7b637b7",
+   "params": [
+    "text",
+    "text"
+   ],
+   "columns": []
+  },
+  "logistics.character.drop_lines": {
+   "sql_sha256": "0a6ae1bf6a6813f893a54f0876f0da1166edb63c66a050405307dce374555d35",
+   "params": [
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "logistics.character.lock_trips": {
+   "sql_sha256": "8e963d3980ae92c7da700541ae6c814f44558764c6671b7c755ebbb4db9ca0f1",
+   "params": [
+    "text",
+    "int8"
+   ],
+   "columns": [
+    "trip_id:text"
+   ]
+  },
+  "logistics.erase.events": {
+   "sql_sha256": "1741bac8a66dca4414bd60fb654ee90a7e7625506a7b047e1aa23389fb2a31ab",
+   "params": [
+    "text"
+   ],
+   "columns": []
+  },
+  "logistics.erase.holds": {
+   "sql_sha256": "43c3b42eec3c3497b449871c65930e08852cb455bbd8d2d4e3d95ea94dba9067",
+   "params": [
+    "text"
+   ],
+   "columns": []
+  },
+  "logistics.erase.lines": {
+   "sql_sha256": "62c545ecd2bd65c5f9f782d882fd2cf7f7318256153e233bcc52911e6d46338e",
+   "params": [
+    "text"
+   ],
+   "columns": []
+  },
+  "logistics.erase.lock_trips": {
+   "sql_sha256": "74dfe548781e8d32148a6895c10a9d7def035c4da80eadaf268a3b0df66e8d4e",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "trip_id:text"
+   ]
+  },
+  "logistics.erase.pending_releases": {
+   "sql_sha256": "231affe0ad1af6d37de53e530c74b766e1771745c8b4a8689622d36ffadee6d6",
+   "params": [
+    "text"
+   ],
+   "columns": []
+  },
+  "logistics.erase.trips": {
+   "sql_sha256": "24c3d66babf912c85e31da3174ca55b7e53f7d1df31644c6e9708553ff1eec4a",
+   "params": [
+    "text"
+   ],
+   "columns": []
+  },
+  "logistics.events.insert": {
+   "sql_sha256": "33c5a7cd229e37b750bc36b1119d7534eaaee17e829c7d49f14433c11f07940e",
+   "params": [
+    "text",
+    "text",
+    "text",
+    "text",
+    "int8",
+    "int8",
+    "int8",
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "logistics.events.of_trip": {
+   "sql_sha256": "4faac327fd81db8cd16e4c73906012de99ee2c0fc2cf489422e788d7f6ccc171",
+   "params": [
+    "text",
+    "text"
+   ],
+   "columns": [
+    "at:int8",
+    "kind:text",
+    "type_id:int8",
+    "quantity:int8",
+    "total_after:int8",
+    "channel:text"
+   ]
+  },
+  "logistics.holds.count": {
+   "sql_sha256": "798bba95a8cbeda338112d7c1d1cedb3549aa516dbcbdf7e1f7512724a08c302",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "count:int8"
+   ]
+  },
+  "logistics.holds.delete": {
+   "sql_sha256": "87f01096f4ed1e553b7c00f01516a9fcf3faa2d31339da6129a7bd84d358548e",
+   "params": [
+    "text",
+    "text",
+    "text"
+   ],
+   "columns": []
+  },
+  "logistics.holds.insert": {
+   "sql_sha256": "b94ac444d04cd554acb54d78e82e6eb584b8c27a9f652e78eafad8215a00bdec",
+   "params": [
+    "text",
+    "text",
+    "text",
+    "text",
+    "int8",
+    "int8"
+   ],
+   "columns": []
+  },
+  "logistics.holds.insert_type": {
+   "sql_sha256": "637cd4fa85300b3847565d93d72cd81290143dbf04ce74340b6121cd33866fbc",
+   "params": [
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "logistics.holds.list": {
+   "sql_sha256": "4c0e8f8a333d1613525ba9af80369049c30eb479bf9a7bded59a7838848485aa",
+   "params": [
+    "text",
+    "text"
+   ],
+   "columns": [
+    "hold_id:text",
+    "name:text",
+    "capacity_micro_m3:int8",
+    "specialised:int8"
+   ]
+  },
+  "logistics.holds.types": {
+   "sql_sha256": "980e0a683203515db5465aa0b1a630993c3a291374a8dc6acbd1ff5de0531060",
+   "params": [
+    "text",
+    "text"
+   ],
+   "columns": [
+    "hold_id:text",
+    "type_id:int8"
+   ]
+  },
+  "logistics.lines.advance_revision": {
+   "sql_sha256": "7ea2c25e56606639fc2dc5e88c078a854b4c6ac335cf9e841af068b5bbc36337",
+   "params": [
+    "int8",
+    "text",
+    "text"
+   ],
+   "columns": []
+  },
+  "logistics.lines.clear_reservation": {
+   "sql_sha256": "9a5e450494e21136ed7a5fa0b3d650c10d55aace1077cfd0c8cba7fa3eb053ee",
+   "params": [
+    "text",
+    "text"
+   ],
+   "columns": []
+  },
+  "logistics.lines.delete": {
+   "sql_sha256": "fdfa6d574189167a8cb0bee657bd963c5e8ae45c7b2a3882f09b9d397575978d",
+   "params": [
+    "text",
+    "text"
+   ],
+   "columns": []
+  },
+  "logistics.lines.get": {
+   "sql_sha256": "5be8754b01a5c5d525a8739f1cd37f329e003fa3d4674444321790df858ccc4e",
+   "params": [
+    "text",
+    "text"
+   ],
+   "columns": [
+    "line_id:text",
+    "trip_id:text",
+    "leg:text",
+    "hold_id:text",
+    "type_id:int8",
+    "quantity:int8",
+    "unit_volume_micro_m3:int8",
+    "source_kind:text",
+    "source_character_id:int8",
+    "source_location_id:int8",
+    "requirement_ref:text",
+    "value_limit_hundredths:int8",
+    "reservation_id:text",
+    "revision:int8",
+    "collected:int8",
+    "delivered:int8",
+    "returned:int8",
+    "lost:int8"
+   ]
+  },
+  "logistics.lines.get_in_trip": {
+   "sql_sha256": "4adefedd8fd2478e9c7b97b0aeb2af6efcce898b62a83c9209c490a72ab67796",
+   "params": [
+    "text",
+    "text",
+    "text"
+   ],
+   "columns": [
+    "line_id:text",
+    "trip_id:text",
+    "leg:text",
+    "hold_id:text",
+    "type_id:int8",
+    "quantity:int8",
+    "unit_volume_micro_m3:int8",
+    "source_kind:text",
+    "source_character_id:int8",
+    "source_location_id:int8",
+    "requirement_ref:text",
+    "value_limit_hundredths:int8",
+    "reservation_id:text",
+    "revision:int8",
+    "collected:int8",
+    "delivered:int8",
+    "returned:int8",
+    "lost:int8"
+   ]
+  },
+  "logistics.lines.insert": {
+   "sql_sha256": "7d5bf9ba42768f26da3e94002f6b3f1f64332f2e35c4884b069f7db6705a53de",
+   "params": [
+    "text",
+    "text",
+    "text",
+    "text",
+    "text",
+    "int8",
+    "int8",
+    "int8",
+    "text",
+    "int8",
+    "int8",
+    "text",
+    "int8",
+    "int8",
+    "int8"
+   ],
+   "columns": []
+  },
+  "logistics.lines.of_trip": {
+   "sql_sha256": "18301f1d5b3d794a0e9fefc0819491b2ed123680c9cfb4efe4f1b2ff47336126",
+   "params": [
+    "text",
+    "text"
+   ],
+   "columns": [
+    "line_id:text",
+    "trip_id:text",
+    "leg:text",
+    "hold_id:text",
+    "type_id:int8",
+    "quantity:int8",
+    "unit_volume_micro_m3:int8",
+    "source_kind:text",
+    "source_character_id:int8",
+    "source_location_id:int8",
+    "requirement_ref:text",
+    "value_limit_hundredths:int8",
+    "reservation_id:text",
+    "revision:int8",
+    "collected:int8",
+    "delivered:int8",
+    "returned:int8",
+    "lost:int8"
+   ]
+  },
+  "logistics.lines.of_workspace": {
+   "sql_sha256": "0781f458af2219aa834f28c411071c8d6ad028cd7a5afac5ac1c5edfa2b6daa1",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "line_id:text",
+    "trip_id:text",
+    "leg:text",
+    "hold_id:text",
+    "type_id:int8",
+    "quantity:int8",
+    "unit_volume_micro_m3:int8",
+    "source_kind:text",
+    "source_character_id:int8",
+    "source_location_id:int8",
+    "requirement_ref:text",
+    "value_limit_hundredths:int8",
+    "reservation_id:text",
+    "revision:int8",
+    "collected:int8",
+    "delivered:int8",
+    "returned:int8",
+    "lost:int8"
+   ]
+  },
+  "logistics.lines.reservation_saved": {
+   "sql_sha256": "eaf886ee55619314f7d063ddd22fdf63d6dbbb06d5eddd6e4b0a33e6c3eda224",
+   "params": [
+    "text",
+    "text",
+    "text"
+   ],
+   "columns": [
+    "exists:bool"
+   ]
+  },
+  "logistics.lines.set_collected": {
+   "sql_sha256": "b986e465d39843cb5c541d513a1cfa77e850111db5ac40f53db3a8a982bb7de7",
+   "params": [
+    "int8",
+    "int8",
+    "text",
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "logistics.lines.set_delivered": {
+   "sql_sha256": "769d032fe147b243fda22f6cda69680a57ae0e0821c11e8d67f010bee1b642be",
+   "params": [
+    "int8",
+    "int8",
+    "text",
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "logistics.lines.set_lost": {
+   "sql_sha256": "9e785ddbb4c0cdd1240f82d50c960faaf45737f321e48962e2d7ea8f0e1a3709",
+   "params": [
+    "int8",
+    "int8",
+    "text",
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "logistics.lines.set_reservation": {
+   "sql_sha256": "6aeba3caa04cea510d8a203ee8dda9da2b6ee66c527b48e4438919974aff9fef",
+   "params": [
+    "text",
+    "int8",
+    "int8",
+    "text",
+    "text"
+   ],
+   "columns": []
+  },
+  "logistics.lines.set_returned": {
+   "sql_sha256": "1d619d2c0b917bfc1f01f1f704513ae06be4bcfb8c1f7ab0b8c42ccdadd81d7b",
+   "params": [
+    "int8",
+    "int8",
+    "text",
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "logistics.releases.done": {
+   "sql_sha256": "27a284ae3573b33bc17dbff2023be806839683025002c86e17d4d09a1f509426",
+   "params": [
+    "text",
+    "text"
+   ],
+   "columns": []
+  },
+  "logistics.releases.of_workspace": {
+   "sql_sha256": "572eac427cc4624078c9b8696ccbd837fbacaff3379c7134c2e33a4caa2bb4a8",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "reservation_id:text"
+   ]
+  },
+  "logistics.releases.queue": {
+   "sql_sha256": "35701332fca3698c4f0db993d4dbfd0a91b95a7822fe4fd19485a180de5f1b2a",
+   "params": [
+    "text",
+    "text"
+   ],
+   "columns": []
+  },
+  "logistics.releases.workspaces": {
+   "sql_sha256": "ec5d70fb2c1d2e63e381e2c3d6ed151d12c5307970fee384c6155be4193b9592",
+   "params": [],
+   "columns": [
+    "workspace_id:text"
+   ]
+  },
+  "logistics.trips.count_open": {
+   "sql_sha256": "b989de72c3aae28012d61276c4a452e8360b9b9c48e313411076f1e573b668ea",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "count:int8"
+   ]
+  },
+  "logistics.trips.get": {
+   "sql_sha256": "4a0e34646e26975bbf7643abfb8d53cfe7603b31dcaced4affb00f4dc70398d8",
+   "params": [
+    "text",
+    "text"
+   ],
+   "columns": [
+    "trip_id:text",
+    "name:text",
+    "origin_label:text",
+    "destination_label:text",
+    "out_gate_jumps:int8",
+    "out_wormholes:int8",
+    "in_gate_jumps:int8",
+    "in_wormholes:int8",
+    "exit_label:text",
+    "exit_kind:text",
+    "exit_reported_at:int8",
+    "cancelled_at:int8",
+    "version:int8",
+    "updated_at:int8"
+   ]
+  },
+  "logistics.trips.insert": {
+   "sql_sha256": "aa178c639400ca99620b58a37c3ada74cee170e0a727fea896527cbb12e49424",
+   "params": [
+    "text",
+    "text",
+    "text",
+    "text",
+    "text",
+    "int8",
+    "int8"
+   ],
+   "columns": []
+  },
+  "logistics.trips.list": {
+   "sql_sha256": "0c793f2d4605ed849688cf7a178889a5e3a4c3e46639e95dd48372993117b894",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "trip_id:text",
+    "name:text",
+    "origin_label:text",
+    "destination_label:text",
+    "out_gate_jumps:int8",
+    "out_wormholes:int8",
+    "in_gate_jumps:int8",
+    "in_wormholes:int8",
+    "exit_label:text",
+    "exit_kind:text",
+    "exit_reported_at:int8",
+    "cancelled_at:int8",
+    "version:int8",
+    "updated_at:int8"
+   ]
+  },
+  "logistics.trips.lock": {
+   "sql_sha256": "dfcdf1bcc447aaca2cc7c1e11bc3dfcf300f08e5b34a7e65eeb31e4de63daf49",
+   "params": [
+    "text",
+    "text"
+   ],
+   "columns": [
+    "trip_id:text",
+    "name:text",
+    "origin_label:text",
+    "destination_label:text",
+    "out_gate_jumps:int8",
+    "out_wormholes:int8",
+    "in_gate_jumps:int8",
+    "in_wormholes:int8",
+    "exit_label:text",
+    "exit_kind:text",
+    "exit_reported_at:int8",
+    "cancelled_at:int8",
+    "version:int8",
+    "updated_at:int8"
+   ]
+  },
+  "logistics.trips.mark_cancelled": {
+   "sql_sha256": "20e50d6923c7078f12d5b56d5c529ec142514006378cc29f640a2abf175d803d",
+   "params": [
+    "int8",
+    "text",
+    "text"
+   ],
+   "columns": []
+  },
+  "logistics.trips.set_exit": {
+   "sql_sha256": "bec334f40816ad5bc8f800aeae76eb66c1c5f1248ae785624275308e704c2aba",
+   "params": [
+    "text",
+    "text",
+    "int8",
+    "text",
+    "text"
+   ],
+   "columns": []
+  },
+  "logistics.trips.touch": {
+   "sql_sha256": "85f7923a1b5a067bb4f8c6b4f107c49619f9fef832fb85f655012d0a3ad2ba85",
+   "params": [
+    "int8",
+    "text",
+    "text"
+   ],
+   "columns": []
+  },
+  "logistics.trips.update_header": {
+   "sql_sha256": "4602b0ffb54deb1134b0c2803bf579879950873a23aedfdaa4c0ac952cade16c",
+   "params": [
+    "text",
+    "text",
+    "text",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "text",
+    "text"
+   ],
+   "columns": []
+  },
+  "logistics.workspace.lock": {
+   "sql_sha256": "a257049dc2fd1cdb9b1be5d0c1d129fc1ca0ddb6b7960751b276aa1b7fd734f8",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "int8:int8"
+   ]
+  },
   "marketalerts.alerts.active_on_market": {
    "sql_sha256": "76ac24b673c7a96ffdbf820b0528403a839271412fa27160b5d6d70fd8f0d6f1",
    "params": [

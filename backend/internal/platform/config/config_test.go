@@ -437,3 +437,45 @@ func TestUnsupportedFeaturesListsEnabledModulesTheBuildLacks(t *testing.T) {
 		t.Fatalf("got %v", got)
 	}
 }
+
+func TestLogisticsIsOffByDefaultWithDispatchOnAndAFourHourExitLimit(t *testing.T) {
+	c := mustLoad(t, with())
+	if c.Logistics.Enabled || !c.Logistics.DispatchEnabled || c.Logistics.ExitStaleAfter != 4*time.Hour {
+		t.Fatalf("defaults: %+v", c.Logistics)
+	}
+}
+
+func TestLogisticsNeedsWebAndInventory(t *testing.T) {
+	on := []string{"LOGISTICS__ENABLED", "true"}
+	for name, kv := range map[string][]string{
+		"no web":       append([]string{"INVENTORY__ENABLED", "true"}, on...),
+		"no inventory": append([]string{"WEB__ENABLED", "true"}, on...),
+	} {
+		if _, err := load(t, with(kv...)); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	if c := mustLoad(t, with("WEB__ENABLED", "true", "INVENTORY__ENABLED", "true", "LOGISTICS__ENABLED", "true")); !c.Logistics.Enabled {
+		t.Fatal("logistics with web and inventory is off")
+	}
+}
+
+func TestLogisticsSwitchesAndMinutesAreValidated(t *testing.T) {
+	ready := []string{"WEB__ENABLED", "true", "INVENTORY__ENABLED", "true"}
+	for _, k := range []string{"LOGISTICS__ENABLED", "LOGISTICS__DISPATCH_ENABLED"} {
+		_, err := load(t, with(append(ready, k, "yes")...))
+		var ce *config.Error
+		if !errors.As(err, &ce) || ce.Key != p+k {
+			t.Errorf("%s=yes: %v", k, err)
+		}
+	}
+	for _, bad := range []string{"0", "abc", "-5"} {
+		if _, err := load(t, with(append(ready, "LOGISTICS__EXIT_STALE_AFTER_MINUTES", bad)...)); err == nil {
+			t.Errorf("minutes %q accepted", bad)
+		}
+	}
+	c := mustLoad(t, with(append(ready, "LOGISTICS__EXIT_STALE_AFTER_MINUTES", "30")...))
+	if c.Logistics.ExitStaleAfter != 30*time.Minute {
+		t.Fatalf("exit stale after %v", c.Logistics.ExitStaleAfter)
+	}
+}

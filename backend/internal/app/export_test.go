@@ -7,6 +7,7 @@ import (
 	colapp "github.com/kaije5/eve-discord/backend/internal/modules/colonies/application"
 	conapp "github.com/kaije5/eve-discord/backend/internal/modules/contracts/application"
 	indapp "github.com/kaije5/eve-discord/backend/internal/modules/industry/application"
+	logapp "github.com/kaije5/eve-discord/backend/internal/modules/logistics/application"
 	alertsapp "github.com/kaije5/eve-discord/backend/internal/modules/marketalerts/application"
 )
 
@@ -36,3 +37,7 @@ func (r *Running) Industry() *indapp.Service { return r.industry }
 
 // IndustryFill is the wired fill-in service.
 func (r *Running) IndustryFill() *indapp.FillService { return r.fill }
+
+// Logistics is the wired trip service, for end-to-end tests that stand in for planning and Today;
+// nil when the module is off.
+func (r *Running) Logistics() *logapp.Service { return r.logistics }

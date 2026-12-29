@@ -203,17 +203,25 @@ type replyWire struct {
 func wireReply(r Reply) replyWire {
 	d := replyData{Embeds: []embed{{Title: r.Title, Description: strings.Join(r.Lines, "\n\n")}},
 		Components: []actionRow{}, AllowedMentions: mentions{Parse: []string{}}}
-	if len(r.Buttons) > 0 {
-		row := actionRow{Type: 1}
-		for _, b := range r.Buttons {
-			style := 1
-			if b.Danger {
-				style = 4
-			}
-			row.Components = append(row.Components, button{Type: 2, Style: style, Label: b.Label, CustomID: b.CustomID})
-		}
-		d.Components = []actionRow{row}
+	// A row holds at most five buttons and a message at most five rows.
+	const perRow, maxButtons = 5, 25
+	buttons := r.Buttons
+	if len(buttons) > maxButtons {
+		buttons = buttons[:maxButtons]
 	}
+	rows := []actionRow{}
+	for i, b := range buttons {
+		if i%perRow == 0 {
+			rows = append(rows, actionRow{Type: 1})
+		}
+		style := 1
+		if b.Danger {
+			style = 4
+		}
+		last := &rows[len(rows)-1]
+		last.Components = append(last.Components, button{Type: 2, Style: style, Label: b.Label, CustomID: b.CustomID})
+	}
+	d.Components = rows
 	if r.Update {
 		return replyWire{Type: respUpdate, Data: d}
 	}

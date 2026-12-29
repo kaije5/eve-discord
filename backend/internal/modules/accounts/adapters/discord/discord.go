@@ -72,6 +72,21 @@ func token(f family, yes bool) string {
 	return string(f) + "_no"
 }
 
+// Extension is another module's commands and buttons, served through this router because the
+// interactions endpoint has one router. The router admits each extension command through the
+// shared command budget before the extension sees it, and lists it in /eve-help; the extension owns
+// everything else about its commands and its buttons.
+type Extension interface {
+	// Commands are the slash commands the extension handles.
+	Commands() []platform.Command
+	// Command answers one of its commands.
+	Command(ctx context.Context, in platform.Interaction) platform.Reply
+	// OwnsButton says whether a component id belongs to the extension.
+	OwnsButton(customID string) bool
+	// Button answers a press of one of its buttons.
+	Button(ctx context.Context, in platform.Interaction) platform.Reply
+}
+
 // Router implements platform.Router for the account commands.
 type Router struct {
 	acc    Accounts
@@ -81,6 +96,7 @@ type Router struct {
 	// dashboard is the link /eve-dashboard shows; empty while the web interface is off, which makes
 	// the command unknown.
 	dashboard string
+	ext       []Extension
 }
 
 var _ platform.Router = (*Router)(nil)
@@ -96,6 +112,37 @@ func New(acc Accounts, prompts Prompts, nonce func() (string, error), ttl time.D
 func (r *Router) WithDashboard(link string) *Router {
 	r.dashboard = link
 	return r
+}
+
+// WithExtension adds another module's commands and buttons.
+func (r *Router) WithExtension(e Extension) *Router {
+	r.ext = append(r.ext, e)
+	return r
+}
+
+// Registered are the commands to publish to Discord: the account commands, then those of the
+// extensions. Ask at registration time, after every extension is bound.
+func (r *Router) Registered() []platform.Command { return r.commands() }
+
+// commands are the account commands, then those of the extensions.
+func (r *Router) commands() []platform.Command {
+	out := Commands(r.dashboard != "")
+	for _, e := range r.ext {
+		out = append(out, e.Commands()...)
+	}
+	return out
+}
+
+// owner is the extension that handles the command, if any.
+func (r *Router) owner(command string) Extension {
+	for _, e := range r.ext {
+		for _, c := range e.Commands() {
+			if c.Name == command {
+				return e
+			}
+		}
+	}
+	return nil
 }
 
 // Commands are the slash commands to register; /eve-dashboard only when the web interface is on.
@@ -139,7 +186,7 @@ func (r *Router) Handle(ctx context.Context, in platform.Interaction) platform.R
 
 func (r *Router) command(ctx context.Context, in platform.Interaction) platform.Reply {
 	known := false
-	for _, c := range Commands(r.dashboard != "") {
+	for _, c := range r.commands() {
 		known = known || c.Name == in.Command
 	}
 	if !known {
@@ -148,6 +195,9 @@ func (r *Router) command(ctx context.Context, in platform.Interaction) platform.
 	if err := r.acc.AdmitCommand(in.User); err != nil {
 		slog.Warn("command refused by the rate limit")
 		return failure(err)
+	}
+	if e := r.owner(in.Command); e != nil {
+		return e.Command(ctx, in)
 	}
 	switch in.Command {
 	case "eve-login":
@@ -163,7 +213,7 @@ func (r *Router) command(ctx context.Context, in platform.Interaction) platform.
 		}
 		return profileReply(p)
 	case "eve-help":
-		return helpReply(Commands(r.dashboard != ""))
+		return helpReply(r.commands())
 	case "eve-dashboard":
 		c, err := r.acc.LinkedCharacter(ctx, in.User)
 		if err != nil {
@@ -224,6 +274,11 @@ func parse(customID string) (act action, owner uint64, nonce string, ok bool) {
 }
 
 func (r *Router) press(ctx context.Context, in platform.Interaction) platform.Reply {
+	for _, e := range r.ext {
+		if e.OwnsButton(in.CustomID) {
+			return e.Button(ctx, in)
+		}
+	}
 	act, owner, nonce, ok := parse(in.CustomID)
 	if !ok {
 		return simple("This button does not work", "It is not valid any more. Run the command again.")

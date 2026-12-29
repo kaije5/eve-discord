@@ -189,3 +189,28 @@ func TestSuggestUsesOnlyTheReadCapability(t *testing.T) {
 		t.Fatalf("%v %v", fits, err)
 	}
 }
+
+// Reserve is what the trip service uses: the holds made before a failure come back with the
+// error and nothing is released, because the service queues each release durably first.
+func TestReserveReturnsTheHoldsMadeBeforeAFailureAndReleasesNothing(t *testing.T) {
+	calls := 0
+	h := &holds{answer: func(r inventory.ReserveRequest) (inventory.Reservation, error) {
+		calls++
+		if calls == 3 {
+			return inventory.Reservation{}, &inventory.InsufficientError{Available: 1}
+		}
+		return inventory.Reservation{ID: rid(calls), State: inventory.Active}, nil
+	}}
+	lines := []application.Line{{ID: "l1", Revision: 4, Source: group(), Quantity: 1}, {ID: "l2", Source: group(), Quantity: 1}, {ID: "l3", Source: group(), Quantity: 9}}
+	made, err := application.NewAllocator(h).Reserve(context.Background(), actors.For(t, ws), "t1", lines)
+	var ins *inventory.InsufficientError
+	if !errors.As(err, &ins) || ins.Available != 1 {
+		t.Fatalf("the refusal must come through unchanged: %v", err)
+	}
+	if len(made) != 2 || made[0].Line.ID != "l1" || made[0].Revision != 4 || made[1].Reservation != rid(2) {
+		t.Fatalf("made = %+v", made)
+	}
+	if len(h.released) != 0 {
+		t.Fatalf("Reserve must not release anything: %v", h.released)
+	}
+}

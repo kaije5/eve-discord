@@ -127,12 +127,12 @@ func TestReadyzFailsNamingPostgresWhenTheDatabaseGoesAway(t *testing.T) {
 
 func TestStartRefusesAnEnabledFeatureTheBuildDoesNotProvide(t *testing.T) {
 	e := setup(t)
-	_, err := app.Start(context.Background(), e.config(t, "WEB__ENABLED", "true", "GRANTS__ENABLED", "true", "INVENTORY__ENABLED", "true", "CONTRACTS__ENABLED", "true", "LOGISTICS__ENABLED", "true"), e.logger())
-	if err == nil || !strings.Contains(err.Error(), "logistics") {
+	_, err := app.Start(context.Background(), e.config(t, "WEB__ENABLED", "true", "GRANTS__ENABLED", "true", "INVENTORY__ENABLED", "true", "CONTRACTS__ENABLED", "true", "LOGISTICS__ENABLED", "true", "INDUSTRY__ENABLED", "true", "COLONIES__ENABLED", "true", "FINANCE__ENABLED", "true", "PLANNING__ENABLED", "true"), e.logger())
+	if err == nil || !strings.Contains(err.Error(), "planning") {
 		t.Fatalf("err = %v", err)
 	}
-	if strings.Contains(err.Error(), "web") || strings.Contains(err.Error(), "grants") || strings.Contains(err.Error(), "inventory") || strings.Contains(err.Error(), "contracts") {
-		t.Fatalf("web, grants, inventory and contracts are provided and must not be reported: %v", err)
+	if strings.Contains(err.Error(), "web") || strings.Contains(err.Error(), "grants") || strings.Contains(err.Error(), "inventory") || strings.Contains(err.Error(), "contracts") || strings.Contains(err.Error(), "logistics") {
+		t.Fatalf("web, grants, inventory, contracts and logistics are provided and must not be reported: %v", err)
 	}
 }
 
