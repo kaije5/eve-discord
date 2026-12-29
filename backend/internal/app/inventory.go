@@ -46,6 +46,19 @@ func (l *assetsLink) Sync(ctx context.Context, a actor.Actor, ch id.Character, t
 	return src.Sync(ctx, a, ch, token)
 }
 
+// inventoryParts is what inventory gives accounts and contracts, which are built around it: the
+// eraser (it works with the module off) and the observation reader contracts uses for assets. The
+// stores of inventory are built here and nowhere else.
+type inventoryParts struct {
+	eraser       *invapp.Eraser
+	observations *invapp.Observations
+}
+
+func newInventoryParts(db *pg.Pool) *inventoryParts {
+	store := invpg.New(db)
+	return &inventoryParts{eraser: invapp.NewEraser(store), observations: invapp.NewObservations(store)}
+}
+
 // inventoryModule is the wired inventory module: the stock routes and the stock capabilities the
 // reservation consumers of later waves are handed.
 type inventoryModule struct {
@@ -53,12 +66,14 @@ type inventoryModule struct {
 	stock  *Stock
 	// console is the stock overview, which other modules read through their own interfaces.
 	console *invapp.Console
+	// observations reads the character asset observations; nil with the module off.
+	observations *invapp.Observations
 }
 
 // wireInventory builds the stock console, binds the asset source and exposes the reservation
 // service. It touches no network. The deletion hooks do not depend on it: wireIdentity registers
 // them whether or not the module is switched on.
-func wireInventory(db *pg.Pool, cfg *config.Config, ident *identity, mk *market, clk clock.Clock) (*inventoryModule, error) {
+func wireInventory(parts *inventoryParts, db *pg.Pool, cfg *config.Config, ident *identity, mk *market, clk clock.Clock) (*inventoryModule, error) {
 	if !cfg.Inventory.Enabled {
 		return &inventoryModule{}, nil
 	}
@@ -73,6 +88,6 @@ func wireInventory(db *pg.Pool, cfg *config.Config, ident *identity, mk *market,
 	return &inventoryModule{
 		mounts:  invweb.New(ident.auth, console).Mounts(),
 		stock:   NewStock(store, clk, id.Random{}, cfg.Inventory.ReservationsEnabled),
-		console: console,
+		console: console, observations: parts.observations,
 	}, nil
 }

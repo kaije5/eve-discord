@@ -23,7 +23,6 @@ import (
 	grantspg "github.com/kaije5/eve-discord/backend/internal/modules/grants/adapters/pgstore"
 	grantsapp "github.com/kaije5/eve-discord/backend/internal/modules/grants/application"
 	grantsdomain "github.com/kaije5/eve-discord/backend/internal/modules/grants/domain"
-	invpg "github.com/kaije5/eve-discord/backend/internal/modules/inventory/adapters/pgstore"
 	invapp "github.com/kaije5/eve-discord/backend/internal/modules/inventory/application"
 	marketapp "github.com/kaije5/eve-discord/backend/internal/modules/marketdata/application"
 	todayapp "github.com/kaije5/eve-discord/backend/internal/modules/today/application"
@@ -228,7 +227,7 @@ func wireContracts(parts *contractsParts, db *pg.Pool, cfg *config.Config, opts 
 	deps := conapp.Deps{Store: parts.store, Clock: clk, Depth: mk.depth, Catalog: mk.catalog, Publisher: parts.publisher,
 		Options: conapp.Options{Enabled: true, ImportsEnabled: cfg.Contracts.ImportsEnabled, RemindersEnabled: cfg.Contracts.RemindersEnabled}}
 	if cfg.Inventory.Enabled && inv.stock != nil {
-		deps.Assets = invapp.NewObservations(invpg.New(db))
+		deps.Assets = inv.observations
 		deps.Stock = inv.stock.Inventory
 	}
 	svc := conapp.NewService(deps)

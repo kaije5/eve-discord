@@ -25,7 +25,6 @@ import (
 	grantsweb "github.com/kaije5/eve-discord/backend/internal/modules/grants/adapters/web"
 	grantsapp "github.com/kaije5/eve-discord/backend/internal/modules/grants/application"
 	grantsdomain "github.com/kaije5/eve-discord/backend/internal/modules/grants/domain"
-	invpg "github.com/kaije5/eve-discord/backend/internal/modules/inventory/adapters/pgstore"
 	invapp "github.com/kaije5/eve-discord/backend/internal/modules/inventory/application"
 	"github.com/kaije5/eve-discord/backend/internal/platform/config"
 	"github.com/kaije5/eve-discord/backend/internal/platform/discord"
@@ -65,11 +64,13 @@ type identity struct {
 	assets *assetsLink
 	// trips is the /eve-trips command, bound once logistics is wired and only when it is on.
 	trips *lateTrips
+	// grants is the grants service, nil with the module off; Today reads it for its source.
+	grants *grantsapp.Service
 }
 
 // wireIdentity builds accounts, grants and the Discord side from the configuration. It touches no
 // network; register does, at start.
-func wireIdentity(db *pg.Pool, rds *redisx.Client, cfg *config.Config, opts Options, fin *financeParts, col *coloniesParts, con *contractsParts, ind *industryParts, trips *logisticsParts, plan *planningParts) (*identity, error) {
+func wireIdentity(db *pg.Pool, rds *redisx.Client, cfg *config.Config, opts Options, fin *financeParts, col *coloniesParts, con *contractsParts, ind *industryParts, trips *logisticsParts, plan *planningParts, td *todayParts, invp *inventoryParts) (*identity, error) {
 	clk := opts.Clock
 	if clk == nil {
 		clk = clock.System{}
@@ -107,14 +108,14 @@ func wireIdentity(db *pg.Pool, rds *redisx.Client, cfg *config.Config, opts Opti
 	var grants *grantsapp.Service
 	var accListeners []accapp.RemovalListener
 	// Colonies' eraser and listener are registered even with the module off: deletion must work.
-	accErasers := []accapp.WorkspaceEraser{col.eraser, con.eraser, ind.eraser, trips.eraser, plan.eraser}
+	accErasers := []accapp.WorkspaceEraser{col.eraser, con.eraser, ind.eraser, trips.eraser, plan.eraser, td.eraser}
 	accListeners = append(accListeners, col.eraser, con.eraser, ind.eraser, trips.eraser)
 	var grantCallback accweb.GrantCallback
 	out := &identity{link: &marketLink{}, sink: dc, assets: &assetsLink{}, trips: &lateTrips{}}
 
 	// Inventory's deletion hooks work with the module switched off: stock data that exists must go
 	// when a workspace, a character or a grant goes.
-	invCleanup := invapp.NewEraser(invpg.New(db))
+	invCleanup := invp.eraser
 	accErasers = append(accErasers, invCleanup)
 	accListeners = append(accListeners, invCleanup)
 
@@ -160,6 +161,7 @@ func wireIdentity(db *pg.Pool, rds *redisx.Client, cfg *config.Config, opts Opti
 		grants = grantsapp.New(grantsapp.Deps{Store: grantStore, Vault: ring, Characters: grantStore, SSO: grantseve.NewSSO(ssoClient),
 			Secrets: grantseve.Secrets{}, OneTime: state, Leases: leaseBridge{redisq.NewLeases(rds.Redis(), keys)}, Clock: clk,
 			Features: features, Sources: sources, Purgers: purgers, StateTTL: cfg.Security.OAuthStateTTL})
+		out.grants = grants
 		col.guard.grants = grants
 		con.guard.grants = grants
 		ind.guard.grants = grants
@@ -189,7 +191,7 @@ func wireIdentity(db *pg.Pool, rds *redisx.Client, cfg *config.Config, opts Opti
 		web := accweb.New(acc, accweb.Settings{PublicOrigin: strings.TrimSuffix(origin.String(), "/"), Secure: origin.Scheme == "https",
 			CallbackPath: cfg.Eve.RedirectURI.Path, TrustedProxies: cfg.Web.TrustedProxies, Modules: accweb.Modules{
 				Grants: cfg.Grants.Enabled, Inventory: cfg.Inventory.Enabled, Contracts: cfg.Contracts.Enabled, Logistics: cfg.Logistics.Enabled,
-				Finance: cfg.Finance.Enabled, Industry: cfg.Industry.Enabled, Colonies: cfg.Colonies.Enabled, Planning: cfg.Planning.Enabled}}, grantCallback)
+				Finance: cfg.Finance.Enabled, Today: true, Industry: cfg.Industry.Enabled, Colonies: cfg.Colonies.Enabled, Planning: cfg.Planning.Enabled}}, grantCallback)
 		out.auth = web
 		out.mounts = append(out.mounts, web.Mounts()...)
 		if grants != nil {

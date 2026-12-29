@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -23,12 +24,30 @@ const p = "EVE_COMPANION__"
 type env struct {
 	db  pgtest.Database
 	ns  redistest.Namespace
-	log *bytes.Buffer
+	log *syncBuffer
+}
+
+// syncBuffer is a log sink that background workers write to while a test reads it.
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
 }
 
 func setup(t *testing.T) env {
 	t.Helper()
-	return env{db: pgtest.NewEmpty(t), ns: redistest.New(t), log: &bytes.Buffer{}}
+	return env{db: pgtest.NewEmpty(t), ns: redistest.New(t), log: &syncBuffer{}}
 }
 
 func (e env) config(t *testing.T, kv ...string) *config.Config {
@@ -258,7 +277,7 @@ func TestAServerThatDoesNotOwnTheSchemaStartsOnAMigratedDatabase(t *testing.T) {
 	_, cancel := start(t, e, e.config(t)) // the designated migrator
 	cancel()
 	e2 := e
-	e2.log = &bytes.Buffer{}
+	e2.log = &syncBuffer{}
 	r, _ := start(t, e2, e.config(t, "DATABASE__MIGRATE_ON_START", "false"))
 	if code, _ := get(t, r, "/readyz"); code != 200 {
 		t.Fatalf("readyz %d", code)
