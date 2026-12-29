@@ -127,12 +127,12 @@ func TestReadyzFailsNamingPostgresWhenTheDatabaseGoesAway(t *testing.T) {
 
 func TestStartRefusesAnEnabledFeatureTheBuildDoesNotProvide(t *testing.T) {
 	e := setup(t)
-	_, err := app.Start(context.Background(), e.config(t, "WEB__ENABLED", "true", "GRANTS__ENABLED", "true"), e.logger())
-	if err == nil || !strings.Contains(err.Error(), "grants") {
+	_, err := app.Start(context.Background(), e.config(t, "WEB__ENABLED", "true", "GRANTS__ENABLED", "true", "INVENTORY__ENABLED", "true"), e.logger())
+	if err == nil || !strings.Contains(err.Error(), "inventory") {
 		t.Fatalf("err = %v", err)
 	}
-	if strings.Contains(err.Error(), "web") {
-		t.Fatalf("web is provided and must not be reported: %v", err)
+	if strings.Contains(err.Error(), "web") || strings.Contains(err.Error(), "grants") {
+		t.Fatalf("web and grants are provided and must not be reported: %v", err)
 	}
 }
 
@@ -170,8 +170,11 @@ func TestWebShellIsServedWhenEnabledAndStartFailsWithoutIt(t *testing.T) {
 	if code, body := get(t, r, "/app/today"); code != 200 || !strings.Contains(body, "shell") {
 		t.Fatalf("shell %d %q", code, body)
 	}
-	if code, body := get(t, r, "/api/v1/me"); code != 404 || body != `{"error":"not_found"}` {
+	if code, body := get(t, r, "/api/v1/nothing-here"); code != 404 || body != `{"error":"not_found"}` {
 		t.Fatalf("api fallback %d %q", code, body)
+	}
+	if code, body := get(t, r, "/api/v1/me"); code != 401 || body != `{"error":"unauthenticated"}` {
+		t.Fatalf("a request without a session must be refused: %d %q", code, body)
 	}
 	if code, _ := get(t, r, "/api/v1/monitoring/overview"); code != 404 {
 		t.Fatalf("monitoring without an authorizer must not exist: %d", code)

@@ -24,6 +24,9 @@ type Options struct {
 	Jobs []jobs.Registration
 	// Clock replaces the system clock (tests).
 	Clock clock.Clock
+	// SSOBaseURL and DiscordBaseURL point the EVE SSO and Discord clients at a controlled server
+	// (tests); empty means the real services.
+	SSOBaseURL, DiscordBaseURL string
 }
 
 // jobsConfig maps the WORKERS__* and REDIS__* settings onto the engine's own configuration.

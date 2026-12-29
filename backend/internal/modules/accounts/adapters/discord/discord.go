@@ -34,6 +34,7 @@ type Accounts interface {
 	Logout(ctx context.Context, user id.DiscordUser) (uint32, error)
 	DeleteAccount(ctx context.Context, user id.DiscordUser) (uint64, error)
 	Profile(ctx context.Context, user id.DiscordUser) (application.Profile, error)
+	LinkedCharacter(ctx context.Context, user id.DiscordUser) (*domain.LinkedCharacter, error)
 	SendTestNotification(ctx context.Context, user id.DiscordUser, consent bool) (application.TestOutcome, error)
 	Scopes() []string
 	LoginTTL() time.Duration
@@ -77,6 +78,9 @@ type Router struct {
 	prompt Prompts
 	nonce  func() (string, error)
 	ttl    time.Duration
+	// dashboard is the link /eve-dashboard shows; empty while the web interface is off, which makes
+	// the command unknown.
+	dashboard string
 }
 
 var _ platform.Router = (*Router)(nil)
@@ -87,15 +91,27 @@ func New(acc Accounts, prompts Prompts, nonce func() (string, error), ttl time.D
 	return &Router{acc: acc, prompt: prompts, nonce: nonce, ttl: ttl}
 }
 
-// Commands are the slash commands to register.
-func Commands() []platform.Command {
-	return []platform.Command{
+// WithDashboard turns on /eve-dashboard, which shows link. The link is a plain address: it carries
+// no token, so sharing it shares nothing.
+func (r *Router) WithDashboard(link string) *Router {
+	r.dashboard = link
+	return r
+}
+
+// Commands are the slash commands to register; /eve-dashboard only when the web interface is on.
+func Commands(dashboard bool) []platform.Command {
+	cmds := []platform.Command{
 		{Name: "eve-login", Description: "Link your EVE character to your Discord account"},
 		{Name: "eve-logout", Description: "Unlink your EVE character"},
 		{Name: "eve-delete-account", Description: "Delete your character link, settings and alerts"},
 		{Name: "eve-profile", Description: "Show your linked EVE character and notification status"},
 		{Name: "eve-test-notification", Description: "Turn on private notifications and send yourself a test message"},
+		{Name: "eve-help", Description: "Show the commands and how to get started"},
 	}
+	if dashboard {
+		cmds = append(cmds, platform.Command{Name: "eve-dashboard", Description: "Get the link to your web dashboard"})
+	}
+	return cmds
 }
 
 func simple(title, line string) platform.Reply {
@@ -123,7 +139,7 @@ func (r *Router) Handle(ctx context.Context, in platform.Interaction) platform.R
 
 func (r *Router) command(ctx context.Context, in platform.Interaction) platform.Reply {
 	known := false
-	for _, c := range Commands() {
+	for _, c := range Commands(r.dashboard != "") {
 		known = known || c.Name == in.Command
 	}
 	if !known {
@@ -146,6 +162,14 @@ func (r *Router) command(ctx context.Context, in platform.Interaction) platform.
 			return failure(err)
 		}
 		return profileReply(p)
+	case "eve-help":
+		return helpReply(Commands(r.dashboard != ""))
+	case "eve-dashboard":
+		c, err := r.acc.LinkedCharacter(ctx, in.User)
+		if err != nil {
+			return failure(err)
+		}
+		return dashboardReply(r.dashboard, c)
 	case "eve-logout":
 		return r.ask(ctx, in.User, famLogout, logoutPrompt())
 	case "eve-delete-account":
@@ -275,6 +299,26 @@ func testPrompt() prompt {
 	return prompt{title: "Turn on private notifications?", yesLabel: "Send test message", lines: []string{
 		"EVE Companion will send you one private message now to check that delivery works.",
 		"By continuing you agree to receive your alert notifications as private messages. You can stop them by blocking the app."}}
+}
+
+func helpReply(cmds []platform.Command) platform.Reply {
+	lines := []string{"Getting started: run /eve-login to link your character, then /eve-test-notification to turn on private notifications."}
+	for _, c := range cmds {
+		lines = append(lines, "/"+c.Name+": "+c.Description)
+	}
+	return platform.Reply{Title: "EVE Companion help", Lines: lines}
+}
+
+func dashboardReply(link string, c *domain.LinkedCharacter) platform.Reply {
+	lines := []string{"Open your workspace in the browser:\n" + link}
+	if c != nil {
+		lines = append(lines, fmt.Sprintf("Sign in there with %s or another character linked to the same workspace. This link does not sign anyone in, so sharing it shares nothing.", c.Name))
+	} else {
+		lines = append(lines,
+			"No EVE character is linked to this Discord account yet. Run /eve-login to link one, then sign in on that page with the same character.",
+			"Already signed in on the page? Run /eve-login with the same character to connect Discord to that workspace. This link does not sign anyone in, so sharing it shares nothing.")
+	}
+	return platform.Reply{Title: "Your dashboard", Lines: lines}
 }
 
 func logoutResult(n uint32) platform.Reply {

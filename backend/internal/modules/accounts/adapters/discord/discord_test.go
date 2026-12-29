@@ -26,6 +26,7 @@ type fakeAccounts struct {
 	testOutcome application.TestOutcome
 	testErr     error
 	profile     application.Profile
+	linked      *domain.LinkedCharacter
 
 	calls []string
 }
@@ -72,6 +73,10 @@ func (f *fakeAccounts) SendTestNotification(_ context.Context, _ id.DiscordUser,
 		f.note("test:no-consent")
 	}
 	return f.testOutcome, f.testErr
+}
+func (f *fakeAccounts) LinkedCharacter(context.Context, id.DiscordUser) (*domain.LinkedCharacter, error) {
+	f.note("linked")
+	return f.linked, nil
 }
 func (f *fakeAccounts) Scopes() []string        { return []string{"esi-a.v1"} }
 func (f *fakeAccounts) LoginTTL() time.Duration { return 10 * time.Minute }
@@ -334,15 +339,91 @@ func TestProfileNeverMentionsCredentials(t *testing.T) {
 	}
 }
 
-func TestCommandsAreTheFiveAccountCommands(t *testing.T) {
+func TestCommandsAreTheSixAccountCommands(t *testing.T) {
 	var names []string
-	for _, c := range discord.Commands() {
+	for _, c := range discord.Commands(false) {
 		if c.Description == "" || len(c.Description) > 100 {
 			t.Fatalf("%+v", c)
 		}
 		names = append(names, c.Name)
 	}
-	if strings.Join(names, ",") != "eve-login,eve-logout,eve-delete-account,eve-profile,eve-test-notification" {
+	if strings.Join(names, ",") != "eve-login,eve-logout,eve-delete-account,eve-profile,eve-test-notification,eve-help" {
 		t.Fatalf("%v", names)
+	}
+}
+
+const dashboard = "https://eve.example/app/"
+
+func withDashboard() *rig {
+	g := newRig()
+	s := &seq{}
+	g.r = discord.New(g.acc, g.p, s.next, 60*time.Second).WithDashboard(dashboard)
+	return g
+}
+
+func TestTheDashboardCommandExistsOnlyWhenTheWebInterfaceIsOn(t *testing.T) {
+	g := newRig()
+	if got := text(g.command(alice, "eve-dashboard")); !strings.Contains(got, "not available") {
+		t.Fatalf("without a dashboard the command must be unknown: %q", got)
+	}
+	has := func(on bool) bool {
+		for _, c := range discord.Commands(on) {
+			if c.Name == "eve-dashboard" {
+				return true
+			}
+		}
+		return false
+	}
+	if has(false) || !has(true) {
+		t.Fatalf("registered with the web off: %v, with it on: %v", has(false), has(true))
+	}
+}
+
+func TestTheDashboardLinkIsAdmittedFirstAndAuthenticatesNobody(t *testing.T) {
+	g := withDashboard()
+	g.acc.linked = &domain.LinkedCharacter{Character: id.NewCharacter(77), Name: "Test Pilot"}
+	rep := g.command(alice, "eve-dashboard")
+	got := text(rep)
+	if g.acc.count("admit") != 1 || len(rep.Buttons) != 0 {
+		t.Fatalf("admitted %d times, %d buttons", g.acc.count("admit"), len(rep.Buttons))
+	}
+	if !strings.Contains(got, dashboard) || strings.Count(got, "https://") != 1 || !strings.Contains(got, "Test Pilot") ||
+		!strings.Contains(strings.ToLower(got), "does not sign") || strings.Contains(got, "/eve-login") {
+		t.Fatalf("linked caller: %q", got)
+	}
+}
+
+func TestTheDashboardLinkTellsAnUnlinkedCallerHowToLink(t *testing.T) {
+	g := withDashboard()
+	got := text(g.command(bob, "eve-dashboard"))
+	if !strings.Contains(got, dashboard) || !strings.Contains(got, "/eve-login") || !strings.Contains(strings.ToLower(got), "no eve character") {
+		t.Fatalf("unlinked caller: %q", got)
+	}
+}
+
+func TestTheDashboardCommandIsRateLimitedLikeTheOthers(t *testing.T) {
+	g := withDashboard()
+	g.acc.admitErr = domain.ErrRateLimited
+	if got := text(g.command(alice, "eve-dashboard")); g.acc.count("linked") != 0 || strings.Contains(got, dashboard) {
+		t.Fatalf("a refused caller got work done: %q", got)
+	}
+}
+
+func TestHelpListsEveryRegisteredCommandAndHowToStart(t *testing.T) {
+	for _, dash := range []bool{false, true} {
+		g := newRig()
+		if dash {
+			g = withDashboard()
+		}
+		rep := g.command(alice, "eve-help")
+		got := text(rep)
+		if g.acc.count("admit") != 1 || len(rep.Buttons) != 0 || !strings.Contains(got, "/eve-login") || !strings.Contains(got, "/eve-test-notification") {
+			t.Fatalf("help: admitted %d times: %q", g.acc.count("admit"), got)
+		}
+		for _, c := range discord.Commands(dash) {
+			if !strings.Contains(got, "/"+c.Name) || !strings.Contains(got, c.Description) {
+				t.Errorf("dashboard=%v: help does not list %s", dash, c.Name)
+			}
+		}
 	}
 }
