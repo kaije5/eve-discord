@@ -47,15 +47,14 @@ case "$fstype" in tmpfs|ramfs) echo "BENCH_DIR is on $fstype; use a disk" >&2; e
 dir=$(cd "$dir" && pwd)
 echo "# host: $(nproc) threads, load $(cut -d' ' -f1-3 /proc/loadavg), fs $fstype, commit $(git rev-parse --short HEAD)" >&2
 
-worktrees=()
 cleanup() {
-  for w in "${worktrees[@]:-}"; do [ -n "$w" ] && git worktree remove --force "$w" >/dev/null 2>&1 || true; done
-  git worktree prune >/dev/null 2>&1 || true
-  [ "${BENCH_KEEP:-0}" = 1 ] || rm -rf "$dir"
+  # newtree runs in a subshell, so the list of worktrees is not kept: delete the directory, then let git
+  # forget every worktree whose directory is gone (the other order leaves stale registrations behind)
+  [ "${BENCH_KEEP:-0}" = 1 ] || { rm -rf "$dir"; git worktree prune >/dev/null 2>&1 || true; }
 }
 trap cleanup EXIT
 newtree() { # name -> path of a new detached worktree of HEAD, untimed
-  local p="$dir/wt-$1"; git worktree add --detach "$p" HEAD >/dev/null 2>&1; worktrees+=("$p"); echo "$p"
+  local p="$dir/wt-$1"; git worktree add -q --detach "$p" HEAD >/dev/null || { echo "git worktree add failed: $p" >&2; exit 1; }; echo "$p"
 }
 now() { date +%s.%N; }
 secs() { awk -v s="$1" -v e="$2" 'BEGIN{printf "%.2f", e-s}'; }
