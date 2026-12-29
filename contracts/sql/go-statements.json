@@ -267,6 +267,372 @@
     "int8:int8"
    ]
   },
+  "colonies.contents.insert": {
+   "sql_sha256": "7cab5f05d75fa8b624f7d6655646d8a929a0d4d955b26bc18a44ef8e595dde5f",
+   "params": [
+    "text",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "int8"
+   ],
+   "columns": []
+  },
+  "colonies.contents.read": {
+   "sql_sha256": "e78aaec2ddd12857102b323165cc66e14f3dd1e7a25517b4060a021030d7f91e",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "character_id:int8",
+    "planet_id:int8",
+    "pin_id:int8",
+    "type_id:int8",
+    "amount:int8"
+   ]
+  },
+  "colonies.erase.layouts": {
+   "sql_sha256": "d0de4feb234cf84ffc7221447c3986308506426c1a77b754d039257b281ce3b6",
+   "params": [
+    "text"
+   ],
+   "columns": []
+  },
+  "colonies.erase.observations": {
+   "sql_sha256": "b24f1bcd4b26b9779b3f319f045a2693268900bc050f8aff446411f0a9056dfa",
+   "params": [
+    "text"
+   ],
+   "columns": []
+  },
+  "colonies.erase.pickups": {
+   "sql_sha256": "3fcbd5c6cb4e2cbc6b963c449c22ba21276987384b15395feded87c3e74fa3c6",
+   "params": [
+    "text"
+   ],
+   "columns": []
+  },
+  "colonies.erase.reminders": {
+   "sql_sha256": "24ad8b6b95b4a52ca1b22e1633a03457232833c7bdf7c6f0e7f285de08724ad2",
+   "params": [
+    "text"
+   ],
+   "columns": []
+  },
+  "colonies.layouts.delete_character": {
+   "sql_sha256": "5fa647d88ffc96ec16836579657ece302244f3650aa30948bf2c6fe5e0c257ec",
+   "params": [
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "colonies.layouts.insert": {
+   "sql_sha256": "bb2aa1295172a558e2c92f7bf0819b27b246f3e4591588a257102d6a06741d46",
+   "params": [
+    "text",
+    "int8",
+    "int8",
+    "text",
+    "int8",
+    "int8",
+    "int8",
+    "int8"
+   ],
+   "columns": []
+  },
+  "colonies.layouts.read": {
+   "sql_sha256": "8323228053cf5d7d78032e61a6ca5672de5d40b1274f5774376db07dc0433374",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "character_id:int8",
+    "planet_id:int8",
+    "planet_type:text",
+    "solar_system_id:int8",
+    "upgrade_level:int8",
+    "last_update:int8",
+    "observed_at:int8"
+   ]
+  },
+  "colonies.observations.delete_character": {
+   "sql_sha256": "ebf1119ebd5d714697d3f7cd12747e82227505298a5531bb31a3575bd0e364ea",
+   "params": [
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "colonies.observations.upsert": {
+   "sql_sha256": "1c63b3e217ed1077d657973b96ca01b3c2bd44129ec0d142d8e510a6a777d100",
+   "params": [
+    "text",
+    "int8",
+    "int8"
+   ],
+   "columns": []
+  },
+  "colonies.pickups.by_id": {
+   "sql_sha256": "831196bbd1e77fc4e85e509d0fa69ddec11b9abf26eddfefc7002323ea9c6306",
+   "params": [
+    "text",
+    "text"
+   ],
+   "columns": [
+    "pickup_id:text",
+    "character_id:int8",
+    "planet_id:int8",
+    "type_id:int8",
+    "proposed_amount:int8",
+    "proposed_basis:text",
+    "state:text",
+    "collected:int8",
+    "confirm_key:text",
+    "proposed_at:int8",
+    "confirmed_at:int8"
+   ]
+  },
+  "colonies.pickups.confirm": {
+   "sql_sha256": "7d2ea2f52f70d302f4402ec0591c590ff1d9b7994b1266fd270d5868c6c65ffe",
+   "params": [
+    "text",
+    "text",
+    "int8",
+    "text",
+    "int8"
+   ],
+   "columns": [
+    "pickup_id:text",
+    "character_id:int8",
+    "planet_id:int8",
+    "type_id:int8",
+    "proposed_amount:int8",
+    "proposed_basis:text",
+    "state:text",
+    "collected:int8",
+    "confirm_key:text",
+    "proposed_at:int8",
+    "confirmed_at:int8"
+   ]
+  },
+  "colonies.pickups.delete_character": {
+   "sql_sha256": "3724506e9f7c9e4d03812b60dcb790a0a04f8db65901d62c3aed526805d02afb",
+   "params": [
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "colonies.pickups.insert": {
+   "sql_sha256": "0559a043d3083c501df7f58e8d03cd4769f223f4df4d76a988b882f5cd0391fd",
+   "params": [
+    "text",
+    "text",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "text",
+    "int8"
+   ],
+   "columns": [
+    "pickup_id:text",
+    "character_id:int8",
+    "planet_id:int8",
+    "type_id:int8",
+    "proposed_amount:int8",
+    "proposed_basis:text",
+    "state:text",
+    "collected:int8",
+    "confirm_key:text",
+    "proposed_at:int8",
+    "confirmed_at:int8"
+   ]
+  },
+  "colonies.pickups.list": {
+   "sql_sha256": "c477b6f02dc28843a8d5eb45f9d0520eac6db186636684d6295d339c7e154be7",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "pickup_id:text",
+    "character_id:int8",
+    "planet_id:int8",
+    "type_id:int8",
+    "proposed_amount:int8",
+    "proposed_basis:text",
+    "state:text",
+    "collected:int8",
+    "confirm_key:text",
+    "proposed_at:int8",
+    "confirmed_at:int8"
+   ]
+  },
+  "colonies.pins.insert": {
+   "sql_sha256": "3b1c78f57d34cf65d59791d6e084368c4c37b7b50b4e03a1309706fbea9effa3",
+   "params": [
+    "text",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "text",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "int8"
+   ],
+   "columns": []
+  },
+  "colonies.pins.read": {
+   "sql_sha256": "afa7b5a5925996121bbbcb666906da2c3a64578a0df937202bcd21810f047115",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "character_id:int8",
+    "planet_id:int8",
+    "pin_id:int8",
+    "type_id:int8",
+    "role:text",
+    "schematic_id:int8",
+    "product_type_id:int8",
+    "cycle_secs:int8",
+    "qty_per_cycle:int8",
+    "heads:int8",
+    "install_at:int8",
+    "expiry_at:int8",
+    "contents_observed:int8"
+   ]
+  },
+  "colonies.reminders.candidates": {
+   "sql_sha256": "35f3ab5c090fa3816901f739c2230713a8be2f2a2f5b831f2fcf81b9931beb95",
+   "params": [
+    "text",
+    "int8",
+    "int8"
+   ],
+   "columns": [
+    "planet_id:int8",
+    "pin_id:int8",
+    "expiry_at:int8"
+   ]
+  },
+  "colonies.reminders.claim": {
+   "sql_sha256": "8e5d664271cb8a31113239b837243243bead78338d245c28b54c57a975a6d711",
+   "params": [
+    "int8",
+    "int8",
+    "int8"
+   ],
+   "columns": [
+    "reminder_id:text",
+    "workspace_id:text",
+    "expiry_at:int8",
+    "lead_secs:int8",
+    "planet_type:text"
+   ]
+  },
+  "colonies.reminders.close": {
+   "sql_sha256": "c38b85e3b2e7d7bcf0725a73fd9a39b47a72bdd361838fea53d73282ae1b540b",
+   "params": [
+    "text",
+    "bool",
+    "int8"
+   ],
+   "columns": []
+  },
+  "colonies.reminders.close_stale": {
+   "sql_sha256": "1c6f2a0fadaba118766874b64aeaaad28535816b85e515eaf165c28430681935",
+   "params": [
+    "text",
+    "int8",
+    "int8"
+   ],
+   "columns": []
+  },
+  "colonies.reminders.delete_character": {
+   "sql_sha256": "94f581b619ea95f2a9eb8f4881c91306cd4eab57ed08d848d05b1b6741e2a5fc",
+   "params": [
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "colonies.reminders.insert": {
+   "sql_sha256": "0903735a5a211b55986ed856614821237b3cab037efd38ecc9ff60e11eaa6621",
+   "params": [
+    "text",
+    "text",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "int8"
+   ],
+   "columns": []
+  },
+  "colonies.reminders.release": {
+   "sql_sha256": "2c94fa78a4a3eba5888db11ceb341e9fae974cdd902b1fa935c4d1aeb1b01c0a",
+   "params": [
+    "text"
+   ],
+   "columns": []
+  },
+  "colonies.reminders.still_current": {
+   "sql_sha256": "f69328fa79ab5c23b61e4feeb5d53e7a7df640dc2ea24ae3e15f6bffbc15b2cb",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "int8:int8"
+   ]
+  },
+  "colonies.routes.insert": {
+   "sql_sha256": "d444d06d6e200ec9cb68a9fec94e87d7709ef2fc064545925e2c900cf03f963f",
+   "params": [
+    "text",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "int8"
+   ],
+   "columns": []
+  },
+  "colonies.routes.read": {
+   "sql_sha256": "7ecc5b6555266722d2eb7aeeb8de46881f90e23f170e39dbc22df60c297c8267",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "character_id:int8",
+    "planet_id:int8",
+    "route_id:int8",
+    "source_pin:int8",
+    "destination_pin:int8",
+    "content_type:int8",
+    "quantity:int8"
+   ]
+  },
+  "colonies.workspace.lock": {
+   "sql_sha256": "a257049dc2fd1cdb9b1be5d0c1d129fc1ca0ddb6b7960751b276aa1b7fd734f8",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "int8:int8"
+   ]
+  },
   "finance.journal.all": {
    "sql_sha256": "090291fa6c849e08f2e6d14b419cc15f667daf6eecac328996ddb868e1500c29",
    "params": [

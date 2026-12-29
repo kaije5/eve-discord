@@ -1,0 +1,384 @@
+{
+ "capability": "colonies.pickups",
+ "version": 1,
+ "notes": "A pickup proposal for a type on one colony is bounded by the observed contents of its storage pins plus its forecast. The result is observed when the quantity fits the observed part, assumed when it needs the forecast and invalid above both or when it is zero. A proposal is not a movement and never creates stock.",
+ "cases": [
+  {
+   "name": "a_quantity_inside_the_observed_storage_is_observed",
+   "now_unix_ms": "1800000000000",
+   "stale_after_ms": 21600000,
+   "book": null,
+   "layout": {
+    "last_update_unix_ms": "1799996400000",
+    "pins": [
+     {
+      "pin_id": "1",
+      "type_id": 2848,
+      "role": "extractor",
+      "extractor": {
+       "product_type_id": 2268,
+       "cycle_secs": 1800,
+       "qty_per_cycle": "100",
+       "heads": 4,
+       "install_unix_ms": "1799996400000",
+       "expiry_unix_ms": "1800010800000"
+      },
+      "contents": null
+     },
+     {
+      "pin_id": "2",
+      "type_id": 2473,
+      "role": "other",
+      "contents": [
+       {
+        "type_id": 2268,
+        "amount": "300"
+       }
+      ]
+     }
+    ],
+    "routes": [
+     {
+      "route_id": "10",
+      "source": "1",
+      "destination": "2",
+      "content_type_id": 2268,
+      "quantity": "100"
+     }
+    ]
+   },
+   "type_id": 2268,
+   "quantity": "300",
+   "expected": "observed"
+  },
+  {
+   "name": "a_quantity_above_storage_but_inside_the_forecast_is_assumed",
+   "now_unix_ms": "1800000000000",
+   "stale_after_ms": 21600000,
+   "book": null,
+   "layout": {
+    "last_update_unix_ms": "1799996400000",
+    "pins": [
+     {
+      "pin_id": "1",
+      "type_id": 2848,
+      "role": "extractor",
+      "extractor": {
+       "product_type_id": 2268,
+       "cycle_secs": 1800,
+       "qty_per_cycle": "100",
+       "heads": 4,
+       "install_unix_ms": "1799996400000",
+       "expiry_unix_ms": "1800010800000"
+      },
+      "contents": null
+     },
+     {
+      "pin_id": "2",
+      "type_id": 2473,
+      "role": "other",
+      "contents": [
+       {
+        "type_id": 2268,
+        "amount": "300"
+       }
+      ]
+     }
+    ],
+    "routes": [
+     {
+      "route_id": "10",
+      "source": "1",
+      "destination": "2",
+      "content_type_id": 2268,
+      "quantity": "100"
+     }
+    ]
+   },
+   "type_id": 2268,
+   "quantity": "900",
+   "expected": "assumed",
+   "note": "300 observed plus 600 forecast: the part above what storage shows is an assumption."
+  },
+  {
+   "name": "a_quantity_above_observed_plus_forecast_is_invalid",
+   "now_unix_ms": "1800000000000",
+   "stale_after_ms": 21600000,
+   "book": null,
+   "layout": {
+    "last_update_unix_ms": "1799996400000",
+    "pins": [
+     {
+      "pin_id": "1",
+      "type_id": 2848,
+      "role": "extractor",
+      "extractor": {
+       "product_type_id": 2268,
+       "cycle_secs": 1800,
+       "qty_per_cycle": "100",
+       "heads": 4,
+       "install_unix_ms": "1799996400000",
+       "expiry_unix_ms": "1800010800000"
+      },
+      "contents": null
+     },
+     {
+      "pin_id": "2",
+      "type_id": 2473,
+      "role": "other",
+      "contents": [
+       {
+        "type_id": 2268,
+        "amount": "300"
+       }
+      ]
+     }
+    ],
+    "routes": [
+     {
+      "route_id": "10",
+      "source": "1",
+      "destination": "2",
+      "content_type_id": 2268,
+      "quantity": "100"
+     }
+    ]
+   },
+   "type_id": 2268,
+   "quantity": "901",
+   "expected": "invalid"
+  },
+  {
+   "name": "zero_is_not_a_pickup",
+   "now_unix_ms": "1800000000000",
+   "stale_after_ms": 21600000,
+   "book": null,
+   "layout": {
+    "last_update_unix_ms": "1799996400000",
+    "pins": [
+     {
+      "pin_id": "1",
+      "type_id": 2848,
+      "role": "extractor",
+      "extractor": {
+       "product_type_id": 2268,
+       "cycle_secs": 1800,
+       "qty_per_cycle": "100",
+       "heads": 4,
+       "install_unix_ms": "1799996400000",
+       "expiry_unix_ms": "1800010800000"
+      },
+      "contents": null
+     },
+     {
+      "pin_id": "2",
+      "type_id": 2473,
+      "role": "other",
+      "contents": [
+       {
+        "type_id": 2268,
+        "amount": "300"
+       }
+      ]
+     }
+    ],
+    "routes": [
+     {
+      "route_id": "10",
+      "source": "1",
+      "destination": "2",
+      "content_type_id": 2268,
+      "quantity": "100"
+     }
+    ]
+   },
+   "type_id": 2268,
+   "quantity": "0",
+   "expected": "invalid"
+  },
+  {
+   "name": "another_type_has_nothing_to_collect",
+   "now_unix_ms": "1800000000000",
+   "stale_after_ms": 21600000,
+   "book": null,
+   "layout": {
+    "last_update_unix_ms": "1799996400000",
+    "pins": [
+     {
+      "pin_id": "1",
+      "type_id": 2848,
+      "role": "extractor",
+      "extractor": {
+       "product_type_id": 2268,
+       "cycle_secs": 1800,
+       "qty_per_cycle": "100",
+       "heads": 4,
+       "install_unix_ms": "1799996400000",
+       "expiry_unix_ms": "1800010800000"
+      },
+      "contents": null
+     },
+     {
+      "pin_id": "2",
+      "type_id": 2473,
+      "role": "other",
+      "contents": [
+       {
+        "type_id": 2268,
+        "amount": "300"
+       }
+      ]
+     }
+    ],
+    "routes": [
+     {
+      "route_id": "10",
+      "source": "1",
+      "destination": "2",
+      "content_type_id": 2268,
+      "quantity": "100"
+     }
+    ]
+   },
+   "type_id": 1,
+   "quantity": "1",
+   "expected": "invalid"
+  },
+  {
+   "name": "unobserved_storage_counts_for_nothing_so_only_the_forecast_bounds_it",
+   "now_unix_ms": "1800000000000",
+   "stale_after_ms": 21600000,
+   "book": null,
+   "layout": {
+    "last_update_unix_ms": "1799996400000",
+    "pins": [
+     {
+      "pin_id": "1",
+      "type_id": 2848,
+      "role": "extractor",
+      "extractor": {
+       "product_type_id": 2268,
+       "cycle_secs": 1800,
+       "qty_per_cycle": "100",
+       "heads": 4,
+       "install_unix_ms": "1799996400000",
+       "expiry_unix_ms": "1800010800000"
+      },
+      "contents": null
+     },
+     {
+      "pin_id": "2",
+      "type_id": 2473,
+      "role": "other",
+      "contents": null
+     }
+    ],
+    "routes": [
+     {
+      "route_id": "10",
+      "source": "1",
+      "destination": "2",
+      "content_type_id": 2268,
+      "quantity": "100"
+     }
+    ]
+   },
+   "type_id": 2268,
+   "quantity": "600",
+   "expected": "assumed"
+  },
+  {
+   "name": "unobserved_storage_one_above_the_forecast_is_invalid",
+   "now_unix_ms": "1800000000000",
+   "stale_after_ms": 21600000,
+   "book": null,
+   "layout": {
+    "last_update_unix_ms": "1799996400000",
+    "pins": [
+     {
+      "pin_id": "1",
+      "type_id": 2848,
+      "role": "extractor",
+      "extractor": {
+       "product_type_id": 2268,
+       "cycle_secs": 1800,
+       "qty_per_cycle": "100",
+       "heads": 4,
+       "install_unix_ms": "1799996400000",
+       "expiry_unix_ms": "1800010800000"
+      },
+      "contents": null
+     },
+     {
+      "pin_id": "2",
+      "type_id": 2473,
+      "role": "other",
+      "contents": null
+     }
+    ],
+    "routes": [
+     {
+      "route_id": "10",
+      "source": "1",
+      "destination": "2",
+      "content_type_id": 2268,
+      "quantity": "100"
+     }
+    ]
+   },
+   "type_id": 2268,
+   "quantity": "601",
+   "expected": "invalid"
+  },
+  {
+   "name": "only_storage_pins_count_as_observed_not_extractor_or_factory_contents",
+   "now_unix_ms": "1800000000000",
+   "stale_after_ms": 21600000,
+   "book": null,
+   "layout": {
+    "last_update_unix_ms": "1799996400000",
+    "pins": [
+     {
+      "pin_id": "1",
+      "type_id": 2848,
+      "role": "extractor",
+      "extractor": {
+       "product_type_id": 2268,
+       "cycle_secs": 1800,
+       "qty_per_cycle": "100",
+       "heads": 4,
+       "install_unix_ms": "1799996400000",
+       "expiry_unix_ms": "1800010800000"
+      },
+      "contents": null
+     },
+     {
+      "pin_id": "3",
+      "type_id": 2470,
+      "role": "factory",
+      "schematic_id": 1,
+      "contents": [
+       {
+        "type_id": 2268,
+        "amount": "50"
+       }
+      ]
+     }
+    ],
+    "routes": [
+     {
+      "route_id": "10",
+      "source": "1",
+      "destination": "3",
+      "content_type_id": 2268,
+      "quantity": "100"
+     }
+    ]
+   },
+   "type_id": 2268,
+   "quantity": "601",
+   "expected": "invalid",
+   "note": "A factory's contents are inputs, not something to collect."
+  }
+ ]
+}
