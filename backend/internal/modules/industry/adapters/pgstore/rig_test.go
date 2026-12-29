@@ -122,7 +122,11 @@ func (f *fakeStock) states() []stateRow {
 		if out[i].Type != out[j].Type {
 			return out[i].Type < out[j].Type
 		}
-		return out[i].Qty < out[j].Qty
+		if out[i].Qty != out[j].Qty {
+			return out[i].Qty < out[j].Qty
+		}
+		// Map iteration order is random: equal type and quantity need a stable tiebreak.
+		return out[i].State < out[j].State
 	})
 	return out
 }
