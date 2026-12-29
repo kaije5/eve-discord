@@ -1,0 +1,1056 @@
+{
+ "capability": "industry.rules",
+ "version": 1,
+ "notes": "Pure manufacturing rules of ADR 0034 and ADR 0038. Quantities and times are exact integers (basis points; the install cost rate is an integer over 10^13); money is ISK hundredths. Expected values come from the Rust reference runner (contracts/rust-reference/tests/industry.rs), never from Go output. Unsigned numbers travel as decimal strings.",
+ "material_need": [
+  {
+   "name": "me_zero_needs_base_times_runs_one_run",
+   "base": "100",
+   "runs": "1",
+   "me_level": 0,
+   "modifiers_bp": [],
+   "expected": "100"
+  },
+  {
+   "name": "me_zero_needs_base_times_runs_seven_runs",
+   "base": "100",
+   "runs": "7",
+   "me_level": 0,
+   "modifiers_bp": [],
+   "expected": "700"
+  },
+  {
+   "name": "me_ten_takes_ten_percent_off",
+   "base": "100",
+   "runs": "1",
+   "me_level": 10,
+   "modifiers_bp": [],
+   "expected": "90"
+  },
+  {
+   "name": "me_ten_rounds_2_7_up_to_3",
+   "base": "3",
+   "runs": "1",
+   "me_level": 10,
+   "modifiers_bp": [],
+   "expected": "3"
+  },
+  {
+   "name": "me_five_rounds_73_15_up_to_74",
+   "base": "11",
+   "runs": "7",
+   "me_level": 5,
+   "modifiers_bp": [],
+   "expected": "74"
+  },
+  {
+   "name": "never_less_than_one_per_run",
+   "base": "1",
+   "runs": "1",
+   "me_level": 10,
+   "modifiers_bp": [],
+   "expected": "1"
+  },
+  {
+   "name": "the_floor_is_the_run_count",
+   "base": "1",
+   "runs": "10",
+   "me_level": 10,
+   "modifiers_bp": [],
+   "expected": "10"
+  },
+  {
+   "name": "modifiers_multiply_one",
+   "base": "1000",
+   "runs": "10",
+   "me_level": 10,
+   "modifiers_bp": [
+    100
+   ],
+   "expected": "8910"
+  },
+  {
+   "name": "modifiers_multiply_two",
+   "base": "1000",
+   "runs": "10",
+   "me_level": 10,
+   "modifiers_bp": [
+    100,
+    100
+   ],
+   "expected": "8821"
+  },
+  {
+   "name": "two_decimals_before_the_ceiling_drops_noise",
+   "base": "19999",
+   "runs": "1",
+   "me_level": 0,
+   "modifiers_bp": [
+    1
+   ],
+   "expected": "19997"
+  },
+  {
+   "name": "an_exact_result_stays_exact",
+   "base": "10000",
+   "runs": "1",
+   "me_level": 0,
+   "modifiers_bp": [
+    1
+   ],
+   "expected": "9999"
+  },
+  {
+   "name": "one_job_beats_two_single_runs_whole",
+   "base": "5",
+   "runs": "2",
+   "me_level": 10,
+   "modifiers_bp": [],
+   "expected": "9"
+  },
+  {
+   "name": "one_job_beats_two_single_runs_part",
+   "base": "5",
+   "runs": "1",
+   "me_level": 10,
+   "modifiers_bp": [],
+   "expected": "5"
+  },
+  {
+   "name": "a_full_modifier_still_needs_one_per_run",
+   "base": "50",
+   "runs": "3",
+   "me_level": 0,
+   "modifiers_bp": [
+    10000
+   ],
+   "expected": "3"
+  },
+  {
+   "name": "four_modifiers_allowed",
+   "base": "12345",
+   "runs": "17",
+   "me_level": 7,
+   "modifiers_bp": [
+    100,
+    200,
+    300,
+    400
+   ],
+   "expected": "176331"
+  },
+  {
+   "name": "largest_input_stays_exact",
+   "base": "1000000000",
+   "runs": "1000000",
+   "me_level": 0,
+   "modifiers_bp": [],
+   "expected": "1000000000000000"
+  },
+  {
+   "name": "largest_input_with_four_modifiers",
+   "base": "1000000000",
+   "runs": "1000000",
+   "me_level": 10,
+   "modifiers_bp": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "expected": "899640053996401"
+  },
+  {
+   "name": "one_over_the_cap_is_refused",
+   "base": "5",
+   "runs": "1000001",
+   "me_level": 0,
+   "modifiers_bp": [],
+   "error": "too_many_runs"
+  },
+  {
+   "name": "zero_runs_are_refused",
+   "base": "5",
+   "runs": "0",
+   "me_level": 0,
+   "modifiers_bp": [],
+   "error": "zero_runs"
+  },
+  {
+   "name": "me_eleven_is_refused",
+   "base": "5",
+   "runs": "1",
+   "me_level": 11,
+   "modifiers_bp": [],
+   "error": "bad_material_efficiency"
+  },
+  {
+   "name": "a_modifier_above_one_hundred_percent_is_refused",
+   "base": "5",
+   "runs": "1",
+   "me_level": 0,
+   "modifiers_bp": [
+    10001
+   ],
+   "error": "bad_modifier"
+  },
+  {
+   "name": "five_modifiers_are_refused",
+   "base": "5",
+   "runs": "1",
+   "me_level": 0,
+   "modifiers_bp": [
+    1,
+    1,
+    1,
+    1,
+    1
+   ],
+   "error": "too_many_modifiers"
+  },
+  {
+   "name": "a_base_above_the_cap_is_refused",
+   "base": "1000000001",
+   "runs": "1",
+   "me_level": 0,
+   "modifiers_bp": [],
+   "error": "out_of_range"
+  },
+  {
+   "name": "two_decimal_step_drops_a_sliver_1005_199",
+   "base": "1005",
+   "runs": "1",
+   "me_level": 0,
+   "modifiers_bp": [
+    199
+   ],
+   "expected": "985"
+  },
+  {
+   "name": "two_decimal_step_drops_a_sliver_1006_159",
+   "base": "1006",
+   "runs": "1",
+   "me_level": 0,
+   "modifiers_bp": [
+    159
+   ],
+   "expected": "990"
+  },
+  {
+   "name": "two_decimal_step_drops_a_sliver_1007_139",
+   "base": "1007",
+   "runs": "1",
+   "me_level": 0,
+   "modifiers_bp": [
+    139
+   ],
+   "expected": "993"
+  },
+  {
+   "name": "two_decimal_step_drops_a_sliver_1008_119",
+   "base": "1008",
+   "runs": "1",
+   "me_level": 0,
+   "modifiers_bp": [
+    119
+   ],
+   "expected": "996"
+  },
+  {
+   "name": "two_decimal_step_drops_a_sliver_1009_109",
+   "base": "1009",
+   "runs": "1",
+   "me_level": 0,
+   "modifiers_bp": [
+    109
+   ],
+   "expected": "998"
+  },
+  {
+   "name": "exact_half_hundredth_rounds_up_1025_78",
+   "base": "1025",
+   "runs": "1",
+   "me_level": 0,
+   "modifiers_bp": [
+    78
+   ],
+   "expected": "1018"
+  },
+  {
+   "name": "exact_half_hundredth_rounds_up_1030_165",
+   "base": "1030",
+   "runs": "1",
+   "me_level": 0,
+   "modifiers_bp": [
+    165
+   ],
+   "expected": "1014"
+  },
+  {
+   "name": "exact_half_hundredth_rounds_up_1050_19",
+   "base": "1050",
+   "runs": "1",
+   "me_level": 0,
+   "modifiers_bp": [
+    19
+   ],
+   "expected": "1049"
+  },
+  {
+   "name": "exact_half_hundredth_rounds_up_1066_75",
+   "base": "1066",
+   "runs": "1",
+   "me_level": 0,
+   "modifiers_bp": [
+    75
+   ],
+   "expected": "1059"
+  }
+ ],
+ "validate_runs": [
+  {
+   "name": "original_takes_one_run",
+   "kind": "original",
+   "runs_remaining": null,
+   "committed_runs": "0",
+   "requested": "1",
+   "expected": {
+    "ok": true
+   }
+  },
+  {
+   "name": "original_takes_the_cap",
+   "kind": "original",
+   "runs_remaining": null,
+   "committed_runs": "0",
+   "requested": "1000000",
+   "expected": {
+    "ok": true
+   }
+  },
+  {
+   "name": "original_refuses_zero",
+   "kind": "original",
+   "runs_remaining": null,
+   "committed_runs": "0",
+   "requested": "0",
+   "expected": {
+    "error": "zero_runs"
+   }
+  },
+  {
+   "name": "original_refuses_above_the_cap",
+   "kind": "original",
+   "runs_remaining": null,
+   "committed_runs": "0",
+   "requested": "1000001",
+   "expected": {
+    "error": "too_many_runs"
+   }
+  },
+  {
+   "name": "copy_takes_all_remaining",
+   "kind": "copy",
+   "runs_remaining": "5",
+   "committed_runs": "0",
+   "requested": "5",
+   "expected": {
+    "ok": true
+   }
+  },
+  {
+   "name": "copy_takes_remaining_less_committed",
+   "kind": "copy",
+   "runs_remaining": "5",
+   "committed_runs": "3",
+   "requested": "2",
+   "expected": {
+    "ok": true
+   }
+  },
+  {
+   "name": "copy_refuses_one_over",
+   "kind": "copy",
+   "runs_remaining": "5",
+   "committed_runs": "3",
+   "requested": "3",
+   "expected": {
+    "error": "runs_exceeded",
+    "available": "2"
+   }
+  },
+  {
+   "name": "copy_with_nothing_left",
+   "kind": "copy",
+   "runs_remaining": "5",
+   "committed_runs": "5",
+   "requested": "1",
+   "expected": {
+    "error": "runs_exceeded",
+    "available": "0"
+   }
+  },
+  {
+   "name": "committed_above_remaining_never_wraps",
+   "kind": "copy",
+   "runs_remaining": "2",
+   "committed_runs": "9",
+   "requested": "1",
+   "expected": {
+    "error": "runs_exceeded",
+    "available": "0"
+   }
+  },
+  {
+   "name": "a_copy_without_a_run_count_is_unusable",
+   "kind": "copy",
+   "runs_remaining": null,
+   "committed_runs": "0",
+   "requested": "1",
+   "expected": {
+    "error": "out_of_range"
+   }
+  },
+  {
+   "name": "a_copy_refuses_zero_runs",
+   "kind": "copy",
+   "runs_remaining": "5",
+   "committed_runs": "0",
+   "requested": "0",
+   "expected": {
+    "error": "zero_runs"
+   }
+  },
+  {
+   "name": "a_copy_refuses_above_the_cap_before_its_runs",
+   "kind": "copy",
+   "runs_remaining": "5000000",
+   "committed_runs": "0",
+   "requested": "1000001",
+   "expected": {
+    "error": "too_many_runs"
+   }
+  }
+ ],
+ "preview": [
+  {
+   "name": "names_every_difference",
+   "ours": [
+    [
+     "34",
+     "90"
+    ],
+    [
+     "35",
+     "10"
+    ],
+    [
+     "36",
+     "4"
+    ]
+   ],
+   "preview": [
+    [
+     "34",
+     "90"
+    ],
+    [
+     "35",
+     "11"
+    ],
+    [
+     "37",
+     "2"
+    ]
+   ],
+   "expected": [
+    {
+     "kind": "match",
+     "type_id": 34,
+     "quantity": "90"
+    },
+    {
+     "kind": "differs",
+     "type_id": 35,
+     "ours": "10",
+     "in_game": "11"
+    },
+    {
+     "kind": "not_in_preview",
+     "type_id": 36,
+     "ours": "4"
+    },
+    {
+     "kind": "not_in_plan",
+     "type_id": 37,
+     "in_game": "2"
+    }
+   ]
+  },
+  {
+   "name": "an_empty_preview_lists_everything_as_missing",
+   "ours": [
+    [
+     "34",
+     "5"
+    ]
+   ],
+   "preview": [],
+   "expected": [
+    {
+     "kind": "not_in_preview",
+     "type_id": 34,
+     "ours": "5"
+    }
+   ]
+  },
+  {
+   "name": "an_empty_plan_lists_every_preview_line",
+   "ours": [],
+   "preview": [
+    [
+     "34",
+     "5"
+    ],
+    [
+     "35",
+     "6"
+    ]
+   ],
+   "expected": [
+    {
+     "kind": "not_in_plan",
+     "type_id": 34,
+     "in_game": "5"
+    },
+    {
+     "kind": "not_in_plan",
+     "type_id": 35,
+     "in_game": "6"
+    }
+   ]
+  },
+  {
+   "name": "a_type_listed_twice_is_ambiguous_and_reports_the_first",
+   "ours": [
+    [
+     "34",
+     "5"
+    ]
+   ],
+   "preview": [
+    [
+     "34",
+     "6"
+    ],
+    [
+     "34",
+     "5"
+    ]
+   ],
+   "expected": [
+    {
+     "kind": "differs",
+     "type_id": 34,
+     "ours": "5",
+     "in_game": "6"
+    }
+   ]
+  },
+  {
+   "name": "a_type_listed_twice_reports_the_first_even_when_it_equals_ours",
+   "ours": [
+    [
+     "34",
+     "5"
+    ]
+   ],
+   "preview": [
+    [
+     "34",
+     "5"
+    ],
+    [
+     "34",
+     "5"
+    ]
+   ],
+   "expected": [
+    {
+     "kind": "differs",
+     "type_id": 34,
+     "ours": "5",
+     "in_game": "5"
+    }
+   ]
+  }
+ ],
+ "job_status": [
+  {
+   "name": "reserved_stays_reserved",
+   "stored": "reserved",
+   "ends_at": null,
+   "now": "5000",
+   "expected": "reserved"
+  },
+  {
+   "name": "installed_before_the_end_is_running",
+   "stored": "installed",
+   "ends_at": "1000",
+   "now": "999",
+   "expected": "running"
+  },
+  {
+   "name": "installed_at_the_end_is_finished",
+   "stored": "installed",
+   "ends_at": "1000",
+   "now": "1000",
+   "expected": "finished"
+  },
+  {
+   "name": "installed_after_the_end_is_finished",
+   "stored": "installed",
+   "ends_at": "1000",
+   "now": "5000",
+   "expected": "finished"
+  },
+  {
+   "name": "delivered_stays_delivered",
+   "stored": "delivered",
+   "ends_at": "1000",
+   "now": "9000",
+   "expected": "delivered"
+  },
+  {
+   "name": "cancelled_stays_cancelled",
+   "stored": "cancelled",
+   "ends_at": null,
+   "now": "0",
+   "expected": "cancelled"
+  },
+  {
+   "name": "an_installed_job_without_an_end_is_running",
+   "stored": "installed",
+   "ends_at": null,
+   "now": "9000",
+   "expected": "running"
+  }
+ ],
+ "job_seconds": [
+  {
+   "name": "every_factor_multiplies",
+   "base_seconds": "1000",
+   "te_level": 10,
+   "facility_bp": [
+    1000
+   ],
+   "industry": 5,
+   "advanced_industry": 5,
+   "expected": "490"
+  },
+  {
+   "name": "no_reductions_keep_the_base_time",
+   "base_seconds": "3600",
+   "te_level": 0,
+   "facility_bp": [],
+   "industry": 0,
+   "advanced_industry": 0,
+   "expected": "3600"
+  },
+  {
+   "name": "never_under_a_second",
+   "base_seconds": "1",
+   "te_level": 20,
+   "facility_bp": [
+    10000
+   ],
+   "industry": 5,
+   "advanced_industry": 5,
+   "expected": "1"
+  },
+  {
+   "name": "half_a_second_rounds_up",
+   "base_seconds": "1",
+   "te_level": 0,
+   "facility_bp": [
+    5000
+   ],
+   "industry": 0,
+   "advanced_industry": 0,
+   "expected": "1"
+  },
+  {
+   "name": "a_long_job",
+   "base_seconds": "2592000",
+   "te_level": 4,
+   "facility_bp": [
+    100,
+    250
+   ],
+   "industry": 3,
+   "advanced_industry": 2,
+   "expected": "1904027"
+  },
+  {
+   "name": "the_largest_base",
+   "base_seconds": "10000000000",
+   "te_level": 0,
+   "facility_bp": [],
+   "industry": 0,
+   "advanced_industry": 0,
+   "expected": "10000000000"
+  },
+  {
+   "name": "the_largest_base_fully_reduced",
+   "base_seconds": "10000000000",
+   "te_level": 20,
+   "facility_bp": [
+    1,
+    1,
+    1,
+    1
+   ],
+   "industry": 5,
+   "advanced_industry": 5,
+   "expected": "4078368245"
+  },
+  {
+   "name": "te_twenty_one_is_refused",
+   "base_seconds": "60",
+   "te_level": 21,
+   "facility_bp": [],
+   "industry": 0,
+   "advanced_industry": 0,
+   "error": "out_of_range"
+  },
+  {
+   "name": "industry_six_is_refused",
+   "base_seconds": "60",
+   "te_level": 0,
+   "facility_bp": [],
+   "industry": 6,
+   "advanced_industry": 0,
+   "error": "out_of_range"
+  },
+  {
+   "name": "advanced_industry_six_is_refused",
+   "base_seconds": "60",
+   "te_level": 0,
+   "facility_bp": [],
+   "industry": 0,
+   "advanced_industry": 6,
+   "error": "out_of_range"
+  },
+  {
+   "name": "a_base_above_the_cap_is_refused",
+   "base_seconds": "10000000001",
+   "te_level": 0,
+   "facility_bp": [],
+   "industry": 0,
+   "advanced_industry": 0,
+   "error": "out_of_range"
+  },
+  {
+   "name": "a_facility_modifier_above_one_hundred_percent_is_refused",
+   "base_seconds": "60",
+   "te_level": 0,
+   "facility_bp": [
+    10001
+   ],
+   "industry": 0,
+   "advanced_industry": 0,
+   "error": "bad_modifier"
+  },
+  {
+   "name": "five_facility_modifiers_are_refused",
+   "base_seconds": "60",
+   "te_level": 0,
+   "facility_bp": [
+    1,
+    1,
+    1,
+    1,
+    1
+   ],
+   "industry": 0,
+   "advanced_industry": 0,
+   "error": "too_many_modifiers"
+  }
+ ],
+ "slots": [
+  {
+   "name": "no_skills_one_slot",
+   "mass_production": 0,
+   "advanced_mass_production": 0,
+   "expected": 1
+  },
+  {
+   "name": "both_maxed",
+   "mass_production": 5,
+   "advanced_mass_production": 5,
+   "expected": 11
+  },
+  {
+   "name": "mixed",
+   "mass_production": 5,
+   "advanced_mass_production": 4,
+   "expected": 10
+  }
+ ],
+ "eiv": [
+  {
+   "name": "sums_price_times_base_times_runs",
+   "lines": [
+    [
+     "100",
+     "525"
+    ],
+    [
+     "7",
+     "50"
+    ]
+   ],
+   "runs": "3",
+   "expected": {
+    "hundredths": "158550"
+   }
+  },
+  {
+   "name": "names_every_material_without_a_price",
+   "lines": [
+    [
+     "1",
+     "100"
+    ],
+    [
+     "1",
+     null
+    ],
+    [
+     "1",
+     "1"
+    ],
+    [
+     "1",
+     null
+    ]
+   ],
+   "runs": "1",
+   "expected": {
+    "missing": [
+     1,
+     3
+    ]
+   }
+  },
+  {
+   "name": "an_empty_recipe_is_zero",
+   "lines": [],
+   "runs": "4",
+   "expected": {
+    "hundredths": "0"
+   }
+  },
+  {
+   "name": "saturates_instead_of_wrapping",
+   "lines": [
+    [
+     "18446744073709551615",
+     "18446744073709551615"
+    ]
+   ],
+   "runs": "18446744073709551615",
+   "expected": {
+    "hundredths": "340282366920938463463374607431768211455"
+   }
+  }
+ ],
+ "install_cost": [
+  {
+   "name": "a_full_job_cost_bonus_leaves_tax_and_surcharge",
+   "eiv_hundredths": "100000000",
+   "cost_index_ppb": 40000000,
+   "job_cost_bonus_bp": 10000,
+   "facility_tax_bp": 250,
+   "surcharge_bp": 400,
+   "expected_hundredths": "6500000"
+  },
+  {
+   "name": "a_bonus_above_one_hundred_percent_is_refused",
+   "eiv_hundredths": "1",
+   "cost_index_ppb": 40000000,
+   "job_cost_bonus_bp": 10001,
+   "facility_tax_bp": 250,
+   "surcharge_bp": 400,
+   "error": "bad_input"
+  },
+  {
+   "name": "a_tax_above_one_thousand_percent_is_refused",
+   "eiv_hundredths": "1",
+   "cost_index_ppb": 40000000,
+   "job_cost_bonus_bp": 0,
+   "facility_tax_bp": 100001,
+   "surcharge_bp": 0,
+   "error": "bad_input"
+  },
+  {
+   "name": "a_surcharge_above_one_thousand_percent_is_refused",
+   "eiv_hundredths": "1",
+   "cost_index_ppb": 40000000,
+   "job_cost_bonus_bp": 0,
+   "facility_tax_bp": 0,
+   "surcharge_bp": 100001,
+   "error": "bad_input"
+  },
+  {
+   "name": "an_index_above_one_hundred_percent_is_refused",
+   "eiv_hundredths": "1",
+   "cost_index_ppb": 1000000001,
+   "job_cost_bonus_bp": 0,
+   "facility_tax_bp": 0,
+   "surcharge_bp": 0,
+   "error": "bad_input"
+  },
+  {
+   "name": "the_largest_eiv_overflows",
+   "eiv_hundredths": "340282366920938463463374607431768211455",
+   "cost_index_ppb": 40000000,
+   "job_cost_bonus_bp": 300,
+   "facility_tax_bp": 250,
+   "surcharge_bp": 400,
+   "error": "too_large"
+  },
+  {
+   "name": "the_largest_eiv_at_rate_zero_is_zero",
+   "eiv_hundredths": "340282366920938463463374607431768211455",
+   "cost_index_ppb": 0,
+   "job_cost_bonus_bp": 0,
+   "facility_tax_bp": 0,
+   "surcharge_bp": 0,
+   "expected_hundredths": "0"
+  },
+  {
+   "name": "a_result_above_u64_is_too_large",
+   "eiv_hundredths": "1267650600228229401496703205376",
+   "cost_index_ppb": 1000000000,
+   "job_cost_bonus_bp": 0,
+   "facility_tax_bp": 100000,
+   "surcharge_bp": 100000,
+   "error": "too_large"
+  },
+  {
+   "name": "tax_only",
+   "eiv_hundredths": "123456789",
+   "cost_index_ppb": 0,
+   "job_cost_bonus_bp": 0,
+   "facility_tax_bp": 337,
+   "surcharge_bp": 0,
+   "expected_hundredths": "4160494"
+  },
+  {
+   "name": "half_a_hundredth_rounds_up",
+   "eiv_hundredths": "5",
+   "cost_index_ppb": 100000000,
+   "job_cost_bonus_bp": 0,
+   "facility_tax_bp": 0,
+   "surcharge_bp": 0,
+   "expected_hundredths": "1"
+  },
+  {
+   "name": "under_half_a_hundredth_rounds_down",
+   "eiv_hundredths": "4",
+   "cost_index_ppb": 100000000,
+   "job_cost_bonus_bp": 0,
+   "facility_tax_bp": 0,
+   "surcharge_bp": 0,
+   "expected_hundredths": "0"
+  }
+ ],
+ "fees": {
+  "sales_tax": [
+   {
+    "name": "accounting_0",
+    "accounting": 0,
+    "expected_bp": 800
+   },
+   {
+    "name": "accounting_1",
+    "accounting": 1,
+    "expected_bp": 712
+   },
+   {
+    "name": "accounting_3",
+    "accounting": 3,
+    "expected_bp": 536
+   },
+   {
+    "name": "accounting_5",
+    "accounting": 5,
+    "expected_bp": 360
+   },
+   {
+    "name": "accounting_9",
+    "accounting": 9,
+    "expected_bp": 360
+   }
+  ],
+  "broker_fee": [
+   {
+    "name": "skill_and_both_standings",
+    "broker_relations": 5,
+    "faction_milli": 5000,
+    "corp_milli": 5000,
+    "expected_bp": 125
+   },
+   {
+    "name": "the_floor",
+    "broker_relations": 5,
+    "faction_milli": 10000,
+    "corp_milli": 10000,
+    "expected_bp": 100
+   },
+   {
+    "name": "negative_standings_give_no_penalty",
+    "broker_relations": 0,
+    "faction_milli": -10000,
+    "corp_milli": -10000,
+    "expected_bp": 300
+   },
+   {
+    "name": "no_skill_no_standing",
+    "broker_relations": 0,
+    "faction_milli": 0,
+    "corp_milli": 0,
+    "expected_bp": 300
+   },
+   {
+    "name": "standings_above_ten_count_as_ten",
+    "broker_relations": 2,
+    "faction_milli": 20000,
+    "corp_milli": 20000,
+    "expected_bp": 190
+   },
+   {
+    "name": "a_higher_level_counts_as_five",
+    "broker_relations": 9,
+    "faction_milli": 0,
+    "corp_milli": 0,
+    "expected_bp": 150
+   },
+   {
+    "name": "faction_only",
+    "broker_relations": 0,
+    "faction_milli": 4321,
+    "corp_milli": 0,
+    "expected_bp": 288
+   },
+   {
+    "name": "corp_only",
+    "broker_relations": 0,
+    "faction_milli": 0,
+    "corp_milli": 4321,
+    "expected_bp": 292
+   }
+  ]
+ }
+}
