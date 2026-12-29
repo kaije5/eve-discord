@@ -118,6 +118,10 @@ type NewSnapshot struct {
 	ETag                  string
 	Expires               clock.Millis
 	OrderCount            int
+	// WithLevels says the price ladders are part of this snapshot (even when none is left). A
+	// snapshot written without them answers "not collected" to a depth read, never an empty book.
+	WithLevels bool
+	Ladders    []domain.LocationLadder
 }
 
 // SubscriptionReader finds a subscription.
@@ -173,6 +177,21 @@ type ReadStore interface {
 	// History is the stored days from first on and the revision of the stored baseline of the
 	// window (zero when none), read together.
 	History(ctx context.Context, m market.Market, first domain.UnixDay, window uint32) (days []domain.HistoryDay, revision clock.Millis, err error)
+}
+
+// StoredLevels are the price ladders of one location in a market's latest snapshot. Asks run
+// cheapest first, bids highest first.
+type StoredLevels struct {
+	ObservedAt                   clock.Millis
+	Asks, Bids                   []domain.Level
+	AsksTruncated, BidsTruncated bool
+}
+
+// DepthStore reads stored ladders in one consistent read.
+type DepthStore interface {
+	// Levels is nil when the market has no snapshot with stored levels (never collected, or
+	// written before ladders were kept). A location without a ladder is an empty book.
+	Levels(ctx context.Context, m market.Market, location uint64) (*StoredLevels, error)
 }
 
 // StoredSnapshot is the latest complete order snapshot of a market.

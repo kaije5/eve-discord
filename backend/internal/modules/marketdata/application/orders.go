@@ -121,7 +121,7 @@ func (c *OrdersCollector) Collect(ctx context.Context, j FetchJob, correlation s
 		ev = c.event(market.SnapshotUpdatedType, market.EventQueue, fmt.Sprintf("snapshot:%d:%d", id, res.ObservedAt), correlation, now, payload)
 	}
 	ok, err := c.store.StoreSnapshot(ctx, id, NewSnapshot{ObservedAt: res.ObservedAt, FetchedAt: now, ETag: res.ETag,
-		Expires: res.Expires, OrderCount: len(res.Orders)}, domain.Aggregate(res.Orders), ev)
+		Expires: res.Expires, OrderCount: len(res.Orders), WithLevels: true, Ladders: domain.Ladders(res.Orders)}, domain.Aggregate(res.Orders), ev)
 	if err != nil {
 		return 0, err
 	}

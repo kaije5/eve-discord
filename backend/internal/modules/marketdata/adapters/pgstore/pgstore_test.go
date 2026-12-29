@@ -524,3 +524,90 @@ func TestACatalogLookupFindsNamesAndMissesCleanly(t *testing.T) {
 		t.Fatalf("station = %q %d %v %v", n, reg, ok, err)
 	}
 }
+
+func lvl(h int64, volume uint64) domain.Level { return domain.Level{Price: *price(h), Volume: volume} }
+
+func ladder(loc uint64) domain.LocationLadder {
+	return domain.LocationLadder{LocationID: loc, Asks: []domain.Level{lvl(1000, 5), lvl(1010, 2)}, Bids: []domain.Level{lvl(900, 7)}, AsksTruncated: true}
+}
+
+func TestStoringLaddersWritesLevelsFlagsAndMarksTheSnapshot(t *testing.T) {
+	r := setup(t)
+	sid := r.hold("contracts:ws:1", forge)
+	snap := application.NewSnapshot{ObservedAt: t0, FetchedAt: t0 + 1000, OrderCount: 3, WithLevels: true, Ladders: []domain.LocationLadder{ladder(60003760)}}
+	if _, err := r.store.StoreSnapshot(context.Background(), sid, snap, rows(1000, 900), nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.count(`SELECT levels_stored FROM market_data_snapshots`); got != 1 {
+		t.Fatalf("levels_stored = %d", got)
+	}
+	if got := r.count(`SELECT COUNT(*) FROM market_data_snapshot_levels`); got != 3 {
+		t.Fatalf("level rows = %d", got)
+	}
+	lv, err := r.store.Levels(context.Background(), forge, 60003760)
+	if err != nil || lv == nil {
+		t.Fatalf("levels = %+v %v", lv, err)
+	}
+	if lv.ObservedAt != t0 || len(lv.Asks) != 2 || len(lv.Bids) != 1 || !lv.AsksTruncated || lv.BidsTruncated {
+		t.Fatalf("levels = %+v", lv)
+	}
+	if lv.Asks[0].Price.Hundredths() != 1000 || lv.Asks[0].Volume != 5 || lv.Asks[1].Price.Hundredths() != 1010 || lv.Bids[0].Volume != 7 {
+		t.Fatalf("order of levels: %+v", lv)
+	}
+	// A location with orders in the snapshot but no stored ladder is an empty book, not missing.
+	other, err := r.store.Levels(context.Background(), forge, 60003761)
+	if err != nil || other == nil || len(other.Asks) != 0 || len(other.Bids) != 0 || other.AsksTruncated {
+		t.Fatalf("empty book = %+v %v", other, err)
+	}
+}
+
+func TestASnapshotWrittenWithoutLevelsHasNoDepthNotAnEmptyBook(t *testing.T) {
+	r := setup(t)
+	sid := r.hold("contracts:ws:1", forge)
+	if _, err := r.store.StoreSnapshot(context.Background(), sid, application.NewSnapshot{ObservedAt: t0, FetchedAt: t0, OrderCount: 1}, rows(1000, 900), nil); err != nil {
+		t.Fatal(err)
+	}
+	if lv, err := r.store.Levels(context.Background(), forge, 60003760); err != nil || lv != nil {
+		t.Fatalf("levels = %+v %v, want none", lv, err)
+	}
+	if lv, err := r.store.Levels(context.Background(), tritan, 60003760); err != nil || lv != nil {
+		t.Fatalf("a market never held = %+v %v", lv, err)
+	}
+}
+
+func TestANewSnapshotReplacesTheLevelsAndTheFlags(t *testing.T) {
+	r := setup(t)
+	sid := r.hold("contracts:ws:1", forge)
+	first := application.NewSnapshot{ObservedAt: t0, FetchedAt: t0, OrderCount: 1, WithLevels: true, Ladders: []domain.LocationLadder{ladder(60003760)}}
+	second := application.NewSnapshot{ObservedAt: t0 + 1, FetchedAt: t0, OrderCount: 1, WithLevels: true,
+		Ladders: []domain.LocationLadder{{LocationID: 60003760, Asks: []domain.Level{lvl(2000, 1)}}}}
+	for _, s := range []application.NewSnapshot{first, second} {
+		if _, err := r.store.StoreSnapshot(context.Background(), sid, s, rows(1000, 900), nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lv, err := r.store.Levels(context.Background(), forge, 60003760)
+	if err != nil || lv == nil || len(lv.Asks) != 1 || lv.Asks[0].Price.Hundredths() != 2000 || len(lv.Bids) != 0 || lv.AsksTruncated {
+		t.Fatalf("levels = %+v %v", lv, err)
+	}
+	if got := r.count(`SELECT COUNT(*) FROM market_data_snapshot_levels`); got != 1 {
+		t.Fatalf("level rows = %d", got)
+	}
+}
+
+func TestAnOlderObservationDoesNotReplaceTheLevels(t *testing.T) {
+	r := setup(t)
+	sid := r.hold("contracts:ws:1", forge)
+	newer := application.NewSnapshot{ObservedAt: t0 + 10, FetchedAt: t0, OrderCount: 1, WithLevels: true, Ladders: []domain.LocationLadder{ladder(60003760)}}
+	older := application.NewSnapshot{ObservedAt: t0, FetchedAt: t0, OrderCount: 1, WithLevels: true,
+		Ladders: []domain.LocationLadder{{LocationID: 60003760, Asks: []domain.Level{lvl(5, 1)}}}}
+	for _, s := range []application.NewSnapshot{newer, older} {
+		if _, err := r.store.StoreSnapshot(context.Background(), sid, s, rows(1000, 900), nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lv, _ := r.store.Levels(context.Background(), forge, 60003760)
+	if lv == nil || lv.ObservedAt != t0+10 || lv.Asks[0].Price.Hundredths() != 1000 {
+		t.Fatalf("levels = %+v", lv)
+	}
+}

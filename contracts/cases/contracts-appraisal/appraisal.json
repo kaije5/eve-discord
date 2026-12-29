@@ -1,0 +1,990 @@
+{
+ "capability": "contracts.appraisal",
+ "version": 1,
+ "notes": "Appraisal of contract items against a location's order ladders (ADR 0031). Items received are valued at bids, items given at asks, level by level; a line that cannot be priced honestly is named, never zero; the net estimate exists only when every line is fully priced from fresh data and the sums fit. All money in the expected results is ISK hundredths as text; input prices are ISK text; quantities and volumes are text. A quote has state quoted, not_collected or unknown_location; freshness is fresh or stale.",
+ "cases": [
+  {
+   "name": "received_items_use_bids_and_given_items_use_asks",
+   "isk_in": "0",
+   "isk_out": "0",
+   "lines": [
+    {
+     "type_id": 34,
+     "quantity": "10",
+     "side": "receive",
+     "kind": "stack",
+     "quote": {
+      "state": "quoted",
+      "freshness": "fresh",
+      "observed_at_unix_ms": "77",
+      "asks": [
+       {
+        "price": "5.00",
+        "volume": "100"
+       }
+      ],
+      "bids": [
+       {
+        "price": "4.00",
+        "volume": "100"
+       }
+      ],
+      "asks_truncated": false,
+      "bids_truncated": false
+     }
+    },
+    {
+     "type_id": 34,
+     "quantity": "10",
+     "side": "give",
+     "kind": "stack",
+     "quote": {
+      "state": "quoted",
+      "freshness": "fresh",
+      "observed_at_unix_ms": "77",
+      "asks": [
+       {
+        "price": "5.00",
+        "volume": "100"
+       }
+      ],
+      "bids": [
+       {
+        "price": "4.00",
+        "volume": "100"
+       }
+      ],
+      "asks_truncated": false,
+      "bids_truncated": false
+     }
+    }
+   ],
+   "expected": {
+    "lines": [
+     {
+      "status": "priced",
+      "basis": "bid",
+      "priced_quantity": "10",
+      "value": "4000",
+      "ladder_cut": false,
+      "observed_at_unix_ms": "77"
+     },
+     {
+      "status": "priced",
+      "basis": "ask",
+      "priced_quantity": "10",
+      "value": "5000",
+      "ladder_cut": false,
+      "observed_at_unix_ms": "77"
+     }
+    ],
+    "receive_liquidation": "4000",
+    "give_replacement": "5000",
+    "complete": true,
+    "net_estimate": "-1000"
+   }
+  },
+  {
+   "name": "a_quantity_walks_down_the_ladder_at_each_levels_own_price",
+   "isk_in": "0",
+   "isk_out": "0",
+   "lines": [
+    {
+     "type_id": 34,
+     "quantity": "15",
+     "side": "receive",
+     "kind": "stack",
+     "quote": {
+      "state": "quoted",
+      "freshness": "fresh",
+      "observed_at_unix_ms": "77",
+      "asks": [],
+      "bids": [
+       {
+        "price": "4.00",
+        "volume": "10"
+       },
+       {
+        "price": "3.90",
+        "volume": "20"
+       }
+      ],
+      "asks_truncated": false,
+      "bids_truncated": false
+     }
+    }
+   ],
+   "expected": {
+    "lines": [
+     {
+      "status": "priced",
+      "basis": "bid",
+      "priced_quantity": "15",
+      "value": "5950",
+      "ladder_cut": false,
+      "observed_at_unix_ms": "77"
+     }
+    ],
+    "receive_liquidation": "5950",
+    "give_replacement": "0",
+    "complete": true,
+    "net_estimate": "5950"
+   }
+  },
+  {
+   "name": "partial_depth_prices_only_what_the_book_covers_and_there_is_no_estimate",
+   "isk_in": "0",
+   "isk_out": "0",
+   "lines": [
+    {
+     "type_id": 34,
+     "quantity": "10",
+     "side": "give",
+     "kind": "stack",
+     "quote": {
+      "state": "quoted",
+      "freshness": "fresh",
+      "observed_at_unix_ms": "77",
+      "asks": [
+       {
+        "price": "5.00",
+        "volume": "4"
+       },
+       {
+        "price": "5.10",
+        "volume": "3"
+       }
+      ],
+      "bids": [],
+      "asks_truncated": false,
+      "bids_truncated": false
+     }
+    }
+   ],
+   "expected": {
+    "lines": [
+     {
+      "status": "partial",
+      "basis": "ask",
+      "priced_quantity": "7",
+      "value": "3530",
+      "ladder_cut": false,
+      "observed_at_unix_ms": "77"
+     }
+    ],
+    "receive_liquidation": "0",
+    "give_replacement": "3530",
+    "complete": false,
+    "net_estimate": null
+   }
+  },
+  {
+   "name": "a_cut_ladder_that_runs_out_is_reported_and_one_that_covers_the_quantity_is_a_full_price",
+   "isk_in": "0",
+   "isk_out": "0",
+   "lines": [
+    {
+     "type_id": 34,
+     "quantity": "10",
+     "side": "give",
+     "kind": "stack",
+     "quote": {
+      "state": "quoted",
+      "freshness": "fresh",
+      "observed_at_unix_ms": "77",
+      "asks": [
+       {
+        "price": "5.00",
+        "volume": "4"
+       }
+      ],
+      "bids": [],
+      "asks_truncated": true,
+      "bids_truncated": false
+     }
+    },
+    {
+     "type_id": 34,
+     "quantity": "3",
+     "side": "give",
+     "kind": "stack",
+     "quote": {
+      "state": "quoted",
+      "freshness": "fresh",
+      "observed_at_unix_ms": "77",
+      "asks": [
+       {
+        "price": "5.00",
+        "volume": "4"
+       }
+      ],
+      "bids": [],
+      "asks_truncated": true,
+      "bids_truncated": false
+     }
+    }
+   ],
+   "expected": {
+    "lines": [
+     {
+      "status": "partial",
+      "basis": "ask",
+      "priced_quantity": "4",
+      "value": "2000",
+      "ladder_cut": true,
+      "observed_at_unix_ms": "77"
+     },
+     {
+      "status": "priced",
+      "basis": "ask",
+      "priced_quantity": "3",
+      "value": "1500",
+      "ladder_cut": false,
+      "observed_at_unix_ms": "77"
+     }
+    ],
+    "receive_liquidation": "0",
+    "give_replacement": "3500",
+    "complete": false,
+    "net_estimate": null
+   }
+  },
+  {
+   "name": "an_empty_side_is_no_price_never_zero",
+   "isk_in": "0",
+   "isk_out": "0",
+   "lines": [
+    {
+     "type_id": 34,
+     "quantity": "2",
+     "side": "receive",
+     "kind": "stack",
+     "quote": {
+      "state": "quoted",
+      "freshness": "fresh",
+      "observed_at_unix_ms": "77",
+      "asks": [
+       {
+        "price": "5.00",
+        "volume": "4"
+       }
+      ],
+      "bids": [],
+      "asks_truncated": false,
+      "bids_truncated": false
+     }
+    }
+   ],
+   "expected": {
+    "lines": [
+     {
+      "status": "no_orders",
+      "basis": "bid",
+      "priced_quantity": "0",
+      "value": "0",
+      "ladder_cut": false,
+      "observed_at_unix_ms": "77"
+     }
+    ],
+    "receive_liquidation": "0",
+    "give_replacement": "0",
+    "complete": false,
+    "net_estimate": null
+   }
+  },
+  {
+   "name": "a_stale_quote_is_shown_as_stale_and_not_used",
+   "isk_in": "0",
+   "isk_out": "0",
+   "lines": [
+    {
+     "type_id": 34,
+     "quantity": "2",
+     "side": "give",
+     "kind": "stack",
+     "quote": {
+      "state": "quoted",
+      "freshness": "stale",
+      "observed_at_unix_ms": "77",
+      "asks": [
+       {
+        "price": "5.00",
+        "volume": "100"
+       }
+      ],
+      "bids": [],
+      "asks_truncated": false,
+      "bids_truncated": false
+     }
+    }
+   ],
+   "expected": {
+    "lines": [
+     {
+      "status": "stale",
+      "basis": "ask",
+      "priced_quantity": "0",
+      "value": "0",
+      "ladder_cut": false,
+      "observed_at_unix_ms": "77"
+     }
+    ],
+    "receive_liquidation": "0",
+    "give_replacement": "0",
+    "complete": false,
+    "net_estimate": null
+   }
+  },
+  {
+   "name": "a_market_never_collected_is_named_and_not_priced",
+   "isk_in": "0",
+   "isk_out": "0",
+   "lines": [
+    {
+     "type_id": 34,
+     "quantity": "1",
+     "side": "give",
+     "kind": "stack",
+     "quote": {
+      "state": "not_collected",
+      "freshness": "fresh",
+      "observed_at_unix_ms": null,
+      "asks": [],
+      "bids": [],
+      "asks_truncated": false,
+      "bids_truncated": false
+     }
+    }
+   ],
+   "expected": {
+    "lines": [
+     {
+      "status": "not_collected",
+      "basis": "ask",
+      "priced_quantity": "0",
+      "value": "0",
+      "ladder_cut": false,
+      "observed_at_unix_ms": null
+     }
+    ],
+    "receive_liquidation": "0",
+    "give_replacement": "0",
+    "complete": false,
+    "net_estimate": null
+   }
+  },
+  {
+   "name": "a_location_that_is_not_an_npc_station_is_named_and_not_priced",
+   "isk_in": "0",
+   "isk_out": "0",
+   "lines": [
+    {
+     "type_id": 34,
+     "quantity": "1",
+     "side": "receive",
+     "kind": "stack",
+     "quote": {
+      "state": "unknown_location",
+      "freshness": "fresh",
+      "observed_at_unix_ms": null,
+      "asks": [],
+      "bids": [],
+      "asks_truncated": false,
+      "bids_truncated": false
+     }
+    }
+   ],
+   "expected": {
+    "lines": [
+     {
+      "status": "unknown_location",
+      "basis": "bid",
+      "priced_quantity": "0",
+      "value": "0",
+      "ladder_cut": false,
+      "observed_at_unix_ms": null
+     }
+    ],
+    "receive_liquidation": "0",
+    "give_replacement": "0",
+    "complete": false,
+    "net_estimate": null
+   }
+  },
+  {
+   "name": "blueprint_copies_and_singletons_are_never_priced_from_orders",
+   "isk_in": "0",
+   "isk_out": "0",
+   "lines": [
+    {
+     "type_id": 34,
+     "quantity": "1",
+     "side": "receive",
+     "kind": "blueprint_copy",
+     "quote": {
+      "state": "quoted",
+      "freshness": "fresh",
+      "observed_at_unix_ms": "77",
+      "asks": [
+       {
+        "price": "5.00",
+        "volume": "100"
+       }
+      ],
+      "bids": [
+       {
+        "price": "4.00",
+        "volume": "100"
+       }
+      ],
+      "asks_truncated": false,
+      "bids_truncated": false
+     }
+    },
+    {
+     "type_id": 34,
+     "quantity": "1",
+     "side": "receive",
+     "kind": "singleton",
+     "quote": {
+      "state": "quoted",
+      "freshness": "fresh",
+      "observed_at_unix_ms": "77",
+      "asks": [
+       {
+        "price": "5.00",
+        "volume": "100"
+       }
+      ],
+      "bids": [
+       {
+        "price": "4.00",
+        "volume": "100"
+       }
+      ],
+      "asks_truncated": false,
+      "bids_truncated": false
+     }
+    },
+    {
+     "type_id": 34,
+     "quantity": "1",
+     "side": "give",
+     "kind": "singleton",
+     "quote": {
+      "state": "quoted",
+      "freshness": "fresh",
+      "observed_at_unix_ms": "77",
+      "asks": [
+       {
+        "price": "5.00",
+        "volume": "100"
+       }
+      ],
+      "bids": [
+       {
+        "price": "4.00",
+        "volume": "100"
+       }
+      ],
+      "asks_truncated": false,
+      "bids_truncated": false
+     }
+    }
+   ],
+   "expected": {
+    "lines": [
+     {
+      "status": "unpriced",
+      "basis": "bid",
+      "priced_quantity": "0",
+      "value": "0",
+      "ladder_cut": false,
+      "observed_at_unix_ms": null
+     },
+     {
+      "status": "unpriced",
+      "basis": "bid",
+      "priced_quantity": "0",
+      "value": "0",
+      "ladder_cut": false,
+      "observed_at_unix_ms": null
+     },
+     {
+      "status": "unpriced",
+      "basis": "ask",
+      "priced_quantity": "0",
+      "value": "0",
+      "ladder_cut": false,
+      "observed_at_unix_ms": null
+     }
+    ],
+    "receive_liquidation": "0",
+    "give_replacement": "0",
+    "complete": false,
+    "net_estimate": null
+   }
+  },
+  {
+   "name": "a_price_that_overflows_is_unpriced",
+   "isk_in": "0",
+   "isk_out": "0",
+   "lines": [
+    {
+     "type_id": 34,
+     "quantity": "18446744073709551615",
+     "side": "give",
+     "kind": "stack",
+     "quote": {
+      "state": "quoted",
+      "freshness": "fresh",
+      "observed_at_unix_ms": "77",
+      "asks": [
+       {
+        "price": "46116860184273879.03",
+        "volume": "18446744073709551615"
+       }
+      ],
+      "bids": [],
+      "asks_truncated": false,
+      "bids_truncated": false
+     }
+    }
+   ],
+   "expected": {
+    "lines": [
+     {
+      "status": "unpriced",
+      "basis": "ask",
+      "priced_quantity": "0",
+      "value": "0",
+      "ladder_cut": false,
+      "observed_at_unix_ms": "77"
+     }
+    ],
+    "receive_liquidation": "0",
+    "give_replacement": "0",
+    "complete": false,
+    "net_estimate": null
+   }
+  },
+  {
+   "name": "the_net_estimate_adds_the_terms_to_the_liquidation_and_takes_the_replacement_and_payment_off",
+   "isk_in": "300",
+   "isk_out": "1000",
+   "lines": [
+    {
+     "type_id": 34,
+     "quantity": "10",
+     "side": "receive",
+     "kind": "stack",
+     "quote": {
+      "state": "quoted",
+      "freshness": "fresh",
+      "observed_at_unix_ms": "77",
+      "asks": [
+       {
+        "price": "5.00",
+        "volume": "100"
+       }
+      ],
+      "bids": [
+       {
+        "price": "4.00",
+        "volume": "100"
+       }
+      ],
+      "asks_truncated": false,
+      "bids_truncated": false
+     }
+    },
+    {
+     "type_id": 34,
+     "quantity": "4",
+     "side": "give",
+     "kind": "stack",
+     "quote": {
+      "state": "quoted",
+      "freshness": "fresh",
+      "observed_at_unix_ms": "77",
+      "asks": [
+       {
+        "price": "5.00",
+        "volume": "100"
+       }
+      ],
+      "bids": [
+       {
+        "price": "4.00",
+        "volume": "100"
+       }
+      ],
+      "asks_truncated": false,
+      "bids_truncated": false
+     }
+    }
+   ],
+   "expected": {
+    "lines": [
+     {
+      "status": "priced",
+      "basis": "bid",
+      "priced_quantity": "10",
+      "value": "4000",
+      "ladder_cut": false,
+      "observed_at_unix_ms": "77"
+     },
+     {
+      "status": "priced",
+      "basis": "ask",
+      "priced_quantity": "4",
+      "value": "2000",
+      "ladder_cut": false,
+      "observed_at_unix_ms": "77"
+     }
+    ],
+    "receive_liquidation": "4000",
+    "give_replacement": "2000",
+    "complete": true,
+    "net_estimate": "1300"
+   }
+  },
+  {
+   "name": "one_unpriced_line_leaves_the_subtotals_but_no_estimate",
+   "isk_in": "300",
+   "isk_out": "1000",
+   "lines": [
+    {
+     "type_id": 34,
+     "quantity": "10",
+     "side": "receive",
+     "kind": "stack",
+     "quote": {
+      "state": "quoted",
+      "freshness": "fresh",
+      "observed_at_unix_ms": "77",
+      "asks": [
+       {
+        "price": "5.00",
+        "volume": "100"
+       }
+      ],
+      "bids": [
+       {
+        "price": "4.00",
+        "volume": "100"
+       }
+      ],
+      "asks_truncated": false,
+      "bids_truncated": false
+     }
+    },
+    {
+     "type_id": 34,
+     "quantity": "400",
+     "side": "give",
+     "kind": "stack",
+     "quote": {
+      "state": "quoted",
+      "freshness": "fresh",
+      "observed_at_unix_ms": "77",
+      "asks": [
+       {
+        "price": "5.00",
+        "volume": "100"
+       }
+      ],
+      "bids": [
+       {
+        "price": "4.00",
+        "volume": "100"
+       }
+      ],
+      "asks_truncated": false,
+      "bids_truncated": false
+     }
+    }
+   ],
+   "expected": {
+    "lines": [
+     {
+      "status": "priced",
+      "basis": "bid",
+      "priced_quantity": "10",
+      "value": "4000",
+      "ladder_cut": false,
+      "observed_at_unix_ms": "77"
+     },
+     {
+      "status": "partial",
+      "basis": "ask",
+      "priced_quantity": "100",
+      "value": "50000",
+      "ladder_cut": false,
+      "observed_at_unix_ms": "77"
+     }
+    ],
+    "receive_liquidation": "4000",
+    "give_replacement": "50000",
+    "complete": false,
+    "net_estimate": null
+   }
+  },
+  {
+   "name": "no_lines_is_not_a_complete_appraisal",
+   "isk_in": "0",
+   "isk_out": "0",
+   "lines": [],
+   "expected": {
+    "lines": [],
+    "receive_liquidation": "0",
+    "give_replacement": "0",
+    "complete": false,
+    "net_estimate": null
+   }
+  },
+  {
+   "name": "the_same_goods_are_worth_the_bid_received_and_the_ask_given",
+   "isk_in": "0",
+   "isk_out": "0",
+   "lines": [
+    {
+     "type_id": 34,
+     "quantity": "10",
+     "side": "give",
+     "kind": "stack",
+     "quote": {
+      "state": "quoted",
+      "freshness": "fresh",
+      "observed_at_unix_ms": "77",
+      "asks": [
+       {
+        "price": "5.00",
+        "volume": "100"
+       }
+      ],
+      "bids": [
+       {
+        "price": "4.00",
+        "volume": "100"
+       }
+      ],
+      "asks_truncated": false,
+      "bids_truncated": false
+     }
+    }
+   ],
+   "expected": {
+    "lines": [
+     {
+      "status": "priced",
+      "basis": "ask",
+      "priced_quantity": "10",
+      "value": "5000",
+      "ladder_cut": false,
+      "observed_at_unix_ms": "77"
+     }
+    ],
+    "receive_liquidation": "0",
+    "give_replacement": "5000",
+    "complete": true,
+    "net_estimate": "-5000"
+   }
+  },
+  {
+   "name": "the_same_goods_received_are_worth_the_bid",
+   "isk_in": "0",
+   "isk_out": "0",
+   "lines": [
+    {
+     "type_id": 34,
+     "quantity": "10",
+     "side": "receive",
+     "kind": "stack",
+     "quote": {
+      "state": "quoted",
+      "freshness": "fresh",
+      "observed_at_unix_ms": "77",
+      "asks": [
+       {
+        "price": "5.00",
+        "volume": "100"
+       }
+      ],
+      "bids": [
+       {
+        "price": "4.00",
+        "volume": "100"
+       }
+      ],
+      "asks_truncated": false,
+      "bids_truncated": false
+     }
+    }
+   ],
+   "expected": {
+    "lines": [
+     {
+      "status": "priced",
+      "basis": "bid",
+      "priced_quantity": "10",
+      "value": "4000",
+      "ladder_cut": false,
+      "observed_at_unix_ms": "77"
+     }
+    ],
+    "receive_liquidation": "4000",
+    "give_replacement": "0",
+    "complete": true,
+    "net_estimate": "4000"
+   }
+  },
+  {
+   "name": "a_net_estimate_that_does_not_fit_is_absent_and_the_appraisal_incomplete",
+   "isk_in": "9223372036854775807",
+   "isk_out": "0",
+   "lines": [
+    {
+     "type_id": 34,
+     "quantity": "10",
+     "side": "receive",
+     "kind": "stack",
+     "quote": {
+      "state": "quoted",
+      "freshness": "fresh",
+      "observed_at_unix_ms": "77",
+      "asks": [
+       {
+        "price": "5.00",
+        "volume": "100"
+       }
+      ],
+      "bids": [
+       {
+        "price": "4.00",
+        "volume": "100"
+       }
+      ],
+      "asks_truncated": false,
+      "bids_truncated": false
+     }
+    }
+   ],
+   "expected": {
+    "lines": [
+     {
+      "status": "priced",
+      "basis": "bid",
+      "priced_quantity": "10",
+      "value": "4000",
+      "ladder_cut": false,
+      "observed_at_unix_ms": "77"
+     }
+    ],
+    "receive_liquidation": "4000",
+    "give_replacement": "0",
+    "complete": false,
+    "net_estimate": null
+   }
+  },
+  {
+   "name": "subtotals_that_do_not_fit_show_as_zero_with_no_estimate",
+   "isk_in": "0",
+   "isk_out": "0",
+   "lines": [
+    {
+     "type_id": 34,
+     "quantity": "1",
+     "side": "receive",
+     "kind": "stack",
+     "quote": {
+      "state": "quoted",
+      "freshness": "fresh",
+      "observed_at_unix_ms": "77",
+      "asks": [],
+      "bids": [
+       {
+        "price": "46116860184273879.03",
+        "volume": "5"
+       }
+      ],
+      "asks_truncated": false,
+      "bids_truncated": false
+     }
+    },
+    {
+     "type_id": 34,
+     "quantity": "1",
+     "side": "receive",
+     "kind": "stack",
+     "quote": {
+      "state": "quoted",
+      "freshness": "fresh",
+      "observed_at_unix_ms": "77",
+      "asks": [],
+      "bids": [
+       {
+        "price": "46116860184273879.03",
+        "volume": "5"
+       }
+      ],
+      "asks_truncated": false,
+      "bids_truncated": false
+     }
+    },
+    {
+     "type_id": 34,
+     "quantity": "1",
+     "side": "receive",
+     "kind": "stack",
+     "quote": {
+      "state": "quoted",
+      "freshness": "fresh",
+      "observed_at_unix_ms": "77",
+      "asks": [],
+      "bids": [
+       {
+        "price": "46116860184273879.03",
+        "volume": "5"
+       }
+      ],
+      "asks_truncated": false,
+      "bids_truncated": false
+     }
+    }
+   ],
+   "expected": {
+    "lines": [
+     {
+      "status": "priced",
+      "basis": "bid",
+      "priced_quantity": "1",
+      "value": "4611686018427387903",
+      "ladder_cut": false,
+      "observed_at_unix_ms": "77"
+     },
+     {
+      "status": "priced",
+      "basis": "bid",
+      "priced_quantity": "1",
+      "value": "4611686018427387903",
+      "ladder_cut": false,
+      "observed_at_unix_ms": "77"
+     },
+     {
+      "status": "priced",
+      "basis": "bid",
+      "priced_quantity": "1",
+      "value": "4611686018427387903",
+      "ladder_cut": false,
+      "observed_at_unix_ms": "77"
+     }
+    ],
+    "receive_liquidation": "0",
+    "give_replacement": "0",
+    "complete": false,
+    "net_estimate": null
+   }
+  }
+ ]
+}

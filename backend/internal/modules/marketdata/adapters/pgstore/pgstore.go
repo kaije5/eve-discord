@@ -69,9 +69,9 @@ ON CONFLICT (holder) DO UPDATE SET subscription_id = excluded.subscription_id`)
 		`UPDATE market_data_snapshots SET fetched_at = $1, expires_at = COALESCE($2, expires_at) WHERE subscription_id = $3`)
 	upsertSnapshot = pg.Static("marketdata.snapshots.upsert",
 		`INSERT INTO market_data_snapshots (subscription_id, observed_at, fetched_at, etag, expires_at, order_count, levels_stored)
-VALUES ($1, $2, $3, $4, $5, $6, 0)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
 ON CONFLICT (subscription_id) DO UPDATE SET observed_at = excluded.observed_at, fetched_at = excluded.fetched_at,
-etag = excluded.etag, expires_at = excluded.expires_at, order_count = excluded.order_count, levels_stored = 0`)
+etag = excluded.etag, expires_at = excluded.expires_at, order_count = excluded.order_count, levels_stored = excluded.levels_stored`)
 	clearLocations = pg.Static("marketdata.snapshots.clear_locations",
 		`DELETE FROM market_data_snapshot_locations WHERE subscription_id = $1`)
 	clearLevels = pg.Static("marketdata.snapshots.clear_levels",
@@ -79,6 +79,16 @@ etag = excluded.etag, expires_at = excluded.expires_at, order_count = excluded.o
 	insertLocation = pg.Static("marketdata.snapshots.insert_location",
 		`INSERT INTO market_data_snapshot_locations (subscription_id, location_id, best_sell, sell_volume, best_buy, buy_volume)
 VALUES ($1, $2, $3, $4, $5, $6)`)
+	setLocationFlags = pg.Static("marketdata.snapshots.set_location_flags",
+		`UPDATE market_data_snapshot_locations SET asks_truncated = $1, bids_truncated = $2 WHERE subscription_id = $3 AND location_id = $4`)
+	insertLevel = pg.Static("marketdata.snapshots.insert_level",
+		`INSERT INTO market_data_snapshot_levels (subscription_id, location_id, side, rank, price, volume) VALUES ($1, $2, $3, $4, $5, $6)`)
+	levelsHead = pg.Static("marketdata.snapshots.levels_head",
+		`SELECT observed_at, levels_stored FROM market_data_snapshots WHERE subscription_id = $1`)
+	locationFlags = pg.Static("marketdata.snapshots.location_flags",
+		`SELECT asks_truncated, bids_truncated FROM market_data_snapshot_locations WHERE subscription_id = $1 AND location_id = $2`)
+	readLevels = pg.Static("marketdata.snapshots.levels",
+		`SELECT side, price, volume FROM market_data_snapshot_levels WHERE subscription_id = $1 AND location_id = $2 ORDER BY side COLLATE "C", rank`)
 	snapshotHeader = pg.Static("marketdata.snapshots.header",
 		`SELECT observed_at, fetched_at FROM market_data_snapshots WHERE subscription_id = $1`)
 	snapshotLocations = pg.Static("marketdata.snapshots.locations",
@@ -533,14 +543,14 @@ func (s *Store) StoreSnapshot(ctx context.Context, sid application.SubscriptionI
 			return nil
 		}
 		if _, err := tx.Exec(ctx, upsertSnapshot, int64(sid), int64(snap.ObservedAt), int64(snap.FetchedAt), nilIfEmpty(snap.ETag),
-			millisOrNil(snap.Expires), int64(snap.OrderCount)); err != nil {
+			millisOrNil(snap.Expires), int64(snap.OrderCount), levelsStored(snap.WithLevels)); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, clearLocations, int64(sid)); err != nil {
 			return err
 		}
-		// Ladder levels (depth) belong to contracts, ported later: none are stored, and
-		// levels_stored = 0 says so, so a reader never mistakes missing levels for an empty book.
+		// levels_stored says whether the ladders belong to this snapshot, so a reader never mistakes
+		// missing levels for an empty book.
 		if _, err := tx.Exec(ctx, clearLevels, int64(sid)); err != nil {
 			return err
 		}
@@ -550,6 +560,9 @@ func (s *Store) StoreSnapshot(ctx context.Context, sid application.SubscriptionI
 				return err
 			}
 		}
+		if err := storeLadders(ctx, tx, int64(sid), snap.Ladders); err != nil {
+			return err
+		}
 		if err := enqueue(ctx, tx, ev, snap.FetchedAt); err != nil {
 			return err
 		}
@@ -557,6 +570,41 @@ func (s *Store) StoreSnapshot(ctx context.Context, sid application.SubscriptionI
 		return nil
 	})
 	return stored, infra("store snapshot", err)
+}
+
+func levelsStored(with bool) int64 {
+	if with {
+		return 1
+	}
+	return 0
+}
+
+// storeLadders writes the levels and the truncation flags of each ladder; the location rows exist.
+func storeLadders(ctx context.Context, tx *pg.Tx, sid int64, ladders []domain.LocationLadder) error {
+	for _, l := range ladders {
+		loc := clampInt64(l.LocationID)
+		if _, err := tx.Exec(ctx, setLocationFlags, flag(l.AsksTruncated), flag(l.BidsTruncated), sid, loc); err != nil {
+			return err
+		}
+		for _, side := range []struct {
+			name   string
+			levels []domain.Level
+		}{{"ask", l.Asks}, {"bid", l.Bids}} {
+			for rank, lv := range side.levels {
+				if _, err := tx.Exec(ctx, insertLevel, sid, loc, side.name, int64(rank), lv.Price.Hundredths(), clampInt64(lv.Volume)); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func flag(b bool) int64 {
+	if b {
+		return 1
+	}
+	return 0
 }
 
 func enqueue(ctx context.Context, tx *pg.Tx, ev *application.Event, now clock.Millis) error {
@@ -717,6 +765,70 @@ func (s *Store) Snapshot(ctx context.Context, m market.Market) (*application.Sto
 		return nil
 	})
 	return out, infra("snapshot", err)
+}
+
+// Levels implements application.DepthStore: the head, the flags and the levels of one location from
+// one consistent read.
+func (s *Store) Levels(ctx context.Context, m market.Market, location uint64) (*application.StoredLevels, error) {
+	var out *application.StoredLevels
+	err := s.readTx(ctx, func(ctx context.Context, tx *pg.Tx) error {
+		out = nil
+		var sid int64
+		switch err := tx.QueryRow(ctx, subscriptionID, int64(m.Region), int64(m.Type)).Scan(&sid); {
+		case errors.Is(err, pg.ErrNoRows):
+			return nil
+		case err != nil:
+			return err
+		}
+		var observed, stored int64
+		switch err := tx.QueryRow(ctx, levelsHead, sid).Scan(&observed, &stored); {
+		case errors.Is(err, pg.ErrNoRows):
+			return nil
+		case err != nil:
+			return err
+		}
+		// A snapshot written before ladders were kept has none: it is not an empty book.
+		if stored != 1 {
+			return nil
+		}
+		lv := &application.StoredLevels{ObservedAt: clock.Millis(observed)}
+		var asksCut, bidsCut int64
+		switch err := tx.QueryRow(ctx, locationFlags, sid, clampInt64(location)).Scan(&asksCut, &bidsCut); {
+		case errors.Is(err, pg.ErrNoRows):
+		case err != nil:
+			return err
+		default:
+			lv.AsksTruncated, lv.BidsTruncated = asksCut == 1, bidsCut == 1
+		}
+		rows, err := tx.Query(ctx, readLevels, sid, clampInt64(location))
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var side string
+			var price, volume int64
+			if err := rows.Scan(&side, &price, &volume); err != nil {
+				return err
+			}
+			p, err := money.NewPrice(price)
+			if err != nil {
+				return corrupt("price")
+			}
+			level := domain.Level{Price: p, Volume: uint64(max(volume, 0))}
+			if side == "ask" {
+				lv.Asks = append(lv.Asks, level)
+			} else {
+				lv.Bids = append(lv.Bids, level)
+			}
+		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		out = lv
+		return nil
+	})
+	return out, infra("levels", err)
 }
 
 // History implements application.ReadStore.

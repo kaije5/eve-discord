@@ -12,6 +12,7 @@ workspace = true
 
 [dev-dependencies]
 colonies = { path = "../../modules/colonies" }
+contracts = { path = "../../modules/contracts" }
 finance = { path = "../../modules/finance" }
 futures-util.workspace = true
 industry = { path = "../../modules/industry" }
