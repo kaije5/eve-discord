@@ -80,3 +80,11 @@ The per-user limit counts rows that may not exist yet, so creation first takes a
 
 ## Commands
 See [Discord integration](../integrations/discord.md).
+
+## Go backend (G04)
+Status: ported for the first complete workflow (`internal/modules/marketalerts`, composed in `internal/app/market.go`). The states, threshold semantics, cooldown, hysteresis and ordering above are unchanged.
+
+- **Evaluation.** `application` evaluates one alert against one snapshot and baseline and returns a decision; `adapters/pgstore.WriteEvaluation` stores it in one transaction: the compare-and-set on `version`, the event (`ON CONFLICT DO NOTHING` on the crossing key `alert:<id>:v<new version>`), the notification row and the `SendNotification` outbox event with key `market-dm:<event>:<attempt>`. A stale version writes nothing.
+- **Delivery.** A private decision per user. The worker claims the attempt before it sends (`pending` to `sending`), uses the nonce `eve:<event id>`, and sends at most 4 times. A row left in `sending` for more than 45 seconds is settled as `failed` with the reason `unconfirmed` and is never sent again; a lost answer is never resent blindly. `50007` and `50278` block the user and are never retried. Missing consent or a paused alert cancels the pending notification. The permission and block codes are mapped by `policy` in `internal/app/market.go` from the accounts module.
+- **Limits and erase.** The per-owner limit uses the advisory-lock plus count-and-insert described above. Erasing a user marks their alerts deleted, deletes notifications, events and alerts, and releases their market holds; a market still held by someone else keeps collecting.
+- **Not ported in G04.** The Discord commands (`/eve-market-price-alert`, `/eve-list-alerts` and the rest), their rendering and the notification pause button; alerts are created in tests through the store. The accounts module now reads the real alert count through the alerts store. A real process-kill test is not in place: the crash is simulated by setting the row to `sending` with an old timestamp and adding a duplicate job for the same attempt.
