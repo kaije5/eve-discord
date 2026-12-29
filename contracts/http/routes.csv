@@ -50,7 +50,7 @@ DELETE,/api/v1/finance/{kind}/{id},finance,inventoried
 PUT,/api/v1/finance/{kind}/{id}/category,finance,inventoried
 GET,/api/v1/industry,industry,inventoried
 POST,/api/v1/industry/plans/{id}/deliver,industry,inventoried
-GET,/api/v1/colonies,colonies,inventoried
+GET,/api/v1/colonies,colonies,frozen
 GET,/api/v1/planning,planning,inventoried
 POST,/api/v1/planning/goals/{goal}/lines/{line}/replan,planning,inventoried
 GET,/api/v1/monitoring/overview,monitoring,inventoried

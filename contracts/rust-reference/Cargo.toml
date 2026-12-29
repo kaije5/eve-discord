@@ -11,6 +11,7 @@ description = "Runs the shared behavior cases under contracts/cases against the 
 workspace = true
 
 [dev-dependencies]
+colonies = { path = "../../modules/colonies" }
 finance = { path = "../../modules/finance" }
 futures-util.workspace = true
 industry = { path = "../../modules/industry" }

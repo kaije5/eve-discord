@@ -31,7 +31,7 @@ type Options struct {
 	// configured EVE__ESI_BASE_URL.
 	ESIBaseURL string
 
-	// shared is the one ESI client of the process, set by StartWith.
+	// shared is set by StartWith: what the modules of one process share (the one ESI client).
 	shared *esiHolder
 }
 

@@ -1,0 +1,83 @@
+{
+ "capability": "colonies.reminders",
+ "version": 1,
+ "notes": "Where a reminder with the given lead stands for an extractor that expires expiry_in_ms from now (negative: already expired). Leads are 24 hours and 2 hours. The longer lead lapses once the tighter one's window has begun, so one expiry never produces two messages at once; nothing is due at or after the expiry.",
+ "leads_secs": [
+  86400,
+  7200
+ ],
+ "cases": [
+  {
+   "name": "far_from_expiry_nothing_is_due_24h",
+   "lead_secs": 86400,
+   "expiry_in_ms": 108000000,
+   "expected": "not_yet"
+  },
+  {
+   "name": "far_from_expiry_nothing_is_due_2h",
+   "lead_secs": 7200,
+   "expiry_in_ms": 108000000,
+   "expected": "not_yet"
+  },
+  {
+   "name": "ten_hours_left_the_24h_is_due",
+   "lead_secs": 86400,
+   "expiry_in_ms": 36000000,
+   "expected": "due"
+  },
+  {
+   "name": "ten_hours_left_the_2h_is_not_yet",
+   "lead_secs": 7200,
+   "expiry_in_ms": 36000000,
+   "expected": "not_yet"
+  },
+  {
+   "name": "one_hour_left_the_2h_is_due",
+   "lead_secs": 7200,
+   "expiry_in_ms": 3600000,
+   "expected": "due"
+  },
+  {
+   "name": "one_hour_left_the_24h_lapsed_behind_the_tighter_one",
+   "lead_secs": 86400,
+   "expiry_in_ms": 3600000,
+   "expected": "lapsed"
+  },
+  {
+   "name": "exactly_24h_left_the_24h_is_due",
+   "lead_secs": 86400,
+   "expiry_in_ms": 86400000,
+   "expected": "due"
+  },
+  {
+   "name": "exactly_2h_left_the_2h_is_due",
+   "lead_secs": 7200,
+   "expiry_in_ms": 7200000,
+   "expected": "due"
+  },
+  {
+   "name": "exactly_2h_left_the_24h_lapsed",
+   "lead_secs": 86400,
+   "expiry_in_ms": 7200000,
+   "expected": "lapsed"
+  },
+  {
+   "name": "one_ms_above_2h_the_24h_is_still_due",
+   "lead_secs": 86400,
+   "expiry_in_ms": 7200001,
+   "expected": "due"
+  },
+  {
+   "name": "expired_nothing_is_due_2h",
+   "lead_secs": 7200,
+   "expiry_in_ms": -1,
+   "expected": "lapsed"
+  },
+  {
+   "name": "at_expiry_nothing_is_due_24h",
+   "lead_secs": 86400,
+   "expiry_in_ms": 0,
+   "expected": "lapsed"
+  }
+ ]
+}

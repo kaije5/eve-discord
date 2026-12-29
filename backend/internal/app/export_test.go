@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/kaije5/eve-discord/backend/internal/kernel/id"
+	colapp "github.com/kaije5/eve-discord/backend/internal/modules/colonies/application"
 	alertsapp "github.com/kaije5/eve-discord/backend/internal/modules/marketalerts/application"
 )
 
@@ -15,3 +16,7 @@ func (r *Running) Alerts() *alertsapp.Service { return r.link.alerts }
 func (r *Running) EraseUser(ctx context.Context, u id.DiscordUser) (uint64, error) {
 	return r.link.EraseUser(ctx, u)
 }
+
+// Colonies is the wired colonies service, for end-to-end tests that stand in for the Discord
+// commands of a later gate.
+func (r *Running) Colonies() *colapp.Service { return r.colonies }

@@ -1,0 +1,177 @@
+{
+ "capability": "http.colonies",
+ "version": 1,
+ "notes": "Hand-written from the Rust route GET /api/v1/colonies (modules/accounts/src/http/pages.rs) and ADR 0035. The response is the contract. Quantities and times are decimal strings; an unknown quantity is null with basis unknown (never zero); every forecast is assumed. The Go encoder test (backend/internal/modules/colonies/adapters/web) replays these; a Rust runner for this file is not written yet (docs/project-status.md).",
+ "examples": [
+  {
+   "name": "overview_shows_expiry_flags_forecast_and_pickups",
+   "as": "signed_in",
+   "request": {
+    "method": "GET",
+    "path": "/api/v1/colonies"
+   },
+   "response": {
+    "status": 200,
+    "headers": {
+     "cache-control": "no-store",
+     "x-content-type-options": "nosniff",
+     "content-type": "application/json"
+    },
+    "body": {
+     "colonies": [
+      {
+       "character_id": "2112625428",
+       "planet_id": "40000001",
+       "planet_type": "barren",
+       "last_update_unix_ms": "1",
+       "observed_at_unix_ms": "2",
+       "pins": [
+        {
+         "pin_id": "9000000000001",
+         "type_id": 2848,
+         "expiry_unix_ms": "1800000000000"
+        },
+        {
+         "pin_id": "2",
+         "type_id": 2473,
+         "expiry_unix_ms": null
+        }
+       ],
+       "flags": [
+        {
+         "kind": "unrouted_extractor"
+        },
+        {
+         "kind": "missing_input",
+         "type_id": 9
+        }
+       ],
+       "expected": [
+        {
+         "pin_id": "1",
+         "type_id": 2268,
+         "kind": "extraction",
+         "amount": "6000",
+         "basis": "assumed",
+         "until_unix_ms": "1800000000000"
+        },
+        {
+         "pin_id": "3",
+         "type_id": 2270,
+         "kind": "production",
+         "amount": null,
+         "basis": "unknown",
+         "until_unix_ms": null
+        }
+       ]
+      }
+     ],
+     "pickups": [
+      {
+       "pickup_id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+       "character_id": "2112625428",
+       "planet_id": "40000001",
+       "type_id": 2268,
+       "proposed_amount": null,
+       "proposed_basis": "unknown",
+       "collected": null,
+       "state": "proposed",
+       "proposed_at_unix_ms": "3",
+       "confirmed_at_unix_ms": null
+      },
+      {
+       "pickup_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+       "character_id": "2112625428",
+       "planet_id": "40000001",
+       "type_id": 2268,
+       "proposed_amount": "90",
+       "proposed_basis": "assumed",
+       "collected": "80",
+       "state": "confirmed",
+       "proposed_at_unix_ms": "4",
+       "confirmed_at_unix_ms": "5"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "overview_with_nothing_to_show_is_two_empty_lists",
+   "as": "signed_in",
+   "request": {
+    "method": "GET",
+    "path": "/api/v1/colonies"
+   },
+   "response": {
+    "status": 200,
+    "headers": {
+     "cache-control": "no-store",
+     "x-content-type-options": "nosniff",
+     "content-type": "application/json"
+    },
+    "body": {
+     "colonies": [],
+     "pickups": []
+    }
+   }
+  },
+  {
+   "name": "overview_without_a_session_is_401_unauthenticated",
+   "as": "anonymous",
+   "request": {
+    "method": "GET",
+    "path": "/api/v1/colonies"
+   },
+   "response": {
+    "status": 401,
+    "headers": {
+     "cache-control": "no-store",
+     "x-content-type-options": "nosniff",
+     "content-type": "application/json"
+    },
+    "body": {
+     "error": "unauthenticated"
+    }
+   }
+  },
+  {
+   "name": "overview_when_colonies_cannot_be_read_is_503_unavailable",
+   "as": "signed_in",
+   "request": {
+    "method": "GET",
+    "path": "/api/v1/colonies"
+   },
+   "response": {
+    "status": 503,
+    "headers": {
+     "cache-control": "no-store",
+     "x-content-type-options": "nosniff",
+     "content-type": "application/json"
+    },
+    "body": {
+     "error": "unavailable"
+    }
+   }
+  },
+  {
+   "name": "overview_of_a_module_that_is_switched_off_is_404_not_found",
+   "as": "signed_in",
+   "request": {
+    "method": "GET",
+    "path": "/api/v1/colonies"
+   },
+   "response": {
+    "status": 404,
+    "headers": {
+     "cache-control": "no-store",
+     "x-content-type-options": "nosniff",
+     "content-type": "application/json"
+    },
+    "body": {
+     "error": "not_found"
+    }
+   },
+   "note": "The route answers not_found while COLONIES__ENABLED is false."
+  }
+ ]
+}

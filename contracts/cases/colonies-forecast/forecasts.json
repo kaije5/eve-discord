@@ -1,0 +1,948 @@
+{
+ "capability": "colonies.forecast",
+ "version": 1,
+ "notes": "Forecasts and flags derived from one observed layout at now_unix_ms (ADR 0035). Quantities are decimal text. contents null or absent is unobserved, [] is observed empty. Every forecast is an assumption (never stock): amount is whole cycles remaining before the expiry times the observed quantity per cycle for an extractor, and whole recipe cycles from what is already inside for a factory. Flags are a set returned sorted by kind, then type. Expected values were derived by hand from the ADR.",
+ "cases": [
+  {
+   "name": "extractor_forecast_counts_whole_cycles_before_expiry",
+   "now_unix_ms": "1800000000000",
+   "stale_after_ms": 21600000,
+   "book": null,
+   "layout": {
+    "last_update_unix_ms": "1799999999000",
+    "pins": [
+     {
+      "pin_id": "1",
+      "type_id": 2848,
+      "role": "extractor",
+      "extractor": {
+       "product_type_id": 2268,
+       "cycle_secs": 1800,
+       "qty_per_cycle": "100",
+       "heads": 4,
+       "install_unix_ms": "1799996400000",
+       "expiry_unix_ms": "1800009000000"
+      },
+      "contents": null
+     },
+     {
+      "pin_id": "2",
+      "type_id": 2473,
+      "role": "other",
+      "contents": []
+     }
+    ],
+    "routes": [
+     {
+      "route_id": "1",
+      "source": "1",
+      "destination": "2",
+      "content_type_id": 2268,
+      "quantity": "5"
+     }
+    ]
+   },
+   "expected": {
+    "flags": [],
+    "forecasts": [
+     {
+      "pin_id": "1",
+      "type_id": 2268,
+      "kind": "extraction",
+      "amount": "500",
+      "until_unix_ms": "1800009000000"
+     }
+    ]
+   },
+   "note": "2h30m left, 30 minute cycles: 5 whole cycles of 100. The forecast is an estimate, never stock."
+  },
+  {
+   "name": "partial_last_cycle_is_not_counted",
+   "now_unix_ms": "1800000000000",
+   "stale_after_ms": 21600000,
+   "book": null,
+   "layout": {
+    "last_update_unix_ms": "1799999999000",
+    "pins": [
+     {
+      "pin_id": "1",
+      "type_id": 2848,
+      "role": "extractor",
+      "extractor": {
+       "product_type_id": 2268,
+       "cycle_secs": 1800,
+       "qty_per_cycle": "100",
+       "heads": 4,
+       "install_unix_ms": "1799996400000",
+       "expiry_unix_ms": "1800001799000"
+      },
+      "contents": null
+     },
+     {
+      "pin_id": "2",
+      "type_id": 2473,
+      "role": "other",
+      "contents": []
+     }
+    ],
+    "routes": [
+     {
+      "route_id": "1",
+      "source": "1",
+      "destination": "2",
+      "content_type_id": 2268,
+      "quantity": "5"
+     }
+    ]
+   },
+   "expected": {
+    "flags": [],
+    "forecasts": []
+   },
+   "note": "29m59s left of a 30 minute cycle: nothing is forecast."
+  },
+  {
+   "name": "expired_extractor_forecasts_nothing",
+   "now_unix_ms": "1800000000000",
+   "stale_after_ms": 21600000,
+   "book": null,
+   "layout": {
+    "last_update_unix_ms": "1799999999000",
+    "pins": [
+     {
+      "pin_id": "1",
+      "type_id": 2848,
+      "role": "extractor",
+      "extractor": {
+       "product_type_id": 2268,
+       "cycle_secs": 1800,
+       "qty_per_cycle": "100",
+       "heads": 4,
+       "install_unix_ms": "1799996400000",
+       "expiry_unix_ms": "1799999999999"
+      },
+      "contents": null
+     },
+     {
+      "pin_id": "2",
+      "type_id": 2473,
+      "role": "other",
+      "contents": []
+     }
+    ],
+    "routes": [
+     {
+      "route_id": "1",
+      "source": "1",
+      "destination": "2",
+      "content_type_id": 2268,
+      "quantity": "5"
+     }
+    ]
+   },
+   "expected": {
+    "flags": [
+     {
+      "kind": "extractor_expired"
+     }
+    ],
+    "forecasts": []
+   },
+   "note": "An expiry in the past flags the extractor and forecasts nothing."
+  },
+  {
+   "name": "expiry_exactly_now_counts_as_expired",
+   "now_unix_ms": "1800000000000",
+   "stale_after_ms": 21600000,
+   "book": null,
+   "layout": {
+    "last_update_unix_ms": "1799999999000",
+    "pins": [
+     {
+      "pin_id": "1",
+      "type_id": 2848,
+      "role": "extractor",
+      "extractor": {
+       "product_type_id": 2268,
+       "cycle_secs": 1800,
+       "qty_per_cycle": "100",
+       "heads": 4,
+       "install_unix_ms": "1799996400000",
+       "expiry_unix_ms": "1800000000000"
+      },
+      "contents": null
+     },
+     {
+      "pin_id": "2",
+      "type_id": 2473,
+      "role": "other",
+      "contents": []
+     }
+    ],
+    "routes": [
+     {
+      "route_id": "1",
+      "source": "1",
+      "destination": "2",
+      "content_type_id": 2268,
+      "quantity": "5"
+     }
+    ]
+   },
+   "expected": {
+    "flags": [
+     {
+      "kind": "extractor_expired"
+     }
+    ],
+    "forecasts": []
+   }
+  },
+  {
+   "name": "extractor_without_an_expiry_forecasts_nothing_and_is_not_expired",
+   "now_unix_ms": "1800000000000",
+   "stale_after_ms": 21600000,
+   "book": null,
+   "layout": {
+    "last_update_unix_ms": "1799999999000",
+    "pins": [
+     {
+      "pin_id": "1",
+      "type_id": 2848,
+      "role": "extractor",
+      "extractor": {
+       "product_type_id": 2268,
+       "cycle_secs": 1800,
+       "qty_per_cycle": "100",
+       "heads": 4,
+       "install_unix_ms": "1799996400000",
+       "expiry_unix_ms": null
+      },
+      "contents": null
+     },
+     {
+      "pin_id": "2",
+      "type_id": 2473,
+      "role": "other",
+      "contents": []
+     }
+    ],
+    "routes": [
+     {
+      "route_id": "1",
+      "source": "1",
+      "destination": "2",
+      "content_type_id": 2268,
+      "quantity": "5"
+     }
+    ]
+   },
+   "expected": {
+    "flags": [],
+    "forecasts": []
+   }
+  },
+  {
+   "name": "extractor_without_a_product_forecasts_nothing",
+   "now_unix_ms": "1800000000000",
+   "stale_after_ms": 21600000,
+   "book": null,
+   "layout": {
+    "last_update_unix_ms": "1799999999000",
+    "pins": [
+     {
+      "pin_id": "1",
+      "type_id": 2848,
+      "role": "extractor",
+      "extractor": {
+       "product_type_id": null,
+       "cycle_secs": 1800,
+       "qty_per_cycle": "100",
+       "heads": 4,
+       "install_unix_ms": "1799996400000",
+       "expiry_unix_ms": "1800010800000"
+      },
+      "contents": null
+     },
+     {
+      "pin_id": "2",
+      "type_id": 2473,
+      "role": "other",
+      "contents": []
+     }
+    ],
+    "routes": [
+     {
+      "route_id": "1",
+      "source": "1",
+      "destination": "2",
+      "content_type_id": 2268,
+      "quantity": "5"
+     }
+    ]
+   },
+   "expected": {
+    "flags": [],
+    "forecasts": []
+   }
+  },
+  {
+   "name": "unrouted_extractor_is_flagged",
+   "now_unix_ms": "1800000000000",
+   "stale_after_ms": 21600000,
+   "book": null,
+   "layout": {
+    "last_update_unix_ms": "1799999999000",
+    "pins": [
+     {
+      "pin_id": "1",
+      "type_id": 2848,
+      "role": "extractor",
+      "extractor": {
+       "product_type_id": 2268,
+       "cycle_secs": 1800,
+       "qty_per_cycle": "100",
+       "heads": 4,
+       "install_unix_ms": "1799996400000",
+       "expiry_unix_ms": "1800010800000"
+      },
+      "contents": null
+     }
+    ],
+    "routes": []
+   },
+   "expected": {
+    "flags": [
+     {
+      "kind": "unrouted_extractor"
+     }
+    ],
+    "forecasts": [
+     {
+      "pin_id": "1",
+      "type_id": 2268,
+      "kind": "extraction",
+      "amount": "600",
+      "until_unix_ms": "1800010800000"
+     }
+    ]
+   },
+   "note": "The forecast stays: the extractor still produces, its output only goes nowhere."
+  },
+  {
+   "name": "storage_without_contents_is_uncertain",
+   "now_unix_ms": "1800000000000",
+   "stale_after_ms": 21600000,
+   "book": null,
+   "layout": {
+    "last_update_unix_ms": "1799999999000",
+    "pins": [
+     {
+      "pin_id": "1",
+      "type_id": 2848,
+      "role": "extractor",
+      "extractor": {
+       "product_type_id": 2268,
+       "cycle_secs": 1800,
+       "qty_per_cycle": "100",
+       "heads": 4,
+       "install_unix_ms": "1799996400000",
+       "expiry_unix_ms": "1800010800000"
+      },
+      "contents": null
+     },
+     {
+      "pin_id": "2",
+      "type_id": 2473,
+      "role": "other",
+      "contents": null
+     }
+    ],
+    "routes": [
+     {
+      "route_id": "1",
+      "source": "1",
+      "destination": "2",
+      "content_type_id": 2268,
+      "quantity": "5"
+     }
+    ]
+   },
+   "expected": {
+    "flags": [
+     {
+      "kind": "storage_uncertain"
+     }
+    ],
+    "forecasts": [
+     {
+      "pin_id": "1",
+      "type_id": 2268,
+      "kind": "extraction",
+      "amount": "600",
+      "until_unix_ms": "1800010800000"
+     }
+    ]
+   },
+   "note": "No contents key is unobserved, which is not the same as empty."
+  },
+  {
+   "name": "observed_storage_is_not_uncertain",
+   "now_unix_ms": "1800000000000",
+   "stale_after_ms": 21600000,
+   "book": null,
+   "layout": {
+    "last_update_unix_ms": "1799999999000",
+    "pins": [
+     {
+      "pin_id": "1",
+      "type_id": 2848,
+      "role": "extractor",
+      "extractor": {
+       "product_type_id": 2268,
+       "cycle_secs": 1800,
+       "qty_per_cycle": "100",
+       "heads": 4,
+       "install_unix_ms": "1799996400000",
+       "expiry_unix_ms": "1800010800000"
+      },
+      "contents": null
+     },
+     {
+      "pin_id": "2",
+      "type_id": 2473,
+      "role": "other",
+      "contents": []
+     }
+    ],
+    "routes": [
+     {
+      "route_id": "1",
+      "source": "1",
+      "destination": "2",
+      "content_type_id": 2268,
+      "quantity": "5"
+     }
+    ]
+   },
+   "expected": {
+    "flags": [],
+    "forecasts": [
+     {
+      "pin_id": "1",
+      "type_id": 2268,
+      "kind": "extraction",
+      "amount": "600",
+      "until_unix_ms": "1800010800000"
+     }
+    ]
+   }
+  },
+  {
+   "name": "unknown_recipe_forecasts_nothing",
+   "now_unix_ms": "1800000000000",
+   "stale_after_ms": 21600000,
+   "book": {
+    "version": "t",
+    "schematics": [
+     {
+      "schematic_id": 1,
+      "cycle_secs": 1800,
+      "inputs": [
+       {
+        "type_id": 100,
+        "quantity": "10"
+       },
+       {
+        "type_id": 101,
+        "quantity": "20"
+       }
+      ],
+      "output": {
+       "type_id": 2389,
+       "quantity": "5"
+      }
+     }
+    ]
+   },
+   "layout": {
+    "last_update_unix_ms": "1799999999000",
+    "pins": [
+     {
+      "pin_id": "3",
+      "type_id": 2470,
+      "role": "factory",
+      "schematic_id": 999,
+      "contents": [
+       {
+        "type_id": 100,
+        "amount": "1000"
+       }
+      ]
+     }
+    ],
+    "routes": []
+   },
+   "expected": {
+    "flags": [
+     {
+      "kind": "unknown_recipe"
+     }
+    ],
+    "forecasts": []
+   }
+  },
+  {
+   "name": "empty_book_makes_every_recipe_unknown",
+   "now_unix_ms": "1800000000000",
+   "stale_after_ms": 21600000,
+   "book": null,
+   "layout": {
+    "last_update_unix_ms": "1799999999000",
+    "pins": [
+     {
+      "pin_id": "3",
+      "type_id": 2470,
+      "role": "factory",
+      "schematic_id": 1,
+      "contents": [
+       {
+        "type_id": 100,
+        "amount": "1000"
+       }
+      ]
+     }
+    ],
+    "routes": []
+   },
+   "expected": {
+    "flags": [
+     {
+      "kind": "unknown_recipe"
+     }
+    ],
+    "forecasts": []
+   }
+  },
+  {
+   "name": "missing_recipe_input_is_flagged",
+   "now_unix_ms": "1800000000000",
+   "stale_after_ms": 21600000,
+   "book": {
+    "version": "t",
+    "schematics": [
+     {
+      "schematic_id": 1,
+      "cycle_secs": 1800,
+      "inputs": [
+       {
+        "type_id": 100,
+        "quantity": "10"
+       },
+       {
+        "type_id": 101,
+        "quantity": "20"
+       }
+      ],
+      "output": {
+       "type_id": 2389,
+       "quantity": "5"
+      }
+     }
+    ]
+   },
+   "layout": {
+    "last_update_unix_ms": "1799999999000",
+    "pins": [
+     {
+      "pin_id": "2",
+      "type_id": 2473,
+      "role": "other",
+      "contents": []
+     },
+     {
+      "pin_id": "3",
+      "type_id": 2470,
+      "role": "factory",
+      "schematic_id": 1,
+      "contents": [
+       {
+        "type_id": 100,
+        "amount": "100"
+       },
+       {
+        "type_id": 101,
+        "amount": "100"
+       }
+      ]
+     }
+    ],
+    "routes": [
+     {
+      "route_id": "1",
+      "source": "2",
+      "destination": "3",
+      "content_type_id": 100,
+      "quantity": "5"
+     }
+    ]
+   },
+   "expected": {
+    "flags": [
+     {
+      "kind": "missing_input",
+      "type_id": 101
+     }
+    ],
+    "forecasts": [
+     {
+      "pin_id": "3",
+      "type_id": 2389,
+      "kind": "production",
+      "amount": "25",
+      "until_unix_ms": null
+     }
+    ]
+   },
+   "note": "Input 101 has no route into the factory; 100 is routed. 100/10 = 10 cycles but 100/20 = 5: 5 cycles of 5."
+  },
+  {
+   "name": "factory_forecast_is_limited_to_inputs_already_inside",
+   "now_unix_ms": "1800000000000",
+   "stale_after_ms": 21600000,
+   "book": {
+    "version": "t",
+    "schematics": [
+     {
+      "schematic_id": 1,
+      "cycle_secs": 1800,
+      "inputs": [
+       {
+        "type_id": 100,
+        "quantity": "10"
+       },
+       {
+        "type_id": 101,
+        "quantity": "20"
+       }
+      ],
+      "output": {
+       "type_id": 2389,
+       "quantity": "5"
+      }
+     }
+    ]
+   },
+   "layout": {
+    "last_update_unix_ms": "1799999999000",
+    "pins": [
+     {
+      "pin_id": "2",
+      "type_id": 2473,
+      "role": "other",
+      "contents": []
+     },
+     {
+      "pin_id": "3",
+      "type_id": 2470,
+      "role": "factory",
+      "schematic_id": 1,
+      "contents": [
+       {
+        "type_id": 100,
+        "amount": "100"
+       },
+       {
+        "type_id": 101,
+        "amount": "40"
+       }
+      ]
+     }
+    ],
+    "routes": [
+     {
+      "route_id": "1",
+      "source": "2",
+      "destination": "3",
+      "content_type_id": 100,
+      "quantity": "5"
+     },
+     {
+      "route_id": "2",
+      "source": "2",
+      "destination": "3",
+      "content_type_id": 101,
+      "quantity": "5"
+     }
+    ]
+   },
+   "expected": {
+    "flags": [],
+    "forecasts": [
+     {
+      "pin_id": "3",
+      "type_id": 2389,
+      "kind": "production",
+      "amount": "10",
+      "until_unix_ms": null
+     }
+    ]
+   },
+   "note": "100/10 = 10 cycles of input 100 but 40/20 = 2 cycles of input 101: 2 cycles of 5."
+  },
+  {
+   "name": "factory_with_unobserved_contents_forecasts_nothing",
+   "now_unix_ms": "1800000000000",
+   "stale_after_ms": 21600000,
+   "book": {
+    "version": "t",
+    "schematics": [
+     {
+      "schematic_id": 1,
+      "cycle_secs": 1800,
+      "inputs": [
+       {
+        "type_id": 100,
+        "quantity": "10"
+       },
+       {
+        "type_id": 101,
+        "quantity": "20"
+       }
+      ],
+      "output": {
+       "type_id": 2389,
+       "quantity": "5"
+      }
+     }
+    ]
+   },
+   "layout": {
+    "last_update_unix_ms": "1799999999000",
+    "pins": [
+     {
+      "pin_id": "3",
+      "type_id": 2470,
+      "role": "factory",
+      "schematic_id": 1,
+      "contents": null
+     }
+    ],
+    "routes": [
+     {
+      "route_id": "1",
+      "source": "2",
+      "destination": "3",
+      "content_type_id": 100,
+      "quantity": "5"
+     },
+     {
+      "route_id": "2",
+      "source": "2",
+      "destination": "3",
+      "content_type_id": 101,
+      "quantity": "5"
+     }
+    ]
+   },
+   "expected": {
+    "flags": [],
+    "forecasts": []
+   }
+  },
+  {
+   "name": "factory_without_a_recipe_set_forecasts_nothing_and_is_not_unknown",
+   "now_unix_ms": "1800000000000",
+   "stale_after_ms": 21600000,
+   "book": {
+    "version": "t",
+    "schematics": [
+     {
+      "schematic_id": 1,
+      "cycle_secs": 1800,
+      "inputs": [
+       {
+        "type_id": 100,
+        "quantity": "10"
+       },
+       {
+        "type_id": 101,
+        "quantity": "20"
+       }
+      ],
+      "output": {
+       "type_id": 2389,
+       "quantity": "5"
+      }
+     }
+    ]
+   },
+   "layout": {
+    "last_update_unix_ms": "1799999999000",
+    "pins": [
+     {
+      "pin_id": "3",
+      "type_id": 2470,
+      "role": "factory",
+      "schematic_id": null,
+      "contents": []
+     }
+    ],
+    "routes": []
+   },
+   "expected": {
+    "flags": [],
+    "forecasts": []
+   }
+  },
+  {
+   "name": "stale_layout_is_flagged",
+   "now_unix_ms": "1800000000000",
+   "stale_after_ms": 21600000,
+   "book": null,
+   "layout": {
+    "last_update_unix_ms": "1799974800000",
+    "pins": [],
+    "routes": []
+   },
+   "expected": {
+    "flags": [
+     {
+      "kind": "stale_layout"
+     }
+    ],
+    "forecasts": []
+   }
+  },
+  {
+   "name": "a_layout_inside_the_limit_is_not_stale",
+   "now_unix_ms": "1800000000000",
+   "stale_after_ms": 21600000,
+   "book": null,
+   "layout": {
+    "last_update_unix_ms": "1799982000000",
+    "pins": [],
+    "routes": []
+   },
+   "expected": {
+    "flags": [],
+    "forecasts": []
+   }
+  },
+  {
+   "name": "a_layout_exactly_at_the_limit_is_not_stale",
+   "now_unix_ms": "1800000000000",
+   "stale_after_ms": 21600000,
+   "book": null,
+   "layout": {
+    "last_update_unix_ms": "1799978400000",
+    "pins": [],
+    "routes": []
+   },
+   "expected": {
+    "flags": [],
+    "forecasts": []
+   }
+  },
+  {
+   "name": "several_flags_are_sorted_by_kind_then_type",
+   "now_unix_ms": "1800000000000",
+   "stale_after_ms": 21600000,
+   "book": {
+    "version": "t",
+    "schematics": [
+     {
+      "schematic_id": 1,
+      "cycle_secs": 1800,
+      "inputs": [
+       {
+        "type_id": 100,
+        "quantity": "10"
+       },
+       {
+        "type_id": 101,
+        "quantity": "20"
+       }
+      ],
+      "output": {
+       "type_id": 2389,
+       "quantity": "5"
+      }
+     }
+    ]
+   },
+   "layout": {
+    "last_update_unix_ms": "1799974800000",
+    "pins": [
+     {
+      "pin_id": "1",
+      "type_id": 2848,
+      "role": "extractor",
+      "extractor": {
+       "product_type_id": 2268,
+       "cycle_secs": 1800,
+       "qty_per_cycle": "100",
+       "heads": 4,
+       "install_unix_ms": "1799996400000",
+       "expiry_unix_ms": "1799999999999"
+      },
+      "contents": null
+     },
+     {
+      "pin_id": "2",
+      "type_id": 2473,
+      "role": "other",
+      "contents": null
+     },
+     {
+      "pin_id": "3",
+      "type_id": 2470,
+      "role": "factory",
+      "schematic_id": 1,
+      "contents": [
+       {
+        "type_id": 100,
+        "amount": "100"
+       }
+      ]
+     }
+    ],
+    "routes": [
+     {
+      "route_id": "1",
+      "source": "1",
+      "destination": "2",
+      "content_type_id": 2268,
+      "quantity": "5"
+     },
+     {
+      "route_id": "2",
+      "source": "2",
+      "destination": "3",
+      "content_type_id": 100,
+      "quantity": "5"
+     }
+    ]
+   },
+   "expected": {
+    "flags": [
+     {
+      "kind": "missing_input",
+      "type_id": 101
+     },
+     {
+      "kind": "storage_uncertain"
+     },
+     {
+      "kind": "stale_layout"
+     },
+     {
+      "kind": "extractor_expired"
+     }
+    ],
+    "forecasts": []
+   },
+   "note": "Input 101 is missing inside the factory, so no cycle can run. Flags are a set ordered unrouted_extractor, missing_input (by type), unknown_recipe, storage_uncertain, stale_layout, extractor_expired."
+  }
+ ]
+}

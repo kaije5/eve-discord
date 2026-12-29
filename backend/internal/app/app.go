@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/kaije5/eve-discord/backend/internal/kernel/clock"
+	colapp "github.com/kaije5/eve-discord/backend/internal/modules/colonies/application"
 	"github.com/kaije5/eve-discord/backend/internal/platform/config"
 	"github.com/kaije5/eve-discord/backend/internal/platform/httpserver"
 	"github.com/kaije5/eve-discord/backend/internal/platform/jobs"
@@ -26,7 +27,7 @@ import (
 
 // provided lists the feature switches this build can honour. The modules of G03 to G05 add
 // themselves here when they are wired; until then a switch that is on stops start-up.
-var provided = map[string]bool{"web": true, "grants": true, "finance": true}
+var provided = map[string]bool{"web": true, "grants": true, "finance": true, "colonies": true}
 
 // Unsupported returns the enabled features this build does not provide, sorted.
 func Unsupported(cfg *config.Config) []string {
@@ -47,6 +48,8 @@ type Running struct {
 	err  error
 	// link is the wired market alerts; only tests reach it (export_test.go).
 	link *marketLink
+	// colonies is the wired colonies service, nil with the module off; only tests reach it.
+	colonies *colapp.Service
 }
 
 // Addr is the address the HTTP server listens on.
@@ -133,7 +136,8 @@ func StartWith(ctx context.Context, cfg *config.Config, log *slog.Logger, opts O
 		closeAll()
 		return nil, err
 	}
-	ident, err := wireIdentity(db, rds, cfg, opts, fin)
+	colParts := newColoniesParts(db, clk)
+	ident, err := wireIdentity(db, rds, cfg, opts, fin, colParts)
 	if err != nil {
 		closeAll()
 		return nil, err
@@ -143,8 +147,14 @@ func StartWith(ctx context.Context, cfg *config.Config, log *slog.Logger, opts O
 		closeAll()
 		return nil, err
 	}
+	col, err := wireColonies(colParts, db, cfg, opts, ident, clk, log)
+	if err != nil {
+		closeAll()
+		return nil, err
+	}
 	opts.Jobs = append(append([]jobs.Registration(nil), opts.Jobs...), ident.jobs...)
 	opts.Jobs = append(opts.Jobs, mk.jobs...)
+	opts.Jobs = append(opts.Jobs, col.jobs...)
 	eng, err := newEngine(db, rds, cfg, log, opts)
 	if err != nil {
 		closeAll()
@@ -166,6 +176,7 @@ func StartWith(ctx context.Context, cfg *config.Config, log *slog.Logger, opts O
 	}
 	mounts := append([]httpserver.Mount(nil), ident.mounts...)
 	mounts = append(mounts, fin.mounts(ident.auth)...)
+	mounts = append(mounts, col.mounts...)
 	if site != nil {
 		mounts = append(mounts,
 			httpserver.Mount{Pattern: "GET /app", Aliases: []string{"GET /app/{path...}"}, Handler: site.Handler()},
@@ -195,6 +206,11 @@ func StartWith(ctx context.Context, cfg *config.Config, log *slog.Logger, opts O
 		closeAll()
 		return nil, err
 	}
+	if err := col.ensure(ctx); err != nil {
+		_ = ln.Close()
+		closeAll()
+		return nil, err
+	}
 	engCtx, stopEngine := context.WithCancel(ctx)
 	if err := eng.start(engCtx, cfg.App.ShutdownTimeout); err != nil {
 		stopEngine()
@@ -203,7 +219,7 @@ func StartWith(ctx context.Context, cfg *config.Config, log *slog.Logger, opts O
 		return nil, err
 	}
 	log.Info("listening", "addr", ln.Addr().String(), "environment", string(cfg.App.Environment))
-	r := &Running{addr: ln.Addr(), done: make(chan struct{}), link: ident.link}
+	r := &Running{addr: ln.Addr(), done: make(chan struct{}), link: ident.link, colonies: col.service}
 	go func() {
 		err := httpserver.Serve(ctx, ln, handler, cfg.App.ShutdownTimeout)
 		// The loops stop before the connections they use are closed.
