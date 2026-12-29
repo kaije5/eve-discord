@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/kaije5/eve-discord/backend/internal/platform/secret"
+	"github.com/kaije5/eve-discord/backend/internal/kernel/secret"
 )
 
 const canary = "canary-value-9f3a"

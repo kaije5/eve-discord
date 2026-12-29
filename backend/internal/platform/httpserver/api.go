@@ -6,8 +6,9 @@ func jsonError(w http.ResponseWriter, status int, code string) {
 	h := w.Header()
 	h.Set("Content-Type", "application/json")
 	h.Set("Cache-Control", "no-store")
+	h.Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(status)
-	_, _ = w.Write([]byte(`{"error":{"code":"` + code + `"}}`))
+	_, _ = w.Write([]byte(`{"error":"` + code + `"}`))
 }
 
 // APIFallback answers every unmatched /api/ path with the JSON not-found error the browser

@@ -1,5 +1,486 @@
 {
  "statements": {
+  "accounts.characters.count_in_workspace": {
+   "sql_sha256": "8d57f3cb74d202d5b2533e43b75dbf16a7d4fb01bba1dcc8cc5d74b2115fc6de",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "count:int8"
+   ]
+  },
+  "accounts.characters.delete": {
+   "sql_sha256": "730dbff569027b39d1e9db8703712f5e026851f12f6d4c1245059f8e780c42dc",
+   "params": [
+    "int8"
+   ],
+   "columns": []
+  },
+  "accounts.characters.delete_for_user": {
+   "sql_sha256": "d1e4c585b263c77cbb0991d2d3ceceda44e4379cf6dcd9e09cdafe9794468e7d",
+   "params": [
+    "int8"
+   ],
+   "columns": []
+  },
+  "accounts.characters.delete_for_workspace": {
+   "sql_sha256": "27c26d00352bee78d09f423576d473ea3fd57baf25876d5675ea79d4a05576ce",
+   "params": [
+    "text"
+   ],
+   "columns": []
+  },
+  "accounts.characters.home": {
+   "sql_sha256": "a387b804a1624616c7745c966042e929423c58e91cbc501b28d58307e15119e0",
+   "params": [
+    "int8"
+   ],
+   "columns": [
+    "workspace_id:text",
+    "owner_hash:text"
+   ]
+  },
+  "accounts.characters.insert": {
+   "sql_sha256": "7d7b856082ea38ea800301e2a6542183425d28bf01d7820606099d5a72bea78c",
+   "params": [
+    "int8",
+    "text",
+    "text",
+    "int8",
+    "int8",
+    "text"
+   ],
+   "columns": []
+  },
+  "accounts.characters.of_user": {
+   "sql_sha256": "57b6550346dffc400c0086abbafec8906e2cdf228b7d2c8ccbe571a98ac8a086",
+   "params": [
+    "int8"
+   ],
+   "columns": [
+    "character_id:int8",
+    "character_name:text",
+    "is_primary:int8",
+    "linked_at:int8"
+   ]
+  },
+  "accounts.characters.of_workspace": {
+   "sql_sha256": "679505e1b9cde61db0ace091de77322dcb67a3270b79ab250068bfe2dd4e7964",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "character_id:int8",
+    "character_name:text",
+    "is_primary:int8",
+    "linked_at:int8"
+   ]
+  },
+  "accounts.characters.owner": {
+   "sql_sha256": "a730370ea40d1ed9f87fe2975749cdd3bca9927605eec658b417a9774235816d",
+   "params": [
+    "text",
+    "int8"
+   ],
+   "columns": [
+    "owner_hash:text"
+   ]
+  },
+  "accounts.characters.promote_earliest": {
+   "sql_sha256": "ddb2b33f03d762d114a0de866530ac2b03ed110c93d59385d1fbdb23b63a7734",
+   "params": [
+    "text"
+   ],
+   "columns": []
+  },
+  "accounts.characters.refresh_identity": {
+   "sql_sha256": "bce1209b8c70aa1f7a0340037eae93683b8bfd946cf976c7fa1fa1c4b50bb797",
+   "params": [
+    "text",
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "accounts.characters.rename": {
+   "sql_sha256": "2d578e8549b2166f82c1ff7dd447a20bc3f5319938dd4c1cfc2f430506012ea0",
+   "params": [
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "accounts.removals.delete": {
+   "sql_sha256": "122d734713eb7b945575c156482de5b562455179564aadbd48378eb11261202e",
+   "params": [
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "accounts.removals.insert": {
+   "sql_sha256": "b89109bd3a55350e918cd19f34505dacf64020ff298630bb5a3e37c29056f46a",
+   "params": [
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "accounts.removals.insert_for_user": {
+   "sql_sha256": "9ab44a0d50fe5d91dc057d643c945c65b7acf65329f2c8bd1ccbddac163aebe2",
+   "params": [
+    "int8"
+   ],
+   "columns": []
+  },
+  "accounts.removals.list": {
+   "sql_sha256": "af5615f42347db25383a61784910a1c12986d4ff4aa3090b0e6b0b0ffc6b5e1b",
+   "params": [],
+   "columns": [
+    "workspace_id:text",
+    "character_id:int8"
+   ]
+  },
+  "accounts.users.attached_to_workspace": {
+   "sql_sha256": "fc93eec72d2d97851f93980f197e975116b4f0a7dbe62b351c6f95ab460e2cd0",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "discord_user_id:int8"
+   ]
+  },
+  "accounts.users.delete_for_workspace": {
+   "sql_sha256": "ecc241a94726f2dab03adc97020aa97d2d35da9ea62f31b8c8a8efcf337e0281",
+   "params": [
+    "text"
+   ],
+   "columns": []
+  },
+  "accounts.users.get": {
+   "sql_sha256": "1d50b65513a5519e9aec1c2e6f9bd15e960129b250ca42318563ae1ae31f7abf",
+   "params": [
+    "int8"
+   ],
+   "columns": [
+    "created_at:int8",
+    "consent_at:int8",
+    "delivery_state:text",
+    "delivery_code:text",
+    "last_test_at:int8"
+   ]
+  },
+  "accounts.users.insert": {
+   "sql_sha256": "0d7f7ff28c6cbd7098e5cfcfe30114bf581b91494e412bc238e3793d29932ccd",
+   "params": [
+    "int8",
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "accounts.users.last_test_for_update": {
+   "sql_sha256": "b75a1c60cc353753843c3d570161dc30d94f3898f8807ccdd1b7226a8f439367",
+   "params": [
+    "int8"
+   ],
+   "columns": [
+    "last_test_at:int8"
+   ]
+  },
+  "accounts.users.record_consent": {
+   "sql_sha256": "0714a3933b1bf7707a2af67955afb19225ecb33b843fd248c6bbf1014fa4a2fc",
+   "params": [
+    "int8",
+    "int8"
+   ],
+   "columns": []
+  },
+  "accounts.users.record_delivery": {
+   "sql_sha256": "9db62431dcad4937855660805cc7ac86f0d09963e4e34c5591aa4f3a57214802",
+   "params": [
+    "text",
+    "text",
+    "int8",
+    "int8",
+    "int8"
+   ],
+   "columns": []
+  },
+  "accounts.users.stamp_test": {
+   "sql_sha256": "d3d454780a414274b3a10b4f97841db54e6c78609084bde68590960df859ef96",
+   "params": [
+    "int8",
+    "int8"
+   ],
+   "columns": []
+  },
+  "accounts.users.workspace_of": {
+   "sql_sha256": "3f27bb330107f2afdade139fb1c77f4fea4a1c655a54359b1885cafdb02f27d8",
+   "params": [
+    "int8"
+   ],
+   "columns": [
+    "workspace_id:text"
+   ]
+  },
+  "accounts.workspaces.delete": {
+   "sql_sha256": "93567eafb52c02aa2e467d5e2a798ddb7fce8340b0891648806df7a2339b823a",
+   "params": [
+    "text"
+   ],
+   "columns": []
+  },
+  "accounts.workspaces.get": {
+   "sql_sha256": "8cbe00009be7165b5c452e3c751deba559bd35f75302852332c8a1500f3ea051",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "created_at:int8",
+    "discord_user_id:int8"
+   ]
+  },
+  "accounts.workspaces.insert": {
+   "sql_sha256": "713bfb461526b582e6f85b9d6294b3ae51089b26c89b56611c35385c2b03a177",
+   "params": [
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "accounts.workspaces.lock_exclusive": {
+   "sql_sha256": "011516a55d2e6076eec970eabb96f3003acd7fc0ed4877eb639fb3be8a75c8ef",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "int8:int8"
+   ]
+  },
+  "accounts.workspaces.lock_shared": {
+   "sql_sha256": "eac450279833ce21f8b2fd7de0cca68ed817d3f272e0761cd0d6e0e8018d10ee",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "int8:int8"
+   ]
+  },
+  "grants.accounts.character_linked": {
+   "sql_sha256": "7a02ec8f625390b185e9152497f175edc3d72cbbbc1355c10b919f5f91a300c1",
+   "params": [
+    "text",
+    "int8",
+    "text"
+   ],
+   "columns": [
+    "int8:int8"
+   ]
+  },
+  "grants.accounts.character_owner": {
+   "sql_sha256": "a65adc857343b1b2a06fb72105f308a0256003eb57ff364d884127de1174c3ad",
+   "params": [
+    "text",
+    "int8"
+   ],
+   "columns": [
+    "coalesce:text"
+   ]
+  },
+  "grants.features.insert": {
+   "sql_sha256": "aee6cb65e4edb0ae72a4dd6aa70dc6982d323909762b31f4317d8bf26dcd10fc",
+   "params": [
+    "text",
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "grants.features.of_grant": {
+   "sql_sha256": "a12c4506c041dacda544b1c4ddba2b1aedadb31d6d28c549d213923b72891dc8",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "feature:text"
+   ]
+  },
+  "grants.features.of_workspace": {
+   "sql_sha256": "3682a3e21df35a19db02821b78bbc167603a201afa8bc768a1218d3e58e81f55",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "grant_id:text",
+    "feature:text"
+   ]
+  },
+  "grants.grants.by_id": {
+   "sql_sha256": "1a951ed7dcc83f54604b887c52bf37e4e680e00c2ac9ef21525aba4f9375d4ca",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "grant_id:text",
+    "workspace_id:text",
+    "character_id:int8",
+    "owner_hash:text",
+    "scopes:text",
+    "generation:int8",
+    "status:text",
+    "refresh_ciphertext:bytea",
+    "key_id:text",
+    "created_at:int8",
+    "updated_at:int8"
+   ]
+  },
+  "grants.grants.delete": {
+   "sql_sha256": "46158b62dd33c4a82df9c4e06db297a6b3965ab4d5c06ca84c25e25861569690",
+   "params": [
+    "text"
+   ],
+   "columns": []
+  },
+  "grants.grants.for_update_by_character": {
+   "sql_sha256": "12b2b25d1c8ea7aeee3c96b9f2fcf98cde8bab6a2de7ac81fdd85b5f647e97fe",
+   "params": [
+    "text",
+    "int8"
+   ],
+   "columns": [
+    "grant_id:text",
+    "workspace_id:text",
+    "character_id:int8",
+    "owner_hash:text",
+    "scopes:text",
+    "generation:int8",
+    "status:text",
+    "refresh_ciphertext:bytea",
+    "key_id:text",
+    "created_at:int8",
+    "updated_at:int8"
+   ]
+  },
+  "grants.grants.for_update_of_workspace": {
+   "sql_sha256": "f0fc1b3a5a764bec6be1b67867b82917aadb92cc24062a3fb58c602a66d986ce",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "grant_id:text",
+    "workspace_id:text",
+    "character_id:int8",
+    "owner_hash:text",
+    "scopes:text",
+    "generation:int8",
+    "status:text",
+    "refresh_ciphertext:bytea",
+    "key_id:text",
+    "created_at:int8",
+    "updated_at:int8"
+   ]
+  },
+  "grants.grants.insert": {
+   "sql_sha256": "6721d993b9e3e2c7a6e4c66b1960f8a6237ca5f35c5ef5f0a8cfb832a4f52db3",
+   "params": [
+    "text",
+    "text",
+    "int8",
+    "text",
+    "text",
+    "int8",
+    "bytea",
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "grants.grants.mark_needs_reauth": {
+   "sql_sha256": "8343a82ff6d0e0920d64ac45f75e0edf63854a4be95aafda08c7e844a213dffa",
+   "params": [
+    "int8",
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "grants.grants.of_workspace": {
+   "sql_sha256": "fb626b6c1becd606de574eab391886a60dfceb24827fd6712f5a83a944ec19ad",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "grant_id:text",
+    "workspace_id:text",
+    "character_id:int8",
+    "owner_hash:text",
+    "scopes:text",
+    "generation:int8",
+    "status:text",
+    "refresh_ciphertext:bytea",
+    "key_id:text",
+    "created_at:int8",
+    "updated_at:int8"
+   ]
+  },
+  "grants.grants.save_refresh": {
+   "sql_sha256": "289df1c83a7fe15e733b0895fc07844e50eee443a62d1b113ed6f7cb83e5ef6a",
+   "params": [
+    "bytea",
+    "text",
+    "int8",
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "grants.purges.for_update": {
+   "sql_sha256": "07ead74837b857959e2b8454f8c405a3455b0757ab46345fd83711a4bb21150c",
+   "params": [
+    "text",
+    "int8"
+   ],
+   "columns": [
+    "features:text"
+   ]
+  },
+  "grants.purges.list": {
+   "sql_sha256": "7977438d4e2f8446f36461719af7d17047402d79d44ab9577d305a41eaf81b46",
+   "params": [],
+   "columns": [
+    "workspace_id:text",
+    "character_id:int8",
+    "features:text",
+    "seq:int8"
+   ]
+  },
+  "grants.purges.next_seq": {
+   "sql_sha256": "4c540656919e261fe2d70b66c62ce03b34c518c47c51237116ee1634e064a8c8",
+   "params": [],
+   "columns": [
+    "next:int8"
+   ]
+  },
+  "grants.purges.settle": {
+   "sql_sha256": "4d1f3d1080826343c59f4b1af40e8e879a62666114a5e99d9a1b9eebdcf184ce",
+   "params": [
+    "text",
+    "int8",
+    "int8"
+   ],
+   "columns": []
+  },
+  "grants.purges.upsert": {
+   "sql_sha256": "c1545c7adadfc55536497fa14f49c0a6a2fe47d4c2b9575a2f63b3323294435f",
+   "params": [
+    "text",
+    "int8",
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
   "jobs.evidence.execution_counts": {
    "sql_sha256": "3d7f465038e24d9b05744718e4cc0ae6b1e794d2cc86d31bdbfa65daed7ae8c7",
    "params": [],

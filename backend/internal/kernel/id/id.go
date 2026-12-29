@@ -20,6 +20,7 @@ var (
 	ErrNegative           = errors.New("id: database id is negative")
 	ErrInvalidWorkspace   = errors.New("id: workspace id must be 32 lowercase hexadecimal characters")
 	ErrInvalidReservation = errors.New("id: reservation id must be 32 lowercase hexadecimal characters")
+	ErrInvalidGrant       = errors.New("id: grant id must be 32 lowercase hexadecimal characters")
 	ErrInvalidNumber      = errors.New("id: not a decimal id string")
 )
 
@@ -76,6 +77,27 @@ func (r Reservation) MarshalText() ([]byte, error) { return []byte(r.s), nil }
 func (r *Reservation) UnmarshalText(b []byte) error {
 	v, err := ParseReservation(string(b))
 	*r = v
+	return err
+}
+
+// Grant names one retained permission of a character. It grants nothing; every use is authorised
+// against the actor's workspace.
+type Grant struct{ s string }
+
+func ParseGrant(s string) (Grant, error) {
+	if !validHex(s) {
+		return Grant{}, ErrInvalidGrant
+	}
+	return Grant{s}, nil
+}
+
+func (g Grant) String() string { return g.s }
+func (g Grant) IsZero() bool   { return g.s == "" }
+
+func (g Grant) MarshalText() ([]byte, error) { return []byte(g.s), nil }
+func (g *Grant) UnmarshalText(b []byte) error {
+	v, err := ParseGrant(string(b))
+	*g = v
 	return err
 }
 

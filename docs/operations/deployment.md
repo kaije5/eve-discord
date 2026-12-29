@@ -95,3 +95,6 @@ $COMPOSE pull companion &&
 ```
 
 Check all three services and run the live checklist. For upgrades take a backup first (`COMPOSE="docker compose --env-file $COMPANION_ENV_FILE" bash scripts/backup.sh`), record the old tag and digest, then repeat with the new checkout and digest. Follow the migration restrictions under [upgrade and rollback](#upgrade-and-rollback). Stop a failed first deployment with `$COMPOSE down` and preserve volumes. Never use `--build` with a registry reference.
+
+### Discord interactions at the Go cutover
+The Rust backend receives Discord commands over the Gateway; the Go backend receives them as signed HTTP interactions ([ADR 0043](../adr/0043-http-interactions-ingress.md)). Before the cutover, add `EVE_COMPANION__DISCORD__PUBLIC_KEY` (the public key from the application's page in the Discord developer portal; it is not a secret) to the Go environment file, make `/discord/interactions` reachable from the internet over HTTPS, and only then set the application's "Interactions Endpoint URL" in the developer portal. Discord checks the endpoint when the URL is saved, so the Go backend must already be running. While the URL is set, the Gateway of the Rust backend receives no interaction events, so the URL is set and cleared as part of the cutover and its rollback, never earlier. Nothing in G03 sets it.

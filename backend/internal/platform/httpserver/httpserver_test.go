@@ -101,7 +101,7 @@ func TestMountedRoutesAreServedAndReservedPathsCannotBeShadowed(t *testing.T) {
 func TestAPIFallbackAnswersAJSONNotFoundThatIsNotCached(t *testing.T) {
 	h := httpserver.New(httpserver.Ops{}, httpserver.APIFallback())
 	code, hdr, body := get(h, "GET", "/api/v1/unknown")
-	if code != 404 || body != `{"error":{"code":"not_found"}}` || hdr.Get("Cache-Control") != "no-store" ||
+	if code != 404 || body != `{"error":"not_found"}` || hdr.Get("Cache-Control") != "no-store" ||
 		hdr.Get("Content-Type") != "application/json" {
 		t.Fatalf("%d %q %v", code, body, hdr)
 	}
@@ -122,11 +122,11 @@ func TestMonitoringNeedsAnAuthorizerForEveryRoute(t *testing.T) {
 		body         string
 	}{
 		{httpserver.Allowed, "GET", "/api/v1/monitoring/overview", 200, "overview:overview"},
-		{httpserver.Unauthenticated, "GET", "/api/v1/monitoring/overview", 401, `{"error":{"code":"unauthenticated"}}`},
-		{httpserver.Denied, "GET", "/api/v1/monitoring/overview", 403, `{"error":{"code":"forbidden"}}`},
-		{httpserver.Allowed, "POST", "/api/v1/monitoring/overview", 405, `{"error":{"code":"method_not_allowed"}}`},
-		{httpserver.Allowed, "GET", "/api/v1/monitoring/other", 404, `{"error":{"code":"not_found"}}`},
-		{httpserver.Allowed, "GET", "/api/v1/monitoring", 404, `{"error":{"code":"not_found"}}`},
+		{httpserver.Unauthenticated, "GET", "/api/v1/monitoring/overview", 401, `{"error":"unauthenticated"}`},
+		{httpserver.Denied, "GET", "/api/v1/monitoring/overview", 403, `{"error":"forbidden"}`},
+		{httpserver.Allowed, "POST", "/api/v1/monitoring/overview", 405, `{"error":"method_not_allowed"}`},
+		{httpserver.Allowed, "GET", "/api/v1/monitoring/other", 404, `{"error":"not_found"}`},
+		{httpserver.Allowed, "GET", "/api/v1/monitoring", 404, `{"error":"not_found"}`},
 	}
 	for _, c := range cases {
 		h := httpserver.New(httpserver.Ops{}, httpserver.Monitoring(fakeAuth{c.d}, reads))

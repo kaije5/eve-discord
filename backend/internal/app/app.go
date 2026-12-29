@@ -15,6 +15,7 @@ import (
 
 	"github.com/kaije5/eve-discord/backend/internal/platform/config"
 	"github.com/kaije5/eve-discord/backend/internal/platform/httpserver"
+	"github.com/kaije5/eve-discord/backend/internal/platform/jobs"
 	"github.com/kaije5/eve-discord/backend/internal/platform/migrate"
 	"github.com/kaije5/eve-discord/backend/internal/platform/observe"
 	"github.com/kaije5/eve-discord/backend/internal/platform/pg"
@@ -24,7 +25,7 @@ import (
 
 // provided lists the feature switches this build can honour. The modules of G03 to G05 add
 // themselves here when they are wired; until then a switch that is on stops start-up.
-var provided = map[string]bool{"web": true}
+var provided = map[string]bool{"web": true, "grants": true}
 
 // Unsupported returns the enabled features this build does not provide, sorted.
 func Unsupported(cfg *config.Config) []string {
@@ -119,6 +120,12 @@ func StartWith(ctx context.Context, cfg *config.Config, log *slog.Logger, opts O
 		return nil, fmt.Errorf("redis: %w", err)
 	}
 	closeAll := func() { db.Close(); _ = rds.Close() }
+	ident, err := wireIdentity(db, rds, cfg, opts)
+	if err != nil {
+		closeAll()
+		return nil, err
+	}
+	opts.Jobs = append(append([]jobs.Registration(nil), opts.Jobs...), ident.jobs...)
 	eng, err := newEngine(db, rds, cfg, log, opts)
 	if err != nil {
 		closeAll()
@@ -138,7 +145,7 @@ func StartWith(ctx context.Context, cfg *config.Config, log *slog.Logger, opts O
 			return p.String()
 		},
 	}
-	var mounts []httpserver.Mount
+	mounts := append([]httpserver.Mount(nil), ident.mounts...)
 	if site != nil {
 		mounts = append(mounts,
 			httpserver.Mount{Pattern: "GET /app", Aliases: []string{"GET /app/{path...}"}, Handler: site.Handler()},
@@ -153,6 +160,13 @@ func StartWith(ctx context.Context, cfg *config.Config, log *slog.Logger, opts O
 	if err != nil {
 		closeAll()
 		return nil, err
+	}
+	if ident.register != nil {
+		if err := ident.register(ctx); err != nil {
+			_ = ln.Close()
+			closeAll()
+			return nil, fmt.Errorf("discord command registration failed: %w", err)
+		}
 	}
 	engCtx, stopEngine := context.WithCancel(ctx)
 	if err := eng.start(engCtx, cfg.App.ShutdownTimeout); err != nil {

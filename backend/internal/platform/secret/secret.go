@@ -1,46 +1,18 @@
-// Package secret holds values that must never reach a log line, an error, a JSON document or a
-// debug print: tokens, keys and URLs with passwords. Every formatting path prints a fixed
-// placeholder; only Reveal returns the value, and only the code that uses it should call that.
+// Package secret re-exports the redacted value types of internal/kernel/secret for platform code
+// and configuration. They live in the kernel so application packages, which may not import the
+// platform, can hold a token or a verifier without being able to print it.
 package secret
 
-import (
-	"fmt"
-	"log/slog"
-)
-
-const placeholder = "[redacted]"
+import ksecret "github.com/kaije5/eve-discord/backend/internal/kernel/secret"
 
 // Secret is a redacted string.
-type Secret struct{ v string }
+type Secret = ksecret.Secret
+
+// Bytes is a redacted byte string.
+type Bytes = ksecret.Bytes
 
 // New wraps a value.
-func New(v string) Secret { return Secret{v} }
+func New(v string) Secret { return ksecret.New(v) }
 
-// Reveal returns the value. Call it only where the value is used.
-func (s Secret) Reveal() string { return s.v }
-
-// IsEmpty reports whether no value is set.
-func (s Secret) IsEmpty() bool { return s.v == "" }
-
-func (Secret) String() string               { return placeholder }
-func (Secret) GoString() string             { return placeholder }
-func (Secret) Format(f fmt.State, _ rune)   { _, _ = f.Write([]byte(placeholder)) }
-func (Secret) MarshalJSON() ([]byte, error) { return []byte(`"` + placeholder + `"`), nil }
-func (Secret) MarshalText() ([]byte, error) { return []byte(placeholder), nil }
-func (Secret) LogValue() slog.Value         { return slog.StringValue(placeholder) }
-
-// Bytes is a redacted byte string, such as an encryption key.
-type Bytes struct{ v []byte }
-
-// NewBytes copies b, so later changes to the argument do not reach the stored value.
-func NewBytes(b []byte) Bytes { return Bytes{append([]byte(nil), b...)} }
-
-// Reveal returns a copy of the value.
-func (b Bytes) Reveal() []byte { return append([]byte(nil), b.v...) }
-
-func (Bytes) String() string               { return placeholder }
-func (Bytes) GoString() string             { return placeholder }
-func (Bytes) Format(f fmt.State, _ rune)   { _, _ = f.Write([]byte(placeholder)) }
-func (Bytes) MarshalJSON() ([]byte, error) { return []byte(`"` + placeholder + `"`), nil }
-func (Bytes) MarshalText() ([]byte, error) { return []byte(placeholder), nil }
-func (Bytes) LogValue() slog.Value         { return slog.StringValue(placeholder) }
+// NewBytes copies b into a redacted value.
+func NewBytes(b []byte) Bytes { return ksecret.NewBytes(b) }

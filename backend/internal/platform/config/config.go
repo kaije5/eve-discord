@@ -5,7 +5,9 @@
 package config
 
 import (
+	"crypto/ed25519"
 	"encoding/base64"
+	"encoding/hex"
 	"net/netip"
 	"net/url"
 	"sort"
@@ -40,6 +42,8 @@ type Discord struct {
 	ApplicationID uint64
 	BotToken      secret.Secret
 	DevGuildID    uint64 // zero: none
+	// PublicKey verifies interaction requests (Ed25519). Nil: the interactions endpoint is not served.
+	PublicKey ed25519.PublicKey
 }
 
 type Eve struct {
@@ -286,9 +290,18 @@ func loadDiscord(e *env, c *Config) error {
 	}
 	c.Discord.BotToken = secret.New(token)
 	if raw := e.opt("DISCORD", "DEV_GUILD_ID"); raw != "" {
-		c.Discord.DevGuildID, err = snowflake("DEV_GUILD_ID", raw)
+		if c.Discord.DevGuildID, err = snowflake("DEV_GUILD_ID", raw); err != nil {
+			return err
+		}
 	}
-	return err
+	if raw := e.opt("DISCORD", "PUBLIC_KEY"); raw != "" {
+		b, err := hex.DecodeString(raw)
+		if err != nil || len(b) != ed25519.PublicKeySize {
+			return invalid(key("DISCORD", "PUBLIC_KEY"), "expected 64 hexadecimal characters (the application's public key)")
+		}
+		c.Discord.PublicKey = ed25519.PublicKey(b)
+	}
+	return nil
 }
 
 func isCalendarShaped(d string) bool {
