@@ -544,5 +544,45 @@ func (s *Service) SyncGrant(ctx context.Context, a actor.Actor, gid id.Grant, so
 	if gen != expectedGen {
 		return domain.ErrStale
 	}
-	return src.Sync(ctx, a, g.Character, token)
+	if err := src.Sync(ctx, a, g.Character, token); err != nil {
+		return err
+	}
+	return s.settleAfterSync(ctx, a, g, src.Feature())
+}
+
+// settleAfterSync closes the window in which a disconnect runs while a source is still writing: the
+// disconnect purged before the sync committed, so the committed data would stay for a character
+// that no longer has a grant. When the character has no grant with the feature any more, what the
+// sync wrote is purged again. A new consent for the same character keeps the data: its own sync
+// replaces it, and purging here could remove what that sync just wrote.
+func (s *Service) settleAfterSync(ctx context.Context, a actor.Actor, g domain.Grant, feature string) error {
+	current, err := s.d.Store.Grants(ctx, a.Workspace())
+	if err != nil {
+		return unavailable("grants", err)
+	}
+	for _, c := range current {
+		if c.Character != g.Character || !hasFeature(c.Features, feature) {
+			continue
+		}
+		if c.ID == g.ID {
+			return nil
+		}
+		return domain.ErrStale
+	}
+	for _, pu := range s.d.Purgers {
+		if err := pu.Purge(ctx, a.Workspace(), g.Character, []string{feature}); err != nil {
+			slog.Warn("feature purge after a sync failed", "purger", pu.Name())
+			return unavailable("purge after sync", err)
+		}
+	}
+	return domain.ErrStale
+}
+
+func hasFeature(list []string, f string) bool {
+	for _, x := range list {
+		if x == f {
+			return true
+		}
+	}
+	return false
 }

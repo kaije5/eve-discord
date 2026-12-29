@@ -1374,6 +1374,409 @@
    ],
    "columns": []
   },
+  "inventory.aliases.delete": {
+   "sql_sha256": "24bca4ec1073e96ad6a64b32e05b58e00e3bde25ab57fcc754a0a3a2f3fcf6cb",
+   "params": [
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "inventory.aliases.list": {
+   "sql_sha256": "c50514912311039a403de8b76afc0e78dbcd5cf993e7a179644f5978e823d4b8",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "location_id:int8",
+    "alias:text"
+   ]
+  },
+  "inventory.aliases.upsert": {
+   "sql_sha256": "02e5f976ad0ecf27fd660f12b64edc65a4f5ee9bd99032476781d0ea47c8461e",
+   "params": [
+    "text",
+    "int8",
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "inventory.erase.aliases": {
+   "sql_sha256": "1ed0ae1c8de5158675e5661d3b612fe02f3c046428db1e3d8165d23703cc9747",
+   "params": [
+    "text"
+   ],
+   "columns": []
+  },
+  "inventory.erase.floors": {
+   "sql_sha256": "742f90fe9b528a3b124cfe4f83abe7355d70979fd58121e1d3dbe1b663c4def9",
+   "params": [
+    "text"
+   ],
+   "columns": []
+  },
+  "inventory.erase.manual": {
+   "sql_sha256": "b0e07878bbb2f833e85ab52ab46d800ac0640c7be076506e702dac5cdb432ec5",
+   "params": [
+    "text"
+   ],
+   "columns": []
+  },
+  "inventory.erase.reservations": {
+   "sql_sha256": "822d2e5ab115ca4a72d0b3efe7e0599d22c00285b23b7577922e18549ede453d",
+   "params": [
+    "text"
+   ],
+   "columns": []
+  },
+  "inventory.erase.snapshots": {
+   "sql_sha256": "5ec114d547737781f086cba34e203a3421a3c97f5552bb7c2a2bd6374a919230",
+   "params": [
+    "text"
+   ],
+   "columns": []
+  },
+  "inventory.floors.delete": {
+   "sql_sha256": "2558681cdd1ad8cc58cac3d0a87af24e3a9e0c14cd5f51076837b773fcd0c5c1",
+   "params": [
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "inventory.floors.list": {
+   "sql_sha256": "09eb55792620c1cc4f876a2c76e11213e19bdfb64a5b8b80c35d53c2dd630595",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "type_id:int8",
+    "quantity:int8"
+   ]
+  },
+  "inventory.floors.upsert": {
+   "sql_sha256": "8ecb23935c8ea60469816fe7347f568063c6cd8acacd30974caaa01ea4b7198c",
+   "params": [
+    "text",
+    "int8",
+    "int8",
+    "int8"
+   ],
+   "columns": []
+  },
+  "inventory.groups.insert": {
+   "sql_sha256": "22abf18c354c00c80db0b5261fa3f1a7074542d2115c9ec38c019dd1b000be9e",
+   "params": [
+    "int8",
+    "_int8",
+    "_text",
+    "_int8",
+    "_int8",
+    "_int8",
+    "_int8",
+    "_int8",
+    "_int8",
+    "_int8"
+   ],
+   "columns": []
+  },
+  "inventory.manual.delete": {
+   "sql_sha256": "53a0d2b28c1e311f0620635af0d9b7f3caea875060d4023a3e3959c10fe22358",
+   "params": [
+    "text",
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "inventory.manual.exists": {
+   "sql_sha256": "12e19f614e7fd50ce32ca11248818668492233ab83b5b74f49dcf7ecdcc5ecce",
+   "params": [
+    "text",
+    "text"
+   ],
+   "columns": [
+    "int8:int8"
+   ]
+  },
+  "inventory.manual.insert": {
+   "sql_sha256": "9451928c1c0117a6c229f9b682061a7086829e37d4573ab57e4cc3eb5d437fe3",
+   "params": [
+    "text",
+    "text",
+    "int8",
+    "int8",
+    "int8",
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "inventory.manual.list": {
+   "sql_sha256": "aaef3c22b364ea11756ac96323b8d9fc2f27c9756b2e96f47c8a5c7a4fb69939",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "stock_id:text",
+    "location_id:int8",
+    "type_id:int8",
+    "quantity:int8",
+    "author:text",
+    "created_at:int8",
+    "updated_at:int8",
+    "version:int8"
+   ]
+  },
+  "inventory.manual.update": {
+   "sql_sha256": "b86df56960102262da910cae4927262964f1c72d9ec94ecb0bf36c2597b62b7d",
+   "params": [
+    "int8",
+    "text",
+    "int8",
+    "text",
+    "text",
+    "int8"
+   ],
+   "columns": [
+    "stock_id:text",
+    "location_id:int8",
+    "type_id:int8",
+    "quantity:int8",
+    "author:text",
+    "created_at:int8",
+    "updated_at:int8",
+    "version:int8"
+   ]
+  },
+  "inventory.overview.groups": {
+   "sql_sha256": "2c4b0b2637f7b8044a3588d8342a5e5e234b670dc6bd3266873cf7b39a4b56ec",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "character_id:int8",
+    "is_current:int8",
+    "root_location_id:int8",
+    "root_kind:text",
+    "type_id:int8",
+    "eligible:int8",
+    "assembled:int8",
+    "fitted:int8",
+    "hold:int8",
+    "non_transferable:int8",
+    "unresolved:int8"
+   ]
+  },
+  "inventory.overview.snapshots": {
+   "sql_sha256": "fbef59b9bc854521438b245cae0d20475d67b452e0c19895e5aa4b07343d6d85",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "character_id:int8",
+    "observed_at:int8",
+    "committed_at:int8",
+    "skipped_invalid:int8",
+    "is_current:int8"
+   ]
+  },
+  "inventory.reservations.by_id": {
+   "sql_sha256": "af591d1749bccffba383c619b1b97310a3065ecd972d14627f63d655828d3d81",
+   "params": [
+    "text",
+    "text"
+   ],
+   "columns": [
+    "reservation_id:text",
+    "source_character_id:int8",
+    "location_id:int8",
+    "type_id:int8",
+    "quantity:int8",
+    "state:text",
+    "request_digest:text",
+    "owner_ref:text",
+    "idempotency_key:text",
+    "created_at:int8",
+    "updated_at:int8"
+   ]
+  },
+  "inventory.reservations.by_key": {
+   "sql_sha256": "e16531eb1deea5bbf5dbf0ada6a2f040f304ad46064c4ef4f11b5eabb08667d4",
+   "params": [
+    "text",
+    "text"
+   ],
+   "columns": [
+    "reservation_id:text",
+    "source_character_id:int8",
+    "location_id:int8",
+    "type_id:int8",
+    "quantity:int8",
+    "state:text",
+    "request_digest:text",
+    "owner_ref:text",
+    "idempotency_key:text",
+    "created_at:int8",
+    "updated_at:int8"
+   ]
+  },
+  "inventory.reservations.delete_character": {
+   "sql_sha256": "74bfef90e9ae71561d40a0772d2300aea467e2d2cf3d24afcaa5cdb4c6f40555",
+   "params": [
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "inventory.reservations.insert": {
+   "sql_sha256": "fa6bb6f346490015ea56006204c22d2b8487c07d810eb3d837cbf4cbda82b224",
+   "params": [
+    "text",
+    "text",
+    "text",
+    "text",
+    "text",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "inventory.reservations.set_state": {
+   "sql_sha256": "96b4086ed7712d6081eb9ddd6ff22fffc648296e9282b4e2b4139941d1bf33ad",
+   "params": [
+    "text",
+    "int8",
+    "text",
+    "text"
+   ],
+   "columns": []
+  },
+  "inventory.snapshots.current_observation": {
+   "sql_sha256": "33dbb280f3d873c37510113e4348f06c4c95ec48b5f5336d242ff77ebb4cc11f",
+   "params": [
+    "text",
+    "int8"
+   ],
+   "columns": [
+    "observed_at:int8",
+    "committed_at:int8"
+   ]
+  },
+  "inventory.snapshots.delete_character": {
+   "sql_sha256": "68a0e91d540ea81a669e15639feaa41fd066b0416ef51963a67b03cca9e65877",
+   "params": [
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "inventory.snapshots.delete_previous": {
+   "sql_sha256": "d0d0fc9f7453201c57f338ad661226644890ec0806bc6156edd67ada33cd5b07",
+   "params": [
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "inventory.snapshots.demote_current": {
+   "sql_sha256": "61e9bceebf8e4c22a4f808ebe85570c40a3e73f7eeb95f3cee44445f9a63bd56",
+   "params": [
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "inventory.snapshots.insert": {
+   "sql_sha256": "14e5a1aa4dc1c2e2061eca4b02d4dc736d517e8d07a1433a94c81640adc750f7",
+   "params": [
+    "text",
+    "int8",
+    "int8",
+    "int8",
+    "int8"
+   ],
+   "columns": [
+    "snapshot_id:int8"
+   ]
+  },
+  "inventory.states.floors": {
+   "sql_sha256": "5122040806a6451ef6fea283552fe61fa87a27abb6aa2424caa95550c06931ed",
+   "params": [
+    "text",
+    "int8"
+   ],
+   "columns": [
+    "type_id:int8",
+    "quantity:int8"
+   ]
+  },
+  "inventory.states.held": {
+   "sql_sha256": "ab6a2e576fa6d82a3d6c5ceea813d3e7773398421c982aea232412a7396162e7",
+   "params": [
+    "text",
+    "int8"
+   ],
+   "columns": [
+    "source_character_id:int8",
+    "location_id:int8",
+    "type_id:int8",
+    "quantity:int8",
+    "state:text",
+    "updated_at:int8"
+   ]
+  },
+  "inventory.states.manual": {
+   "sql_sha256": "85961ee074e81be0534aedbe80f4189df24cb567b634f41334eaa0ccaf93b772",
+   "params": [
+    "text",
+    "int8"
+   ],
+   "columns": [
+    "location_id:int8",
+    "type_id:int8",
+    "quantity:int8",
+    "updated_at:int8"
+   ]
+  },
+  "inventory.states.snapshot_times": {
+   "sql_sha256": "be3b9ea762988f477eb658bc0540f420746ce7cc4bfd18779169df2d821c3d2d",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "character_id:int8",
+    "committed_at:int8"
+   ]
+  },
+  "inventory.states.stock": {
+   "sql_sha256": "72e5f086379861b8fc2f9dd63c21f9d89559688264c7feb6b5eec7109e6dbf5f",
+   "params": [
+    "text",
+    "int8"
+   ],
+   "columns": [
+    "character_id:int8",
+    "root_location_id:int8",
+    "type_id:int8",
+    "sum:int8",
+    "committed_at:int8"
+   ]
+  },
+  "inventory.workspace.lock": {
+   "sql_sha256": "eac450279833ce21f8b2fd7de0cca68ed817d3f272e0761cd0d6e0e8018d10ee",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "int8:int8"
+   ]
+  },
   "jobs.evidence.execution_counts": {
    "sql_sha256": "3d7f465038e24d9b05744718e4cc0ae6b1e794d2cc86d31bdbfa65daed7ae8c7",
    "params": [],
@@ -2114,6 +2517,16 @@
     "region_id:int8"
    ]
   },
+  "marketdata.catalog.type_categories": {
+   "sql_sha256": "80ad44601043f9cc8215d1fd6e794d4a5718c5d0c280221c920f9f65fb3b9444",
+   "params": [
+    "_int8"
+   ],
+   "columns": [
+    "type_id:int8",
+    "category_id:int8"
+   ]
+  },
   "marketdata.catalog.type_marketable": {
    "sql_sha256": "b31a28b0e9444065dd9157316e16601740b3d6f2dbaade349d43d4cfc5108271",
    "params": [
@@ -2121,6 +2534,15 @@
    ],
    "columns": [
     "exists:bool"
+   ]
+  },
+  "marketdata.catalog.type_volume": {
+   "sql_sha256": "445198780813ba3f78fcb0dc253037bf41592dd5cb2031ae0aa17f601b3fe77c",
+   "params": [
+    "int8"
+   ],
+   "columns": [
+    "volume_micro_m3:int8"
    ]
   },
   "marketdata.demand.lock_creation_exclusive": {

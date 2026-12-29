@@ -127,12 +127,12 @@ func TestReadyzFailsNamingPostgresWhenTheDatabaseGoesAway(t *testing.T) {
 
 func TestStartRefusesAnEnabledFeatureTheBuildDoesNotProvide(t *testing.T) {
 	e := setup(t)
-	_, err := app.Start(context.Background(), e.config(t, "WEB__ENABLED", "true", "GRANTS__ENABLED", "true", "INVENTORY__ENABLED", "true"), e.logger())
-	if err == nil || !strings.Contains(err.Error(), "inventory") {
+	_, err := app.Start(context.Background(), e.config(t, "WEB__ENABLED", "true", "GRANTS__ENABLED", "true", "INVENTORY__ENABLED", "true", "CONTRACTS__ENABLED", "true"), e.logger())
+	if err == nil || !strings.Contains(err.Error(), "contracts") {
 		t.Fatalf("err = %v", err)
 	}
-	if strings.Contains(err.Error(), "web") || strings.Contains(err.Error(), "grants") {
-		t.Fatalf("web and grants are provided and must not be reported: %v", err)
+	if strings.Contains(err.Error(), "web") || strings.Contains(err.Error(), "grants") || strings.Contains(err.Error(), "inventory") {
+		t.Fatalf("web, grants and inventory are provided and must not be reported: %v", err)
 	}
 }
 

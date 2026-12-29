@@ -25,6 +25,8 @@ import (
 	grantsweb "github.com/kaije5/eve-discord/backend/internal/modules/grants/adapters/web"
 	grantsapp "github.com/kaije5/eve-discord/backend/internal/modules/grants/application"
 	grantsdomain "github.com/kaije5/eve-discord/backend/internal/modules/grants/domain"
+	invpg "github.com/kaije5/eve-discord/backend/internal/modules/inventory/adapters/pgstore"
+	invapp "github.com/kaije5/eve-discord/backend/internal/modules/inventory/application"
 	"github.com/kaije5/eve-discord/backend/internal/platform/config"
 	"github.com/kaije5/eve-discord/backend/internal/platform/discord"
 	"github.com/kaije5/eve-discord/backend/internal/platform/httpserver"
@@ -43,6 +45,8 @@ const (
 	DiscordPath = "/discord/interactions"
 	// confirmTTL is how long a confirmation button stays usable.
 	confirmTTL = 5 * time.Minute
+	// assetsSyncInterval is how often a character's assets are read: ESI caches them for an hour.
+	assetsSyncInterval = time.Hour
 )
 
 // identity is the wired accounts and grants modules: what they mount, register and start.
@@ -57,6 +61,8 @@ type identity struct {
 	acc  *accapp.Service
 	sink *discord.Client
 	link *marketLink
+	// assets is the inventory asset source, bound once the ESI client exists (wireInventory).
+	assets *assetsLink
 }
 
 // wireIdentity builds accounts, grants and the Discord side from the configuration. It touches no
@@ -102,7 +108,14 @@ func wireIdentity(db *pg.Pool, rds *redisx.Client, cfg *config.Config, opts Opti
 	accErasers := []accapp.WorkspaceEraser{col.eraser}
 	accListeners = append(accListeners, col.eraser)
 	var grantCallback accweb.GrantCallback
-	out := &identity{link: &marketLink{}, sink: dc}
+	out := &identity{link: &marketLink{}, sink: dc, assets: &assetsLink{}}
+
+	// Inventory's deletion hooks work with the module switched off: stock data that exists must go
+	// when a workspace, a character or a grant goes.
+	invCleanup := invapp.NewEraser(invpg.New(db))
+	accErasers = append(accErasers, invCleanup)
+	accListeners = append(accListeners, invCleanup)
+
 	grantStore := grantspg.New(db)
 	if cfg.Grants.Enabled {
 		ring, err := grantsvault.FromSecrets(cfg.Security.EncryptionKey, cfg.Security.PreviousEncryptionKey)
@@ -113,7 +126,11 @@ func wireIdentity(db *pg.Pool, rds *redisx.Client, cfg *config.Config, opts Opti
 		// always registered, so a disabled module still clears its data on a disconnect.
 		var offers []grantsdomain.Feature
 		var sources []grantsapp.Source
-		purgers := []grantsapp.Purger{fin.wallet, col.eraser}
+		purgers := []grantsapp.Purger{fin.wallet, col.eraser, invCleanup}
+		if cfg.Inventory.Enabled {
+			offers = append(offers, grantsdomain.Feature{Name: invapp.AssetsFeature, Scopes: []string{invapp.AssetsScope}})
+			sources = append(sources, out.assets)
+		}
 		if fin.importing {
 			offers = append(offers, grantsdomain.Feature{Name: fin.wallet.Feature(), Scopes: []string{fin.wallet.Scope()}})
 			sources = append(sources, fin.wallet)
@@ -122,7 +139,7 @@ func wireIdentity(db *pg.Pool, rds *redisx.Client, cfg *config.Config, opts Opti
 			offers = append(offers, col.offer())
 			sources = append(sources, col.source)
 		}
-		grantStore.WithSyncPlan(mergePlans(fin.syncPlan(), col.syncPlan(cfg.Colonies.Enabled)))
+		grantStore.WithSyncPlan(mergePlans(fin.syncPlan(), col.syncPlan(cfg.Colonies.Enabled), inventorySyncPlan(cfg.Inventory.Enabled)))
 		features, err := grantsdomain.NewFeatures(offers)
 		if err != nil {
 			return nil, fmt.Errorf("grants: %w", err)
@@ -249,4 +266,13 @@ func mergePlans(plans ...grantspg.SyncPlan) grantspg.SyncPlan {
 		}
 	}
 	return out
+}
+
+// inventorySyncPlan is the schedule a consent of the assets feature writes with its grant: the
+// source reads the character's assets every sync interval. None while the module is off.
+func inventorySyncPlan(enabled bool) grantspg.SyncPlan {
+	if !enabled {
+		return nil
+	}
+	return grantspg.SyncPlan{invapp.AssetsFeature: {{Source: invapp.SourceName, Interval: assetsSyncInterval}}}
 }

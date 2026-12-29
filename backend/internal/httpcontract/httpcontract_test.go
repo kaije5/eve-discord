@@ -20,6 +20,10 @@ type example struct {
 		Path   string `json:"path"`
 		CSRF   string `json:"csrf"`
 		Origin string `json:"origin"`
+		// Body is a JSON value sent as its encoding; BodyText is sent as is (malformed bodies).
+		// Both are read by the module's own runner, not here.
+		Body     json.RawMessage `json:"body"`
+		BodyText string          `json:"body_text"`
 	} `json:"request"`
 	Response struct {
 		Status       int               `json:"status"`

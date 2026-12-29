@@ -147,11 +147,12 @@ func (h *hookSSO) Refresh(ctx context.Context, r secret.Secret) (application.Tok
 }
 
 type source struct {
-	mu    sync.Mutex
-	name  string
-	feat  string
-	calls []syncCall
-	err   error
+	mu     sync.Mutex
+	name   string
+	feat   string
+	calls  []syncCall
+	err    error
+	onSync func() // runs inside Sync, to play something happening while the source works
 }
 
 type syncCall struct {
@@ -166,6 +167,9 @@ func (s *source) Sync(_ context.Context, a authority.Actor, ch id.Character, tok
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.calls = append(s.calls, syncCall{a.Workspace(), ch, token.Reveal()})
+	if s.onSync != nil {
+		s.onSync()
+	}
 	return s.err
 }
 

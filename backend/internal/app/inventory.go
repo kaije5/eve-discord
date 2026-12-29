@@ -1,0 +1,75 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"sync"
+
+	"github.com/kaije5/eve-discord/backend/internal/kernel/actor"
+	"github.com/kaije5/eve-discord/backend/internal/kernel/clock"
+	"github.com/kaije5/eve-discord/backend/internal/kernel/fault"
+	"github.com/kaije5/eve-discord/backend/internal/kernel/id"
+	"github.com/kaije5/eve-discord/backend/internal/kernel/secret"
+	invesi "github.com/kaije5/eve-discord/backend/internal/modules/inventory/adapters/esi"
+	invpg "github.com/kaije5/eve-discord/backend/internal/modules/inventory/adapters/pgstore"
+	invweb "github.com/kaije5/eve-discord/backend/internal/modules/inventory/adapters/web"
+	invapp "github.com/kaije5/eve-discord/backend/internal/modules/inventory/application"
+	"github.com/kaije5/eve-discord/backend/internal/platform/config"
+	"github.com/kaije5/eve-discord/backend/internal/platform/httpserver"
+	"github.com/kaije5/eve-discord/backend/internal/platform/pg"
+)
+
+// assetsLink is the asset source the grants module is given before the ESI client exists: grants is
+// built with identity, the client with market data. It is bound once, before anything is served;
+// an unbound link refuses a sync rather than pretending it worked.
+type assetsLink struct {
+	mu  sync.RWMutex
+	src *invapp.AssetsSource
+}
+
+func (*assetsLink) Name() string    { return invapp.SourceName }
+func (*assetsLink) Feature() string { return invapp.AssetsFeature }
+
+func (l *assetsLink) bind(src *invapp.AssetsSource) {
+	l.mu.Lock()
+	l.src = src
+	l.mu.Unlock()
+}
+
+func (l *assetsLink) Sync(ctx context.Context, a actor.Actor, ch id.Character, token secret.Secret) error {
+	l.mu.RLock()
+	src := l.src
+	l.mu.RUnlock()
+	if src == nil {
+		return fault.New(fault.PermanentInfra, "the asset source is not wired")
+	}
+	return src.Sync(ctx, a, ch, token)
+}
+
+// inventoryModule is the wired inventory module: the stock routes and the stock capabilities the
+// reservation consumers of later waves are handed.
+type inventoryModule struct {
+	mounts []httpserver.Mount
+	stock  *Stock
+}
+
+// wireInventory builds the stock console, binds the asset source and exposes the reservation
+// service. It touches no network. The deletion hooks do not depend on it: wireIdentity registers
+// them whether or not the module is switched on.
+func wireInventory(db *pg.Pool, cfg *config.Config, ident *identity, mk *market, clk clock.Clock) (*inventoryModule, error) {
+	if !cfg.Inventory.Enabled {
+		return &inventoryModule{}, nil
+	}
+	if ident.auth == nil {
+		return nil, errors.New("inventory: the stock routes need the web interface")
+	}
+	store := invpg.New(db)
+	// The catalog and the category lookup are read through the market data module's ports, never
+	// from its tables.
+	ident.assets.bind(invapp.NewAssetsSource(invesi.NewAssets(mk.esi), mk.catalog, store, clk))
+	console := invapp.NewConsole(store, mk.catalog, clk, cfg.Inventory.ReservationsEnabled)
+	return &inventoryModule{
+		mounts: invweb.New(ident.auth, console).Mounts(),
+		stock:  NewStock(store, clk, id.Random{}, cfg.Inventory.ReservationsEnabled),
+	}, nil
+}

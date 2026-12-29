@@ -340,8 +340,20 @@ func (s *Store) SaveRefresh(ctx context.Context, g id.Grant, expectedGen int64, 
 
 // MarkNeedsReauth implements application.Store.
 func (s *Store) MarkNeedsReauth(ctx context.Context, g id.Grant, expectedGen int64, now clock.Millis) (bool, error) {
-	n, err := s.db.Exec(ctx, markReauth, int64(now), g.String(), expectedGen)
-	return n == 1, wrap("mark needs reauth", err)
+	var marked bool
+	err := s.db.InTx(ctx, pg.TxOptions{}, func(ctx context.Context, tx *pg.Tx) error {
+		n, err := tx.Exec(ctx, markReauth, int64(now), g.String(), expectedGen)
+		if err != nil {
+			return err
+		}
+		marked = n == 1
+		if !marked {
+			return nil
+		}
+		// A grant that needs consent again cannot sync; the new consent writes new schedules.
+		return removeSchedules(ctx, tx, g)
+	})
+	return marked, wrap("mark needs reauth", err)
 }
 
 // removeRows deletes the rows and records the purge each owes, inside tx.
