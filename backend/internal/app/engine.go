@@ -30,6 +30,9 @@ type Options struct {
 	// ESIBaseURL points the shared ESI client at a controlled server (tests); empty means the
 	// configured EVE__ESI_BASE_URL.
 	ESIBaseURL string
+
+	// shared is set by StartWith: what the modules of one process share (the one ESI client).
+	shared *esiHolder
 }
 
 // jobsConfig maps the WORKERS__* and REDIS__* settings onto the engine's own configuration.

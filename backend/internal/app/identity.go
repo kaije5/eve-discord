@@ -55,20 +55,19 @@ type identity struct {
 	jobs   []jobs.Registration
 	// register publishes the slash commands; nil when no interactions endpoint is served.
 	register func(context.Context) error
+	// auth checks a browser session for the routes of other modules; nil without the web.
+	auth webauth.Authenticator
 	// acc, sink and link are what market alerts needs from accounts and Discord.
 	acc  *accapp.Service
 	sink *discord.Client
 	link *marketLink
-	// auth is the signed-in session check that modules with browser routes are given; nil when the
-	// web is off.
-	auth webauth.Authenticator
 	// assets is the inventory asset source, bound once the ESI client exists (wireInventory).
 	assets *assetsLink
 }
 
 // wireIdentity builds accounts, grants and the Discord side from the configuration. It touches no
 // network; register does, at start.
-func wireIdentity(db *pg.Pool, rds *redisx.Client, cfg *config.Config, opts Options) (*identity, error) {
+func wireIdentity(db *pg.Pool, rds *redisx.Client, cfg *config.Config, opts Options, fin *financeParts, col *coloniesParts) (*identity, error) {
 	clk := opts.Clock
 	if clk == nil {
 		clk = clock.System{}
@@ -105,7 +104,9 @@ func wireIdentity(db *pg.Pool, rds *redisx.Client, cfg *config.Config, opts Opti
 
 	var grants *grantsapp.Service
 	var accListeners []accapp.RemovalListener
-	var accErasers []accapp.WorkspaceEraser
+	// Colonies' eraser and listener are registered even with the module off: deletion must work.
+	accErasers := []accapp.WorkspaceEraser{col.eraser}
+	accListeners = append(accListeners, col.eraser)
 	var grantCallback accweb.GrantCallback
 	out := &identity{link: &marketLink{}, sink: dc, assets: &assetsLink{}}
 
@@ -115,22 +116,30 @@ func wireIdentity(db *pg.Pool, rds *redisx.Client, cfg *config.Config, opts Opti
 	accErasers = append(accErasers, invCleanup)
 	accListeners = append(accListeners, invCleanup)
 
-	var syncSources []grantspg.SyncSource
-	var offers []grantsdomain.Feature
-	var sources []grantsapp.Source
-	if cfg.Inventory.Enabled {
-		offers = append(offers, grantsdomain.Feature{Name: invapp.AssetsFeature, Scopes: []string{invapp.AssetsScope}})
-		syncSources = append(syncSources, grantspg.SyncSource{Name: invapp.SourceName, Feature: invapp.AssetsFeature, Interval: assetsSyncInterval})
-		sources = append(sources, out.assets)
-	}
-	grantStore := grantspg.New(db, grantspg.WithSyncSources(syncSources))
+	grantStore := grantspg.New(db)
 	if cfg.Grants.Enabled {
 		ring, err := grantsvault.FromSecrets(cfg.Security.EncryptionKey, cfg.Security.PreviousEncryptionKey)
 		if err != nil {
 			return nil, fmt.Errorf("grants: %w", err)
 		}
-		// Feature modules add their offers above as they are ported; a feature whose module is off
-		// is not offered, so no grant can be requested for it.
+		// Feature modules add their offers, sources and purgers here as they are ported. A purger is
+		// always registered, so a disabled module still clears its data on a disconnect.
+		var offers []grantsdomain.Feature
+		var sources []grantsapp.Source
+		purgers := []grantsapp.Purger{fin.wallet, col.eraser, invCleanup}
+		if cfg.Inventory.Enabled {
+			offers = append(offers, grantsdomain.Feature{Name: invapp.AssetsFeature, Scopes: []string{invapp.AssetsScope}})
+			sources = append(sources, out.assets)
+		}
+		if fin.importing {
+			offers = append(offers, grantsdomain.Feature{Name: fin.wallet.Feature(), Scopes: []string{fin.wallet.Scope()}})
+			sources = append(sources, fin.wallet)
+		}
+		if cfg.Colonies.Enabled {
+			offers = append(offers, col.offer())
+			sources = append(sources, col.source)
+		}
+		grantStore.WithSyncPlan(mergePlans(fin.syncPlan(), col.syncPlan(cfg.Colonies.Enabled), inventorySyncPlan(cfg.Inventory.Enabled)))
 		features, err := grantsdomain.NewFeatures(offers)
 		if err != nil {
 			return nil, fmt.Errorf("grants: %w", err)
@@ -141,11 +150,17 @@ func wireIdentity(db *pg.Pool, rds *redisx.Client, cfg *config.Config, opts Opti
 		}
 		grants = grantsapp.New(grantsapp.Deps{Store: grantStore, Vault: ring, Characters: grantStore, SSO: grantseve.NewSSO(ssoClient),
 			Secrets: grantseve.Secrets{}, OneTime: state, Leases: leaseBridge{redisq.NewLeases(rds.Redis(), keys)}, Clock: clk,
-			Features: features, Purgers: []grantsapp.Purger{invCleanup}, Sources: sources, StateTTL: cfg.Security.OAuthStateTTL})
+			Features: features, Sources: sources, Purgers: purgers, StateTTL: cfg.Security.OAuthStateTTL})
+		col.guard.grants = grants
 		accListeners = append(accListeners, grants)
 		accErasers = append(accErasers, grants)
 		out.jobs = append(out.jobs, grantsjobs.SyncRegistration(grants))
 	}
+
+	// The finance eraser and removal hook run whatever the switches say: data of a module that was
+	// switched off must still go when its workspace or character does.
+	accListeners = append(accListeners, fin.eraser)
+	accErasers = append(accErasers, fin.eraser)
 
 	acc := accapp.New(accapp.Deps{Store: accpg.New(db, id.Random{}), OneTime: state, Sessions: accsessions.New(state), Counter: state,
 		Identity: acceve.NewIdentity(ssoClient), Secrets: acceve.Secrets{}, Sink: dc, Alerts: out.link, Clock: clk,
@@ -164,8 +179,8 @@ func wireIdentity(db *pg.Pool, rds *redisx.Client, cfg *config.Config, opts Opti
 			CallbackPath: cfg.Eve.RedirectURI.Path, TrustedProxies: cfg.Web.TrustedProxies, Modules: accweb.Modules{
 				Grants: cfg.Grants.Enabled, Inventory: cfg.Inventory.Enabled, Contracts: cfg.Contracts.Enabled, Logistics: cfg.Logistics.Enabled,
 				Finance: cfg.Finance.Enabled, Industry: cfg.Industry.Enabled, Colonies: cfg.Colonies.Enabled, Planning: cfg.Planning.Enabled}}, grantCallback)
-		out.mounts = append(out.mounts, web.Mounts()...)
 		out.auth = web
+		out.mounts = append(out.mounts, web.Mounts()...)
 		if grants != nil {
 			out.mounts = append(out.mounts, grantsweb.New(web, grants).Mounts()...)
 		}
@@ -237,4 +252,27 @@ func (g grantCallbackBridge) Finish(ctx context.Context, session, state, code st
 		return rej.Message, fmt.Errorf("%w", accweb.ErrGrantRejected)
 	}
 	return "", err
+}
+
+// mergePlans joins the sync plans of the modules; each feature belongs to one module.
+func mergePlans(plans ...grantspg.SyncPlan) grantspg.SyncPlan {
+	var out grantspg.SyncPlan
+	for _, p := range plans {
+		for feature, syncs := range p {
+			if out == nil {
+				out = grantspg.SyncPlan{}
+			}
+			out[feature] = syncs
+		}
+	}
+	return out
+}
+
+// inventorySyncPlan is the schedule a consent of the assets feature writes with its grant: the
+// source reads the character's assets every sync interval. None while the module is off.
+func inventorySyncPlan(enabled bool) grantspg.SyncPlan {
+	if !enabled {
+		return nil
+	}
+	return grantspg.SyncPlan{invapp.AssetsFeature: {{Source: invapp.SourceName, Interval: assetsSyncInterval}}}
 }

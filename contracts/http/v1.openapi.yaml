@@ -651,14 +651,15 @@ paths:
   /api/v1/colonies:
     get:
       operationId: get_api_v1_colonies
-      summary: GET /api/v1/colonies
+      summary: Colonies overview
       tags: [colonies]
-      x-contract: inventoried
+      x-contract: frozen
       security: [{session: []}]
       responses:
-        '200': {description: Success, body frozen with its module}
+        '200': {$ref: '#/components/responses/Colonies'}
         '401': {$ref: '#/components/responses/Unauthenticated'}
-        default: {$ref: '#/components/responses/ModuleError'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {$ref: '#/components/responses/Unavailable'}
   /api/v1/planning:
     get:
       operationId: get_api_v1_planning
@@ -765,6 +766,9 @@ components:
     Stock:
       description: Stock overview
       content: {application/json: {schema: {$ref: '#/components/schemas/Stock'}}}
+    Colonies:
+      description: Colonies overview
+      content: {application/json: {schema: {$ref: '#/components/schemas/Colonies'}}}
     Empty:
       description: Done
       content: {application/json: {schema: {type: object, maxProperties: 0}}}
@@ -890,6 +894,72 @@ components:
       properties:
         module: {type: string, minLength: 1}
         state: {enum: [ok, unavailable]}
+    Colonies:
+      type: object
+      additionalProperties: false
+      required: [colonies, pickups]
+      properties:
+        colonies:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [character_id, planet_id, planet_type, last_update_unix_ms, observed_at_unix_ms, pins, flags, expected]
+            properties:
+              character_id: {$ref: '#/components/schemas/PlaceId'}
+              planet_id: {$ref: '#/components/schemas/PlaceId'}
+              planet_type: {type: string}
+              last_update_unix_ms: {$ref: '#/components/schemas/Millis'}
+              observed_at_unix_ms: {$ref: '#/components/schemas/Millis'}
+              pins:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: false
+                  required: [pin_id, type_id, expiry_unix_ms]
+                  properties:
+                    pin_id: {$ref: '#/components/schemas/PlaceId'}
+                    type_id: {type: integer, minimum: 0, maximum: 4294967295}
+                    expiry_unix_ms: {oneOf: [{$ref: '#/components/schemas/Millis'}, {type: 'null'}]}
+              flags:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: false
+                  required: [kind]
+                  properties:
+                    kind: {enum: [unrouted_extractor, missing_input, unknown_recipe, storage_uncertain, stale_layout, extractor_expired]}
+                    type_id: {type: integer, minimum: 0, maximum: 4294967295, description: Present only for missing_input}
+              expected:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: false
+                  required: [pin_id, type_id, kind, amount, basis, until_unix_ms]
+                  properties:
+                    pin_id: {$ref: '#/components/schemas/PlaceId'}
+                    type_id: {type: integer, minimum: 0, maximum: 4294967295}
+                    kind: {enum: [extraction, production]}
+                    amount: {oneOf: [{type: string, pattern: '^(0|[1-9][0-9]*)$'}, {type: 'null'}], description: Null when the basis is unknown}
+                    basis: {enum: [observed, assumed, unknown], description: A forecast is always assumed}
+                    until_unix_ms: {oneOf: [{$ref: '#/components/schemas/Millis'}, {type: 'null'}]}
+        pickups:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [pickup_id, character_id, planet_id, type_id, proposed_amount, proposed_basis, collected, state, proposed_at_unix_ms, confirmed_at_unix_ms]
+            properties:
+              pickup_id: {type: string, pattern: '^[0-9a-f]{32}$'}
+              character_id: {$ref: '#/components/schemas/PlaceId'}
+              planet_id: {$ref: '#/components/schemas/PlaceId'}
+              type_id: {type: integer, minimum: 0, maximum: 4294967295}
+              proposed_amount: {oneOf: [{type: string, pattern: '^(0|[1-9][0-9]*)$'}, {type: 'null'}]}
+              proposed_basis: {enum: [observed, assumed, unknown]}
+              collected: {oneOf: [{type: string, pattern: '^(0|[1-9][0-9]*)$'}, {type: 'null'}]}
+              state: {enum: [proposed, confirmed]}
+              proposed_at_unix_ms: {$ref: '#/components/schemas/Millis'}
+              confirmed_at_unix_ms: {oneOf: [{$ref: '#/components/schemas/Millis'}, {type: 'null'}]}
     Today:
       type: object
       additionalProperties: false

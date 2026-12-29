@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/kaije5/eve-discord/backend/internal/kernel/id"
+	colapp "github.com/kaije5/eve-discord/backend/internal/modules/colonies/application"
 	alertsapp "github.com/kaije5/eve-discord/backend/internal/modules/marketalerts/application"
 )
 
@@ -18,3 +19,7 @@ func (r *Running) EraseUser(ctx context.Context, u id.DiscordUser) (uint64, erro
 
 // Stock is the reservation service of the inventory module; nil when the module is off.
 func (r *Running) Stock() *Stock { return r.stock }
+
+// Colonies is the wired colonies service, for end-to-end tests that stand in for the Discord
+// commands of a later gate.
+func (r *Running) Colonies() *colapp.Service { return r.colonies }

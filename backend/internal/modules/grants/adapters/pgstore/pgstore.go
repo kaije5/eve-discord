@@ -60,46 +60,45 @@ ON CONFLICT (workspace_id, character_id) DO UPDATE SET features = excluded.featu
 // written at the same moment.
 func workspaceKey(ws id.Workspace) int64 { return pg.KeyOf("grants", "workspace", ws.String()) }
 
-// syncJobType is the job the recurring syncs run (contracts/messages/grants.sync).
-const syncJobType = "grants.sync"
+// Store implements application.Store.
+type Store struct {
+	db   *pg.Pool
+	plan SyncPlan
+}
 
-// SyncSource describes one source whose data is synced on a schedule while a grant enables its
-// feature. It carries only what scheduling needs: the grants use case finds the source by name.
-type SyncSource struct {
-	Name     string
-	Feature  string
+// Sync is one source a feature runs: the periodic grants.sync job of one grant and source.
+type Sync struct {
+	Source   string
 	Interval time.Duration
 }
 
-// Option changes how a store is built.
-type Option func(*Store)
+// SyncPlan maps a feature to the sources that sync it. The composition root fills it from the
+// sources it registers; a feature without an entry has nothing to run.
+type SyncPlan map[string][]Sync
 
-// WithSyncSources makes Connect write one recurring grants.sync schedule per source whose feature
-// the new grant enables, in the transaction that writes the grant.
-func WithSyncSources(sources []SyncSource) Option {
-	return func(s *Store) { s.sources = append(s.sources, sources...) }
-}
-
-// Store implements application.Store.
-type Store struct {
-	db      *pg.Pool
-	sources []SyncSource
-}
-
-// New returns a store.
-func New(db *pg.Pool, opts ...Option) *Store {
-	s := &Store{db: db}
-	for _, o := range opts {
-		o(s)
-	}
+// WithSyncPlan sets the schedules a consent writes with its grant and returns the store.
+func (s *Store) WithSyncPlan(p SyncPlan) *Store {
+	s.plan = p
 	return s
 }
 
-func syncPrefix(g id.Grant) string { return "grants-sync:" + g.String() + ":" }
+const (
+	syncJobType   = "grants.sync"
+	syncKeyPrefix = "grants-sync:"
+)
 
-// removeSchedules deletes every sync schedule of a grant, whatever sources it had.
+func syncKeyPrefixOf(g id.Grant) string { return syncKeyPrefix + g.String() + ":" }
+
+// syncPayload is the payload of grants.sync (contracts/messages/grants.sync).
+type syncPayload struct {
+	GrantID    string `json:"grant_id"`
+	Source     string `json:"source"`
+	Generation int64  `json:"expected_generation"`
+}
+
+// removeSchedules drops every sync schedule of a grant, inside tx.
 func removeSchedules(ctx context.Context, tx *pg.Tx, g id.Grant) error {
-	keys, err := jobstore.ScheduleKeysWithPrefix(ctx, tx, syncPrefix(g))
+	keys, err := jobstore.ScheduleKeysWithPrefix(ctx, tx, syncKeyPrefixOf(g))
 	if err != nil {
 		return err
 	}
@@ -111,33 +110,27 @@ func removeSchedules(ctx context.Context, tx *pg.Tx, g id.Grant) error {
 	return nil
 }
 
-// addSchedules writes the first run of each configured source of the grant's features.
-func (s *Store) addSchedules(ctx context.Context, tx *pg.Tx, g domain.Grant, now clock.Millis) error {
-	for _, src := range s.sources {
-		if !contains(g.Features, src.Feature) {
-			continue
-		}
-		payload, err := json.Marshal(map[string]any{"grant_id": g.ID.String(), "source": src.Name, "expected_generation": g.Generation})
-		if err != nil {
-			return err
-		}
-		spec := jobstore.ScheduleSpec{Key: syncPrefix(g.ID) + src.Name, Queue: jobs.AuthRefresh, JobType: syncJobType, SchemaVersion: 1,
-			Payload: payload, Interval: src.Interval, FirstRunAt: now}
-		if _, err := jobstore.InsertScheduleIfAbsent(ctx, tx, spec, now); err != nil {
-			return err
+// addSchedules writes one schedule per planned source of the grant's features, due at once.
+func (s *Store) addSchedules(ctx context.Context, tx *pg.Tx, g domain.Grant) error {
+	for _, f := range g.Features {
+		for _, sy := range s.plan[f] {
+			payload, err := json.Marshal(syncPayload{GrantID: g.ID.String(), Source: sy.Source, Generation: g.Generation})
+			if err != nil {
+				return err
+			}
+			if _, err := jobstore.InsertScheduleIfAbsent(ctx, tx, jobstore.ScheduleSpec{
+				Key: syncKeyPrefixOf(g.ID) + sy.Source, Queue: jobs.AuthRefresh, JobType: syncJobType, SchemaVersion: 1,
+				Payload: payload, Interval: sy.Interval, FirstRunAt: g.CreatedAt,
+			}, g.CreatedAt); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
 }
 
-func contains(list []string, v string) bool {
-	for _, x := range list {
-		if x == v {
-			return true
-		}
-	}
-	return false
-}
+// New returns a store.
+func New(db *pg.Pool) *Store { return &Store{db: db} }
 
 var (
 	_ application.Store      = (*Store)(nil)
@@ -265,7 +258,7 @@ func (s *Store) Connect(ctx context.Context, g application.NewGrant) (domain.Gra
 		}
 		granted = domain.Grant{ID: g.ID, Workspace: g.Workspace, Character: g.Character, OwnerHash: g.OwnerHash,
 			Scopes: append([]string(nil), g.Scopes...), Generation: gen, Status: domain.Active, Features: features, CreatedAt: g.Now, UpdatedAt: g.Now}
-		return s.addSchedules(ctx, tx, granted, g.Now)
+		return s.addSchedules(ctx, tx, granted)
 	})
 	if err != nil {
 		return domain.Grant{}, nil, wrap("connect", err)

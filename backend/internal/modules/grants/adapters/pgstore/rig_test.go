@@ -205,7 +205,7 @@ type rig struct {
 	oneTime *oneTime
 }
 
-func newRig(t *testing.T, opts ...pgstore.Option) *rig {
+func newRig(t *testing.T) *rig {
 	t.Helper()
 	db := pgtest.Migrated(t)
 	pool, err := pg.Open(context.Background(), pg.Config{URL: secret.New(db.URL), MaxConns: 16, AcquireTimeout: 5 * time.Second,
@@ -228,7 +228,7 @@ func newRig(t *testing.T, opts ...pgstore.Option) *rig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	store := pgstore.New(pool, opts...)
+	store := pgstore.New(pool)
 	r := &rig{t: t, store: store, srv: srv, sso: &hookSSO{SSO: eve.NewSSO(client)}, clk: clk, leases: &leaser{held: map[string]bool{}},
 		purger: &purger{}, src: &source{name: "inventory-sync", feat: "inventory"}, vault: ring, raw: pgtest.Connect(t, db),
 		oneTime: &oneTime{m: map[string]string{}}}

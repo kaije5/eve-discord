@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"net/url"
 	"time"
 
 	"github.com/kaije5/eve-discord/backend/internal/kernel/authority"
@@ -124,21 +123,9 @@ type market struct {
 // wireMarket builds market data and market alerts. It touches no network: reconcile does the
 // database work and the ESI client only connects when a collection job runs.
 func wireMarket(db *pg.Pool, cfg *config.Config, opts Options, ident *identity, clk clock.Clock, log *slog.Logger) (*market, error) {
-	base := cfg.Eve.ESIBaseURL
-	if opts.ESIBaseURL != "" {
-		u, err := url.Parse(opts.ESIBaseURL)
-		if err != nil {
-			return nil, fmt.Errorf("esi: the base URL is not valid")
-		}
-		base = u
-	}
-	if base == nil {
-		base, _ = url.Parse(defaultESIBase)
-	}
-	client, err := esi.New(esi.Config{BaseURL: base, UserAgent: cfg.Eve.UserAgent, CompatibilityDate: cfg.Eve.CompatibilityDate,
-		Timeout: cfg.Eve.RequestTimeout, TokenReserve: cfg.Market.TokenReserve, MaxBodyBytes: esiMaxBody}, clk)
+	client, err := opts.esiClient(cfg, clk)
 	if err != nil {
-		return nil, fmt.Errorf("esi: %w", err)
+		return nil, err
 	}
 	ids := jobs.RandomIDs{}
 	dataStore := marketpg.New(db, marketapp.Planner{OrdersInterval: cfg.Market.OrdersRefresh, HistoryInterval: historyRefresh})
