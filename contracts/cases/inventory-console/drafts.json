@@ -1,0 +1,66 @@
+{
+ "capability": "inventory.console.drafts",
+ "version": 1,
+ "notes": "How the stock overview builds one draft line per (source, place, type) from the latest and the previous snapshot of each character, the manual entries and the groups that carry a reservation. `character` is the EVE character id as text; `previous_exists` lists the characters that have a previous snapshot to compare with. `eligible_change` is null when there is nothing to compare with; a group that vanished is listed at zero only when usable stock actually dropped. Lines come out ordered by source (characters by id, manual last), place, type. Expectations are transcribed from the Rust reference (modules/inventory/src/console.rs).",
+ "cases": [
+  {
+   "name": "without_a_previous_snapshot_there_is_no_change_to_show",
+   "current": [{"character": "1", "group": {"location_id": "60003760", "root_kind": "station", "type_id": 34, "eligible": 10, "assembled": 1}}],
+   "expect": [{"source": "character:1", "location_id": "60003760", "type_id": 34, "class": "station", "eligible": 10, "assembled": 1, "eligible_change": null}]
+  },
+  {
+   "name": "the_change_is_measured_against_the_previous_complete_snapshot_of_the_same_character",
+   "current": [
+    {"character": "1", "group": {"location_id": "60003760", "root_kind": "station", "type_id": 34, "eligible": 10}},
+    {"character": "1", "group": {"location_id": "60003760", "root_kind": "station", "type_id": 35, "eligible": 7}},
+    {"character": "2", "group": {"location_id": "60003760", "root_kind": "station", "type_id": 34, "eligible": 5}}
+   ],
+   "previous": [
+    {"character": "1", "group": {"location_id": "60003760", "root_kind": "station", "type_id": 34, "eligible": 14}}
+   ],
+   "previous_exists": ["1"],
+   "expect": [
+    {"source": "character:1", "location_id": "60003760", "type_id": 34, "class": "station", "eligible": 10, "eligible_change": -4},
+    {"source": "character:1", "location_id": "60003760", "type_id": 35, "class": "station", "eligible": 7, "eligible_change": 7},
+    {"source": "character:2", "location_id": "60003760", "type_id": 34, "class": "station", "eligible": 5, "eligible_change": null}
+   ]
+  },
+  {
+   "name": "a_group_that_vanished_is_listed_at_zero_when_usable_stock_dropped",
+   "current": [],
+   "previous": [{"character": "1", "group": {"location_id": "1030000000001", "root_kind": "other", "type_id": 34, "eligible": 9, "hold": 3}}],
+   "previous_exists": ["1"],
+   "expect": [{"source": "character:1", "location_id": "1030000000001", "type_id": 34, "class": "other", "eligible": 0, "hold": 0, "eligible_change": -9}]
+  },
+  {
+   "name": "a_group_that_vanished_without_eligible_stock_is_omitted",
+   "current": [],
+   "previous": [{"character": "1", "group": {"location_id": "60003760", "root_kind": "station", "type_id": 34, "eligible": 0, "fitted": 4}}],
+   "previous_exists": ["1"],
+   "expect": []
+  },
+  {
+   "name": "manual_stock_is_its_own_source_with_no_change",
+   "current": [{"character": "1", "group": {"location_id": "60003760", "root_kind": "station", "type_id": 34, "eligible": 10}}],
+   "manual": [{"location_id": "60003760", "type_id": 34, "quantity": 100}],
+   "expect": [
+    {"source": "character:1", "location_id": "60003760", "type_id": 34, "class": "station", "eligible": 10, "eligible_change": null},
+    {"source": "manual", "location_id": "60003760", "type_id": 34, "class": "other", "eligible": 100, "eligible_change": null}
+   ]
+  },
+  {
+   "name": "a_reservation_on_a_group_that_no_longer_exists_still_has_a_line",
+   "current": [],
+   "reserved_groups": [{"source": "character:1", "location_id": "60003760", "type_id": 34}],
+   "expect": [{"source": "character:1", "location_id": "60003760", "type_id": 34, "class": "other", "eligible": 0, "eligible_change": null}]
+  },
+  {
+   "name": "a_vanished_group_that_still_carries_a_reservation_is_one_line",
+   "current": [],
+   "previous": [{"character": "1", "group": {"location_id": "60003760", "root_kind": "station", "type_id": 34, "eligible": 6}}],
+   "previous_exists": ["1"],
+   "reserved_groups": [{"source": "character:1", "location_id": "60003760", "type_id": 34}],
+   "expect": [{"source": "character:1", "location_id": "60003760", "type_id": 34, "class": "station", "eligible": 0, "eligible_change": -6}]
+  }
+ ]
+}

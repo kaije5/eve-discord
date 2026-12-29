@@ -1,0 +1,1693 @@
+{
+ "capability": "inventory.resolution",
+ "version": 1,
+ "notes": "A flat ESI asset list is resolved to a root place and a category per item, then grouped per root place, root kind and type. `assets` use ESI's location_type (station, solar_system, item, other) and flags as sent; ids are text. `categories` maps type ids to SDE category ids (absent means unknown, which is never usable). `expected` lists the items to check (a subset of the assets); `groups`, when present, is the complete grouped result sorted by root_location_id, root_kind, type_id; `stats`, when present, is the complete resolution statistics. Categories: eligible, assembled, fitted, hold, non_transferable, unresolved:<missing_parent|cycle|too_deep|unknown_flag>. The expectations are transcribed from the Rust reference tests (modules/inventory/src/tree.rs); the structure rule is ADR 0030's amendment.",
+ "cases": [
+  {
+   "name": "a_container_in_a_ship_in_a_station_resolves_to_the_station_and_what_is_inside_is_hold_content",
+   "assets": [
+    {
+     "item_id": "1",
+     "type_id": 34,
+     "quantity": 1,
+     "location_id": "60003760",
+     "location_type": "station",
+     "flag": "Hangar",
+     "singleton": true
+    },
+    {
+     "item_id": "2",
+     "type_id": 34,
+     "quantity": 1,
+     "location_id": "1",
+     "location_type": "item",
+     "flag": "Cargo",
+     "singleton": true
+    },
+    {
+     "item_id": "3",
+     "type_id": 34,
+     "quantity": 700,
+     "location_id": "2",
+     "location_type": "item",
+     "flag": "Unlocked",
+     "singleton": false
+    }
+   ],
+   "expected": [
+    {
+     "item_id": "3",
+     "root_location_id": "60003760",
+     "root_kind": "station",
+     "category": "hold"
+    }
+   ]
+  },
+  {
+   "name": "an_item_in_a_container_in_a_hangar_is_eligible_and_the_assembled_container_is_not",
+   "assets": [
+    {
+     "item_id": "1",
+     "type_id": 34,
+     "quantity": 1,
+     "location_id": "60003760",
+     "location_type": "station",
+     "flag": "Hangar",
+     "singleton": true
+    },
+    {
+     "item_id": "2",
+     "type_id": 34,
+     "quantity": 500,
+     "location_id": "1",
+     "location_type": "item",
+     "flag": "Unlocked",
+     "singleton": false
+    }
+   ],
+   "expected": [
+    {
+     "item_id": "2",
+     "root_location_id": "60003760",
+     "root_kind": "station",
+     "category": "eligible"
+    },
+    {
+     "item_id": "1",
+     "root_location_id": "60003760",
+     "root_kind": "station",
+     "category": "assembled"
+    }
+   ]
+  },
+  {
+   "name": "a_missing_parent_is_unresolved_and_keeps_its_quantity",
+   "assets": [
+    {
+     "item_id": "2",
+     "type_id": 34,
+     "quantity": 40,
+     "location_id": "999",
+     "location_type": "item",
+     "flag": "Unlocked",
+     "singleton": false
+    }
+   ],
+   "expected": [
+    {
+     "item_id": "2",
+     "root_location_id": "999",
+     "root_kind": "missing",
+     "category": "unresolved:missing_parent"
+    }
+   ],
+   "groups": [
+    {
+     "location_id": "999",
+     "root_kind": "missing",
+     "type_id": 34,
+     "eligible": 0,
+     "assembled": 0,
+     "fitted": 0,
+     "hold": 0,
+     "non_transferable": 0,
+     "unresolved": 40
+    }
+   ]
+  },
+  {
+   "name": "a_hangar_item_under_a_missing_parent_roots_at_that_structure",
+   "assets": [
+    {
+     "item_id": "2",
+     "type_id": 34,
+     "quantity": 40,
+     "location_id": "1048286371646",
+     "location_type": "item",
+     "flag": "Hangar",
+     "singleton": false
+    }
+   ],
+   "expected": [
+    {
+     "item_id": "2",
+     "root_location_id": "1048286371646",
+     "root_kind": "other",
+     "category": "eligible"
+    }
+   ],
+   "groups": [
+    {
+     "location_id": "1048286371646",
+     "root_kind": "other",
+     "type_id": 34,
+     "eligible": 40,
+     "assembled": 0,
+     "fitted": 0,
+     "hold": 0,
+     "non_transferable": 0,
+     "unresolved": 0
+    }
+   ],
+   "stats": {
+    "structure_roots": 1,
+    "missing_parent": 0,
+    "unknown_flag": 0,
+    "missing_parent_flags": {},
+    "unknown_flags": {}
+   }
+  },
+  {
+   "name": "a_structure_the_character_cannot_read_keeps_its_id",
+   "assets": [
+    {
+     "item_id": "1",
+     "type_id": 34,
+     "quantity": 9,
+     "location_id": "1030000000001",
+     "location_type": "other",
+     "flag": "Hangar",
+     "singleton": false
+    }
+   ],
+   "expected": [
+    {
+     "item_id": "1",
+     "root_location_id": "1030000000001",
+     "root_kind": "other",
+     "category": "eligible"
+    }
+   ],
+   "stats": {
+    "structure_roots": 0,
+    "missing_parent": 0,
+    "unknown_flag": 0,
+    "missing_parent_flags": {},
+    "unknown_flags": {}
+   }
+  },
+  {
+   "name": "loose_modules_and_blueprints_in_a_hangar_are_eligible",
+   "categories": {
+    "100": 7,
+    "200": 9
+   },
+   "assets": [
+    {
+     "item_id": "1",
+     "type_id": 100,
+     "quantity": 1,
+     "location_id": "60003760",
+     "location_type": "station",
+     "flag": "Hangar",
+     "singleton": true
+    },
+    {
+     "item_id": "2",
+     "type_id": 200,
+     "quantity": 1,
+     "location_id": "60003760",
+     "location_type": "station",
+     "flag": "Hangar",
+     "singleton": true
+    }
+   ],
+   "expected": [
+    {
+     "item_id": "1",
+     "root_location_id": "60003760",
+     "root_kind": "station",
+     "category": "eligible"
+    },
+    {
+     "item_id": "2",
+     "root_location_id": "60003760",
+     "root_kind": "station",
+     "category": "eligible"
+    }
+   ]
+  },
+  {
+   "name": "ships_containers_and_types_without_a_category_stay_assembled",
+   "categories": {
+    "300": 6,
+    "400": 2
+   },
+   "assets": [
+    {
+     "item_id": "1",
+     "type_id": 300,
+     "quantity": 1,
+     "location_id": "60003760",
+     "location_type": "station",
+     "flag": "Hangar",
+     "singleton": true
+    },
+    {
+     "item_id": "2",
+     "type_id": 400,
+     "quantity": 1,
+     "location_id": "60003760",
+     "location_type": "station",
+     "flag": "Hangar",
+     "singleton": true
+    },
+    {
+     "item_id": "3",
+     "type_id": 999,
+     "quantity": 1,
+     "location_id": "60003760",
+     "location_type": "station",
+     "flag": "Hangar",
+     "singleton": true
+    }
+   ],
+   "expected": [
+    {
+     "item_id": "1",
+     "root_location_id": "60003760",
+     "root_kind": "station",
+     "category": "assembled"
+    },
+    {
+     "item_id": "2",
+     "root_location_id": "60003760",
+     "root_kind": "station",
+     "category": "assembled"
+    },
+    {
+     "item_id": "3",
+     "root_location_id": "60003760",
+     "root_kind": "station",
+     "category": "assembled"
+    }
+   ]
+  },
+  {
+   "name": "without_any_category_every_singleton_in_a_hangar_is_assembled",
+   "assets": [
+    {
+     "item_id": "1",
+     "type_id": 100,
+     "quantity": 1,
+     "location_id": "60003760",
+     "location_type": "station",
+     "flag": "Hangar",
+     "singleton": true
+    }
+   ],
+   "expected": [
+    {
+     "item_id": "1",
+     "root_location_id": "60003760",
+     "root_kind": "station",
+     "category": "assembled"
+    }
+   ]
+  },
+  {
+   "name": "every_usable_as_is_category_makes_a_hangar_singleton_eligible",
+   "categories": {
+    "1001": 7,
+    "1002": 8,
+    "1003": 9,
+    "1004": 18,
+    "1005": 32,
+    "1006": 87
+   },
+   "assets": [
+    {
+     "item_id": "1",
+     "type_id": 1001,
+     "quantity": 1,
+     "location_id": "60003760",
+     "location_type": "station",
+     "flag": "Hangar",
+     "singleton": true
+    },
+    {
+     "item_id": "2",
+     "type_id": 1002,
+     "quantity": 1,
+     "location_id": "60003760",
+     "location_type": "station",
+     "flag": "Hangar",
+     "singleton": true
+    },
+    {
+     "item_id": "3",
+     "type_id": 1003,
+     "quantity": 1,
+     "location_id": "60003760",
+     "location_type": "station",
+     "flag": "Hangar",
+     "singleton": true
+    },
+    {
+     "item_id": "4",
+     "type_id": 1004,
+     "quantity": 1,
+     "location_id": "60003760",
+     "location_type": "station",
+     "flag": "Hangar",
+     "singleton": true
+    },
+    {
+     "item_id": "5",
+     "type_id": 1005,
+     "quantity": 1,
+     "location_id": "60003760",
+     "location_type": "station",
+     "flag": "Hangar",
+     "singleton": true
+    },
+    {
+     "item_id": "6",
+     "type_id": 1006,
+     "quantity": 1,
+     "location_id": "60003760",
+     "location_type": "station",
+     "flag": "Hangar",
+     "singleton": true
+    }
+   ],
+   "expected": [
+    {
+     "item_id": "1",
+     "root_location_id": "60003760",
+     "root_kind": "station",
+     "category": "eligible"
+    },
+    {
+     "item_id": "2",
+     "root_location_id": "60003760",
+     "root_kind": "station",
+     "category": "eligible"
+    },
+    {
+     "item_id": "3",
+     "root_location_id": "60003760",
+     "root_kind": "station",
+     "category": "eligible"
+    },
+    {
+     "item_id": "4",
+     "root_location_id": "60003760",
+     "root_kind": "station",
+     "category": "eligible"
+    },
+    {
+     "item_id": "5",
+     "root_location_id": "60003760",
+     "root_kind": "station",
+     "category": "eligible"
+    },
+    {
+     "item_id": "6",
+     "root_location_id": "60003760",
+     "root_kind": "station",
+     "category": "eligible"
+    }
+   ]
+  },
+  {
+   "name": "the_flag_still_decides_for_a_module_that_is_fitted_in_a_hold_or_in_deliveries",
+   "categories": {
+    "100": 7,
+    "300": 6
+   },
+   "assets": [
+    {
+     "item_id": "1",
+     "type_id": 300,
+     "quantity": 1,
+     "location_id": "60003760",
+     "location_type": "station",
+     "flag": "Hangar",
+     "singleton": true
+    },
+    {
+     "item_id": "2",
+     "type_id": 100,
+     "quantity": 1,
+     "location_id": "1",
+     "location_type": "item",
+     "flag": "HiSlot0",
+     "singleton": true
+    },
+    {
+     "item_id": "3",
+     "type_id": 100,
+     "quantity": 1,
+     "location_id": "1",
+     "location_type": "item",
+     "flag": "Cargo",
+     "singleton": true
+    },
+    {
+     "item_id": "4",
+     "type_id": 100,
+     "quantity": 1,
+     "location_id": "60003760",
+     "location_type": "station",
+     "flag": "Deliveries",
+     "singleton": true
+    }
+   ],
+   "expected": [
+    {
+     "item_id": "2",
+     "root_location_id": "60003760",
+     "root_kind": "station",
+     "category": "fitted"
+    },
+    {
+     "item_id": "3",
+     "root_location_id": "60003760",
+     "root_kind": "station",
+     "category": "hold"
+    },
+    {
+     "item_id": "4",
+     "root_location_id": "60003760",
+     "root_kind": "station",
+     "category": "non_transferable"
+    }
+   ]
+  },
+  {
+   "name": "a_loose_module_inside_a_container_follows_the_container_not_its_category",
+   "categories": {
+    "100": 7,
+    "400": 2
+   },
+   "assets": [
+    {
+     "item_id": "1",
+     "type_id": 400,
+     "quantity": 1,
+     "location_id": "60003760",
+     "location_type": "station",
+     "flag": "Hangar",
+     "singleton": true
+    },
+    {
+     "item_id": "2",
+     "type_id": 100,
+     "quantity": 1,
+     "location_id": "1",
+     "location_type": "item",
+     "flag": "Unlocked",
+     "singleton": true
+    }
+   ],
+   "expected": [
+    {
+     "item_id": "1",
+     "root_location_id": "60003760",
+     "root_kind": "station",
+     "category": "assembled"
+    },
+    {
+     "item_id": "2",
+     "root_location_id": "60003760",
+     "root_kind": "station",
+     "category": "eligible"
+    }
+   ]
+  },
+  {
+   "name": "a_loose_module_in_a_structure_hangar_is_eligible",
+   "categories": {
+    "100": 7
+   },
+   "assets": [
+    {
+     "item_id": "1",
+     "type_id": 100,
+     "quantity": 1,
+     "location_id": "1048286371646",
+     "location_type": "item",
+     "flag": "Hangar",
+     "singleton": true
+    }
+   ],
+   "expected": [
+    {
+     "item_id": "1",
+     "root_location_id": "1048286371646",
+     "root_kind": "other",
+     "category": "eligible"
+    }
+   ]
+  },
+  {
+   "name": "a_singleton_hangar_item_under_a_missing_parent_is_assembled",
+   "assets": [
+    {
+     "item_id": "2",
+     "type_id": 34,
+     "quantity": 1,
+     "location_id": "1048286371646",
+     "location_type": "item",
+     "flag": "Hangar",
+     "singleton": true
+    }
+   ],
+   "expected": [
+    {
+     "item_id": "2",
+     "root_location_id": "1048286371646",
+     "root_kind": "other",
+     "category": "assembled"
+    }
+   ]
+  },
+  {
+   "name": "container_contents_under_a_missing_parent_hangar_share_its_root",
+   "assets": [
+    {
+     "item_id": "1",
+     "type_id": 34,
+     "quantity": 1,
+     "location_id": "1048286371646",
+     "location_type": "item",
+     "flag": "Hangar",
+     "singleton": true
+    },
+    {
+     "item_id": "2",
+     "type_id": 34,
+     "quantity": 500,
+     "location_id": "1",
+     "location_type": "item",
+     "flag": "Unlocked",
+     "singleton": false
+    }
+   ],
+   "expected": [
+    {
+     "item_id": "2",
+     "root_location_id": "1048286371646",
+     "root_kind": "other",
+     "category": "eligible"
+    }
+   ]
+  },
+  {
+   "name": "the_contents_of_a_hull_under_a_missing_parent_hangar_keep_their_restriction",
+   "assets": [
+    {
+     "item_id": "1",
+     "type_id": 34,
+     "quantity": 1,
+     "location_id": "1048286371646",
+     "location_type": "item",
+     "flag": "Hangar",
+     "singleton": true
+    },
+    {
+     "item_id": "2",
+     "type_id": 34,
+     "quantity": 9,
+     "location_id": "1",
+     "location_type": "item",
+     "flag": "Cargo",
+     "singleton": false
+    }
+   ],
+   "expected": [
+    {
+     "item_id": "2",
+     "root_location_id": "1048286371646",
+     "root_kind": "other",
+     "category": "hold"
+    }
+   ]
+  },
+  {
+   "name": "any_flag_but_hangar_under_a_missing_parent_stays_unresolved",
+   "assets": [
+    {
+     "item_id": "10",
+     "type_id": 34,
+     "quantity": 5,
+     "location_id": "1048286371646",
+     "location_type": "item",
+     "flag": "Cargo",
+     "singleton": false
+    },
+    {
+     "item_id": "11",
+     "type_id": 34,
+     "quantity": 5,
+     "location_id": "1048286371646",
+     "location_type": "item",
+     "flag": "DroneBay",
+     "singleton": false
+    },
+    {
+     "item_id": "12",
+     "type_id": 34,
+     "quantity": 5,
+     "location_id": "1048286371646",
+     "location_type": "item",
+     "flag": "HiSlot0",
+     "singleton": false
+    },
+    {
+     "item_id": "13",
+     "type_id": 34,
+     "quantity": 5,
+     "location_id": "1048286371646",
+     "location_type": "item",
+     "flag": "Deliveries",
+     "singleton": false
+    },
+    {
+     "item_id": "14",
+     "type_id": 34,
+     "quantity": 5,
+     "location_id": "1048286371646",
+     "location_type": "item",
+     "flag": "AssetSafety",
+     "singleton": false
+    },
+    {
+     "item_id": "15",
+     "type_id": 34,
+     "quantity": 5,
+     "location_id": "1048286371646",
+     "location_type": "item",
+     "flag": "Unlocked",
+     "singleton": false
+    },
+    {
+     "item_id": "16",
+     "type_id": 34,
+     "quantity": 5,
+     "location_id": "1048286371646",
+     "location_type": "item",
+     "flag": "Locked",
+     "singleton": false
+    },
+    {
+     "item_id": "17",
+     "type_id": 34,
+     "quantity": 5,
+     "location_id": "1048286371646",
+     "location_type": "item",
+     "flag": "SomethingNew",
+     "singleton": false
+    }
+   ],
+   "expected": [
+    {
+     "item_id": "10",
+     "root_location_id": "1048286371646",
+     "root_kind": "missing",
+     "category": "unresolved:missing_parent"
+    },
+    {
+     "item_id": "11",
+     "root_location_id": "1048286371646",
+     "root_kind": "missing",
+     "category": "unresolved:missing_parent"
+    },
+    {
+     "item_id": "12",
+     "root_location_id": "1048286371646",
+     "root_kind": "missing",
+     "category": "unresolved:missing_parent"
+    },
+    {
+     "item_id": "13",
+     "root_location_id": "1048286371646",
+     "root_kind": "missing",
+     "category": "unresolved:missing_parent"
+    },
+    {
+     "item_id": "14",
+     "root_location_id": "1048286371646",
+     "root_kind": "missing",
+     "category": "unresolved:missing_parent"
+    },
+    {
+     "item_id": "15",
+     "root_location_id": "1048286371646",
+     "root_kind": "missing",
+     "category": "unresolved:missing_parent"
+    },
+    {
+     "item_id": "16",
+     "root_location_id": "1048286371646",
+     "root_kind": "missing",
+     "category": "unresolved:missing_parent"
+    },
+    {
+     "item_id": "17",
+     "root_location_id": "1048286371646",
+     "root_kind": "missing",
+     "category": "unresolved:missing_parent"
+    }
+   ]
+  },
+  {
+   "name": "the_content_of_a_container_whose_own_parent_is_missing_stays_unresolved",
+   "assets": [
+    {
+     "item_id": "1",
+     "type_id": 34,
+     "quantity": 1,
+     "location_id": "1048286371646",
+     "location_type": "item",
+     "flag": "Unlocked",
+     "singleton": true
+    },
+    {
+     "item_id": "2",
+     "type_id": 34,
+     "quantity": 5,
+     "location_id": "1",
+     "location_type": "item",
+     "flag": "Hangar",
+     "singleton": false
+    }
+   ],
+   "expected": [
+    {
+     "item_id": "2",
+     "root_location_id": "1048286371646",
+     "root_kind": "missing",
+     "category": "unresolved:missing_parent"
+    }
+   ]
+  },
+  {
+   "name": "unresolved_rows_join_the_group_of_a_structure_accepted_at_the_same_id",
+   "assets": [
+    {
+     "item_id": "1",
+     "type_id": 34,
+     "quantity": 3,
+     "location_id": "1048286371646",
+     "location_type": "item",
+     "flag": "Hangar",
+     "singleton": false
+    },
+    {
+     "item_id": "2",
+     "type_id": 34,
+     "quantity": 4,
+     "location_id": "1048286371646",
+     "location_type": "item",
+     "flag": "Cargo",
+     "singleton": false
+    }
+   ],
+   "expected": [
+    {
+     "item_id": "1",
+     "root_location_id": "1048286371646",
+     "root_kind": "other",
+     "category": "eligible"
+    },
+    {
+     "item_id": "2",
+     "root_location_id": "1048286371646",
+     "root_kind": "other",
+     "category": "unresolved:missing_parent"
+    }
+   ],
+   "groups": [
+    {
+     "location_id": "1048286371646",
+     "root_kind": "other",
+     "type_id": 34,
+     "eligible": 3,
+     "assembled": 0,
+     "fitted": 0,
+     "hold": 0,
+     "non_transferable": 0,
+     "unresolved": 4
+    }
+   ],
+   "stats": {
+    "structure_roots": 1,
+    "missing_parent": 1,
+    "unknown_flag": 0,
+    "missing_parent_flags": {
+     "Cargo": 1
+    },
+    "unknown_flags": {}
+   }
+  },
+  {
+   "name": "an_explicit_other_root_is_not_a_structure_rule_hit",
+   "assets": [
+    {
+     "item_id": "1",
+     "type_id": 34,
+     "quantity": 1,
+     "location_id": "1030000000001",
+     "location_type": "other",
+     "flag": "Hangar",
+     "singleton": true
+    },
+    {
+     "item_id": "2",
+     "type_id": 34,
+     "quantity": 5,
+     "location_id": "1",
+     "location_type": "item",
+     "flag": "Unlocked",
+     "singleton": false
+    }
+   ],
+   "expected": [
+    {
+     "item_id": "2",
+     "root_location_id": "1030000000001",
+     "root_kind": "other",
+     "category": "eligible"
+    }
+   ],
+   "stats": {
+    "structure_roots": 0,
+    "missing_parent": 0,
+    "unknown_flag": 0,
+    "missing_parent_flags": {},
+    "unknown_flags": {}
+   }
+  },
+  {
+   "name": "an_orphan_alone_keeps_the_missing_root_kind",
+   "assets": [
+    {
+     "item_id": "2",
+     "type_id": 34,
+     "quantity": 4,
+     "location_id": "1048286371646",
+     "location_type": "item",
+     "flag": "Cargo",
+     "singleton": false
+    }
+   ],
+   "expected": [
+    {
+     "item_id": "2",
+     "root_location_id": "1048286371646",
+     "root_kind": "missing",
+     "category": "unresolved:missing_parent"
+    }
+   ]
+  },
+  {
+   "name": "a_ship_in_space_with_autofit_and_everything_in_it_is_not_counted_and_not_unresolved",
+   "assets": [
+    {
+     "item_id": "1",
+     "type_id": 34,
+     "quantity": 1,
+     "location_id": "31001743",
+     "location_type": "solar_system",
+     "flag": "AutoFit",
+     "singleton": true
+    },
+    {
+     "item_id": "2",
+     "type_id": 34,
+     "quantity": 2,
+     "location_id": "1",
+     "location_type": "item",
+     "flag": "HiSlot0",
+     "singleton": false
+    },
+    {
+     "item_id": "3",
+     "type_id": 34,
+     "quantity": 1,
+     "location_id": "1",
+     "location_type": "item",
+     "flag": "RigSlot0",
+     "singleton": false
+    },
+    {
+     "item_id": "4",
+     "type_id": 34,
+     "quantity": 50,
+     "location_id": "1",
+     "location_type": "item",
+     "flag": "Cargo",
+     "singleton": false
+    },
+    {
+     "item_id": "5",
+     "type_id": 34,
+     "quantity": 10,
+     "location_id": "1",
+     "location_type": "item",
+     "flag": "Unlocked",
+     "singleton": false
+    }
+   ],
+   "expected": [
+    {
+     "item_id": "1",
+     "root_location_id": "31001743",
+     "root_kind": "solar_system",
+     "category": "non_transferable"
+    },
+    {
+     "item_id": "2",
+     "root_location_id": "31001743",
+     "root_kind": "solar_system",
+     "category": "non_transferable"
+    },
+    {
+     "item_id": "3",
+     "root_location_id": "31001743",
+     "root_kind": "solar_system",
+     "category": "non_transferable"
+    },
+    {
+     "item_id": "4",
+     "root_location_id": "31001743",
+     "root_kind": "solar_system",
+     "category": "non_transferable"
+    },
+    {
+     "item_id": "5",
+     "root_location_id": "31001743",
+     "root_kind": "solar_system",
+     "category": "non_transferable"
+    }
+   ],
+   "stats": {
+    "structure_roots": 0,
+    "missing_parent": 0,
+    "unknown_flag": 0,
+    "missing_parent_flags": {},
+    "unknown_flags": {}
+   }
+  },
+  {
+   "name": "the_statistics_name_the_flags_behind_missing_parents_and_unknown_flags",
+   "assets": [
+    {
+     "item_id": "1",
+     "type_id": 34,
+     "quantity": 3,
+     "location_id": "1048286371646",
+     "location_type": "item",
+     "flag": "Hangar",
+     "singleton": false
+    },
+    {
+     "item_id": "2",
+     "type_id": 34,
+     "quantity": 4,
+     "location_id": "1048286371646",
+     "location_type": "item",
+     "flag": "Deliveries",
+     "singleton": false
+    },
+    {
+     "item_id": "3",
+     "type_id": 34,
+     "quantity": 5,
+     "location_id": "60003760",
+     "location_type": "station",
+     "flag": "BrandNewFlag",
+     "singleton": false
+    }
+   ],
+   "expected": [
+    {
+     "item_id": "1",
+     "root_location_id": "1048286371646",
+     "root_kind": "other",
+     "category": "eligible"
+    },
+    {
+     "item_id": "2",
+     "root_location_id": "1048286371646",
+     "root_kind": "other",
+     "category": "unresolved:missing_parent"
+    },
+    {
+     "item_id": "3",
+     "root_location_id": "60003760",
+     "root_kind": "station",
+     "category": "unresolved:unknown_flag"
+    }
+   ],
+   "stats": {
+    "structure_roots": 1,
+    "missing_parent": 1,
+    "unknown_flag": 1,
+    "missing_parent_flags": {
+     "Deliveries": 1
+    },
+    "unknown_flags": {
+     "BrandNewFlag": 1
+    }
+   }
+  },
+  {
+   "name": "the_statistics_report_both_outcomes_of_a_missing_parent",
+   "assets": [
+    {
+     "item_id": "1",
+     "type_id": 34,
+     "quantity": 3,
+     "location_id": "1048286371646",
+     "location_type": "item",
+     "flag": "Hangar",
+     "singleton": false
+    },
+    {
+     "item_id": "2",
+     "type_id": 34,
+     "quantity": 4,
+     "location_id": "1048286371646",
+     "location_type": "item",
+     "flag": "Cargo",
+     "singleton": false
+    },
+    {
+     "item_id": "3",
+     "type_id": 34,
+     "quantity": 5,
+     "location_id": "60003760",
+     "location_type": "station",
+     "flag": "Hangar",
+     "singleton": false
+    }
+   ],
+   "expected": [],
+   "stats": {
+    "structure_roots": 1,
+    "missing_parent": 1,
+    "unknown_flag": 0,
+    "missing_parent_flags": {
+     "Cargo": 1
+    },
+    "unknown_flags": {}
+   }
+  },
+  {
+   "name": "two_items_in_each_other_are_a_cycle",
+   "assets": [
+    {
+     "item_id": "1",
+     "type_id": 34,
+     "quantity": 1,
+     "location_id": "2",
+     "location_type": "item",
+     "flag": "Unlocked",
+     "singleton": false
+    },
+    {
+     "item_id": "2",
+     "type_id": 34,
+     "quantity": 1,
+     "location_id": "1",
+     "location_type": "item",
+     "flag": "Unlocked",
+     "singleton": false
+    }
+   ],
+   "expected": [
+    {
+     "item_id": "1",
+     "root_location_id": "1",
+     "root_kind": "missing",
+     "category": "unresolved:cycle"
+    },
+    {
+     "item_id": "2",
+     "root_location_id": "2",
+     "root_kind": "missing",
+     "category": "unresolved:cycle"
+    }
+   ]
+  },
+  {
+   "name": "an_item_in_itself_is_a_cycle",
+   "assets": [
+    {
+     "item_id": "1",
+     "type_id": 34,
+     "quantity": 1,
+     "location_id": "1",
+     "location_type": "item",
+     "flag": "Unlocked",
+     "singleton": false
+    }
+   ],
+   "expected": [
+    {
+     "item_id": "1",
+     "root_location_id": "1",
+     "root_kind": "missing",
+     "category": "unresolved:cycle"
+    }
+   ]
+  },
+  {
+   "name": "a_chain_of_more_than_24_containers_is_too_deep_while_its_start_still_resolves",
+   "assets": [
+    {
+     "item_id": "1",
+     "type_id": 34,
+     "quantity": 1,
+     "location_id": "60003760",
+     "location_type": "station",
+     "flag": "Hangar",
+     "singleton": false
+    },
+    {
+     "item_id": "2",
+     "type_id": 34,
+     "quantity": 1,
+     "location_id": "1",
+     "location_type": "item",
+     "flag": "Unlocked",
+     "singleton": false
+    },
+    {
+     "item_id": "3",
+     "type_id": 34,
+     "quantity": 1,
+     "location_id": "2",
+     "location_type": "item",
+     "flag": "Unlocked",
+     "singleton": false
+    },
+    {
+     "item_id": "4",
+     "type_id": 34,
+     "quantity": 1,
+     "location_id": "3",
+     "location_type": "item",
+     "flag": "Unlocked",
+     "singleton": false
+    },
+    {
+     "item_id": "5",
+     "type_id": 34,
+     "quantity": 1,
+     "location_id": "4",
+     "location_type": "item",
+     "flag": "Unlocked",
+     "singleton": false
+    },
+    {
+     "item_id": "6",
+     "type_id": 34,
+     "quantity": 1,
+     "location_id": "5",
+     "location_type": "item",
+     "flag": "Unlocked",
+     "singleton": false
+    },
+    {
+     "item_id": "7",
+     "type_id": 34,
+     "quantity": 1,
+     "location_id": "6",
+     "location_type": "item",
+     "flag": "Unlocked",
+     "singleton": false
+    },
+    {
+     "item_id": "8",
+     "type_id": 34,
+     "quantity": 1,
+     "location_id": "7",
+     "location_type": "item",
+     "flag": "Unlocked",
+     "singleton": false
+    },
+    {
+     "item_id": "9",
+     "type_id": 34,
+     "quantity": 1,
+     "location_id": "8",
+     "location_type": "item",
+     "flag": "Unlocked",
+     "singleton": false
+    },
+    {
+     "item_id": "10",
+     "type_id": 34,
+     "quantity": 1,
+     "location_id": "9",
+     "location_type": "item",
+     "flag": "Unlocked",
+     "singleton": false
+    },
+    {
+     "item_id": "11",
+     "type_id": 34,
+     "quantity": 1,
+     "location_id": "10",
+     "location_type": "item",
+     "flag": "Unlocked",
+     "singleton": false
+    },
+    {
+     "item_id": "12",
+     "type_id": 34,
+     "quantity": 1,
+     "location_id": "11",
+     "location_type": "item",
+     "flag": "Unlocked",
+     "singleton": false
+    },
+    {
+     "item_id": "13",
+     "type_id": 34,
+     "quantity": 1,
+     "location_id": "12",
+     "location_type": "item",
+     "flag": "Unlocked",
+     "singleton": false
+    },
+    {
+     "item_id": "14",
+     "type_id": 34,
+     "quantity": 1,
+     "location_id": "13",
+     "location_type": "item",
+     "flag": "Unlocked",
+     "singleton": false
+    },
+    {
+     "item_id": "15",
+     "type_id": 34,
+     "quantity": 1,
+     "location_id": "14",
+     "location_type": "item",
+     "flag": "Unlocked",
+     "singleton": false
+    },
+    {
+     "item_id": "16",
+     "type_id": 34,
+     "quantity": 1,
+     "location_id": "15",
+     "location_type": "item",
+     "flag": "Unlocked",
+     "singleton": false
+    },
+    {
+     "item_id": "17",
+     "type_id": 34,
+     "quantity": 1,
+     "location_id": "16",
+     "location_type": "item",
+     "flag": "Unlocked",
+     "singleton": false
+    },
+    {
+     "item_id": "18",
+     "type_id": 34,
+     "quantity": 1,
+     "location_id": "17",
+     "location_type": "item",
+     "flag": "Unlocked",
+     "singleton": false
+    },
+    {
+     "item_id": "19",
+     "type_id": 34,
+     "quantity": 1,
+     "location_id": "18",
+     "location_type": "item",
+     "flag": "Unlocked",
+     "singleton": false
+    },
+    {
+     "item_id": "20",
+     "type_id": 34,
+     "quantity": 1,
+     "location_id": "19",
+     "location_type": "item",
+     "flag": "Unlocked",
+     "singleton": false
+    },
+    {
+     "item_id": "21",
+     "type_id": 34,
+     "quantity": 1,
+     "location_id": "20",
+     "location_type": "item",
+     "flag": "Unlocked",
+     "singleton": false
+    },
+    {
+     "item_id": "22",
+     "type_id": 34,
+     "quantity": 1,
+     "location_id": "21",
+     "location_type": "item",
+     "flag": "Unlocked",
+     "singleton": false
+    },
+    {
+     "item_id": "23",
+     "type_id": 34,
+     "quantity": 1,
+     "location_id": "22",
+     "location_type": "item",
+     "flag": "Unlocked",
+     "singleton": false
+    },
+    {
+     "item_id": "24",
+     "type_id": 34,
+     "quantity": 1,
+     "location_id": "23",
+     "location_type": "item",
+     "flag": "Unlocked",
+     "singleton": false
+    },
+    {
+     "item_id": "25",
+     "type_id": 34,
+     "quantity": 1,
+     "location_id": "24",
+     "location_type": "item",
+     "flag": "Unlocked",
+     "singleton": false
+    },
+    {
+     "item_id": "26",
+     "type_id": 34,
+     "quantity": 1,
+     "location_id": "25",
+     "location_type": "item",
+     "flag": "Unlocked",
+     "singleton": false
+    },
+    {
+     "item_id": "27",
+     "type_id": 34,
+     "quantity": 1,
+     "location_id": "26",
+     "location_type": "item",
+     "flag": "Unlocked",
+     "singleton": false
+    }
+   ],
+   "expected": [
+    {
+     "item_id": "27",
+     "root_location_id": "2",
+     "root_kind": "missing",
+     "category": "unresolved:too_deep"
+    },
+    {
+     "item_id": "2",
+     "root_location_id": "60003760",
+     "root_kind": "station",
+     "category": "eligible"
+    }
+   ]
+  },
+  {
+   "name": "a_flag_inside_a_hull_decides_fitted_hold_non_transferable_eligible_or_unknown",
+   "assets": [
+    {
+     "item_id": "1",
+     "type_id": 34,
+     "quantity": 1,
+     "location_id": "60003760",
+     "location_type": "station",
+     "flag": "Hangar",
+     "singleton": false
+    },
+    {
+     "item_id": "10",
+     "type_id": 34,
+     "quantity": 3,
+     "location_id": "1",
+     "location_type": "item",
+     "flag": "HiSlot0",
+     "singleton": false
+    },
+    {
+     "item_id": "11",
+     "type_id": 34,
+     "quantity": 3,
+     "location_id": "1",
+     "location_type": "item",
+     "flag": "RigSlot2",
+     "singleton": false
+    },
+    {
+     "item_id": "12",
+     "type_id": 34,
+     "quantity": 3,
+     "location_id": "1",
+     "location_type": "item",
+     "flag": "Cargo",
+     "singleton": false
+    },
+    {
+     "item_id": "13",
+     "type_id": 34,
+     "quantity": 3,
+     "location_id": "1",
+     "location_type": "item",
+     "flag": "DroneBay",
+     "singleton": false
+    },
+    {
+     "item_id": "14",
+     "type_id": 34,
+     "quantity": 3,
+     "location_id": "1",
+     "location_type": "item",
+     "flag": "SpecializedOreHold",
+     "singleton": false
+    },
+    {
+     "item_id": "15",
+     "type_id": 34,
+     "quantity": 3,
+     "location_id": "1",
+     "location_type": "item",
+     "flag": "Deliveries",
+     "singleton": false
+    },
+    {
+     "item_id": "16",
+     "type_id": 34,
+     "quantity": 3,
+     "location_id": "1",
+     "location_type": "item",
+     "flag": "AssetSafety",
+     "singleton": false
+    },
+    {
+     "item_id": "17",
+     "type_id": 34,
+     "quantity": 3,
+     "location_id": "1",
+     "location_type": "item",
+     "flag": "Hangar",
+     "singleton": false
+    },
+    {
+     "item_id": "18",
+     "type_id": 34,
+     "quantity": 3,
+     "location_id": "1",
+     "location_type": "item",
+     "flag": "Locked",
+     "singleton": false
+    },
+    {
+     "item_id": "19",
+     "type_id": 34,
+     "quantity": 3,
+     "location_id": "1",
+     "location_type": "item",
+     "flag": "SomethingNew",
+     "singleton": false
+    }
+   ],
+   "expected": [
+    {
+     "item_id": "10",
+     "root_location_id": "60003760",
+     "root_kind": "station",
+     "category": "fitted"
+    },
+    {
+     "item_id": "11",
+     "root_location_id": "60003760",
+     "root_kind": "station",
+     "category": "fitted"
+    },
+    {
+     "item_id": "12",
+     "root_location_id": "60003760",
+     "root_kind": "station",
+     "category": "hold"
+    },
+    {
+     "item_id": "13",
+     "root_location_id": "60003760",
+     "root_kind": "station",
+     "category": "hold"
+    },
+    {
+     "item_id": "14",
+     "root_location_id": "60003760",
+     "root_kind": "station",
+     "category": "hold"
+    },
+    {
+     "item_id": "15",
+     "root_location_id": "60003760",
+     "root_kind": "station",
+     "category": "non_transferable"
+    },
+    {
+     "item_id": "16",
+     "root_location_id": "60003760",
+     "root_kind": "station",
+     "category": "non_transferable"
+    },
+    {
+     "item_id": "17",
+     "root_location_id": "60003760",
+     "root_kind": "station",
+     "category": "eligible"
+    },
+    {
+     "item_id": "18",
+     "root_location_id": "60003760",
+     "root_kind": "station",
+     "category": "eligible"
+    },
+    {
+     "item_id": "19",
+     "root_location_id": "60003760",
+     "root_kind": "station",
+     "category": "unresolved:unknown_flag"
+    }
+   ]
+  },
+  {
+   "name": "the_contents_of_a_fitted_module_stay_fitted",
+   "assets": [
+    {
+     "item_id": "1",
+     "type_id": 34,
+     "quantity": 1,
+     "location_id": "60003760",
+     "location_type": "station",
+     "flag": "Hangar",
+     "singleton": false
+    },
+    {
+     "item_id": "2",
+     "type_id": 34,
+     "quantity": 1,
+     "location_id": "1",
+     "location_type": "item",
+     "flag": "HiSlot0",
+     "singleton": false
+    },
+    {
+     "item_id": "3",
+     "type_id": 34,
+     "quantity": 80,
+     "location_id": "2",
+     "location_type": "item",
+     "flag": "Unlocked",
+     "singleton": false
+    }
+   ],
+   "expected": [
+    {
+     "item_id": "3",
+     "root_location_id": "60003760",
+     "root_kind": "station",
+     "category": "fitted"
+    }
+   ]
+  },
+  {
+   "name": "quantities_are_summed_per_place_type_and_category",
+   "assets": [
+    {
+     "item_id": "1",
+     "type_id": 34,
+     "quantity": 10,
+     "location_id": "60003760",
+     "location_type": "station",
+     "flag": "Hangar",
+     "singleton": false
+    },
+    {
+     "item_id": "2",
+     "type_id": 34,
+     "quantity": 5,
+     "location_id": "60003760",
+     "location_type": "station",
+     "flag": "Hangar",
+     "singleton": false
+    },
+    {
+     "item_id": "3",
+     "type_id": 34,
+     "quantity": 7,
+     "location_id": "60003760",
+     "location_type": "station",
+     "flag": "Cargo",
+     "singleton": false
+    },
+    {
+     "item_id": "4",
+     "type_id": 34,
+     "quantity": 2,
+     "location_id": "1030000000001",
+     "location_type": "other",
+     "flag": "Hangar",
+     "singleton": false
+    }
+   ],
+   "expected": [],
+   "groups": [
+    {
+     "location_id": "60003760",
+     "root_kind": "station",
+     "type_id": 34,
+     "eligible": 15,
+     "assembled": 0,
+     "fitted": 0,
+     "hold": 7,
+     "non_transferable": 0,
+     "unresolved": 0
+    },
+    {
+     "location_id": "1030000000001",
+     "root_kind": "other",
+     "type_id": 34,
+     "eligible": 2,
+     "assembled": 0,
+     "fitted": 0,
+     "hold": 0,
+     "non_transferable": 0,
+     "unresolved": 0
+    }
+   ]
+  }
+ ]
+}
