@@ -48,3 +48,46 @@ func TestCatalogAnswersVolumesStationNamesAndCategories(t *testing.T) {
 		t.Fatalf("no types = %v %v", got, err)
 	}
 }
+
+// The Discord autocompletes search the catalog by name: prefix matches first, wildcards typed by the
+// user match literally, and a result is never longer than Discord accepts.
+
+func TestCatalogSearchFindsMarketableItemsRegionsAndStations(t *testing.T) {
+	r := setup(t)
+	ctx := context.Background()
+	r.exec(`INSERT INTO market_data_types (type_id, name, name_lower, marketable) VALUES (36, 'Mexallon', 'mexallon', 1), (37, 'Isogen', 'isogen', 1), (38, 'Trit_100%', 'trit_100%', 1)`)
+
+	items, err := r.store.SearchItems(ctx, "TRI", 25)
+	if err != nil || len(items) != 2 || items[0].Name != "Trit_100%" || items[1].Name != "Tritanium" || items[1].ID != 34 {
+		t.Fatalf("items = %v %v", items, err)
+	}
+	// A prefix match sorts before a match inside the name.
+	if items, err = r.store.SearchItems(ctx, "ex", 25); err != nil || len(items) != 1 || items[0].Name != "Mexallon" {
+		t.Fatalf("contains = %v %v", items, err)
+	}
+	if items, err = r.store.SearchItems(ctx, "Not Tradable", 25); err != nil || len(items) != 0 {
+		t.Fatalf("an item that is not on the market must not be offered: %v %v", items, err)
+	}
+	// % and _ are plain characters, not wildcards.
+	if items, err = r.store.SearchItems(ctx, "t_i", 25); err != nil || len(items) != 0 {
+		t.Fatalf("underscore must not match any character: %v %v", items, err)
+	}
+	if items, err = r.store.SearchItems(ctx, "100%", 25); err != nil || len(items) != 1 || items[0].ID != 38 {
+		t.Fatalf("a literal percent must match itself: %v %v", items, err)
+	}
+	if items, err = r.store.SearchItems(ctx, "", 1); err != nil || len(items) != 1 {
+		t.Fatalf("limit must hold: %v %v", items, err)
+	}
+	if items, err = r.store.SearchItems(ctx, "", 500); err != nil || len(items) > 25 {
+		t.Fatalf("limit must be clamped to 25: %d %v", len(items), err)
+	}
+
+	regions, err := r.store.SearchRegions(ctx, "forge", 25)
+	if err != nil || len(regions) != 1 || regions[0].ID != 10000002 || regions[0].Name != "The Forge" {
+		t.Fatalf("regions = %v %v", regions, err)
+	}
+	stations, err := r.store.SearchStations(ctx, "jita", 25)
+	if err != nil || len(stations) != 1 || stations[0].ID != 60003760 {
+		t.Fatalf("stations = %v %v", stations, err)
+	}
+}

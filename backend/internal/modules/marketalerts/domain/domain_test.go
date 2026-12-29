@@ -312,3 +312,39 @@ func TestTriggersRespectCooldownAndRearming(t *testing.T) {
 		}
 	})
 }
+
+func TestRoundedKeepsTwoDecimalsTiesToEvenAndNeverPrintsNegativeZero(t *testing.T) {
+	price := func(h int64) money.Price { p, _ := money.NewPrice(h); return p }
+	for _, c := range []struct {
+		price, average int64
+		want           string
+	}{
+		{125, 100, "25"},     // exact whole
+		{4500, 4000, "12.5"}, // trailing zero dropped
+		{101, 100, "1"},      // 1.00 -> 1
+		{9999, 10000, "-0.01"},
+		{1001, 1000, "0.1"},    // 0.1
+		{10005, 10000, "0.05"}, // 0.05
+		{1, 3, "-66.67"},       // rounds up from 66.666...
+		{100_001, 100_000, "0"},
+		{75, 100, "-25"},
+	} {
+		dev, ok := domain.Deviation(price(c.price), price(c.average))
+		if !ok {
+			t.Fatalf("%d/%d: no deviation", c.price, c.average)
+		}
+		if got := dev.Rounded(2); got != c.want {
+			t.Errorf("deviation(%d,%d).Rounded(2) = %q, want %q", c.price, c.average, got, c.want)
+		}
+	}
+	// A tie goes to the even digit: 0.125 -> 0.12, 0.135 -> 0.14.
+	for text, want := range map[string]string{"0.125": "0.12", "0.135": "0.14", "0.005": "0", "0.015": "0.02"} {
+		d, err := domain.ParseDecimal(text)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := d.Rounded(2); got != want {
+			t.Errorf("%s.Rounded(2) = %q, want %q", text, got, want)
+		}
+	}
+}

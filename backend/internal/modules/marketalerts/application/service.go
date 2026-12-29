@@ -40,6 +40,12 @@ type ServiceDeps struct {
 	Catalog Catalog
 	Clock   clock.Clock
 	IDs     IDs
+	// The rest serve the Discord commands (console.go); a service built without them still
+	// creates, lists and changes alerts.
+	Prices  Prices
+	Policy  Policy
+	Search  Search
+	Actions ActionStore
 }
 
 // Service is the alert management use cases: create, list, pause, resume and delete. Every call is
@@ -119,6 +125,9 @@ func (s *Service) Create(ctx context.Context, owner id.DiscordUser, spec Spec) (
 	// Hold first: it validates the market, and a hold without an alert is removed at the next
 	// start, while an alert without a hold would not be collected.
 	if err := s.d.Demand.Hold(ctx, holder, spec.Market); err != nil {
+		if fault.CategoryOf(err) == fault.Validation {
+			return 0, invalid("That item or region cannot be watched. Pick both from the suggestions.")
+		}
 		return 0, err
 	}
 	now := s.d.Clock.Now()

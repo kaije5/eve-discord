@@ -275,3 +275,103 @@ func TestButtonsAreSplitIntoRowsOfFiveAndCappedAtTwentyFive(t *testing.T) {
 		t.Fatalf("the 25th button is %v", last)
 	}
 }
+
+// ---- command options, autocomplete and plain replies (G06.2: the market-alert commands)
+
+func TestCommandOptionsReachTheRouterAsText(t *testing.T) {
+	s := newSigner(t)
+	var got discord.Interaction
+	h := discord.NewInteractionHandler(s.pub, routerFunc(func(_ context.Context, in discord.Interaction) discord.Reply {
+		got = in
+		return discord.Reply{Title: "ok"}
+	}), s.clk)
+	body := `{"type":2,"data":{"name":"eve-market-price-alert","options":[` +
+		`{"name":"item","type":3,"value":"34"},{"name":"price","type":3,"value":"4.50"},` +
+		`{"name":"direction","type":4,"value":1},{"name":"repeat","type":5,"value":false}]},"user":{"id":"42"}}`
+	if rec := s.post(h, body, nil); rec.Code != 200 {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	want := map[string]string{"item": "34", "price": "4.50", "direction": "1", "repeat": "false"}
+	if got.Kind != discord.KindCommand || got.Command != "eve-market-price-alert" || len(got.Options) != len(want) {
+		t.Fatalf("%+v", got)
+	}
+	for k, v := range want {
+		if got.Options[k] != v {
+			t.Errorf("option %s = %q, want %q", k, got.Options[k], v)
+		}
+	}
+}
+
+type completer struct {
+	routerFunc
+	seen    *discord.Interaction
+	choices []discord.Choice
+}
+
+func (c completer) Autocomplete(_ context.Context, in discord.Interaction) []discord.Choice {
+	*c.seen = in
+	return c.choices
+}
+
+func TestAnAutocompleteIsAnsweredWithAtMost25ChoicesAndNeverAMessage(t *testing.T) {
+	s := newSigner(t)
+	var seen discord.Interaction
+	many := make([]discord.Choice, 40)
+	for i := range many {
+		many[i] = discord.Choice{Name: strings.Repeat("n", 150), Value: strconv.Itoa(i)}
+	}
+	h := discord.NewInteractionHandler(s.pub, completer{routerFunc(func(context.Context, discord.Interaction) discord.Reply {
+		t.Fatal("an autocomplete reached Handle")
+		return discord.Reply{}
+	}), &seen, many}, s.clk)
+	body := `{"type":4,"data":{"name":"eve-market-price-alert","options":[{"name":"item","type":3,"value":"trit","focused":true}]},"user":{"id":"42"}}`
+	rec := s.post(h, body, nil)
+	if rec.Code != 200 {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	if seen.Kind != discord.KindAutocomplete || seen.Command != "eve-market-price-alert" || seen.Focused != "item" || seen.Options["item"] != "trit" {
+		t.Fatalf("%+v", seen)
+	}
+	var out struct {
+		Type int `json:"type"`
+		Data struct {
+			Choices []struct{ Name, Value string } `json:"choices"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || out.Type != 8 || len(out.Data.Choices) != 25 {
+		t.Fatalf("%v %s", err, rec.Body)
+	}
+	if n := len([]rune(out.Data.Choices[0].Name)); n != 100 {
+		t.Fatalf("a choice name has %d characters, Discord allows 100", n)
+	}
+}
+
+func TestAnAutocompleteWithoutAHandlerOffersNothing(t *testing.T) {
+	s := newSigner(t)
+	h := discord.NewInteractionHandler(s.pub, routerFunc(func(context.Context, discord.Interaction) discord.Reply { t.Fatal("reached"); return discord.Reply{} }), s.clk)
+	rec := s.post(h, `{"type":4,"data":{"name":"x","options":[{"name":"item","type":3,"value":"t","focused":true}]},"user":{"id":"42"}}`, nil)
+	if rec.Code != 200 || !strings.Contains(rec.Body.String(), `"choices":[]`) {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestAPlainReplyIsContentOnlyAndPrivate(t *testing.T) {
+	s := newSigner(t)
+	h := discord.NewInteractionHandler(s.pub, routerFunc(func(context.Context, discord.Interaction) discord.Reply {
+		return discord.Reply{Content: "Pick the item from the suggestions while typing. @everyone"}
+	}), s.clk)
+	rec := s.post(h, command("eve-market-price-alert", "42"), nil)
+	var out struct {
+		Type int `json:"type"`
+		Data struct {
+			Content         string
+			Embeds          []any
+			Flags           int
+			AllowedMentions struct{ Parse []string } `json:"allowed_mentions"`
+		}
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || out.Type != 4 || out.Data.Flags != 64 || len(out.Data.Embeds) != 0 ||
+		!strings.HasPrefix(out.Data.Content, "Pick the item") || len(out.Data.AllowedMentions.Parse) != 0 {
+		t.Fatalf("%v %s", err, rec.Body)
+	}
+}

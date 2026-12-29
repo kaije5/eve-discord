@@ -117,9 +117,10 @@ func (f *fakeESI) handle(w http.ResponseWriter, r *http.Request) {
 type dmDiscord struct {
 	srv *httptest.Server
 
-	mu     sync.Mutex
-	dms    []dm
-	refuse map[string]int // recipient -> Discord error code answered with 403
+	mu         sync.Mutex
+	dms        []dm
+	refuse     map[string]int // recipient -> Discord error code answered with 403
+	registered string         // the last command registration body
 }
 
 type dm struct{ To, Body string }
@@ -137,6 +138,11 @@ func newDMDiscord(t *testing.T) *dmDiscord {
 			}
 			_ = json.Unmarshal(raw, &b)
 			fmt.Fprintf(w, `{"id":"5%s"}`, b.Recipient)
+		case r.Method == http.MethodPut: // the registration of the slash commands
+			d.mu.Lock()
+			d.registered = string(raw)
+			d.mu.Unlock()
+			_, _ = w.Write([]byte(`[]`))
 		case strings.HasSuffix(r.URL.Path, "/messages"):
 			to := strings.TrimPrefix(strings.TrimPrefix(r.URL.Path, "/channels/5"), "/")
 			to = strings.TrimSuffix(to, "/messages")
@@ -189,12 +195,12 @@ type marketWorld struct {
 	stop context.CancelFunc
 }
 
-func newMarketWorld(t *testing.T) *marketWorld {
+func newMarketWorld(t *testing.T, kv ...string) *marketWorld {
 	t.Helper()
 	e := setup(t)
 	clk := clock.NewManual(start0)
 	w := &marketWorld{e: e, clk: clk, esi: newFakeESI(t, clk), dc: newDMDiscord(t), conn: pgtest.Connect(t, e.db)}
-	w.cfg = e.config(t, "WORKERS__SCHEDULER_INTERVAL_SECS", "1", "WORKERS__OUTBOX_POLL_INTERVAL_MS", "50")
+	w.cfg = e.config(t, append([]string{"WORKERS__SCHEDULER_INTERVAL_SECS", "1", "WORKERS__OUTBOX_POLL_INTERVAL_MS", "50"}, kv...)...)
 	w.startApp(t) // applies the schema
 	t.Cleanup(func() { w.stopApp(t) })
 	w.sql(t, `INSERT INTO market_data_regions (region_id, name, name_lower) VALUES ($1, 'The Forge', 'the forge')`, forgeRegion)

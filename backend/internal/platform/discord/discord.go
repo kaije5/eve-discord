@@ -359,15 +359,61 @@ func isSnowflake(s string) bool {
 	return true
 }
 
-// Command is a slash command without options.
-type Command struct{ Name, Description string }
+// OptionType is the kind of value an option takes (Discord's option types).
+type OptionType uint8
+
+const (
+	OptionString  OptionType = 3
+	OptionInteger OptionType = 4
+	OptionBoolean OptionType = 5
+)
+
+// OptionChoice is one fixed answer of an integer option; the user sees Name and the command
+// receives Value.
+type OptionChoice struct {
+	Name  string
+	Value int64
+}
+
+// Option is one argument of a slash command. Required options come first, as Discord demands.
+type Option struct {
+	Name, Description string
+	Type              OptionType
+	Required          bool
+	// Autocomplete asks Discord to send what the user has typed so far; see Autocompleter.
+	Autocomplete bool
+	Choices      []OptionChoice
+	MinValue     *int64
+}
+
+// Command is a slash command.
+type Command struct {
+	Name, Description string
+	Options           []Option
+}
+
+type wireChoice struct {
+	Name  string `json:"name"`
+	Value int64  `json:"value"`
+}
+
+type wireOption struct {
+	Name         string       `json:"name"`
+	Description  string       `json:"description"`
+	Type         int          `json:"type"`
+	Required     bool         `json:"required,omitempty"`
+	Autocomplete bool         `json:"autocomplete,omitempty"`
+	Choices      []wireChoice `json:"choices,omitempty"`
+	MinValue     *int64       `json:"min_value,omitempty"`
+}
 
 type wireCommand struct {
-	Name             string `json:"name"`
-	Description      string `json:"description"`
-	Type             int    `json:"type"`
-	IntegrationTypes []int  `json:"integration_types"`
-	Contexts         []int  `json:"contexts"`
+	Name             string       `json:"name"`
+	Description      string       `json:"description"`
+	Type             int          `json:"type"`
+	Options          []wireOption `json:"options,omitempty"`
+	IntegrationTypes []int        `json:"integration_types"`
+	Contexts         []int        `json:"contexts"`
 }
 
 // WireCommands is the registration payload: usable when the app is installed to a guild or to a
@@ -376,7 +422,15 @@ type wireCommand struct {
 func WireCommands(cmds []Command) []wireCommand {
 	out := make([]wireCommand, 0, len(cmds))
 	for _, c := range cmds {
-		out = append(out, wireCommand{Name: c.Name, Description: c.Description, Type: 1, IntegrationTypes: []int{0, 1}, Contexts: []int{0, 1, 2}})
+		w := wireCommand{Name: c.Name, Description: c.Description, Type: 1, IntegrationTypes: []int{0, 1}, Contexts: []int{0, 1, 2}}
+		for _, o := range c.Options {
+			wo := wireOption{Name: o.Name, Description: o.Description, Type: int(o.Type), Required: o.Required, Autocomplete: o.Autocomplete, MinValue: o.MinValue}
+			for _, ch := range o.Choices {
+				wo.Choices = append(wo.Choices, wireChoice{Name: ch.Name, Value: ch.Value})
+			}
+			w.Options = append(w.Options, wo)
+		}
+		out = append(out, w)
 	}
 	return out
 }

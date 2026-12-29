@@ -12,7 +12,8 @@
     "test": "vitest run",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host 127.0.0.1 --port 4173 --strictPort",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "e2e:go": "playwright test -c playwright.go.config.ts"
   },
   "dependencies": {
     "@tanstack/react-query": "5.108.9",

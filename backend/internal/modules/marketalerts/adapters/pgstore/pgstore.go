@@ -737,3 +737,58 @@ func (s *Store) DeleteOwner(ctx context.Context, owner id.DiscordUser) (uint64, 
 	})
 	return removed, infra("delete owner", err)
 }
+
+// ---- reads for the Discord commands and the buttons under a notification
+
+var (
+	lastTrigger = pg.Static("marketalerts.events.last_trigger",
+		`SELECT e.created_at, COALESCE(n.state, e.delivery) FROM market_alerts_events e
+LEFT JOIN market_alerts_notifications n USING (event_id)
+WHERE e.alert_id = $1 AND e.outcome = 'triggered' ORDER BY e.event_id DESC LIMIT 1`)
+	sentAlert = pg.Static("marketalerts.notifications.sent_alert",
+		`SELECT e.alert_id FROM market_alerts_events e
+JOIN market_alerts_notifications n USING (event_id) JOIN market_alerts_alerts a USING (alert_id)
+WHERE e.event_id = $1 AND e.owner_id = $2 AND a.owner_id = e.owner_id AND a.status <> 'deleted' AND n.state = 'sent'`)
+	pauseAllowed = pg.Static("marketalerts.notifications.pause_allowed",
+		`SELECT EXISTS (SELECT 1 FROM market_alerts_notifications n JOIN market_alerts_events e USING (event_id)
+WHERE n.event_id = $1 AND e.alert_id = $2 AND n.state = 'sent' AND n.pause_enabled = 1
+AND n.event_id = (SELECT MAX(event_id) FROM market_alerts_events WHERE alert_id = $2 AND outcome = 'triggered'))`)
+)
+
+// LastTrigger implements application.ActionStore.
+func (s *Store) LastTrigger(ctx context.Context, alertID application.AlertID) (*application.Trigger, error) {
+	var at int64
+	var state string
+	switch err := s.db.QueryRow(ctx, lastTrigger, int64(alertID)).Scan(&at, &state); {
+	case errors.Is(err, pg.ErrNoRows):
+		return nil, nil
+	case err != nil:
+		return nil, infra("last trigger", err)
+	}
+	return &application.Trigger{At: clock.Millis(at), Delivery: state}, nil
+}
+
+// SentAlert implements application.ActionStore.
+func (s *Store) SentAlert(ctx context.Context, owner id.DiscordUser, event int64) (application.AlertID, bool, error) {
+	o, err := ownerDB(owner)
+	if err != nil {
+		return 0, false, nil // an owner id the database cannot hold has no alerts
+	}
+	var alertID int64
+	switch err := s.db.QueryRow(ctx, sentAlert, event, o).Scan(&alertID); {
+	case errors.Is(err, pg.ErrNoRows):
+		return 0, false, nil
+	case err != nil:
+		return 0, false, infra("sent alert", err)
+	}
+	return application.AlertID(alertID), true, nil
+}
+
+// PauseAllowed implements application.ActionStore.
+func (s *Store) PauseAllowed(ctx context.Context, alertID application.AlertID, event int64) (bool, error) {
+	var ok bool
+	if err := s.db.QueryRow(ctx, pauseAllowed, event, int64(alertID)).Scan(&ok); err != nil {
+		return false, infra("pause allowed", err)
+	}
+	return ok, nil
+}

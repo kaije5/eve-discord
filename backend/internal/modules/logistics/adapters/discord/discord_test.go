@@ -268,7 +268,7 @@ func TestTheModuleOwnsOnlyItsOwnButtonsAndCommand(t *testing.T) {
 	if !a.OwnsButton("trip:c:x") || a.OwnsButton("acct:logout_yes:1:n") || a.OwnsButton("tripx:c") {
 		t.Fatal("ownership is wrong")
 	}
-	if cmds := a.Commands(); len(cmds) != 1 || cmds[0].Name != "eve-trips" {
+	if cmds := a.Commands(); len(cmds) != 1 || cmds[0].Name != "eve-trips" || cmds[0].Description != "Shows your trips in progress, with buttons to confirm collection and delivery." {
 		t.Fatalf("%+v", cmds)
 	}
 }

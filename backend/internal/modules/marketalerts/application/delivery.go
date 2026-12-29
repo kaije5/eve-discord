@@ -194,6 +194,7 @@ func (w *Delivery) message(ctx context.Context, eventID int64, p *PendingNotific
 	}
 	msg := Notification(p.Crossing, spec, item, region, station)
 	msg.Nonce = fmt.Sprintf("eve:%d", eventID)
+	msg.Actions = Actions(eventID, spec.Repeat)
 	return msg, nil
 }
 

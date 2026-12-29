@@ -190,4 +190,6 @@ type Settings struct {
 	Cooldown    time.Duration
 	MaxPerUser  uint32
 	PeriodsDays []uint32
+	// DefaultRegion is the region a command uses when none is chosen.
+	DefaultRegion id.Region
 }
