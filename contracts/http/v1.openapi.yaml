@@ -135,89 +135,117 @@ paths:
   /api/v1/stock/manual:
     post:
       operationId: post_api_v1_stock_manual
-      summary: POST /api/v1/stock/manual
+      summary: Add manual stock
       tags: [inventory]
-      x-contract: inventoried
+      x-contract: frozen
       security: [{session: [], csrf: []}]
       responses:
-        '200': {description: Success, body frozen with its module}
+        '200': {$ref: '#/components/responses/ManualLine'}
+        '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthenticated'}
-        default: {$ref: '#/components/responses/ModuleError'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '503': {$ref: '#/components/responses/Unavailable'}
   /api/v1/stock/manual/{id}:
     put:
       operationId: put_api_v1_stock_manual_id
-      summary: PUT /api/v1/stock/manual/{id}
+      summary: Change the quantity of a manual entry
       tags: [inventory]
-      x-contract: inventoried
+      x-contract: frozen
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       security: [{session: [], csrf: []}]
       responses:
-        '200': {description: Success, body frozen with its module}
+        '200': {$ref: '#/components/responses/ManualLine'}
+        '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthenticated'}
-        default: {$ref: '#/components/responses/ModuleError'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '503': {$ref: '#/components/responses/Unavailable'}
     delete:
       operationId: delete_api_v1_stock_manual_id
-      summary: DELETE /api/v1/stock/manual/{id}
+      summary: Remove a manual entry
       tags: [inventory]
-      x-contract: inventoried
+      x-contract: frozen
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       security: [{session: [], csrf: []}]
       responses:
-        '200': {description: Success, body frozen with its module}
+        '204': {description: Done, no body}
+        '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthenticated'}
-        default: {$ref: '#/components/responses/ModuleError'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '503': {$ref: '#/components/responses/Unavailable'}
   /api/v1/stock/aliases/{location_id}:
     put:
       operationId: put_api_v1_stock_aliases_location_id
-      summary: PUT /api/v1/stock/aliases/{location_id}
+      summary: Name a place
       tags: [inventory]
-      x-contract: inventoried
+      x-contract: frozen
       parameters:
         - {name: location_id, in: path, required: true, schema: {type: string}}
       security: [{session: [], csrf: []}]
       responses:
-        '200': {description: Success, body frozen with its module}
+        '204': {description: Done, no body}
+        '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthenticated'}
-        default: {$ref: '#/components/responses/ModuleError'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '503': {$ref: '#/components/responses/Unavailable'}
     delete:
       operationId: delete_api_v1_stock_aliases_location_id
-      summary: DELETE /api/v1/stock/aliases/{location_id}
+      summary: Remove a place name
       tags: [inventory]
-      x-contract: inventoried
+      x-contract: frozen
       parameters:
         - {name: location_id, in: path, required: true, schema: {type: string}}
       security: [{session: [], csrf: []}]
       responses:
-        '200': {description: Success, body frozen with its module}
+        '204': {description: Done, no body}
+        '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthenticated'}
-        default: {$ref: '#/components/responses/ModuleError'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '503': {$ref: '#/components/responses/Unavailable'}
   /api/v1/stock/floors/{type_id}:
     put:
       operationId: put_api_v1_stock_floors_type_id
-      summary: PUT /api/v1/stock/floors/{type_id}
+      summary: Keep a quantity of an item back from reservations
       tags: [inventory]
-      x-contract: inventoried
+      x-contract: frozen
       parameters:
         - {name: type_id, in: path, required: true, schema: {type: string}}
       security: [{session: [], csrf: []}]
       responses:
-        '200': {description: Success, body frozen with its module}
+        '204': {description: Done, no body}
+        '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthenticated'}
-        default: {$ref: '#/components/responses/ModuleError'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '503': {$ref: '#/components/responses/Unavailable'}
     delete:
       operationId: delete_api_v1_stock_floors_type_id
-      summary: DELETE /api/v1/stock/floors/{type_id}
+      summary: Remove a floor
       tags: [inventory]
-      x-contract: inventoried
+      x-contract: frozen
       parameters:
         - {name: type_id, in: path, required: true, schema: {type: string}}
       security: [{session: [], csrf: []}]
       responses:
-        '200': {description: Success, body frozen with its module}
+        '204': {description: Done, no body}
+        '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthenticated'}
-        default: {$ref: '#/components/responses/ModuleError'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '503': {$ref: '#/components/responses/Unavailable'}
   /api/v1/today:
     get:
       operationId: get_api_v1_today
@@ -740,6 +768,15 @@ components:
     Empty:
       description: Done
       content: {application/json: {schema: {type: object, maxProperties: 0}}}
+    ManualLine:
+      description: The manual stock entry as it is now
+      content: {application/json: {schema: {$ref: '#/components/schemas/ManualLine'}}}
+    BadRequest:
+      description: The request is malformed, or the module refuses it with one of its fixed sentences
+      content: {application/json: {schema: {oneOf: [{$ref: '#/components/schemas/ErrorBadRequest'}, {$ref: '#/components/schemas/ErrorRejected'}]}}}
+    Conflict:
+      description: The entry changed since it was read, or already exists
+      content: {application/json: {schema: {$ref: '#/components/schemas/ErrorConflict'}}}
     Unauthenticated:
       description: No valid session
       content: {application/json: {schema: {$ref: '#/components/schemas/ErrorUnauthenticated'}}}
@@ -771,6 +808,15 @@ components:
     ErrorUnauthenticated: {allOf: [{$ref: '#/components/schemas/Error'}], properties: {error: {const: unauthenticated}}}
     ErrorForbidden: {allOf: [{$ref: '#/components/schemas/Error'}], properties: {error: {const: forbidden}}}
     ErrorNotFound: {allOf: [{$ref: '#/components/schemas/Error'}], properties: {error: {const: not_found}}}
+    ErrorBadRequest: {allOf: [{$ref: '#/components/schemas/Error'}], properties: {error: {const: bad_request}}}
+    ErrorConflict: {allOf: [{$ref: '#/components/schemas/Error'}], properties: {error: {const: conflict}}}
+    ErrorRejected:
+      type: object
+      required: [error, message]
+      additionalProperties: false
+      properties:
+        error: {const: rejected}
+        message: {type: string, minLength: 1}
     ErrorTooMany: {allOf: [{$ref: '#/components/schemas/Error'}], properties: {error: {const: too_many}}}
     ErrorUnavailable: {allOf: [{$ref: '#/components/schemas/Error'}], properties: {error: {const: unavailable}}}
     MonitoringError:

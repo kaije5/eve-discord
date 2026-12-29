@@ -1,0 +1,552 @@
+{
+ "capability": "http.stock_writes",
+ "version": 1,
+ "notes": "Write routes of the stock console. Ids of places are text; manual stock ids are 32 lowercase hex. Success is 200 with the manual line (add, update) or 204 with no body. A refusal the user can fix is 400 rejected with one of the module's fixed sentences; malformed JSON, a missing field or a wrong type is 400 bad_request. Go runner only: the Rust reference answers the same shapes (modules/accounts/src/http/web.rs) but its contract test reads session.json, today.json and stock.json. A request has body (a JSON value) or body_text (sent as is, for malformed bodies).",
+ "examples": [
+  {
+   "name": "add_manual_entry_returns_the_new_line_with_version_1",
+   "as": "signed_in",
+   "request": {
+    "method": "POST",
+    "path": "/api/v1/stock/manual",
+    "body": {
+     "location_id": "60003760",
+     "type_id": 34,
+     "quantity": 1500
+    }
+   },
+   "response": {
+    "status": 200,
+    "headers": {
+     "cache-control": "no-store",
+     "x-content-type-options": "nosniff",
+     "content-type": "application/json"
+    },
+    "body": {
+     "id": "0123456789abcdef0123456789abcdef",
+     "location_id": "60003760",
+     "location_label": "Jita IV - Moon 4 - Caldari Navy Assembly Plant",
+     "type_id": 34,
+     "type_name": "Tritanium",
+     "quantity": 1500,
+     "author": "web",
+     "updated_at_unix_ms": "1765000000002",
+     "version": 1
+    },
+    "console_calls": [
+     "add_manual 60003760 34 1500"
+    ]
+   },
+   "console": {
+    "manual": {
+     "id": "0123456789abcdef0123456789abcdef",
+     "location_id": "60003760",
+     "location_label": "Jita IV - Moon 4 - Caldari Navy Assembly Plant",
+     "type_id": 34,
+     "type_name": "Tritanium",
+     "quantity": 1500,
+     "author": "web",
+     "updated_at_unix_ms": "1765000000002",
+     "version": 1
+    }
+   }
+  },
+  {
+   "name": "update_manual_entry_with_the_version_read_returns_the_next_version",
+   "as": "signed_in",
+   "request": {
+    "method": "PUT",
+    "path": "/api/v1/stock/manual/0123456789abcdef0123456789abcdef",
+    "body": {
+     "quantity": 2000,
+     "version": 3
+    }
+   },
+   "response": {
+    "status": 200,
+    "headers": {
+     "cache-control": "no-store",
+     "x-content-type-options": "nosniff",
+     "content-type": "application/json"
+    },
+    "body": {
+     "id": "0123456789abcdef0123456789abcdef",
+     "location_id": "60003760",
+     "location_label": "Jita IV - Moon 4 - Caldari Navy Assembly Plant",
+     "type_id": 34,
+     "type_name": "Tritanium",
+     "quantity": 2000,
+     "author": "web",
+     "updated_at_unix_ms": "1765000000002",
+     "version": 4
+    },
+    "console_calls": [
+     "update_manual 0123456789abcdef0123456789abcdef 2000 3"
+    ]
+   },
+   "console": {
+    "manual": {
+     "id": "0123456789abcdef0123456789abcdef",
+     "location_id": "60003760",
+     "location_label": "Jita IV - Moon 4 - Caldari Navy Assembly Plant",
+     "type_id": 34,
+     "type_name": "Tritanium",
+     "quantity": 2000,
+     "author": "web",
+     "updated_at_unix_ms": "1765000000002",
+     "version": 4
+    }
+   }
+  },
+  {
+   "name": "delete_manual_entry_names_the_version_in_the_query_and_answers_no_content",
+   "as": "signed_in",
+   "request": {
+    "method": "DELETE",
+    "path": "/api/v1/stock/manual/0123456789abcdef0123456789abcdef?version=4"
+   },
+   "response": {
+    "status": 204,
+    "headers": {
+     "cache-control": "no-store",
+     "x-content-type-options": "nosniff"
+    },
+    "console_calls": [
+     "delete_manual 0123456789abcdef0123456789abcdef 4"
+    ]
+   }
+  },
+  {
+   "name": "set_alias_answers_no_content",
+   "as": "signed_in",
+   "request": {
+    "method": "PUT",
+    "path": "/api/v1/stock/aliases/60003760",
+    "body": {
+     "alias": "Home"
+    }
+   },
+   "response": {
+    "status": 204,
+    "headers": {
+     "cache-control": "no-store",
+     "x-content-type-options": "nosniff"
+    },
+    "console_calls": [
+     "set_alias 60003760 Home"
+    ]
+   }
+  },
+  {
+   "name": "clear_alias_answers_no_content",
+   "as": "signed_in",
+   "request": {
+    "method": "DELETE",
+    "path": "/api/v1/stock/aliases/60003760"
+   },
+   "response": {
+    "status": 204,
+    "headers": {
+     "cache-control": "no-store",
+     "x-content-type-options": "nosniff"
+    },
+    "console_calls": [
+     "clear_alias 60003760"
+    ]
+   }
+  },
+  {
+   "name": "set_floor_answers_no_content",
+   "as": "signed_in",
+   "request": {
+    "method": "PUT",
+    "path": "/api/v1/stock/floors/34",
+    "body": {
+     "quantity": 20
+    }
+   },
+   "response": {
+    "status": 204,
+    "headers": {
+     "cache-control": "no-store",
+     "x-content-type-options": "nosniff"
+    },
+    "console_calls": [
+     "set_floor 34 20"
+    ]
+   }
+  },
+  {
+   "name": "clear_floor_sets_zero_and_answers_no_content",
+   "as": "signed_in",
+   "request": {
+    "method": "DELETE",
+    "path": "/api/v1/stock/floors/34"
+   },
+   "response": {
+    "status": 204,
+    "headers": {
+     "cache-control": "no-store",
+     "x-content-type-options": "nosniff"
+    },
+    "console_calls": [
+     "set_floor 34 0"
+    ]
+   }
+  },
+  {
+   "name": "a_quantity_the_module_refuses_is_rejected_with_its_fixed_sentence",
+   "as": "signed_in",
+   "request": {
+    "method": "POST",
+    "path": "/api/v1/stock/manual",
+    "body": {
+     "location_id": "60003760",
+     "type_id": 34,
+     "quantity": 0
+    }
+   },
+   "response": {
+    "status": 400,
+    "headers": {
+     "cache-control": "no-store",
+     "x-content-type-options": "nosniff",
+     "content-type": "application/json"
+    },
+    "body": {
+     "error": "rejected",
+     "message": "quantity must be between 1 and 2147483647"
+    },
+    "console_calls": [
+     "add_manual 60003760 34 0"
+    ]
+   },
+   "console": {
+    "fails": "invalid:quantity must be between 1 and 2147483647"
+   }
+  },
+  {
+   "name": "a_second_entry_for_the_same_place_and_item_conflicts",
+   "as": "signed_in",
+   "request": {
+    "method": "POST",
+    "path": "/api/v1/stock/manual",
+    "body": {
+     "location_id": "60003760",
+     "type_id": 34,
+     "quantity": 5
+    }
+   },
+   "response": {
+    "status": 409,
+    "headers": {
+     "cache-control": "no-store",
+     "x-content-type-options": "nosniff",
+     "content-type": "application/json"
+    },
+    "body": {
+     "error": "conflict"
+    },
+    "console_calls": [
+     "add_manual 60003760 34 5"
+    ]
+   },
+   "console": {
+    "fails": "conflict"
+   }
+  },
+  {
+   "name": "a_stale_version_conflicts",
+   "as": "signed_in",
+   "request": {
+    "method": "PUT",
+    "path": "/api/v1/stock/manual/0123456789abcdef0123456789abcdef",
+    "body": {
+     "quantity": 7,
+     "version": 1
+    }
+   },
+   "response": {
+    "status": 409,
+    "headers": {
+     "cache-control": "no-store",
+     "x-content-type-options": "nosniff",
+     "content-type": "application/json"
+    },
+    "body": {
+     "error": "conflict"
+    },
+    "console_calls": [
+     "update_manual 0123456789abcdef0123456789abcdef 7 1"
+    ]
+   },
+   "console": {
+    "fails": "conflict"
+   }
+  },
+  {
+   "name": "an_entry_of_another_workspace_or_a_missing_one_is_not_found",
+   "as": "signed_in",
+   "request": {
+    "method": "DELETE",
+    "path": "/api/v1/stock/manual/0123456789abcdef0123456789abcdef?version=1"
+   },
+   "response": {
+    "status": 404,
+    "headers": {
+     "cache-control": "no-store",
+     "x-content-type-options": "nosniff",
+     "content-type": "application/json"
+    },
+    "body": {
+     "error": "not_found"
+    },
+    "console_calls": [
+     "delete_manual 0123456789abcdef0123456789abcdef 1"
+    ]
+   },
+   "console": {
+    "fails": "not_found"
+   }
+  },
+  {
+   "name": "a_storage_failure_is_unavailable_and_carries_no_cause",
+   "as": "signed_in",
+   "request": {
+    "method": "PUT",
+    "path": "/api/v1/stock/floors/34",
+    "body": {
+     "quantity": 20
+    }
+   },
+   "response": {
+    "status": 503,
+    "headers": {
+     "cache-control": "no-store",
+     "x-content-type-options": "nosniff",
+     "content-type": "application/json"
+    },
+    "body": {
+     "error": "unavailable"
+    },
+    "console_calls": [
+     "set_floor 34 20"
+    ]
+   },
+   "console": {
+    "fails": "unavailable"
+   }
+  },
+  {
+   "name": "a_location_id_that_is_a_number_not_text_is_a_bad_request",
+   "as": "signed_in",
+   "request": {
+    "method": "POST",
+    "path": "/api/v1/stock/manual",
+    "body": {
+     "location_id": 60003760,
+     "type_id": 34,
+     "quantity": 5
+    }
+   },
+   "response": {
+    "status": 400,
+    "headers": {
+     "cache-control": "no-store",
+     "x-content-type-options": "nosniff",
+     "content-type": "application/json"
+    },
+    "body": {
+     "error": "bad_request"
+    },
+    "console_calls": []
+   }
+  },
+  {
+   "name": "a_missing_field_is_a_bad_request",
+   "as": "signed_in",
+   "request": {
+    "method": "POST",
+    "path": "/api/v1/stock/manual",
+    "body": {
+     "location_id": "60003760",
+     "type_id": 34
+    }
+   },
+   "response": {
+    "status": 400,
+    "headers": {
+     "cache-control": "no-store",
+     "x-content-type-options": "nosniff",
+     "content-type": "application/json"
+    },
+    "body": {
+     "error": "bad_request"
+    },
+    "console_calls": []
+   }
+  },
+  {
+   "name": "a_body_that_is_not_json_is_a_bad_request",
+   "as": "signed_in",
+   "request": {
+    "method": "PUT",
+    "path": "/api/v1/stock/floors/34",
+    "body_text": "{"
+   },
+   "response": {
+    "status": 400,
+    "headers": {
+     "cache-control": "no-store",
+     "x-content-type-options": "nosniff",
+     "content-type": "application/json"
+    },
+    "body": {
+     "error": "bad_request"
+    },
+    "console_calls": []
+   }
+  },
+  {
+   "name": "a_stock_id_that_is_not_32_lowercase_hex_cannot_exist",
+   "as": "signed_in",
+   "request": {
+    "method": "PUT",
+    "path": "/api/v1/stock/manual/NOT-A-STOCK-ID",
+    "body": {
+     "quantity": 1,
+     "version": 1
+    }
+   },
+   "response": {
+    "status": 404,
+    "headers": {
+     "cache-control": "no-store",
+     "x-content-type-options": "nosniff",
+     "content-type": "application/json"
+    },
+    "body": {
+     "error": "not_found"
+    },
+    "console_calls": []
+   }
+  },
+  {
+   "name": "deleting_without_a_version_is_a_bad_request",
+   "as": "signed_in",
+   "request": {
+    "method": "DELETE",
+    "path": "/api/v1/stock/manual/0123456789abcdef0123456789abcdef"
+   },
+   "response": {
+    "status": 400,
+    "headers": {
+     "cache-control": "no-store",
+     "x-content-type-options": "nosniff",
+     "content-type": "application/json"
+    },
+    "body": {
+     "error": "bad_request"
+    },
+    "console_calls": []
+   }
+  },
+  {
+   "name": "a_place_or_type_id_that_is_not_a_number_is_not_found",
+   "as": "signed_in",
+   "request": {
+    "method": "PUT",
+    "path": "/api/v1/stock/aliases/jita",
+    "body": {
+     "alias": "Home"
+    }
+   },
+   "response": {
+    "status": 404,
+    "headers": {
+     "cache-control": "no-store",
+     "x-content-type-options": "nosniff",
+     "content-type": "application/json"
+    },
+    "body": {
+     "error": "not_found"
+    },
+    "console_calls": []
+   }
+  },
+  {
+   "name": "a_type_id_above_32_bits_is_not_found",
+   "as": "signed_in",
+   "request": {
+    "method": "PUT",
+    "path": "/api/v1/stock/floors/4294967296",
+    "body": {
+     "quantity": 1
+    }
+   },
+   "response": {
+    "status": 404,
+    "headers": {
+     "cache-control": "no-store",
+     "x-content-type-options": "nosniff",
+     "content-type": "application/json"
+    },
+    "body": {
+     "error": "not_found"
+    },
+    "console_calls": []
+   }
+  },
+  {
+   "name": "a_write_without_a_session_answers_before_the_module_is_asked",
+   "as": "anonymous",
+   "request": {
+    "method": "POST",
+    "path": "/api/v1/stock/manual",
+    "body": {
+     "location_id": "60003760",
+     "type_id": 34,
+     "quantity": 5
+    }
+   },
+   "response": {
+    "status": 401,
+    "headers": {
+     "cache-control": "no-store",
+     "x-content-type-options": "nosniff",
+     "content-type": "application/json"
+    },
+    "body": {
+     "error": "unauthenticated"
+    },
+    "console_calls": []
+   }
+  },
+  {
+   "name": "a_write_without_the_anti_forgery_token_is_forbidden",
+   "as": "signed_in",
+   "request": {
+    "method": "POST",
+    "path": "/api/v1/stock/manual",
+    "body": {
+     "location_id": "60003760",
+     "type_id": 34,
+     "quantity": 5
+    },
+    "csrf": "missing"
+   },
+   "response": {
+    "status": 403,
+    "headers": {
+     "cache-control": "no-store",
+     "x-content-type-options": "nosniff",
+     "content-type": "application/json"
+    },
+    "body": {
+     "error": "forbidden"
+    },
+    "console_calls": []
+   }
+  }
+ ]
+}
