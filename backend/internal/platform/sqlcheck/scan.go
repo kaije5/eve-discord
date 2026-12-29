@@ -43,11 +43,11 @@ type Policy struct {
 }
 
 // DefaultPolicy is the repository's policy. The migration runner talks SQLx's own protocol and
-// owns its few statements, pgtest creates and drops databases, and pg wraps the driver.
+// owns its few statements, the cutover tool owns the SQL of its own ledger schema (it runs once, offline, against a restored copy), pgtest creates and drops databases, and pg wraps the driver.
 func DefaultPolicy() Policy {
 	return Policy{
-		DriverDirs: []string{"internal/platform/pg", "internal/platform/pgerr", "internal/platform/migrate", "internal/platform/pgtest"},
-		RawSQLDirs: []string{"internal/platform/migrate", "internal/platform/pgtest"},
+		DriverDirs: []string{"internal/platform/pg", "internal/platform/pgerr", "internal/platform/migrate", "internal/platform/pgtest", "internal/platform/cutover"},
+		RawSQLDirs: []string{"internal/platform/migrate", "internal/platform/pgtest", "internal/platform/cutover"},
 	}
 }
 

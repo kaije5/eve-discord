@@ -295,3 +295,28 @@ Shared cases come first. `contracts/cases/http/today.json` (13 frozen examples) 
 ### Build timing (Go and Rust)
 
 `bash scripts/bench-build.sh go|rust|rust-sep [reps]` measures the cases the plan lists; results and method are in [build baseline](build-baseline.md). It needs `BENCH_DIR` on a disk filesystem, builds in detached worktrees of HEAD, removes its directory afterwards and never writes to the repository. A test case counts the tests it executed and fails when none ran or any was skipped.
+
+### Cutover tool (G06.5)
+
+`backend/internal/platform/cutover` and `backend/cmd/cutover` ([ADR 0044](../adr/0044-cutover-ledger-and-retirement.md); operator steps in [backup and restore](../operations/backup-restore.md#cutover-to-the-go-backend-draft-not-yet-rehearsed)). The tests need `TEST_POSTGRES_URL` and `TEST_REDIS_URL` (throwaway containers only) and fail under `CI` without them. Every row is synthetic (counters and placeholder names; `seed_test.go`); nothing is read from a deployment, and no test connects to anything but the disposable databases it creates and drops.
+
+| Behaviour | Test |
+|---|---|
+| Dry run is the default, reports rows by data class (15 classes), writes nothing (a digest of every table is unchanged), does not even create the ledger and writes no Redis key | `TestDryRunReportsEveryDataClassAndWritesNothing` |
+| Every pending effect has a class and an action: outbox (7 classes), running attempts, notifications (5), reservations, holds, reminders, pending purges and removals, schedules (5), grants | `TestEveryPendingEffectIsClassified` |
+| An outbox row of an unknown type, or a notification awaiting its block repair, blocks the apply and leaves no ledger | `TestUnclassifiedAndBlockingEffectsRefuseTheApply` |
+| Sends that may have left the system need `AcceptUncertain`, in the dry run too | `TestUncertainSendsNeedExplicitAcceptance` |
+| Wrong database name, no history, altered checksum and a migration this build does not ship are refused | `TestRefusesTheWrongDatabaseAndTheWrongSchema` |
+| Another session on the database, and a live consumer in the legacy Redis namespace, are refused (the legacy keys are never touched) | `TestRejectsActiveWriters` |
+| The new Redis namespace must be empty and different from the legacy one | `TestTheRedisNamespaceAfterTheResetMustBeFresh` |
+| After an apply: business tables byte-identical, sealed credentials untouched, no outbox row that could publish or recover, retired rows archived with their class and never recorded as executed, running attempts closed as `CutoverRetired`, no notification that could send, uncertain sends `failed` and never resent, every grant `needs_reauth` with an advanced generation, grant schedules gone, overdue schedules at the boundary, the marker bound to the fresh namespace, nothing written into it | `TestApplyRetiresEffectsWithoutTouchingBusinessRecords` |
+| The real Go outbox (`Claim`, `RecoverUnfinished`, `PendingCount`) finds the legacy rows before the reset on a control copy and nothing after it | `TestTheGoDispatcherFindsNoLegacyWorkAfterTheReset` |
+| A second run, apply or not, with or without `AcceptUncertain`, cannot discard or change Go-era work (outbox row, notification, schedule, fresh consent, running attempt) | `TestASecondRunCannotDiscardNewGoWork` |
+| New work after the fence of an unfinished run blocks it and is left alone | `TestNewWorkAfterTheFenceBlocksAnUnfinishedRunInsteadOfBeingDiscarded` |
+| **Interruption matrix.** For each of the 9 phases (prepare, fence, grants, schedules, outbox, notifications, executions, verify, complete), a crash inside the phase (rolled back whole) and a crash right after its commit (18 cases): the recorded phases are exactly the finished ones, the Go start gate fails until the `complete` commit, a dry run in between changes nothing, a resumed apply ends in the state of an uninterrupted run (digest of all touched tables and every archive), and a repeat is a no-op | `TestInterruptionAtEveryPhaseBoundaryIsSurvivable` |
+| A second run cannot start while one holds the advisory lock | `TestTwoRunsCannotOverlap` |
+| The tool's event types equal the job registry plus the scheduler's event | `TestEveryJobTypeOfTheRegistryHasARule` |
+| The Go server with `DATABASE__REQUIRE_CUTOVER` refuses to start, and to migrate, without the marker, and with a marker for another namespace | `internal/app/cutover_gate_test.go` |
+| Command: usage errors exit 2 and never print a URL, dry run is the default, a blocked run exits 1, an apply needs the confirmation and a repeat exits 0 | `backend/cmd/cutover/main_test.go` |
+
+Phases are interrupted with `Hooks.BeforeCommit` and `Hooks.AfterCommit`, which stand in for a process dying; the clock is injected, so nothing sleeps. A real kill of the process, a lost connection and a power cut are not simulated, only their effect on the database (a transaction that did or did not commit). Not tested: any production-shaped data, the real Rust Redis key layout, the size and timing of a real copy.

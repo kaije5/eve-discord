@@ -59,3 +59,57 @@ Tested by the Compose smoke test (`bash scripts/compose-smoke.sh`, run in CI), a
 Drilled on the deployed host on 2026-12-20 with the migrated production data: backup, then `DRILL=1 bash scripts/restore.sh`, 4 s, all checks passed (see [disaster recovery](disaster-recovery.md#targets-and-measurements)).
 
 Not tested: a backup of a database that is under write load, restore time at the target size (the production database is 4.8 MB), the off-host copy, and a drill with real credentials (the fake-credential smoke test stops at the Discord login). Run `DRILL=1 bash scripts/restore.sh <backup> drill_db` against the first real backup and record the elapsed time in [disaster recovery](disaster-recovery.md).
+
+## Cutover to the Go backend (draft, not yet rehearsed)
+
+> **Status: DRAFT. Not rehearsed.** The tool behind these steps ([ADR 0044](../adr/0044-cutover-ledger-and-retirement.md)) is tested only on synthetic data in disposable containers. No step below has been run on a restored copy of production data, and none may be run against the live database. G06.6 rehearses them twice (one abort, one switch) and replaces this banner with the measured times and the corrections it finds. G07 is a separate owner decision.
+
+The tool is `backend/cmd/cutover`. It runs against a **restored copy**, never the live database, and is a dry run unless told to apply. It is not in the Go image: build it from the same commit as the candidate image, with `cd backend && go build -trimpath -o cutover ./cmd/cutover` (whether to ship it in the image is a G06.6 decision). Connection strings come from the environment (`CUTOVER_DATABASE_URL`, `CUTOVER_REDIS_URL`), never from arguments.
+
+What it does, in one transaction per phase (prepare, fence, grants, schedules, outbox, notifications, executions, verify, complete): archives and removes Rust-era outbox rows that could still publish, run or recover; cancels unsent notifications; settles a send whose outcome is unknown as failed and quarantines it (never resent); closes attempts left running; marks every grant `needs_reauth` with a new generation and removes grant schedules; restarts overdue schedules at the cutover boundary; proves business tables unchanged; and only then writes the completion marker the Go server waits for. Reservations, holds, pending releases and purges, reminders and every business record are carried forward untouched. Details and the reasons: [ADR 0044](../adr/0044-cutover-ledger-and-retirement.md).
+
+### Before the window
+
+1. Stop the Rust backend and disable its restart. Wait for it to drain, so that no notification is left in `blocking` (the tool refuses while one is) and nothing is running.
+2. Take the final backup ([above](#take-a-backup-the-app-keeps-running)) and restore it into a **new** database with `scripts/restore.sh`. Keep the original database, the Rust image digest, the configuration and the keys protected and unchanged: they are the rollback.
+3. Choose a Redis namespace that was never used and is not the legacy one, for example `eve-go-<new UUID>`. The legacy namespace is the value in the Rust environment file.
+4. Run the dry run against the restored copy:
+   ```
+   CUTOVER_DATABASE_URL=… CUTOVER_REDIS_URL=… ./cutover \
+     -expect-database eve_restore_1 -legacy-namespace <legacy> -new-namespace <fresh> \
+     -migrations-dir migrations/postgres
+   ```
+   Add `-json` for a machine-readable report. It writes nothing, not even its ledger. Read the counts by data class and the pending effects with the action it would take for each. Exit status 0 means nothing blocks an apply; 1 lists the blockers (a wrong database name, a migration history that is not exactly the one this build ships, another session on the database, a live consumer in the legacy Redis namespace, a used or identical namespace, an effect with no rule, a pending block repair, uncertain sends). The role must see other sessions (a superuser or a member of `pg_read_all_stats`), or the tool cannot show there is no writer and refuses.
+5. Read the **uncertain sends** line. These are sends that may already have reached a person (a claim that was in flight when Rust stopped, a send attempt that never reported). The tool quarantines them and never resends. Compare them with recent Discord messages if you need to know what was delivered, then pass `-accept-uncertain` to say you accept it.
+6. Compare the counts with the rehearsal. Abort on any class that differs without a reason.
+
+### Apply
+
+```
+CUTOVER_DATABASE_URL=… CUTOVER_REDIS_URL=… ./cutover \
+  -expect-database eve_restore_1 -legacy-namespace <legacy> -new-namespace <fresh> \
+  -migrations-dir migrations/postgres -apply -confirm-database eve_restore_1 -accept-uncertain
+```
+
+The run can be interrupted at any point (a lost session, a killed process, a power cut). **Run the same command again**: finished phases are skipped, an unfinished one was rolled back whole, and the result equals an uninterrupted run. The completion marker is the last write. Until it exists the Go server refuses to start. A repeat after completion changes nothing and exits 0.
+
+If a run says `work after the fence`, something wrote to the copy after the fence (a process that should have been stopped). The tool refuses and touches nothing, because that is new work. Stop the writer, decide what to do with its rows, and restore a fresh copy if in doubt.
+
+### Start Go
+
+Set, in the Go environment file: `EVE_COMPANION__DATABASE__URL` to the restored copy, `EVE_COMPANION__REDIS__KEY_NAMESPACE` to the fresh namespace, `EVE_COMPANION__DATABASE__REQUIRE_CUTOVER=true` and a Go-era encryption key. With the gate on, the server checks the marker and that it names this namespace before it migrates or opens a pool; a missing marker or a different namespace fails the start. Verify readiness, internal routes, auth rejection and the zero-legacy-publication report from [release](release.md#go-cutover-window-draft-not-yet-rehearsed) before opening ingress. Every user signs in and grants access again: grants keep their rows but cannot sync until fresh consent.
+
+### Abort and rollback
+
+Before Go accepts a write or sends anything: stop Go, keep the restored copy and its `cutover` schema for diagnosis, switch back to the original database and the Rust image with yet another unused Redis namespace, and follow the [restore steps](#restore) 3–5. After Go has written: do not point Rust at the copy. See the plan's [abort and rollback](../superpowers/plans/2026-12-28-go-migration.md#abort-and-rollback).
+
+### After the cutover
+
+The `cutover` schema stays in the database. It holds the archive of every retired outbox row, notification, attempt, schedule and grant generation, with their classes. Query it to answer "was this sent" or "why did this job not run". Its copies of job payloads may contain Discord and character identifiers, so it follows the retention of the database. Drop it (`DROP SCHEMA cutover CASCADE`) only when the owner decides the audit is no longer needed, and never before the marker is no longer required (the gate reads it at every start).
+
+### Not proved yet
+
+- A run on a restored copy of real data, its timing, and the sizes of the retired archives.
+- The behaviour with the Rust backend's real Redis key layout: the active-consumer check reads streams under `<legacy namespace>:` and was tested only against synthetic streams.
+- Outbox event types written by the deployed Rust image that are not in the L02 registry (the dry run reports them as unclassified and an apply refuses).
+- Packaging of the tool in the image, and a Go-era backup restore without Rust (G06.6).

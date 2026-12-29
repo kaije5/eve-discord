@@ -97,4 +97,5 @@ var knownKeys = []string{
 	// Go only. The Rust application always migrates at start and embeds its migrations.
 	"EVE_COMPANION__DATABASE__MIGRATE_ON_START",
 	"EVE_COMPANION__DATABASE__MIGRATIONS_DIR",
+	"EVE_COMPANION__DATABASE__REQUIRE_CUTOVER",
 }
