@@ -633,6 +633,479 @@
     "int8:int8"
    ]
   },
+  "contracts.erase.obligations": {
+   "sql_sha256": "0ac9ce448a721f8a33b98053b9fe616aab4c5316091054e56632741ef5bd100b",
+   "params": [
+    "text"
+   ],
+   "columns": []
+  },
+  "contracts.erase.reminders": {
+   "sql_sha256": "ce5b52664ab4ef64d218c4cfa63ae2c4fb7a14289ce644273ff9c9044b0a9eea",
+   "params": [
+    "text"
+   ],
+   "columns": []
+  },
+  "contracts.erase.sources": {
+   "sql_sha256": "3dde6d4b1dccfde209c07c1feef30d8de998de34bd59d6db63673b10cdd42bba",
+   "params": [
+    "text"
+   ],
+   "columns": []
+  },
+  "contracts.evidence.insert": {
+   "sql_sha256": "002bf6e7021fc4c9062e6499a02a2a81c897665089bb45794ef6271a0236625d",
+   "params": [
+    "text",
+    "text",
+    "int8",
+    "int8",
+    "int8"
+   ],
+   "columns": []
+  },
+  "contracts.evidence.read": {
+   "sql_sha256": "3f467b69bc6b8a210a8deef03522e8e27f3ccddd6b9038c97dc8fe8357e4ba27",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "obligation_id:text",
+    "kind:text",
+    "actor_id:int8",
+    "at:int8",
+    "first_seen_at:int8"
+   ]
+  },
+  "contracts.evidence.read_one": {
+   "sql_sha256": "3211716ae70117e386d9d340e8b0946b45c1022f53f37886f0a58d08494ee799",
+   "params": [
+    "text",
+    "text"
+   ],
+   "columns": [
+    "actor_id:int8",
+    "at:int8"
+   ]
+  },
+  "contracts.items.delete": {
+   "sql_sha256": "fd9f8fbdb28948bcac68d6c3736a11d4e149c275b20baef50db9d00da2d6e09a",
+   "params": [
+    "text"
+   ],
+   "columns": []
+  },
+  "contracts.items.insert": {
+   "sql_sha256": "f7e6277db9ba46acd5bb6907f6b79374e517eeb7ae5420f8d22c5abd6d12b39e",
+   "params": [
+    "text",
+    "int8",
+    "int8",
+    "int8",
+    "text",
+    "text"
+   ],
+   "columns": []
+  },
+  "contracts.items.read": {
+   "sql_sha256": "88382f040ee559cd109625a3f22db8ab0b7f350a940db32417a6193ff4a2cbe1",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "obligation_id:text",
+    "type_id:int8",
+    "quantity:int8",
+    "side:text",
+    "kind:text"
+   ]
+  },
+  "contracts.manual.count": {
+   "sql_sha256": "520113c1e36586af79d2647c0f4585d82a5edd06e1cd53c4e687e99aaeb0ac49",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "count:int8"
+   ]
+  },
+  "contracts.manual.delete": {
+   "sql_sha256": "32dad6429cf2424057fae63915ba3b3450c880b440e3d082ae299fff20c757d0",
+   "params": [
+    "text",
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "contracts.manual.exists": {
+   "sql_sha256": "6c7f1a097303110b1974d2e98f2068498c1d737834111ef797324870f3f29505",
+   "params": [
+    "text",
+    "text"
+   ],
+   "columns": [
+    "int8:int8"
+   ]
+  },
+  "contracts.manual.insert": {
+   "sql_sha256": "b85c0134203f7cbd8d93b7d97f11a995ba54fd0aa3beda539189f3454995a9d2",
+   "params": [
+    "text",
+    "text",
+    "text",
+    "text",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "text",
+    "text",
+    "int8",
+    "int8"
+   ],
+   "columns": []
+  },
+  "contracts.manual.set_status": {
+   "sql_sha256": "0ae8d4176bc69fe0704e9a55397399e88312b6a481d2092a2c6c7dcf2b264034",
+   "params": [
+    "text",
+    "bool",
+    "int8",
+    "text",
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "contracts.obligations.get": {
+   "sql_sha256": "69d9549d7697b71a27becb0ddd93c66030561421aa78ced7c7bb2d6ece4fd7df",
+   "params": [
+    "text",
+    "text"
+   ],
+   "columns": [
+    "obligation_id:text",
+    "workspace_id:text",
+    "origin:text",
+    "character_id:int8",
+    "contract_id:int8",
+    "kind:text",
+    "role:text",
+    "status:text",
+    "title:text",
+    "start_location_id:int8",
+    "end_location_id:int8",
+    "isk_in:int8",
+    "isk_out:int8",
+    "collateral:int8",
+    "volume_micro_m3:int8",
+    "issued_at:int8",
+    "expires_at:int8",
+    "accepted_at:int8",
+    "completed_at:int8",
+    "days_to_complete:int8",
+    "deadline_at:int8",
+    "items_state:text",
+    "evidence_conflict:int8",
+    "vanished:int8",
+    "version:int8",
+    "author:text",
+    "updated_at:int8",
+    "last_seen_at:int8",
+    "acknowledged_version:int8"
+   ]
+  },
+  "contracts.obligations.insert_imported": {
+   "sql_sha256": "b9d98a623e5b7dd5f898da6762c3d6fff21f3459cd5a70dc1eed0de3838875f2",
+   "params": [
+    "text",
+    "text",
+    "int8",
+    "int8",
+    "text",
+    "text",
+    "text",
+    "text",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "text",
+    "int8",
+    "int8",
+    "int8"
+   ],
+   "columns": []
+  },
+  "contracts.obligations.item_states": {
+   "sql_sha256": "ca5042d9c375cce4f82507b82efee336a8edfe8f28cffc07127307d3597d1b96",
+   "params": [
+    "text",
+    "int8"
+   ],
+   "columns": [
+    "contract_id:int8",
+    "items_state:text"
+   ]
+  },
+  "contracts.obligations.list": {
+   "sql_sha256": "0a597275897a195fa5c0994d52e0af10825f63f0ebec44407c386c0341e50493",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "obligation_id:text",
+    "workspace_id:text",
+    "origin:text",
+    "character_id:int8",
+    "contract_id:int8",
+    "kind:text",
+    "role:text",
+    "status:text",
+    "title:text",
+    "start_location_id:int8",
+    "end_location_id:int8",
+    "isk_in:int8",
+    "isk_out:int8",
+    "collateral:int8",
+    "volume_micro_m3:int8",
+    "issued_at:int8",
+    "expires_at:int8",
+    "accepted_at:int8",
+    "completed_at:int8",
+    "days_to_complete:int8",
+    "deadline_at:int8",
+    "items_state:text",
+    "evidence_conflict:int8",
+    "vanished:int8",
+    "version:int8",
+    "author:text",
+    "updated_at:int8",
+    "last_seen_at:int8",
+    "acknowledged_version:int8"
+   ]
+  },
+  "contracts.obligations.load_stored": {
+   "sql_sha256": "8e5df5cd9f5888d3b5f6d4bdac2ec811ad5db17adfc596c3b4d1869afdd29389",
+   "params": [
+    "text",
+    "int8",
+    "int8"
+   ],
+   "columns": [
+    "obligation_id:text",
+    "role:text",
+    "status:text",
+    "title:text",
+    "start_location_id:int8",
+    "end_location_id:int8",
+    "isk_in:int8",
+    "isk_out:int8",
+    "collateral:int8",
+    "volume_micro_m3:int8",
+    "expires_at:int8",
+    "accepted_at:int8",
+    "completed_at:int8",
+    "days_to_complete:int8",
+    "deadline_at:int8",
+    "items_state:text",
+    "evidence_conflict:int8",
+    "vanished:int8"
+   ]
+  },
+  "contracts.obligations.mark_vanished": {
+   "sql_sha256": "c8be963b8e52609969249e2fd31caf2b28a56d431f09a72eeb0c56590e263ef6",
+   "params": [
+    "int8",
+    "text",
+    "int8",
+    "int8"
+   ],
+   "columns": []
+  },
+  "contracts.obligations.prune": {
+   "sql_sha256": "49a8ac28854f72e782c91ccc342afb9c9dab868a681c2816f35a4fd2be831068",
+   "params": [
+    "text",
+    "int8",
+    "int8"
+   ],
+   "columns": []
+  },
+  "contracts.obligations.touch_seen": {
+   "sql_sha256": "5d4b86913e193f5397ff4b9e59084ec62cb1719343b08e2511e4878046c7dd2a",
+   "params": [
+    "int8",
+    "text"
+   ],
+   "columns": []
+  },
+  "contracts.obligations.update_imported": {
+   "sql_sha256": "c5cd2e4e8c917e259dc2b180744aab6e2951dabe63c079695434c65b5508d3b1",
+   "params": [
+    "text",
+    "text",
+    "text",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "text",
+    "int8",
+    "int8",
+    "int8",
+    "text"
+   ],
+   "columns": []
+  },
+  "contracts.purge.obligations": {
+   "sql_sha256": "65d3b04c1e0d459851ceca11f6206ef45dfa32ee62cad4c8e68990a43ac46569",
+   "params": [
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "contracts.purge.source": {
+   "sql_sha256": "06fd65d2948dce45c37999f588f0313f21dff68b16c174b1f51a2fbb8e42c745",
+   "params": [
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "contracts.reminders.claim": {
+   "sql_sha256": "bf7325a1ea74a3c3f1669159ad0124dd6cf42369bf8647a8d6470e6766c88699",
+   "params": [
+    "int8",
+    "int8",
+    "int8"
+   ],
+   "columns": [
+    "reminder_id:text"
+   ]
+  },
+  "contracts.reminders.enqueue": {
+   "sql_sha256": "9ec678db416e256d99816ffae9e0a46d3589db44a5c1446bf9e1dd6334dccd18",
+   "params": [
+    "int8"
+   ],
+   "columns": []
+  },
+  "contracts.reminders.read_claimed": {
+   "sql_sha256": "fb17ad53e2928dde4472ec101d96b7eb5e013ca94a574e6fe0fb778731f8d5d4",
+   "params": [
+    "_text"
+   ],
+   "columns": [
+    "reminder_id:text",
+    "workspace_id:text",
+    "deadline_at:int8",
+    "threshold_secs:int8",
+    "title:text",
+    "case:int8",
+    "status:text"
+   ]
+  },
+  "contracts.reminders.release": {
+   "sql_sha256": "e962e96b8865620195f284adc80f049d509d07416b9a9bcf34dbeba9f322e855",
+   "params": [
+    "text"
+   ],
+   "columns": []
+  },
+  "contracts.reminders.resolve": {
+   "sql_sha256": "a1f6b18e3c756c4d4d4c2944f801c505c1d5f5b054f39110f143962c80d35f6c",
+   "params": [
+    "bool",
+    "int8",
+    "text"
+   ],
+   "columns": []
+  },
+  "contracts.review.lock": {
+   "sql_sha256": "da689f26256cf9b06bb885eff2b25234e93b3f8795e9871a72e5d94bd3b0c157",
+   "params": [
+    "text",
+    "text"
+   ],
+   "columns": [
+    "version:int8",
+    "status:text"
+   ]
+  },
+  "contracts.review.upsert": {
+   "sql_sha256": "fefbb428f9003eee9d3f86cb49c53a68deed09d6fc2adadf3eda231c1208d5d2",
+   "params": [
+    "text",
+    "int8",
+    "int8",
+    "text"
+   ],
+   "columns": []
+  },
+  "contracts.sources.read": {
+   "sql_sha256": "81f5c3bfd7ae0af2e57f176fdb0cc290ba89d5599b7ab7d0731b233c9a93a731",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "character_id:int8",
+    "committed_at:int8",
+    "observed_at:int8",
+    "skipped_invalid:int8",
+    "skipped_other:int8"
+   ]
+  },
+  "contracts.sources.upsert": {
+   "sql_sha256": "057d0c845e46747f2fc24bacc027f4064dc018d758f57569cbfbc98e8534604e",
+   "params": [
+    "text",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "int8"
+   ],
+   "columns": []
+  },
+  "contracts.workspace.lock": {
+   "sql_sha256": "a257049dc2fd1cdb9b1be5d0c1d129fc1ca0ddb6b7960751b276aa1b7fd734f8",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "int8:int8"
+   ]
+  },
+  "contracts.workspaces.list": {
+   "sql_sha256": "a23c3c08b67b6f298e3715f6ef35db821deaa8083e74feed6fa5019ea8c3fdd9",
+   "params": [],
+   "columns": [
+    "workspace_id:text"
+   ]
+  },
   "finance.journal.all": {
    "sql_sha256": "090291fa6c849e08f2e6d14b419cc15f667daf6eecac328996ddb868e1500c29",
    "params": [
@@ -2683,6 +3156,18 @@
     "fetched_at:int8"
    ]
   },
+  "marketdata.snapshots.insert_level": {
+   "sql_sha256": "f62b9ca5c1cbc3242772dc23f7edd7e7b76588607f2fe3f52c524f739a47d8bb",
+   "params": [
+    "int8",
+    "int8",
+    "text",
+    "int8",
+    "int8",
+    "int8"
+   ],
+   "columns": []
+  },
   "marketdata.snapshots.insert_location": {
    "sql_sha256": "f715fe5c28191f00debbfbf27e7a69e010dc5f28d94a056e69005519b81896cf",
    "params": [
@@ -2694,6 +3179,39 @@
     "int8"
    ],
    "columns": []
+  },
+  "marketdata.snapshots.levels": {
+   "sql_sha256": "57776d04f1e015644ce38ed378c57184ce30c3cea3d6621f57b1f24b9c72fa38",
+   "params": [
+    "int8",
+    "int8"
+   ],
+   "columns": [
+    "side:text",
+    "price:int8",
+    "volume:int8"
+   ]
+  },
+  "marketdata.snapshots.levels_head": {
+   "sql_sha256": "7019633586dab74cec059c1699a954bd77e1ad70fbcf0c5f2a8ee52f8fd7460b",
+   "params": [
+    "int8"
+   ],
+   "columns": [
+    "observed_at:int8",
+    "levels_stored:int8"
+   ]
+  },
+  "marketdata.snapshots.location_flags": {
+   "sql_sha256": "9d6d435cb63960424d3d8512a396b66f08a2fef4806b44f360324a1c8f38773a",
+   "params": [
+    "int8",
+    "int8"
+   ],
+   "columns": [
+    "asks_truncated:int8",
+    "bids_truncated:int8"
+   ]
   },
   "marketdata.snapshots.locations": {
    "sql_sha256": "bf0e40ee216ac8dd038455923936d9c2be81bf74996c18930111c970d71f1c96",
@@ -2708,6 +3226,16 @@
     "buy_volume:int8"
    ]
   },
+  "marketdata.snapshots.set_location_flags": {
+   "sql_sha256": "6392762772d6b9061969bfc4f50bae1daeed1a457c39d38394a450cbaf1ba29f",
+   "params": [
+    "int8",
+    "int8",
+    "int8",
+    "int8"
+   ],
+   "columns": []
+  },
   "marketdata.snapshots.touch": {
    "sql_sha256": "0fdff439d6a0edc75dc87e85954ec16fecfd4dac7ec06f91ab37472fa8d1f127",
    "params": [
@@ -2718,12 +3246,13 @@
    "columns": []
   },
   "marketdata.snapshots.upsert": {
-   "sql_sha256": "22442c704d02c6a2ce05d3a348f47d2cf950605afcbbef3df11df90fef972b59",
+   "sql_sha256": "1f33bc01d62075f95748bb5d11d1cb3061387d7c3b8b24a9b6f8f4c377afb2cb",
    "params": [
     "int8",
     "int8",
     "int8",
     "text",
+    "int8",
     "int8",
     "int8"
    ],

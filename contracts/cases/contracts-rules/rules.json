@@ -1,0 +1,261 @@
+{
+ "capability": "contracts.rules",
+ "version": 1,
+ "notes": "Pure contract rules (ADR 0031): how ESI statuses fold, whose point of view the terms are in, which side an item is on, when an obligation is due and what it is now with the injected clock applied. ISK is hundredths as text. Times are Unix milliseconds as text.",
+ "day_ms": 86400000,
+ "statuses": [
+  {
+   "raw": "outstanding",
+   "status": "outstanding"
+  },
+  {
+   "raw": "in_progress",
+   "status": "in_progress"
+  },
+  {
+   "raw": "finished",
+   "status": "finished"
+  },
+  {
+   "raw": "finished_issuer",
+   "status": "finished"
+  },
+  {
+   "raw": "finished_contractor",
+   "status": "finished"
+  },
+  {
+   "raw": "cancelled",
+   "status": "closed"
+  },
+  {
+   "raw": "rejected",
+   "status": "closed"
+  },
+  {
+   "raw": "failed",
+   "status": "closed"
+  },
+  {
+   "raw": "deleted",
+   "status": "closed"
+  },
+  {
+   "raw": "reversed",
+   "status": "closed"
+  },
+  {
+   "raw": "teleported",
+   "status": null
+  },
+  {
+   "raw": "",
+   "status": null
+  },
+  {
+   "raw": "Outstanding",
+   "status": null
+  }
+ ],
+ "perspectives": [
+  {
+   "role": "issuer",
+   "price": "1000",
+   "reward": "300",
+   "isk_in": "1000",
+   "isk_out": "300"
+  },
+  {
+   "role": "assignee",
+   "price": "1000",
+   "reward": "300",
+   "isk_in": "300",
+   "isk_out": "1000"
+  },
+  {
+   "role": "acceptor",
+   "price": "1000",
+   "reward": "300",
+   "isk_in": "300",
+   "isk_out": "1000"
+  }
+ ],
+ "sides": [
+  {
+   "role": "issuer",
+   "included": true,
+   "side": "give"
+  },
+  {
+   "role": "issuer",
+   "included": false,
+   "side": "receive"
+  },
+  {
+   "role": "acceptor",
+   "included": true,
+   "side": "receive"
+  },
+  {
+   "role": "acceptor",
+   "included": false,
+   "side": "give"
+  },
+  {
+   "role": "assignee",
+   "included": true,
+   "side": "receive"
+  },
+  {
+   "role": "assignee",
+   "included": false,
+   "side": "give"
+  }
+ ],
+ "deadlines": [
+  {
+   "name": "an_open_courier_is_due_at_its_expiry",
+   "kind": "courier",
+   "status": "outstanding",
+   "expires_unix_ms": "8640000000",
+   "accepted_unix_ms": null,
+   "days_to_complete": 3,
+   "deadline_unix_ms": "8640000000"
+  },
+  {
+   "name": "an_accepted_courier_is_due_acceptance_plus_its_days",
+   "kind": "courier",
+   "status": "in_progress",
+   "expires_unix_ms": "8640000000",
+   "accepted_unix_ms": "864000000",
+   "days_to_complete": 3,
+   "deadline_unix_ms": "1123200000"
+  },
+  {
+   "name": "an_accepted_courier_without_its_days_has_no_deadline_of_its_own",
+   "kind": "courier",
+   "status": "in_progress",
+   "expires_unix_ms": "8640000000",
+   "accepted_unix_ms": "864000000",
+   "days_to_complete": null,
+   "deadline_unix_ms": null
+  },
+  {
+   "name": "an_accepted_courier_without_an_acceptance_time_has_no_deadline",
+   "kind": "courier",
+   "status": "in_progress",
+   "expires_unix_ms": "8640000000",
+   "accepted_unix_ms": null,
+   "days_to_complete": 3,
+   "deadline_unix_ms": null
+  },
+  {
+   "name": "an_accepted_item_exchange_is_due_at_its_expiry",
+   "kind": "item_exchange",
+   "status": "in_progress",
+   "expires_unix_ms": "8640000000",
+   "accepted_unix_ms": "864000000",
+   "days_to_complete": null,
+   "deadline_unix_ms": "8640000000"
+  },
+  {
+   "name": "a_settled_contract_is_not_due",
+   "kind": "item_exchange",
+   "status": "finished",
+   "expires_unix_ms": "8640000000",
+   "accepted_unix_ms": null,
+   "days_to_complete": null,
+   "deadline_unix_ms": null
+  },
+  {
+   "name": "a_closed_contract_is_not_due",
+   "kind": "courier",
+   "status": "closed",
+   "expires_unix_ms": "8640000000",
+   "accepted_unix_ms": "864000000",
+   "days_to_complete": 3,
+   "deadline_unix_ms": null
+  },
+  {
+   "name": "a_deadline_that_overflows_is_none",
+   "kind": "courier",
+   "status": "in_progress",
+   "expires_unix_ms": "8640000000",
+   "accepted_unix_ms": "9223372036854775807",
+   "days_to_complete": 1,
+   "deadline_unix_ms": null
+  }
+ ],
+ "phases": [
+  {
+   "name": "outstanding_before_the_expiry_is_open",
+   "status": "outstanding",
+   "deadline_unix_ms": "1000",
+   "now_unix_ms": "999",
+   "phase": "open"
+  },
+  {
+   "name": "outstanding_at_the_expiry_is_expired_by_the_clock",
+   "status": "outstanding",
+   "deadline_unix_ms": "1000",
+   "now_unix_ms": "1000",
+   "phase": "expired"
+  },
+  {
+   "name": "outstanding_long_after_the_expiry_is_expired",
+   "status": "outstanding",
+   "deadline_unix_ms": "1000",
+   "now_unix_ms": "5000",
+   "phase": "expired"
+  },
+  {
+   "name": "outstanding_with_no_deadline_stays_open",
+   "status": "outstanding",
+   "deadline_unix_ms": null,
+   "now_unix_ms": "5000",
+   "phase": "open"
+  },
+  {
+   "name": "an_accepted_courier_before_its_deadline_is_in_progress",
+   "status": "in_progress",
+   "deadline_unix_ms": "1000",
+   "now_unix_ms": "999",
+   "phase": "in_progress"
+  },
+  {
+   "name": "an_accepted_courier_at_its_deadline_is_not_yet_overdue",
+   "status": "in_progress",
+   "deadline_unix_ms": "1000",
+   "now_unix_ms": "1000",
+   "phase": "in_progress"
+  },
+  {
+   "name": "an_accepted_courier_strictly_after_its_deadline_is_overdue",
+   "status": "in_progress",
+   "deadline_unix_ms": "1000",
+   "now_unix_ms": "1001",
+   "phase": "overdue"
+  },
+  {
+   "name": "in_progress_with_no_deadline_stays_in_progress",
+   "status": "in_progress",
+   "deadline_unix_ms": null,
+   "now_unix_ms": "5",
+   "phase": "in_progress"
+  },
+  {
+   "name": "finished_is_settled_whatever_the_clock_says",
+   "status": "finished",
+   "deadline_unix_ms": "1000",
+   "now_unix_ms": "5000",
+   "phase": "settled"
+  },
+  {
+   "name": "closed_is_closed",
+   "status": "closed",
+   "deadline_unix_ms": "1000",
+   "now_unix_ms": "5",
+   "phase": "closed"
+  }
+ ]
+}

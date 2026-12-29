@@ -1,0 +1,671 @@
+{
+ "capability": "market.depth.ladders",
+ "version": 1,
+ "notes": "Order books reduced to the best ten price levels per side and location. Eligibility is that of the best-price rows: orders with units left, and buy orders only when a one-unit seller can fill them (minimum volume at most 1), so bids are a lower bound. Asks run cheapest first, bids highest first; units at one price add up; a side is truncated only when more than ten distinct prices exist. One ladder per location with at least one eligible order, sorted by location id. Prices are ISK text; volumes are text.",
+ "max_levels": 10,
+ "cases": [
+  {
+   "name": "asks_run_cheapest_first_and_bids_highest_first",
+   "orders": [
+    {
+     "location_id": "60003760",
+     "is_buy": false,
+     "price": "4.00",
+     "volume_remain": 3,
+     "min_volume": 1
+    },
+    {
+     "location_id": "60003760",
+     "is_buy": false,
+     "price": "3.80",
+     "volume_remain": 2,
+     "min_volume": 1
+    },
+    {
+     "location_id": "60003760",
+     "is_buy": true,
+     "price": "3.50",
+     "volume_remain": 10,
+     "min_volume": 1
+    },
+    {
+     "location_id": "60003760",
+     "is_buy": true,
+     "price": "3.60",
+     "volume_remain": 100,
+     "min_volume": 1
+    }
+   ],
+   "expected": [
+    {
+     "location_id": "60003760",
+     "asks": [
+      {
+       "price": "3.80",
+       "volume": "2"
+      },
+      {
+       "price": "4.00",
+       "volume": "3"
+      }
+     ],
+     "bids": [
+      {
+       "price": "3.60",
+       "volume": "100"
+      },
+      {
+       "price": "3.50",
+       "volume": "10"
+      }
+     ],
+     "asks_truncated": false,
+     "bids_truncated": false
+    }
+   ]
+  },
+  {
+   "name": "orders_at_one_price_add_up",
+   "orders": [
+    {
+     "location_id": "60003760",
+     "is_buy": false,
+     "price": "4.00",
+     "volume_remain": 3,
+     "min_volume": 1
+    },
+    {
+     "location_id": "60003760",
+     "is_buy": false,
+     "price": "4.00",
+     "volume_remain": 4,
+     "min_volume": 1
+    },
+    {
+     "location_id": "60003760",
+     "is_buy": true,
+     "price": "3.00",
+     "volume_remain": 1,
+     "min_volume": 1
+    },
+    {
+     "location_id": "60003760",
+     "is_buy": true,
+     "price": "3.00",
+     "volume_remain": 2,
+     "min_volume": 1
+    }
+   ],
+   "expected": [
+    {
+     "location_id": "60003760",
+     "asks": [
+      {
+       "price": "4.00",
+       "volume": "7"
+      }
+     ],
+     "bids": [
+      {
+       "price": "3.00",
+       "volume": "3"
+      }
+     ],
+     "asks_truncated": false,
+     "bids_truncated": false
+    }
+   ]
+  },
+  {
+   "name": "buy_orders_with_a_minimum_volume_are_left_out_and_sell_orders_are_not",
+   "orders": [
+    {
+     "location_id": "60003760",
+     "is_buy": true,
+     "price": "3.60",
+     "volume_remain": 100,
+     "min_volume": 5
+    },
+    {
+     "location_id": "60003760",
+     "is_buy": true,
+     "price": "3.50",
+     "volume_remain": 10,
+     "min_volume": 1
+    },
+    {
+     "location_id": "60003760",
+     "is_buy": false,
+     "price": "4.00",
+     "volume_remain": 3,
+     "min_volume": 9
+    }
+   ],
+   "expected": [
+    {
+     "location_id": "60003760",
+     "asks": [
+      {
+       "price": "4.00",
+       "volume": "3"
+      }
+     ],
+     "bids": [
+      {
+       "price": "3.50",
+       "volume": "10"
+      }
+     ],
+     "asks_truncated": false,
+     "bids_truncated": false
+    }
+   ]
+  },
+  {
+   "name": "an_order_with_no_units_left_is_ignored_and_leaves_no_ladder",
+   "orders": [
+    {
+     "location_id": "60003760",
+     "is_buy": false,
+     "price": "4.00",
+     "volume_remain": 0,
+     "min_volume": 1
+    },
+    {
+     "location_id": "60003760",
+     "is_buy": true,
+     "price": "3.00",
+     "volume_remain": 0,
+     "min_volume": 1
+    }
+   ],
+   "expected": []
+  },
+  {
+   "name": "locations_are_separate_and_sorted_by_id",
+   "orders": [
+    {
+     "location_id": "60008494",
+     "is_buy": false,
+     "price": "4.10",
+     "volume_remain": 1,
+     "min_volume": 1
+    },
+    {
+     "location_id": "60003760",
+     "is_buy": true,
+     "price": "3.00",
+     "volume_remain": 5,
+     "min_volume": 1
+    },
+    {
+     "location_id": "60003760",
+     "is_buy": false,
+     "price": "4.00",
+     "volume_remain": 2,
+     "min_volume": 1
+    }
+   ],
+   "expected": [
+    {
+     "location_id": "60003760",
+     "asks": [
+      {
+       "price": "4.00",
+       "volume": "2"
+      }
+     ],
+     "bids": [
+      {
+       "price": "3.00",
+       "volume": "5"
+      }
+     ],
+     "asks_truncated": false,
+     "bids_truncated": false
+    },
+    {
+     "location_id": "60008494",
+     "asks": [
+      {
+       "price": "4.10",
+       "volume": "1"
+      }
+     ],
+     "bids": [],
+     "asks_truncated": false,
+     "bids_truncated": false
+    }
+   ]
+  },
+  {
+   "name": "a_side_with_no_eligible_order_is_empty_not_missing",
+   "orders": [
+    {
+     "location_id": "60003760",
+     "is_buy": true,
+     "price": "3.00",
+     "volume_remain": 5,
+     "min_volume": 1
+    }
+   ],
+   "expected": [
+    {
+     "location_id": "60003760",
+     "asks": [],
+     "bids": [
+      {
+       "price": "3.00",
+       "volume": "5"
+      }
+     ],
+     "asks_truncated": false,
+     "bids_truncated": false
+    }
+   ]
+  },
+  {
+   "name": "more_than_ten_prices_are_cut_to_the_best_ten_and_flagged",
+   "orders": [
+    {
+     "location_id": "60003760",
+     "is_buy": false,
+     "price": "12.00",
+     "volume_remain": 1,
+     "min_volume": 1
+    },
+    {
+     "location_id": "60003760",
+     "is_buy": false,
+     "price": "11.00",
+     "volume_remain": 1,
+     "min_volume": 1
+    },
+    {
+     "location_id": "60003760",
+     "is_buy": false,
+     "price": "10.00",
+     "volume_remain": 1,
+     "min_volume": 1
+    },
+    {
+     "location_id": "60003760",
+     "is_buy": false,
+     "price": "9.00",
+     "volume_remain": 1,
+     "min_volume": 1
+    },
+    {
+     "location_id": "60003760",
+     "is_buy": false,
+     "price": "8.00",
+     "volume_remain": 1,
+     "min_volume": 1
+    },
+    {
+     "location_id": "60003760",
+     "is_buy": false,
+     "price": "7.00",
+     "volume_remain": 1,
+     "min_volume": 1
+    },
+    {
+     "location_id": "60003760",
+     "is_buy": false,
+     "price": "6.00",
+     "volume_remain": 1,
+     "min_volume": 1
+    },
+    {
+     "location_id": "60003760",
+     "is_buy": false,
+     "price": "5.00",
+     "volume_remain": 1,
+     "min_volume": 1
+    },
+    {
+     "location_id": "60003760",
+     "is_buy": false,
+     "price": "4.00",
+     "volume_remain": 1,
+     "min_volume": 1
+    },
+    {
+     "location_id": "60003760",
+     "is_buy": false,
+     "price": "3.00",
+     "volume_remain": 1,
+     "min_volume": 1
+    },
+    {
+     "location_id": "60003760",
+     "is_buy": false,
+     "price": "2.00",
+     "volume_remain": 1,
+     "min_volume": 1
+    },
+    {
+     "location_id": "60003760",
+     "is_buy": false,
+     "price": "1.00",
+     "volume_remain": 1,
+     "min_volume": 1
+    }
+   ],
+   "expected": [
+    {
+     "location_id": "60003760",
+     "asks": [
+      {
+       "price": "1.00",
+       "volume": "1"
+      },
+      {
+       "price": "2.00",
+       "volume": "1"
+      },
+      {
+       "price": "3.00",
+       "volume": "1"
+      },
+      {
+       "price": "4.00",
+       "volume": "1"
+      },
+      {
+       "price": "5.00",
+       "volume": "1"
+      },
+      {
+       "price": "6.00",
+       "volume": "1"
+      },
+      {
+       "price": "7.00",
+       "volume": "1"
+      },
+      {
+       "price": "8.00",
+       "volume": "1"
+      },
+      {
+       "price": "9.00",
+       "volume": "1"
+      },
+      {
+       "price": "10.00",
+       "volume": "1"
+      }
+     ],
+     "bids": [],
+     "asks_truncated": true,
+     "bids_truncated": false
+    }
+   ]
+  },
+  {
+   "name": "exactly_ten_prices_are_not_truncated",
+   "orders": [
+    {
+     "location_id": "60003760",
+     "is_buy": true,
+     "price": "1.00",
+     "volume_remain": 2,
+     "min_volume": 1
+    },
+    {
+     "location_id": "60003760",
+     "is_buy": true,
+     "price": "2.00",
+     "volume_remain": 2,
+     "min_volume": 1
+    },
+    {
+     "location_id": "60003760",
+     "is_buy": true,
+     "price": "3.00",
+     "volume_remain": 2,
+     "min_volume": 1
+    },
+    {
+     "location_id": "60003760",
+     "is_buy": true,
+     "price": "4.00",
+     "volume_remain": 2,
+     "min_volume": 1
+    },
+    {
+     "location_id": "60003760",
+     "is_buy": true,
+     "price": "5.00",
+     "volume_remain": 2,
+     "min_volume": 1
+    },
+    {
+     "location_id": "60003760",
+     "is_buy": true,
+     "price": "6.00",
+     "volume_remain": 2,
+     "min_volume": 1
+    },
+    {
+     "location_id": "60003760",
+     "is_buy": true,
+     "price": "7.00",
+     "volume_remain": 2,
+     "min_volume": 1
+    },
+    {
+     "location_id": "60003760",
+     "is_buy": true,
+     "price": "8.00",
+     "volume_remain": 2,
+     "min_volume": 1
+    },
+    {
+     "location_id": "60003760",
+     "is_buy": true,
+     "price": "9.00",
+     "volume_remain": 2,
+     "min_volume": 1
+    },
+    {
+     "location_id": "60003760",
+     "is_buy": true,
+     "price": "10.00",
+     "volume_remain": 2,
+     "min_volume": 1
+    }
+   ],
+   "expected": [
+    {
+     "location_id": "60003760",
+     "asks": [],
+     "bids": [
+      {
+       "price": "10.00",
+       "volume": "2"
+      },
+      {
+       "price": "9.00",
+       "volume": "2"
+      },
+      {
+       "price": "8.00",
+       "volume": "2"
+      },
+      {
+       "price": "7.00",
+       "volume": "2"
+      },
+      {
+       "price": "6.00",
+       "volume": "2"
+      },
+      {
+       "price": "5.00",
+       "volume": "2"
+      },
+      {
+       "price": "4.00",
+       "volume": "2"
+      },
+      {
+       "price": "3.00",
+       "volume": "2"
+      },
+      {
+       "price": "2.00",
+       "volume": "2"
+      },
+      {
+       "price": "1.00",
+       "volume": "2"
+      }
+     ],
+     "asks_truncated": false,
+     "bids_truncated": false
+    }
+   ]
+  },
+  {
+   "name": "the_best_bids_are_the_highest_ones_when_cut",
+   "orders": [
+    {
+     "location_id": "60003760",
+     "is_buy": true,
+     "price": "1.00",
+     "volume_remain": 1,
+     "min_volume": 1
+    },
+    {
+     "location_id": "60003760",
+     "is_buy": true,
+     "price": "2.00",
+     "volume_remain": 1,
+     "min_volume": 1
+    },
+    {
+     "location_id": "60003760",
+     "is_buy": true,
+     "price": "3.00",
+     "volume_remain": 1,
+     "min_volume": 1
+    },
+    {
+     "location_id": "60003760",
+     "is_buy": true,
+     "price": "4.00",
+     "volume_remain": 1,
+     "min_volume": 1
+    },
+    {
+     "location_id": "60003760",
+     "is_buy": true,
+     "price": "5.00",
+     "volume_remain": 1,
+     "min_volume": 1
+    },
+    {
+     "location_id": "60003760",
+     "is_buy": true,
+     "price": "6.00",
+     "volume_remain": 1,
+     "min_volume": 1
+    },
+    {
+     "location_id": "60003760",
+     "is_buy": true,
+     "price": "7.00",
+     "volume_remain": 1,
+     "min_volume": 1
+    },
+    {
+     "location_id": "60003760",
+     "is_buy": true,
+     "price": "8.00",
+     "volume_remain": 1,
+     "min_volume": 1
+    },
+    {
+     "location_id": "60003760",
+     "is_buy": true,
+     "price": "9.00",
+     "volume_remain": 1,
+     "min_volume": 1
+    },
+    {
+     "location_id": "60003760",
+     "is_buy": true,
+     "price": "10.00",
+     "volume_remain": 1,
+     "min_volume": 1
+    },
+    {
+     "location_id": "60003760",
+     "is_buy": true,
+     "price": "11.00",
+     "volume_remain": 1,
+     "min_volume": 1
+    },
+    {
+     "location_id": "60003760",
+     "is_buy": true,
+     "price": "12.00",
+     "volume_remain": 1,
+     "min_volume": 1
+    }
+   ],
+   "expected": [
+    {
+     "location_id": "60003760",
+     "asks": [],
+     "bids": [
+      {
+       "price": "12.00",
+       "volume": "1"
+      },
+      {
+       "price": "11.00",
+       "volume": "1"
+      },
+      {
+       "price": "10.00",
+       "volume": "1"
+      },
+      {
+       "price": "9.00",
+       "volume": "1"
+      },
+      {
+       "price": "8.00",
+       "volume": "1"
+      },
+      {
+       "price": "7.00",
+       "volume": "1"
+      },
+      {
+       "price": "6.00",
+       "volume": "1"
+      },
+      {
+       "price": "5.00",
+       "volume": "1"
+      },
+      {
+       "price": "4.00",
+       "volume": "1"
+      },
+      {
+       "price": "3.00",
+       "volume": "1"
+      }
+     ],
+     "asks_truncated": false,
+     "bids_truncated": true
+    }
+   ]
+  }
+ ]
+}

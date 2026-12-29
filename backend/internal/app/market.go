@@ -118,6 +118,10 @@ type market struct {
 	// data through ports of their own (inventory).
 	esi     *esi.Client
 	catalog *marketpg.Store
+	// demand and depth are market data's capabilities for the modules that declare markets they need
+	// (contracts) and read order ladders.
+	demand *marketapp.Demand
+	depth  *marketapp.DepthReader
 }
 
 // wireMarket builds market data and market alerts. It touches no network: reconcile does the
@@ -146,17 +150,18 @@ func wireMarket(db *pg.Pool, cfg *config.Config, opts Options, ident *identity, 
 	ident.link.alerts = service
 	ident.link.eraser = alertsapp.NewEraser(alertStore, demand, clk)
 
-	m := &market{esi: client, catalog: dataStore, reconcile: func(ctx context.Context) error {
-		if _, err := sync.Reconcile(ctx); err != nil {
-			return fmt.Errorf("market alerts: %w", err)
-		}
-		report, err := demand.Reconcile(ctx)
-		if err != nil {
-			return fmt.Errorf("market data: %w", err)
-		}
-		log.Info("market schedules reconciled", "created", report.Created, "removed", report.Removed)
-		return nil
-	}}
+	m := &market{esi: client, catalog: dataStore, demand: demand,
+		depth: marketapp.NewDepthReader(dataStore, dataStore, clk, cfg.Market.FreshnessLimit), reconcile: func(ctx context.Context) error {
+			if _, err := sync.Reconcile(ctx); err != nil {
+				return fmt.Errorf("market alerts: %w", err)
+			}
+			report, err := demand.Reconcile(ctx)
+			if err != nil {
+				return fmt.Errorf("market data: %w", err)
+			}
+			log.Info("market schedules reconciled", "created", report.Created, "removed", report.Removed)
+			return nil
+		}}
 	m.jobs = append(m.jobs, marketjobs.OrdersRegistration(orders), marketjobs.HistoryRegistration(history))
 	m.jobs = append(m.jobs, alertsjobs.Registrations(evaluator, delivery)...)
 	return m, nil
