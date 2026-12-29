@@ -20,6 +20,7 @@ inventory = { path = "../../modules/inventory" }
 kernel = { path = "../../crates/kernel" }
 logistics = { path = "../../modules/logistics" }
 market-data = { path = "../../modules/market-data" }
+planning = { path = "../../modules/planning" }
 platform-storage = { path = "../../crates/platform-storage", features = ["testing"] }
 serde.workspace = true
 serde_json.workspace = true

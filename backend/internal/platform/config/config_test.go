@@ -479,3 +479,28 @@ func TestLogisticsSwitchesAndMinutesAreValidated(t *testing.T) {
 		t.Fatalf("exit stale after %v", c.Logistics.ExitStaleAfter)
 	}
 }
+
+func TestPlanningIsOffByDefaultWithSuggestionsOn(t *testing.T) {
+	c := mustLoad(t, with())
+	if c.Planning.Enabled || !c.Planning.SuggestionsEnabled {
+		t.Fatalf("defaults: %+v", c.Planning)
+	}
+}
+
+func TestThePlanningSuggestionsSwitchIsIndependentOfTheModule(t *testing.T) {
+	ready := []string{"WEB__ENABLED", "true", "GRANTS__ENABLED", "true", "INVENTORY__ENABLED", "true", "INDUSTRY__ENABLED", "true", "COLONIES__ENABLED", "true", "PLANNING__ENABLED", "true"}
+	c := mustLoad(t, with(append(ready, "PLANNING__SUGGESTIONS_ENABLED", "false")...))
+	if !c.Planning.Enabled || c.Planning.SuggestionsEnabled {
+		t.Fatalf("planning %+v", c.Planning)
+	}
+}
+
+func TestPlanningSwitchesAcceptOnlyTrueOrFalse(t *testing.T) {
+	for _, k := range []string{"PLANNING__ENABLED", "PLANNING__SUGGESTIONS_ENABLED"} {
+		_, err := load(t, with(k, "yes"))
+		var ce *config.Error
+		if !errors.As(err, &ce) || ce.Key != p+k {
+			t.Errorf("%s=yes: %v", k, err)
+		}
+	}
+}

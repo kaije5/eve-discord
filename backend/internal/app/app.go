@@ -18,6 +18,7 @@ import (
 	conapp "github.com/kaije5/eve-discord/backend/internal/modules/contracts/application"
 	indapp "github.com/kaije5/eve-discord/backend/internal/modules/industry/application"
 	logapp "github.com/kaije5/eve-discord/backend/internal/modules/logistics/application"
+	planapp "github.com/kaije5/eve-discord/backend/internal/modules/planning/application"
 	"github.com/kaije5/eve-discord/backend/internal/platform/config"
 	"github.com/kaije5/eve-discord/backend/internal/platform/httpserver"
 	"github.com/kaije5/eve-discord/backend/internal/platform/jobs"
@@ -30,7 +31,7 @@ import (
 
 // provided lists the feature switches this build can honour. The modules of G03 to G05 add
 // themselves here when they are wired; until then a switch that is on stops start-up.
-var provided = map[string]bool{"web": true, "grants": true, "finance": true, "colonies": true, "inventory": true, "contracts": true, "industry": true, "logistics": true}
+var provided = map[string]bool{"web": true, "grants": true, "finance": true, "colonies": true, "inventory": true, "contracts": true, "industry": true, "logistics": true, "planning": true}
 
 // Unsupported returns the enabled features this build does not provide, sorted.
 func Unsupported(cfg *config.Config) []string {
@@ -63,6 +64,8 @@ type Running struct {
 	fill     *indapp.FillService
 	// logistics is the wired trip service, nil with the module off; only tests reach it.
 	logistics *logapp.Service
+	// planning is the wired goal service, nil with the module off; only tests reach it.
+	planning *planapp.Service
 }
 
 // Addr is the address the HTTP server listens on.
@@ -153,7 +156,8 @@ func StartWith(ctx context.Context, cfg *config.Config, log *slog.Logger, opts O
 	conParts := newContractsParts(db, clk)
 	indParts := newIndustryParts(db, clk)
 	logParts := newLogisticsParts(db)
-	ident, err := wireIdentity(db, rds, cfg, opts, fin, colParts, conParts, indParts, logParts)
+	planParts := newPlanningParts(db)
+	ident, err := wireIdentity(db, rds, cfg, opts, fin, colParts, conParts, indParts, logParts, planParts)
 	if err != nil {
 		closeAll()
 		return nil, err
@@ -184,6 +188,11 @@ func StartWith(ctx context.Context, cfg *config.Config, log *slog.Logger, opts O
 		return nil, err
 	}
 	trips, err := wireLogistics(logParts, cfg, ident, mk, inv, clk, log)
+	if err != nil {
+		closeAll()
+		return nil, err
+	}
+	plan, err := wirePlanning(planParts, cfg, ident, inv, col, ind, trips, clk)
 	if err != nil {
 		closeAll()
 		return nil, err
@@ -219,6 +228,7 @@ func StartWith(ctx context.Context, cfg *config.Config, log *slog.Logger, opts O
 	mounts = append(mounts, inv.mounts...)
 	mounts = append(mounts, ind.mounts...)
 	mounts = append(mounts, trips.mounts...)
+	mounts = append(mounts, plan.mounts...)
 	if site != nil {
 		mounts = append(mounts,
 			httpserver.Mount{Pattern: "GET /app", Aliases: []string{"GET /app/{path...}"}, Handler: site.Handler()},
@@ -276,7 +286,7 @@ func StartWith(ctx context.Context, cfg *config.Config, log *slog.Logger, opts O
 		return nil, err
 	}
 	log.Info("listening", "addr", ln.Addr().String(), "environment", string(cfg.App.Environment))
-	r := &Running{addr: ln.Addr(), done: make(chan struct{}), link: ident.link, stock: inv.stock, colonies: col.service, contracts: con.service, industry: ind.service, fill: ind.fill, logistics: trips.service}
+	r := &Running{addr: ln.Addr(), done: make(chan struct{}), link: ident.link, stock: inv.stock, colonies: col.service, contracts: con.service, industry: ind.service, fill: ind.fill, logistics: trips.service, planning: plan.service}
 	go func() {
 		err := httpserver.Serve(ctx, ln, handler, cfg.App.ShutdownTimeout)
 		// The loops stop before the connections they use are closed.

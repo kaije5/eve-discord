@@ -4802,6 +4802,419 @@
    "columns": [
     "pg_advisory_xact_lock:oid:2278"
    ]
+  },
+  "planning.cycle.edges": {
+   "sql_sha256": "aae2a699542bd903e53a350c9301f85f732fe0dc8830e0ec946191f613a4a3eb",
+   "params": [
+    "text",
+    "text"
+   ],
+   "columns": [
+    "product:int8",
+    "input:int8"
+   ]
+  },
+  "planning.erase.goals": {
+   "sql_sha256": "1c4a0b9052cb198e92b55627eab729d39869b3a6afdfe96ea1da244aa451afee",
+   "params": [
+    "text"
+   ],
+   "columns": []
+  },
+  "planning.exports.insert": {
+   "sql_sha256": "8f31c651e53ce411daaaeb9a63ce9be98bbfa08d0f88c9c302bed0cc611b7e20",
+   "params": [
+    "text",
+    "text",
+    "text",
+    "int8",
+    "int8"
+   ],
+   "columns": []
+  },
+  "planning.exports.of_key": {
+   "sql_sha256": "7cf4899a0f3687d2b0bff9793bf8a8f0f8a214649cc92028f846078507a47a77",
+   "params": [
+    "text",
+    "text"
+   ],
+   "columns": [
+    "quantity:int8"
+   ]
+  },
+  "planning.exports.total": {
+   "sql_sha256": "d2f02ecf3109de43f980b5965adf02ec6be17b7bbce5171690ecd098998a0990",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "coalesce:int8"
+   ]
+  },
+  "planning.goals.bump": {
+   "sql_sha256": "7e0d292b35a9d663ac1b04f995f3d3bee68b470cc02c55898bbb49a762b82d66",
+   "params": [
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "planning.goals.cancel": {
+   "sql_sha256": "b7d82ce488fdaf9befa12f5d229d76d3e59f92ed5ebb82fbab32a0c2be338323",
+   "params": [
+    "text"
+   ],
+   "columns": []
+  },
+  "planning.goals.clear_plan": {
+   "sql_sha256": "c7667523bebdba604400e0f22e0b6683e49a903c250ecaf6cf8b1cc7ceb8a3a1",
+   "params": [
+    "text"
+   ],
+   "columns": []
+  },
+  "planning.goals.complete": {
+   "sql_sha256": "8cdafc36558bd0561556f91ab2fb541beb640852764ddaa988afa92ceb5ca70c",
+   "params": [
+    "text"
+   ],
+   "columns": []
+  },
+  "planning.goals.count_active": {
+   "sql_sha256": "f3dd9d65fa4e713cc9d6460cc51ec02ecf4c698848a250a6d350b647e4ffcf8c",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "count:int8"
+   ]
+  },
+  "planning.goals.insert": {
+   "sql_sha256": "cd58128db8bb1eb6aaa5d771ba0b9124d5bb8d4e8b49e50effd7eb3322eec9b6",
+   "params": [
+    "text",
+    "text",
+    "text",
+    "int8",
+    "int8",
+    "text",
+    "int8",
+    "int8",
+    "int8",
+    "int8"
+   ],
+   "columns": []
+  },
+  "planning.goals.lock": {
+   "sql_sha256": "30057c8a5a2f3adea074c124e582467aedc25e1fb4eccccc4c49b76401fe3fd7",
+   "params": [
+    "text",
+    "text"
+   ],
+   "columns": [
+    "state:text",
+    "version:int8"
+   ]
+  },
+  "planning.goals.lock_for_export": {
+   "sql_sha256": "b8e19f42a45d0e63ab977356cfd56ab71e3398b54b5778b536dcdfc4519b5c55",
+   "params": [
+    "text",
+    "text"
+   ],
+   "columns": [
+    "units:int8",
+    "delivered_output:int8"
+   ]
+  },
+  "planning.goals.mark_consumed": {
+   "sql_sha256": "e3d0abbf0a9dd9fefc410c453e5c90bda8fc57bf9621d36589febfb38e7c254e",
+   "params": [
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "planning.goals.next_line_no": {
+   "sql_sha256": "d34227daac7e6bd1101fbdff414b8f6d01cc404e1ed68b00b7560068b32591f8",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "?column?:int8"
+   ]
+  },
+  "planning.goals.plan_taken": {
+   "sql_sha256": "dff049a51950ec9aab595ae0fa8ebcb713fb00ca58337d06083754ddb79ea76a",
+   "params": [
+    "text",
+    "text",
+    "text"
+   ],
+   "columns": [
+    "count:int8"
+   ]
+  },
+  "planning.goals.product": {
+   "sql_sha256": "431ca1afd6f6fd75fba5db6718e82606404a3eb073b93238ebf2f5685bfaa1bd",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "product_type_id:int8"
+   ]
+  },
+  "planning.goals.set_output": {
+   "sql_sha256": "5810316e5a1ce515ed47826be4963b50ee9a0e182c932786eecd42e6179196e1",
+   "params": [
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "planning.goals.set_plan": {
+   "sql_sha256": "cbbf1ac5dcdffee65b4a03dd2137f36ae98f2abbf8155cb79542c0c575d048ed",
+   "params": [
+    "text",
+    "text"
+   ],
+   "columns": []
+  },
+  "planning.goals.update_header": {
+   "sql_sha256": "8f4e529e4fd84ef082b869b1d07c1ee0f2e8862dbc27f7e1ec77b3d771469b3d",
+   "params": [
+    "text",
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "planning.lines.change": {
+   "sql_sha256": "ed5218185df8d061d6ef18121f5a4c45583844e116995f0fca98fae7669c31fc",
+   "params": [
+    "text",
+    "int8",
+    "int8",
+    "text"
+   ],
+   "columns": []
+  },
+  "planning.lines.for_edit": {
+   "sql_sha256": "987dde111610cb67280f8a2110ae15a111ebd0f8a9b0ccbec8b39d394e3f1a1b",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "line_no:int8",
+    "type_id:int8",
+    "quantity:int8",
+    "policy:text",
+    "revision:int8",
+    "active:int8"
+   ]
+  },
+  "planning.lines.insert": {
+   "sql_sha256": "10f0cf6c3bfd66e14600c89071d3da00da49d300f6cf24f712ee7d27eba7572c",
+   "params": [
+    "text",
+    "text",
+    "int8",
+    "int8",
+    "int8",
+    "text"
+   ],
+   "columns": []
+  },
+  "planning.lines.replan": {
+   "sql_sha256": "e99d911e317ea1676a07ca7e275a37355dfbe47cebe88267d86f1cdf239f8788",
+   "params": [
+    "text",
+    "int8",
+    "text"
+   ],
+   "columns": []
+  },
+  "planning.lines.retire": {
+   "sql_sha256": "df84e0b17da991c57fb23482926d77be3ce7d0362d449bcf75cd7d3892482c47",
+   "params": [
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "planning.receipts.upsert": {
+   "sql_sha256": "c24897e326c783541a04b034d9ed8056f9a7e1e08873c25ba23c99e03a98124d",
+   "params": [
+    "text",
+    "text",
+    "int8",
+    "text",
+    "text",
+    "int8",
+    "int8"
+   ],
+   "columns": []
+  },
+  "planning.snapshot.exports": {
+   "sql_sha256": "934b5a9319d18a5df67ddda72792b01d71ae16e4d07d53622dd738b39e9760c5",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "goal_id:text",
+    "total:int8"
+   ]
+  },
+  "planning.snapshot.goals": {
+   "sql_sha256": "994c872d2c65169102d06612c751adf076d89b1efd20ff7949c164092c5a2da6",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "goal_id:text",
+    "name:text",
+    "product_type_id:int8",
+    "units:int8",
+    "source_kind:text",
+    "source_character_id:int8",
+    "location_id:int8",
+    "state:text",
+    "plan_id:text",
+    "consumed_at:int8",
+    "delivered_output:int8",
+    "version:int8"
+   ]
+  },
+  "planning.snapshot.lines": {
+   "sql_sha256": "085ecaf661d814a17509fe7b70ab814635269bdb62336ca42f5c4ebf0cf75639",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "goal_id:text",
+    "line_no:int8",
+    "type_id:int8",
+    "quantity:int8",
+    "policy:text",
+    "revision:int8",
+    "active:int8"
+   ]
+  },
+  "planning.snapshot.receipts": {
+   "sql_sha256": "fa40e455b1ca2fba0b0e86a5e79fd5f25cb3741b4e9a8f35691dd24b7f12cb32",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "goal_id:text",
+    "line_no:int8",
+    "source_kind:text",
+    "source_id:text",
+    "quantity:int8"
+   ]
+  },
+  "planning.snapshot.suggestions": {
+   "sql_sha256": "0e3f2f111d59718e055c2a710d3b3a88af0156848805f71a157b8c10499946ca",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "suggestion_id:text",
+    "goal_id:text",
+    "line_no:int8",
+    "line_revision:int8",
+    "kind:text",
+    "type_id:int8",
+    "quantity:int8",
+    "status:text",
+    "due_at:int8",
+    "committed_at:int8",
+    "received_baseline:int8"
+   ]
+  },
+  "planning.suggestions.change_status": {
+   "sql_sha256": "4919cfc49d5135294df0363e7f2272882db202691c75e20b120a21351647d78f",
+   "params": [
+    "text",
+    "text",
+    "text",
+    "int8",
+    "text"
+   ],
+   "columns": []
+  },
+  "planning.suggestions.close_missed": {
+   "sql_sha256": "0d9e707091d1e11216acffc3027b6fb6cbd6dd11d37b4bae5536939316a3c421",
+   "params": [
+    "text",
+    "int8",
+    "int8"
+   ],
+   "columns": []
+  },
+  "planning.suggestions.commit": {
+   "sql_sha256": "c962a1cddaab0b4afd68bfaa6e2205bb18929f2e65e4917458115949050770a8",
+   "params": [
+    "text",
+    "text",
+    "int8"
+   ],
+   "columns": [
+    "goal_id:text"
+   ]
+  },
+  "planning.suggestions.status_of": {
+   "sql_sha256": "6a80b40eedcf27956ef9cc4c1c9c3e3aac92f7dee67515c89f7bf0c88d2e5704",
+   "params": [
+    "text",
+    "text"
+   ],
+   "columns": [
+    "goal_id:text",
+    "status:text"
+   ]
+  },
+  "planning.suggestions.supersede_all": {
+   "sql_sha256": "4149828d137dc3310987a75f7b7f31f86f0c5c48d1042c0c84a7631f91d90e69",
+   "params": [
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "planning.suggestions.supersede_lines": {
+   "sql_sha256": "f46c83400c8dce82e90fe06c1b5e53608c4debc12a7a2100e3a7cbc3f40fe3b9",
+   "params": [
+    "text",
+    "_int8",
+    "int8"
+   ],
+   "columns": []
+  },
+  "planning.suggestions.upsert": {
+   "sql_sha256": "2164d499316503749a4579eb259704126d8abeebec0a617b90a053b83c8ca35e",
+   "params": [
+    "text",
+    "text",
+    "text",
+    "int8",
+    "int8",
+    "text",
+    "int8",
+    "int8",
+    "int8",
+    "int8"
+   ],
+   "columns": []
+  },
+  "planning.workspace.lock": {
+   "sql_sha256": "a257049dc2fd1cdb9b1be5d0c1d129fc1ca0ddb6b7960751b276aa1b7fd734f8",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "int8:int8"
+   ]
   }
  }
 }

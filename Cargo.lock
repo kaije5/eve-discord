@@ -538,6 +538,7 @@ dependencies = [
  "kernel",
  "logistics",
  "market-data",
+ "planning",
  "platform-storage",
  "serde",
  "serde_json",

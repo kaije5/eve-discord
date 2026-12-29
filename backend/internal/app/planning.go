@@ -1,0 +1,112 @@
+package app
+
+import (
+	"context"
+	"errors"
+
+	"github.com/kaije5/eve-discord/backend/internal/kernel/actor"
+	"github.com/kaije5/eve-discord/backend/internal/kernel/clock"
+	"github.com/kaije5/eve-discord/backend/internal/kernel/id"
+	accapp "github.com/kaije5/eve-discord/backend/internal/modules/accounts/application"
+	colapp "github.com/kaije5/eve-discord/backend/internal/modules/colonies/application"
+	indapp "github.com/kaije5/eve-discord/backend/internal/modules/industry/application"
+	invapp "github.com/kaije5/eve-discord/backend/internal/modules/inventory/application"
+	logapp "github.com/kaije5/eve-discord/backend/internal/modules/logistics/application"
+	planpg "github.com/kaije5/eve-discord/backend/internal/modules/planning/adapters/pgstore"
+	planweb "github.com/kaije5/eve-discord/backend/internal/modules/planning/adapters/web"
+	planapp "github.com/kaije5/eve-discord/backend/internal/modules/planning/application"
+	todayapp "github.com/kaije5/eve-discord/backend/internal/modules/today/application"
+	"github.com/kaije5/eve-discord/backend/internal/platform/config"
+	"github.com/kaije5/eve-discord/backend/internal/platform/httpserver"
+	"github.com/kaije5/eve-discord/backend/internal/platform/pg"
+)
+
+// Compile-time proof that planning fits the ports of the modules it plugs into, and that the
+// modules it consumes fit the interfaces it declared.
+var (
+	_ accapp.WorkspaceEraser = (*planapp.Eraser)(nil)
+	_ todayapp.Source        = (*planapp.Attention)(nil)
+	_ planapp.Availability   = (*invapp.Service)(nil)
+	_ planapp.Forecasts      = (*colapp.Service)(nil)
+	_ planapp.Pickups        = (*colapp.Service)(nil)
+	_ planapp.Plans          = (*indapp.Service)(nil)
+	_ planapp.Trips          = tripDeliveries{}
+	_ planapp.Trips          = noTrips{}
+	_ planapp.Lister         = (*planapp.Service)(nil)
+	_ planweb.Console        = (*planapp.Service)(nil)
+)
+
+// planningParts is what planning gives accounts, which is built first: its eraser. It exists
+// whatever the switches say, so deletion works with the module off.
+type planningParts struct {
+	store  *planpg.Store
+	eraser *planapp.Eraser
+}
+
+func newPlanningParts(db *pg.Pool) *planningParts {
+	store := planpg.New(db)
+	return &planningParts{store: store, eraser: planapp.NewEraser(store)}
+}
+
+// tripDeliveries gives planning the delivered return lines of logistics in the shape planning
+// declared, so planning never imports logistics.
+type tripDeliveries struct{ trips *logapp.Service }
+
+func (t tripDeliveries) Delivered(ctx context.Context, a actor.Actor, prefix string) ([]planapp.DeliveredLine, error) {
+	lines, err := t.trips.Delivered(ctx, a, prefix)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]planapp.DeliveredLine, 0, len(lines))
+	for _, l := range lines {
+		out = append(out, planapp.DeliveredLine{LineID: l.LineID, RequirementRef: l.RequirementRef, TypeID: l.TypeID, Planned: l.Planned, Delivered: l.Delivered})
+	}
+	return out, nil
+}
+
+// noTrips is the trips view with the logistics module switched off: no trip exists, so nothing was
+// delivered by one.
+type noTrips struct{}
+
+func (noTrips) Delivered(context.Context, actor.Actor, string) ([]planapp.DeliveredLine, error) {
+	return nil, nil
+}
+
+// planning is the wired module: what it mounts and what it offers to Today.
+type planning struct {
+	mounts []httpserver.Mount
+	// today is planning's source for the Today page; nil with the module off.
+	today *planapp.Attention
+	// service is the goal use cases; nil with the module off. Only tests reach it.
+	service *planapp.Service
+}
+
+// wirePlanning completes the module once colonies, inventory, industry and logistics exist. With
+// the module off it mounts nothing.
+func wirePlanning(parts *planningParts, cfg *config.Config, ident *identity, inv *inventoryModule, col *colonies, ind *industry, trips *logistics, clk clock.Clock) (*planning, error) {
+	out := &planning{}
+	if !cfg.Planning.Enabled {
+		return out, nil
+	}
+	if inv.stock == nil || col.service == nil || ind.service == nil {
+		return nil, errors.New("planning: goals need inventory, colonies and industry")
+	}
+	var tv planapp.Trips = noTrips{}
+	if trips.service != nil {
+		tv = tripDeliveries{trips.service}
+	}
+	svc, err := planapp.New(planapp.Deps{
+		Store: parts.store, Stock: inv.stock.Inventory, Forecasts: col.service, Pickups: col.service,
+		Plans: ind.service, Trips: tv, Clock: clk, IDs: id.Random{},
+		Settings: planapp.Settings{SuggestionsEnabled: cfg.Planning.SuggestionsEnabled},
+	})
+	if err != nil {
+		return nil, err
+	}
+	out.service = svc
+	out.today = planapp.NewAttention(svc)
+	if ident.auth != nil {
+		out.mounts = append(out.mounts, planweb.New(ident.auth, svc).Mounts()...)
+	}
+	return out, nil
+}

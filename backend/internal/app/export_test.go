@@ -9,6 +9,7 @@ import (
 	indapp "github.com/kaije5/eve-discord/backend/internal/modules/industry/application"
 	logapp "github.com/kaije5/eve-discord/backend/internal/modules/logistics/application"
 	alertsapp "github.com/kaije5/eve-discord/backend/internal/modules/marketalerts/application"
+	planapp "github.com/kaije5/eve-discord/backend/internal/modules/planning/application"
 )
 
 // Alerts is the wired alert service, for end-to-end tests that stand in for the Discord commands
@@ -41,3 +42,19 @@ func (r *Running) IndustryFill() *indapp.FillService { return r.fill }
 // Logistics is the wired trip service, for end-to-end tests that stand in for planning and Today;
 // nil when the module is off.
 func (r *Running) Logistics() *logapp.Service { return r.logistics }
+
+// Planning is the wired goal service, for end-to-end tests; nil when the module is off.
+func (r *Running) Planning() *planapp.Service { return r.planning }
+
+// WithoutFeature makes the build stop providing one feature until the returned function runs. Every
+// feature of the configuration is built now, so the refusal of an unbuilt one can only be shown
+// this way. The tests of this package do not run in parallel.
+func WithoutFeature(name string) (restore func()) {
+	was, had := provided[name]
+	delete(provided, name)
+	return func() {
+		if had {
+			provided[name] = was
+		}
+	}
+}
