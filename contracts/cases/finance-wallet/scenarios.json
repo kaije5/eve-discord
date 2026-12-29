@@ -1,0 +1,1714 @@
+{
+ "capability": "finance.wallet",
+ "version": 1,
+ "notes": "Run against PostgreSQL by the Rust store and the Go store. Workspaces a and b exist. Times are Unix milliseconds in text, ISK is hundredths in text. Defaults: a transaction is 40 units of type 34 at 8.00; a manual lot is 100 units at 5.00; a manual sale is 40 units at 8.00. `fill_sales` inserts manual sales of one unit each. `final` lists the stored records of a workspace as multisets (sorted by their JSON text); `sales` may be `count:N`.",
+ "scenarios": [
+  {
+   "name": "the_same_wallet_batch_twice_is_stored_once",
+   "steps": [
+    {
+     "op": "commit",
+     "workspace": "a",
+     "character": "2112625428",
+     "now": "86400000000",
+     "transactions": [
+      {
+       "id": 777,
+       "journal_ref": 5,
+       "is_buy": false,
+       "at": "86313600000"
+      },
+      {
+       "id": 778,
+       "journal_ref": 6,
+       "is_buy": true,
+       "at": "86227200000"
+      }
+     ],
+     "journal": [
+      {
+       "id": 5,
+       "kind": "market_transaction",
+       "amount": "3200",
+       "context": 777
+      },
+      {
+       "id": 7,
+       "kind": "transaction_tax",
+       "amount": "-80",
+       "context": 777
+      }
+     ],
+     "expect": {
+      "lots_new": 1,
+      "sales_new": 1,
+      "journal_new": 2,
+      "duplicates": 0,
+      "adopted": 0
+     }
+    },
+    {
+     "op": "commit",
+     "workspace": "a",
+     "character": "2112625428",
+     "now": "86400000000",
+     "transactions": [
+      {
+       "id": 777,
+       "journal_ref": 5,
+       "is_buy": false,
+       "at": "86313600000"
+      },
+      {
+       "id": 778,
+       "journal_ref": 6,
+       "is_buy": true,
+       "at": "86227200000"
+      }
+     ],
+     "journal": [
+      {
+       "id": 5,
+       "kind": "market_transaction",
+       "amount": "3200",
+       "context": 777
+      },
+      {
+       "id": 7,
+       "kind": "transaction_tax",
+       "amount": "-80",
+       "context": 777
+      }
+     ],
+     "expect": {
+      "lots_new": 0,
+      "sales_new": 0,
+      "journal_new": 0,
+      "duplicates": 4,
+      "adopted": 0
+     }
+    }
+   ],
+   "final": {
+    "a": {
+     "lots": [
+      {
+       "origin": "wallet",
+       "adopted": 0,
+       "character_id": "2112625428",
+       "source_ref": "778",
+       "category": "unclassified",
+       "fees": "0",
+       "unit_cost": "800",
+       "quantity": 40,
+       "at": "86227200000"
+      }
+     ],
+     "sales": [
+      {
+       "origin": "wallet",
+       "adopted": 0,
+       "character_id": "2112625428",
+       "source_ref": "777",
+       "journal_ref": "5",
+       "category": "unclassified",
+       "fees_manual": null,
+       "unit_price": "800",
+       "quantity": 40,
+       "at": "86313600000"
+      }
+     ],
+     "journal": 2,
+     "sources": 1
+    }
+   }
+  },
+  {
+   "name": "an_overlapping_batch_adds_only_the_new_rows",
+   "steps": [
+    {
+     "op": "commit",
+     "workspace": "a",
+     "character": "2112625428",
+     "now": "86400000000",
+     "transactions": [
+      {
+       "id": 777,
+       "journal_ref": 5,
+       "is_buy": false,
+       "at": "86313600000"
+      },
+      {
+       "id": 778,
+       "journal_ref": 6,
+       "is_buy": true,
+       "at": "86227200000"
+      }
+     ],
+     "journal": [
+      {
+       "id": 5,
+       "kind": "market_transaction",
+       "amount": "3200",
+       "context": 777
+      },
+      {
+       "id": 7,
+       "kind": "transaction_tax",
+       "amount": "-80",
+       "context": 777
+      }
+     ],
+     "expect": {
+      "lots_new": 1,
+      "sales_new": 1,
+      "journal_new": 2,
+      "duplicates": 0,
+      "adopted": 0
+     }
+    },
+    {
+     "op": "commit",
+     "workspace": "a",
+     "character": "2112625428",
+     "now": "86400000000",
+     "transactions": [
+      {
+       "id": 777,
+       "journal_ref": 5,
+       "is_buy": false,
+       "at": "86313600000"
+      },
+      {
+       "id": 778,
+       "journal_ref": 6,
+       "is_buy": true,
+       "at": "86227200000"
+      },
+      {
+       "id": 900,
+       "journal_ref": 8,
+       "is_buy": false,
+       "at": "86400000000"
+      }
+     ],
+     "journal": [
+      {
+       "id": 5,
+       "kind": "market_transaction",
+       "amount": "3200",
+       "context": 777
+      },
+      {
+       "id": 7,
+       "kind": "transaction_tax",
+       "amount": "-80",
+       "context": 777
+      }
+     ],
+     "expect": {
+      "lots_new": 0,
+      "sales_new": 1,
+      "journal_new": 0,
+      "duplicates": 4,
+      "adopted": 0
+     }
+    }
+   ],
+   "final": {
+    "a": {
+     "lots": [
+      {
+       "origin": "wallet",
+       "adopted": 0,
+       "character_id": "2112625428",
+       "source_ref": "778",
+       "category": "unclassified",
+       "fees": "0",
+       "unit_cost": "800",
+       "quantity": 40,
+       "at": "86227200000"
+      }
+     ],
+     "sales": [
+      {
+       "origin": "wallet",
+       "adopted": 0,
+       "character_id": "2112625428",
+       "source_ref": "777",
+       "journal_ref": "5",
+       "category": "unclassified",
+       "fees_manual": null,
+       "unit_price": "800",
+       "quantity": 40,
+       "at": "86313600000"
+      },
+      {
+       "origin": "wallet",
+       "adopted": 0,
+       "character_id": "2112625428",
+       "source_ref": "900",
+       "journal_ref": "8",
+       "category": "unclassified",
+       "fees_manual": null,
+       "unit_price": "800",
+       "quantity": 40,
+       "at": "86400000000"
+      }
+     ],
+     "journal": 2,
+     "sources": 1
+    }
+   }
+  },
+  {
+   "name": "a_wallet_sale_that_matches_one_manual_sale_takes_it_over",
+   "steps": [
+    {
+     "op": "add_sale",
+     "workspace": "a",
+     "at": "86317200000",
+     "quantity": 40,
+     "unit_price": "800",
+     "fees": "80",
+     "category": "gas"
+    },
+    {
+     "op": "commit",
+     "workspace": "a",
+     "character": "2112625428",
+     "now": "86400000000",
+     "transactions": [
+      {
+       "id": 777,
+       "journal_ref": 5,
+       "is_buy": false,
+       "at": "86313600000"
+      },
+      {
+       "id": 778,
+       "journal_ref": 6,
+       "is_buy": true,
+       "at": "86227200000"
+      }
+     ],
+     "journal": [
+      {
+       "id": 5,
+       "kind": "market_transaction",
+       "amount": "3200",
+       "context": 777
+      },
+      {
+       "id": 7,
+       "kind": "transaction_tax",
+       "amount": "-80",
+       "context": 777
+      }
+     ],
+     "expect": {
+      "lots_new": 1,
+      "sales_new": 0,
+      "journal_new": 2,
+      "duplicates": 0,
+      "adopted": 1
+     }
+    }
+   ],
+   "final": {
+    "a": {
+     "lots": [
+      {
+       "origin": "wallet",
+       "adopted": 0,
+       "character_id": "2112625428",
+       "source_ref": "778",
+       "category": "unclassified",
+       "fees": "0",
+       "unit_cost": "800",
+       "quantity": 40,
+       "at": "86227200000"
+      }
+     ],
+     "sales": [
+      {
+       "origin": "wallet",
+       "adopted": 1,
+       "character_id": "2112625428",
+       "source_ref": "777",
+       "journal_ref": "5",
+       "category": "gas",
+       "fees_manual": "80",
+       "unit_price": "800",
+       "quantity": 40,
+       "at": "86313600000"
+      }
+     ],
+     "journal": 2,
+     "sources": 1
+    }
+   }
+  },
+  {
+   "name": "a_wallet_purchase_that_matches_one_manual_purchase_takes_it_over",
+   "steps": [
+    {
+     "op": "add_lot",
+     "workspace": "a",
+     "at": "86227200000",
+     "quantity": 40,
+     "unit_cost": "800",
+     "fees": "250"
+    },
+    {
+     "op": "commit",
+     "workspace": "a",
+     "character": "2112625428",
+     "now": "86400000000",
+     "transactions": [
+      {
+       "id": 777,
+       "journal_ref": 5,
+       "is_buy": false,
+       "at": "86313600000"
+      },
+      {
+       "id": 778,
+       "journal_ref": 6,
+       "is_buy": true,
+       "at": "86227200000"
+      }
+     ],
+     "journal": [
+      {
+       "id": 5,
+       "kind": "market_transaction",
+       "amount": "3200",
+       "context": 777
+      },
+      {
+       "id": 7,
+       "kind": "transaction_tax",
+       "amount": "-80",
+       "context": 777
+      }
+     ],
+     "expect": {
+      "lots_new": 0,
+      "sales_new": 1,
+      "journal_new": 2,
+      "duplicates": 0,
+      "adopted": 1
+     }
+    }
+   ],
+   "final": {
+    "a": {
+     "lots": [
+      {
+       "origin": "wallet",
+       "adopted": 1,
+       "character_id": "2112625428",
+       "source_ref": "778",
+       "category": "unclassified",
+       "fees": "250",
+       "unit_cost": "800",
+       "quantity": 40,
+       "at": "86227200000"
+      }
+     ],
+     "sales": [
+      {
+       "origin": "wallet",
+       "adopted": 0,
+       "character_id": "2112625428",
+       "source_ref": "777",
+       "journal_ref": "5",
+       "category": "unclassified",
+       "fees_manual": null,
+       "unit_price": "800",
+       "quantity": 40,
+       "at": "86313600000"
+      }
+     ],
+     "journal": 2,
+     "sources": 1
+    }
+   }
+  },
+  {
+   "name": "a_manual_record_of_another_size_is_never_adopted",
+   "steps": [
+    {
+     "op": "add_sale",
+     "workspace": "a",
+     "at": "86313600000",
+     "quantity": 39,
+     "unit_price": "800",
+     "fees": null,
+     "category": "unclassified"
+    },
+    {
+     "op": "commit",
+     "workspace": "a",
+     "character": "2112625428",
+     "now": "86400000000",
+     "transactions": [
+      {
+       "id": 777,
+       "journal_ref": 5,
+       "is_buy": false,
+       "at": "86313600000"
+      },
+      {
+       "id": 778,
+       "journal_ref": 6,
+       "is_buy": true,
+       "at": "86227200000"
+      }
+     ],
+     "journal": [
+      {
+       "id": 5,
+       "kind": "market_transaction",
+       "amount": "3200",
+       "context": 777
+      },
+      {
+       "id": 7,
+       "kind": "transaction_tax",
+       "amount": "-80",
+       "context": 777
+      }
+     ],
+     "expect": {
+      "lots_new": 1,
+      "sales_new": 1,
+      "journal_new": 2,
+      "duplicates": 0,
+      "adopted": 0
+     }
+    }
+   ],
+   "final": {
+    "a": {
+     "lots": [
+      {
+       "origin": "wallet",
+       "adopted": 0,
+       "character_id": "2112625428",
+       "source_ref": "778",
+       "category": "unclassified",
+       "fees": "0",
+       "unit_cost": "800",
+       "quantity": 40,
+       "at": "86227200000"
+      }
+     ],
+     "sales": [
+      {
+       "origin": "wallet",
+       "adopted": 0,
+       "character_id": "2112625428",
+       "source_ref": "777",
+       "journal_ref": "5",
+       "category": "unclassified",
+       "fees_manual": null,
+       "unit_price": "800",
+       "quantity": 40,
+       "at": "86313600000"
+      },
+      {
+       "origin": "manual",
+       "adopted": 0,
+       "character_id": null,
+       "source_ref": null,
+       "journal_ref": null,
+       "category": "unclassified",
+       "fees_manual": null,
+       "unit_price": "800",
+       "quantity": 39,
+       "at": "86313600000"
+      }
+     ],
+     "journal": 2,
+     "sources": 1
+    }
+   }
+  },
+  {
+   "name": "a_manual_record_more_than_a_day_away_is_never_adopted",
+   "steps": [
+    {
+     "op": "add_sale",
+     "workspace": "a",
+     "at": "86227199999",
+     "quantity": 40,
+     "unit_price": "800",
+     "fees": null,
+     "category": "unclassified"
+    },
+    {
+     "op": "commit",
+     "workspace": "a",
+     "character": "2112625428",
+     "now": "86400000000",
+     "transactions": [
+      {
+       "id": 777,
+       "journal_ref": 5,
+       "is_buy": false,
+       "at": "86313600000"
+      }
+     ],
+     "journal": [],
+     "expect": {
+      "lots_new": 0,
+      "sales_new": 1,
+      "journal_new": 0,
+      "duplicates": 0,
+      "adopted": 0
+     }
+    }
+   ],
+   "final": {
+    "a": {
+     "lots": [],
+     "sales": [
+      {
+       "origin": "wallet",
+       "adopted": 0,
+       "character_id": "2112625428",
+       "source_ref": "777",
+       "journal_ref": "5",
+       "category": "unclassified",
+       "fees_manual": null,
+       "unit_price": "800",
+       "quantity": 40,
+       "at": "86313600000"
+      },
+      {
+       "origin": "manual",
+       "adopted": 0,
+       "character_id": null,
+       "source_ref": null,
+       "journal_ref": null,
+       "category": "unclassified",
+       "fees_manual": null,
+       "unit_price": "800",
+       "quantity": 40,
+       "at": "86227199999"
+      }
+     ],
+     "journal": 0,
+     "sources": 1
+    }
+   }
+  },
+  {
+   "name": "two_equally_good_manual_candidates_are_not_guessed",
+   "steps": [
+    {
+     "op": "add_sale",
+     "workspace": "a",
+     "at": "86313600000",
+     "quantity": 40,
+     "unit_price": "800",
+     "fees": null,
+     "category": "unclassified"
+    },
+    {
+     "op": "add_sale",
+     "workspace": "a",
+     "at": "86313600000",
+     "quantity": 40,
+     "unit_price": "800",
+     "fees": null,
+     "category": "unclassified"
+    },
+    {
+     "op": "commit",
+     "workspace": "a",
+     "character": "2112625428",
+     "now": "86400000000",
+     "transactions": [
+      {
+       "id": 777,
+       "journal_ref": 5,
+       "is_buy": false,
+       "at": "86313600000"
+      },
+      {
+       "id": 778,
+       "journal_ref": 6,
+       "is_buy": true,
+       "at": "86227200000"
+      }
+     ],
+     "journal": [
+      {
+       "id": 5,
+       "kind": "market_transaction",
+       "amount": "3200",
+       "context": 777
+      },
+      {
+       "id": 7,
+       "kind": "transaction_tax",
+       "amount": "-80",
+       "context": 777
+      }
+     ],
+     "expect": {
+      "lots_new": 1,
+      "sales_new": 1,
+      "journal_new": 2,
+      "duplicates": 0,
+      "adopted": 0
+     }
+    }
+   ],
+   "final": {
+    "a": {
+     "lots": [
+      {
+       "origin": "wallet",
+       "adopted": 0,
+       "character_id": "2112625428",
+       "source_ref": "778",
+       "category": "unclassified",
+       "fees": "0",
+       "unit_cost": "800",
+       "quantity": 40,
+       "at": "86227200000"
+      }
+     ],
+     "sales": [
+      {
+       "origin": "wallet",
+       "adopted": 0,
+       "character_id": "2112625428",
+       "source_ref": "777",
+       "journal_ref": "5",
+       "category": "unclassified",
+       "fees_manual": null,
+       "unit_price": "800",
+       "quantity": 40,
+       "at": "86313600000"
+      },
+      {
+       "origin": "manual",
+       "adopted": 0,
+       "character_id": null,
+       "source_ref": null,
+       "journal_ref": null,
+       "category": "unclassified",
+       "fees_manual": null,
+       "unit_price": "800",
+       "quantity": 40,
+       "at": "86313600000"
+      },
+      {
+       "origin": "manual",
+       "adopted": 0,
+       "character_id": null,
+       "source_ref": null,
+       "journal_ref": null,
+       "category": "unclassified",
+       "fees_manual": null,
+       "unit_price": "800",
+       "quantity": 40,
+       "at": "86313600000"
+      }
+     ],
+     "journal": 2,
+     "sources": 1
+    }
+   }
+  },
+  {
+   "name": "two_wallet_sales_for_one_manual_sale_do_not_pick_a_winner",
+   "steps": [
+    {
+     "op": "add_sale",
+     "workspace": "a",
+     "at": "86313600000",
+     "quantity": 40,
+     "unit_price": "800",
+     "fees": "80",
+     "category": "unclassified"
+    },
+    {
+     "op": "commit",
+     "workspace": "a",
+     "character": "2112625428",
+     "now": "86400000000",
+     "transactions": [
+      {
+       "id": 777,
+       "journal_ref": 5,
+       "is_buy": false,
+       "at": "86313600000"
+      },
+      {
+       "id": 778,
+       "journal_ref": 6,
+       "is_buy": false,
+       "at": "86313600000"
+      }
+     ],
+     "journal": [],
+     "expect": {
+      "lots_new": 0,
+      "sales_new": 2,
+      "journal_new": 0,
+      "duplicates": 0,
+      "adopted": 0
+     }
+    }
+   ],
+   "final": {
+    "a": {
+     "lots": [],
+     "sales": [
+      {
+       "origin": "wallet",
+       "adopted": 0,
+       "character_id": "2112625428",
+       "source_ref": "777",
+       "journal_ref": "5",
+       "category": "unclassified",
+       "fees_manual": null,
+       "unit_price": "800",
+       "quantity": 40,
+       "at": "86313600000"
+      },
+      {
+       "origin": "wallet",
+       "adopted": 0,
+       "character_id": "2112625428",
+       "source_ref": "778",
+       "journal_ref": "6",
+       "category": "unclassified",
+       "fees_manual": null,
+       "unit_price": "800",
+       "quantity": 40,
+       "at": "86313600000"
+      },
+      {
+       "origin": "manual",
+       "adopted": 0,
+       "character_id": null,
+       "source_ref": null,
+       "journal_ref": null,
+       "category": "unclassified",
+       "fees_manual": "80",
+       "unit_price": "800",
+       "quantity": 40,
+       "at": "86313600000"
+      }
+     ],
+     "journal": 0,
+     "sources": 1
+    }
+   }
+  },
+  {
+   "name": "a_later_twin_in_another_read_also_blocks_adoption",
+   "steps": [
+    {
+     "op": "commit",
+     "workspace": "a",
+     "character": "2112625428",
+     "now": "86400000000",
+     "transactions": [
+      {
+       "id": 777,
+       "journal_ref": 5,
+       "is_buy": false,
+       "at": "86313600000"
+      }
+     ],
+     "journal": [],
+     "expect": {
+      "lots_new": 0,
+      "sales_new": 1,
+      "journal_new": 0,
+      "duplicates": 0,
+      "adopted": 0
+     }
+    },
+    {
+     "op": "add_sale",
+     "workspace": "a",
+     "at": "86313600000",
+     "quantity": 40,
+     "unit_price": "800",
+     "fees": null,
+     "category": "unclassified"
+    },
+    {
+     "op": "commit",
+     "workspace": "a",
+     "character": "2112625428",
+     "now": "86400000000",
+     "transactions": [
+      {
+       "id": 778,
+       "journal_ref": 6,
+       "is_buy": false,
+       "at": "86313600000"
+      }
+     ],
+     "journal": [],
+     "expect": {
+      "lots_new": 0,
+      "sales_new": 1,
+      "journal_new": 0,
+      "duplicates": 0,
+      "adopted": 0
+     }
+    }
+   ],
+   "final": {
+    "a": {
+     "lots": [],
+     "sales": [
+      {
+       "origin": "wallet",
+       "adopted": 0,
+       "character_id": "2112625428",
+       "source_ref": "777",
+       "journal_ref": "5",
+       "category": "unclassified",
+       "fees_manual": null,
+       "unit_price": "800",
+       "quantity": 40,
+       "at": "86313600000"
+      },
+      {
+       "origin": "wallet",
+       "adopted": 0,
+       "character_id": "2112625428",
+       "source_ref": "778",
+       "journal_ref": "6",
+       "category": "unclassified",
+       "fees_manual": null,
+       "unit_price": "800",
+       "quantity": 40,
+       "at": "86313600000"
+      },
+      {
+       "origin": "manual",
+       "adopted": 0,
+       "character_id": null,
+       "source_ref": null,
+       "journal_ref": null,
+       "category": "unclassified",
+       "fees_manual": null,
+       "unit_price": "800",
+       "quantity": 40,
+       "at": "86313600000"
+      }
+     ],
+     "journal": 0,
+     "sources": 1
+    }
+   }
+  },
+  {
+   "name": "two_wallet_purchases_for_one_manual_purchase_do_not_pick_a_winner",
+   "steps": [
+    {
+     "op": "add_lot",
+     "workspace": "a",
+     "at": "86313600000",
+     "quantity": 40,
+     "unit_cost": "800",
+     "fees": "250"
+    },
+    {
+     "op": "commit",
+     "workspace": "a",
+     "character": "2112625428",
+     "now": "86400000000",
+     "transactions": [
+      {
+       "id": 900,
+       "journal_ref": 5,
+       "is_buy": true,
+       "at": "86313600000"
+      },
+      {
+       "id": 901,
+       "journal_ref": 6,
+       "is_buy": true,
+       "at": "86313600000"
+      }
+     ],
+     "journal": [],
+     "expect": {
+      "lots_new": 2,
+      "sales_new": 0,
+      "journal_new": 0,
+      "duplicates": 0,
+      "adopted": 0
+     }
+    }
+   ],
+   "final": {
+    "a": {
+     "lots": [
+      {
+       "origin": "wallet",
+       "adopted": 0,
+       "character_id": "2112625428",
+       "source_ref": "900",
+       "category": "unclassified",
+       "fees": "0",
+       "unit_cost": "800",
+       "quantity": 40,
+       "at": "86313600000"
+      },
+      {
+       "origin": "wallet",
+       "adopted": 0,
+       "character_id": "2112625428",
+       "source_ref": "901",
+       "category": "unclassified",
+       "fees": "0",
+       "unit_cost": "800",
+       "quantity": 40,
+       "at": "86313600000"
+      },
+      {
+       "origin": "manual",
+       "adopted": 0,
+       "character_id": null,
+       "source_ref": null,
+       "category": "unclassified",
+       "fees": "250",
+       "unit_cost": "800",
+       "quantity": 40,
+       "at": "86313600000"
+      }
+     ],
+     "sales": [],
+     "journal": 0,
+     "sources": 1
+    }
+   }
+  },
+  {
+   "name": "the_same_ids_of_another_character_are_stored_separately",
+   "steps": [
+    {
+     "op": "commit",
+     "workspace": "a",
+     "character": "2112625428",
+     "now": "86400000000",
+     "transactions": [
+      {
+       "id": 777,
+       "journal_ref": 5,
+       "is_buy": false,
+       "at": "86313600000"
+      },
+      {
+       "id": 778,
+       "journal_ref": 6,
+       "is_buy": true,
+       "at": "86227200000"
+      }
+     ],
+     "journal": [
+      {
+       "id": 5,
+       "kind": "market_transaction",
+       "amount": "3200",
+       "context": 777
+      },
+      {
+       "id": 7,
+       "kind": "transaction_tax",
+       "amount": "-80",
+       "context": 777
+      }
+     ],
+     "expect": {
+      "lots_new": 1,
+      "sales_new": 1,
+      "journal_new": 2,
+      "duplicates": 0,
+      "adopted": 0
+     }
+    },
+    {
+     "op": "commit",
+     "workspace": "a",
+     "character": "2112625999",
+     "now": "86400000000",
+     "transactions": [
+      {
+       "id": 777,
+       "journal_ref": 5,
+       "is_buy": false,
+       "at": "86313600000"
+      },
+      {
+       "id": 778,
+       "journal_ref": 6,
+       "is_buy": true,
+       "at": "86227200000"
+      }
+     ],
+     "journal": [
+      {
+       "id": 5,
+       "kind": "market_transaction",
+       "amount": "3200",
+       "context": 777
+      },
+      {
+       "id": 7,
+       "kind": "transaction_tax",
+       "amount": "-80",
+       "context": 777
+      }
+     ],
+     "expect": {
+      "lots_new": 1,
+      "sales_new": 1,
+      "journal_new": 2,
+      "duplicates": 0,
+      "adopted": 0
+     }
+    }
+   ],
+   "final": {
+    "a": {
+     "lots": [
+      {
+       "origin": "wallet",
+       "adopted": 0,
+       "character_id": "2112625428",
+       "source_ref": "778",
+       "category": "unclassified",
+       "fees": "0",
+       "unit_cost": "800",
+       "quantity": 40,
+       "at": "86227200000"
+      },
+      {
+       "origin": "wallet",
+       "adopted": 0,
+       "character_id": "2112625999",
+       "source_ref": "778",
+       "category": "unclassified",
+       "fees": "0",
+       "unit_cost": "800",
+       "quantity": 40,
+       "at": "86227200000"
+      }
+     ],
+     "sales": [
+      {
+       "origin": "wallet",
+       "adopted": 0,
+       "character_id": "2112625428",
+       "source_ref": "777",
+       "journal_ref": "5",
+       "category": "unclassified",
+       "fees_manual": null,
+       "unit_price": "800",
+       "quantity": 40,
+       "at": "86313600000"
+      },
+      {
+       "origin": "wallet",
+       "adopted": 0,
+       "character_id": "2112625999",
+       "source_ref": "777",
+       "journal_ref": "5",
+       "category": "unclassified",
+       "fees_manual": null,
+       "unit_price": "800",
+       "quantity": 40,
+       "at": "86313600000"
+      }
+     ],
+     "journal": 4,
+     "sources": 2
+    }
+   }
+  },
+  {
+   "name": "purging_a_character_removes_imports_and_keeps_manual_records_and_adopted_ones_revert",
+   "steps": [
+    {
+     "op": "add_lot",
+     "workspace": "a",
+     "at": "86140800000",
+     "quantity": 100,
+     "unit_cost": "500",
+     "fees": "0"
+    },
+    {
+     "op": "add_sale",
+     "workspace": "a",
+     "at": "86313600000",
+     "quantity": 40,
+     "unit_price": "800",
+     "fees": null,
+     "category": "hauling"
+    },
+    {
+     "op": "commit",
+     "workspace": "a",
+     "character": "2112625428",
+     "now": "86400000000",
+     "transactions": [
+      {
+       "id": 777,
+       "journal_ref": 5,
+       "is_buy": false,
+       "at": "86313600000"
+      },
+      {
+       "id": 778,
+       "journal_ref": 6,
+       "is_buy": true,
+       "at": "86227200000"
+      }
+     ],
+     "journal": [
+      {
+       "id": 5,
+       "kind": "market_transaction",
+       "amount": "3200",
+       "context": 777
+      },
+      {
+       "id": 7,
+       "kind": "transaction_tax",
+       "amount": "-80",
+       "context": 777
+      }
+     ],
+     "expect": {
+      "lots_new": 1,
+      "sales_new": 0,
+      "journal_new": 2,
+      "duplicates": 0,
+      "adopted": 1
+     }
+    },
+    {
+     "op": "purge",
+     "workspace": "a",
+     "character": "2112625428"
+    }
+   ],
+   "final": {
+    "a": {
+     "lots": [
+      {
+       "origin": "manual",
+       "adopted": 0,
+       "character_id": null,
+       "source_ref": null,
+       "category": "unclassified",
+       "fees": "0",
+       "unit_cost": "500",
+       "quantity": 100,
+       "at": "86140800000"
+      }
+     ],
+     "sales": [
+      {
+       "origin": "manual",
+       "adopted": 0,
+       "character_id": null,
+       "source_ref": null,
+       "journal_ref": null,
+       "category": "hauling",
+       "fees_manual": null,
+       "unit_price": "800",
+       "quantity": 40,
+       "at": "86313600000"
+      }
+     ],
+     "journal": 0,
+     "sources": 0
+    }
+   }
+  },
+  {
+   "name": "purging_one_character_leaves_another_characters_import",
+   "steps": [
+    {
+     "op": "commit",
+     "workspace": "a",
+     "character": "2112625428",
+     "now": "86400000000",
+     "transactions": [
+      {
+       "id": 777,
+       "journal_ref": 5,
+       "is_buy": false,
+       "at": "86313600000"
+      },
+      {
+       "id": 778,
+       "journal_ref": 6,
+       "is_buy": true,
+       "at": "86227200000"
+      }
+     ],
+     "journal": [
+      {
+       "id": 5,
+       "kind": "market_transaction",
+       "amount": "3200",
+       "context": 777
+      },
+      {
+       "id": 7,
+       "kind": "transaction_tax",
+       "amount": "-80",
+       "context": 777
+      }
+     ],
+     "expect": {
+      "lots_new": 1,
+      "sales_new": 1,
+      "journal_new": 2,
+      "duplicates": 0,
+      "adopted": 0
+     }
+    },
+    {
+     "op": "commit",
+     "workspace": "a",
+     "character": "2112625999",
+     "now": "86400000000",
+     "transactions": [
+      {
+       "id": 777,
+       "journal_ref": 5,
+       "is_buy": false,
+       "at": "86313600000"
+      },
+      {
+       "id": 778,
+       "journal_ref": 6,
+       "is_buy": true,
+       "at": "86227200000"
+      }
+     ],
+     "journal": [
+      {
+       "id": 5,
+       "kind": "market_transaction",
+       "amount": "3200",
+       "context": 777
+      },
+      {
+       "id": 7,
+       "kind": "transaction_tax",
+       "amount": "-80",
+       "context": 777
+      }
+     ],
+     "expect": {
+      "lots_new": 1,
+      "sales_new": 1,
+      "journal_new": 2,
+      "duplicates": 0,
+      "adopted": 0
+     }
+    },
+    {
+     "op": "purge",
+     "workspace": "a",
+     "character": "2112625428"
+    }
+   ],
+   "final": {
+    "a": {
+     "lots": [
+      {
+       "origin": "wallet",
+       "adopted": 0,
+       "character_id": "2112625999",
+       "source_ref": "778",
+       "category": "unclassified",
+       "fees": "0",
+       "unit_cost": "800",
+       "quantity": 40,
+       "at": "86227200000"
+      }
+     ],
+     "sales": [
+      {
+       "origin": "wallet",
+       "adopted": 0,
+       "character_id": "2112625999",
+       "source_ref": "777",
+       "journal_ref": "5",
+       "category": "unclassified",
+       "fees_manual": null,
+       "unit_price": "800",
+       "quantity": 40,
+       "at": "86313600000"
+      }
+     ],
+     "journal": 2,
+     "sources": 1
+    }
+   }
+  },
+  {
+   "name": "a_purge_is_repeatable",
+   "steps": [
+    {
+     "op": "commit",
+     "workspace": "a",
+     "character": "2112625428",
+     "now": "86400000000",
+     "transactions": [
+      {
+       "id": 777,
+       "journal_ref": 5,
+       "is_buy": false,
+       "at": "86313600000"
+      },
+      {
+       "id": 778,
+       "journal_ref": 6,
+       "is_buy": true,
+       "at": "86227200000"
+      }
+     ],
+     "journal": [
+      {
+       "id": 5,
+       "kind": "market_transaction",
+       "amount": "3200",
+       "context": 777
+      },
+      {
+       "id": 7,
+       "kind": "transaction_tax",
+       "amount": "-80",
+       "context": 777
+      }
+     ],
+     "expect": {
+      "lots_new": 1,
+      "sales_new": 1,
+      "journal_new": 2,
+      "duplicates": 0,
+      "adopted": 0
+     }
+    },
+    {
+     "op": "purge",
+     "workspace": "a",
+     "character": "2112625428"
+    },
+    {
+     "op": "purge",
+     "workspace": "a",
+     "character": "2112625428"
+    }
+   ],
+   "final": {
+    "a": {
+     "lots": [],
+     "sales": [],
+     "journal": 0,
+     "sources": 0
+    }
+   }
+  },
+  {
+   "name": "a_late_import_for_a_deleted_workspace_restores_nothing",
+   "steps": [
+    {
+     "op": "delete_workspace",
+     "workspace": "a"
+    },
+    {
+     "op": "commit",
+     "workspace": "a",
+     "character": "2112625428",
+     "now": "86400000000",
+     "transactions": [
+      {
+       "id": 777,
+       "journal_ref": 5,
+       "is_buy": false,
+       "at": "86313600000"
+      },
+      {
+       "id": 778,
+       "journal_ref": 6,
+       "is_buy": true,
+       "at": "86227200000"
+      }
+     ],
+     "journal": [
+      {
+       "id": 5,
+       "kind": "market_transaction",
+       "amount": "3200",
+       "context": 777
+      },
+      {
+       "id": 7,
+       "kind": "transaction_tax",
+       "amount": "-80",
+       "context": 777
+      }
+     ],
+     "error": "not_found"
+    }
+   ],
+   "final": {
+    "a": {
+     "lots": [],
+     "sales": [],
+     "journal": 0,
+     "sources": 0
+    }
+   }
+  },
+  {
+   "name": "erasing_one_workspace_leaves_the_other_untouched",
+   "steps": [
+    {
+     "op": "add_lot",
+     "workspace": "a",
+     "at": "86313600000",
+     "quantity": 100,
+     "unit_cost": "500",
+     "fees": "0"
+    },
+    {
+     "op": "commit",
+     "workspace": "a",
+     "character": "2112625428",
+     "now": "86400000000",
+     "transactions": [
+      {
+       "id": 777,
+       "journal_ref": 5,
+       "is_buy": false,
+       "at": "86313600000"
+      },
+      {
+       "id": 778,
+       "journal_ref": 6,
+       "is_buy": true,
+       "at": "86227200000"
+      }
+     ],
+     "journal": [
+      {
+       "id": 5,
+       "kind": "market_transaction",
+       "amount": "3200",
+       "context": 777
+      },
+      {
+       "id": 7,
+       "kind": "transaction_tax",
+       "amount": "-80",
+       "context": 777
+      }
+     ],
+     "expect": {
+      "lots_new": 1,
+      "sales_new": 1,
+      "journal_new": 2,
+      "duplicates": 0,
+      "adopted": 0
+     }
+    },
+    {
+     "op": "add_lot",
+     "workspace": "b",
+     "at": "86313600000",
+     "quantity": 100,
+     "unit_cost": "500",
+     "fees": "0"
+    },
+    {
+     "op": "commit",
+     "workspace": "b",
+     "character": "2112625428",
+     "now": "86400000000",
+     "transactions": [
+      {
+       "id": 777,
+       "journal_ref": 5,
+       "is_buy": false,
+       "at": "86313600000"
+      },
+      {
+       "id": 778,
+       "journal_ref": 6,
+       "is_buy": true,
+       "at": "86227200000"
+      }
+     ],
+     "journal": [
+      {
+       "id": 5,
+       "kind": "market_transaction",
+       "amount": "3200",
+       "context": 777
+      },
+      {
+       "id": 7,
+       "kind": "transaction_tax",
+       "amount": "-80",
+       "context": 777
+      }
+     ],
+     "expect": {
+      "lots_new": 1,
+      "sales_new": 1,
+      "journal_new": 2,
+      "duplicates": 0,
+      "adopted": 0
+     }
+    },
+    {
+     "op": "erase",
+     "workspace": "a"
+    }
+   ],
+   "final": {
+    "a": {
+     "lots": [],
+     "sales": [],
+     "journal": 0,
+     "sources": 0
+    },
+    "b": {
+     "lots": [
+      {
+       "origin": "manual",
+       "adopted": 0,
+       "character_id": null,
+       "source_ref": null,
+       "category": "unclassified",
+       "fees": "0",
+       "unit_cost": "500",
+       "quantity": 100,
+       "at": "86313600000"
+      },
+      {
+       "origin": "wallet",
+       "adopted": 0,
+       "character_id": "2112625428",
+       "source_ref": "778",
+       "category": "unclassified",
+       "fees": "0",
+       "unit_cost": "800",
+       "quantity": 40,
+       "at": "86227200000"
+      }
+     ],
+     "sales": [
+      {
+       "origin": "wallet",
+       "adopted": 0,
+       "character_id": "2112625428",
+       "source_ref": "777",
+       "journal_ref": "5",
+       "category": "unclassified",
+       "fees_manual": null,
+       "unit_price": "800",
+       "quantity": 40,
+       "at": "86313600000"
+      }
+     ],
+     "journal": 2,
+     "sources": 1
+    }
+   }
+  },
+  {
+   "name": "an_import_that_would_pass_the_record_limit_is_refused_whole",
+   "steps": [
+    {
+     "op": "fill_sales",
+     "workspace": "a",
+     "count": 4999
+    },
+    {
+     "op": "commit",
+     "workspace": "a",
+     "character": "2112625428",
+     "now": "86400000000",
+     "transactions": [
+      {
+       "id": 777,
+       "journal_ref": 5,
+       "is_buy": false,
+       "at": "86313600000"
+      },
+      {
+       "id": 778,
+       "journal_ref": 6,
+       "is_buy": false,
+       "at": "86227200000"
+      }
+     ],
+     "journal": [
+      {
+       "id": 5,
+       "kind": "market_transaction",
+       "amount": "3200",
+       "context": 777
+      }
+     ],
+     "error": "invalid"
+    },
+    {
+     "op": "commit",
+     "workspace": "a",
+     "character": "2112625428",
+     "now": "86400000000",
+     "transactions": [
+      {
+       "id": 777,
+       "journal_ref": 5,
+       "is_buy": false,
+       "at": "86313600000"
+      }
+     ],
+     "journal": [],
+     "expect": {
+      "lots_new": 0,
+      "sales_new": 1,
+      "journal_new": 0,
+      "duplicates": 0,
+      "adopted": 0
+     }
+    }
+   ],
+   "final": {
+    "a": {
+     "lots": [],
+     "sales": "count:5000",
+     "journal": 0,
+     "sources": 1
+    }
+   }
+  }
+ ]
+}

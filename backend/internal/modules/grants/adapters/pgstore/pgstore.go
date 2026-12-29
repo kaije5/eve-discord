@@ -6,15 +6,19 @@ package pgstore
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/kaije5/eve-discord/backend/internal/kernel/clock"
 	"github.com/kaije5/eve-discord/backend/internal/kernel/id"
 	"github.com/kaije5/eve-discord/backend/internal/modules/grants/application"
 	"github.com/kaije5/eve-discord/backend/internal/modules/grants/domain"
+	"github.com/kaije5/eve-discord/backend/internal/platform/jobs"
+	jobstore "github.com/kaije5/eve-discord/backend/internal/platform/jobs/pgstore"
 	"github.com/kaije5/eve-discord/backend/internal/platform/pg"
 )
 
@@ -57,7 +61,73 @@ ON CONFLICT (workspace_id, character_id) DO UPDATE SET features = excluded.featu
 func workspaceKey(ws id.Workspace) int64 { return pg.KeyOf("grants", "workspace", ws.String()) }
 
 // Store implements application.Store.
-type Store struct{ db *pg.Pool }
+type Store struct {
+	db   *pg.Pool
+	plan SyncPlan
+}
+
+// Sync is one source a feature runs: the periodic grants.sync job of one grant and source.
+type Sync struct {
+	Source   string
+	Interval time.Duration
+}
+
+// SyncPlan maps a feature to the sources that sync it. The composition root fills it from the
+// sources it registers; a feature without an entry has nothing to run.
+type SyncPlan map[string][]Sync
+
+// WithSyncPlan sets the schedules a consent writes with its grant and returns the store.
+func (s *Store) WithSyncPlan(p SyncPlan) *Store {
+	s.plan = p
+	return s
+}
+
+const (
+	syncJobType   = "grants.sync"
+	syncKeyPrefix = "grants-sync:"
+)
+
+func syncKeyPrefixOf(g id.Grant) string { return syncKeyPrefix + g.String() + ":" }
+
+// syncPayload is the payload of grants.sync (contracts/messages/grants.sync).
+type syncPayload struct {
+	GrantID    string `json:"grant_id"`
+	Source     string `json:"source"`
+	Generation int64  `json:"expected_generation"`
+}
+
+// removeSchedules drops every sync schedule of a grant, inside tx.
+func removeSchedules(ctx context.Context, tx *pg.Tx, g id.Grant) error {
+	keys, err := jobstore.ScheduleKeysWithPrefix(ctx, tx, syncKeyPrefixOf(g))
+	if err != nil {
+		return err
+	}
+	for _, k := range keys {
+		if err := jobstore.RemoveSchedule(ctx, tx, k); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// addSchedules writes one schedule per planned source of the grant's features, due at once.
+func (s *Store) addSchedules(ctx context.Context, tx *pg.Tx, g domain.Grant) error {
+	for _, f := range g.Features {
+		for _, sy := range s.plan[f] {
+			payload, err := json.Marshal(syncPayload{GrantID: g.ID.String(), Source: sy.Source, Generation: g.Generation})
+			if err != nil {
+				return err
+			}
+			if _, err := jobstore.InsertScheduleIfAbsent(ctx, tx, jobstore.ScheduleSpec{
+				Key: syncKeyPrefixOf(g.ID) + sy.Source, Queue: jobs.AuthRefresh, JobType: syncJobType, SchemaVersion: 1,
+				Payload: payload, Interval: sy.Interval, FirstRunAt: g.CreatedAt,
+			}, g.CreatedAt); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
 
 // New returns a store.
 func New(db *pg.Pool) *Store { return &Store{db: db} }
@@ -169,6 +239,9 @@ func (s *Store) Connect(ctx context.Context, g application.NewGrant) (domain.Gra
 			if _, err := tx.Exec(ctx, deleteGrant, old.grant.ID.String()); err != nil {
 				return err
 			}
+			if err := removeSchedules(ctx, tx, old.grant.ID); err != nil {
+				return err
+			}
 		case !errors.Is(err, pg.ErrNoRows):
 			return err
 		}
@@ -185,7 +258,7 @@ func (s *Store) Connect(ctx context.Context, g application.NewGrant) (domain.Gra
 		}
 		granted = domain.Grant{ID: g.ID, Workspace: g.Workspace, Character: g.Character, OwnerHash: g.OwnerHash,
 			Scopes: append([]string(nil), g.Scopes...), Generation: gen, Status: domain.Active, Features: features, CreatedAt: g.Now, UpdatedAt: g.Now}
-		return nil
+		return s.addSchedules(ctx, tx, granted)
 	})
 	if err != nil {
 		return domain.Grant{}, nil, wrap("connect", err)
@@ -292,6 +365,9 @@ func removeRows(ctx context.Context, tx *pg.Tx, rs []row) error {
 			return err
 		}
 		if _, err := tx.Exec(ctx, deleteGrant, r.grant.ID.String()); err != nil {
+			return err
+		}
+		if err := removeSchedules(ctx, tx, r.grant.ID); err != nil {
 			return err
 		}
 		if len(features) == 0 {

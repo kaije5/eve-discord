@@ -26,7 +26,7 @@ import (
 
 // provided lists the feature switches this build can honour. The modules of G03 to G05 add
 // themselves here when they are wired; until then a switch that is on stops start-up.
-var provided = map[string]bool{"web": true, "grants": true}
+var provided = map[string]bool{"web": true, "grants": true, "finance": true}
 
 // Unsupported returns the enabled features this build does not provide, sorted.
 func Unsupported(cfg *config.Config) []string {
@@ -123,14 +123,20 @@ func StartWith(ctx context.Context, cfg *config.Config, log *slog.Logger, opts O
 		return nil, fmt.Errorf("redis: %w", err)
 	}
 	closeAll := func() { db.Close(); _ = rds.Close() }
-	ident, err := wireIdentity(db, rds, cfg, opts)
+	clk := opts.Clock
+	if clk == nil {
+		clk = clock.System{}
+	}
+	opts.shared = &esiHolder{}
+	fin, err := newFinanceParts(db, cfg, opts, clk)
 	if err != nil {
 		closeAll()
 		return nil, err
 	}
-	clk := opts.Clock
-	if clk == nil {
-		clk = clock.System{}
+	ident, err := wireIdentity(db, rds, cfg, opts, fin)
+	if err != nil {
+		closeAll()
+		return nil, err
 	}
 	mk, err := wireMarket(db, cfg, opts, ident, clk, log)
 	if err != nil {
@@ -159,6 +165,7 @@ func StartWith(ctx context.Context, cfg *config.Config, log *slog.Logger, opts O
 		},
 	}
 	mounts := append([]httpserver.Mount(nil), ident.mounts...)
+	mounts = append(mounts, fin.mounts(ident.auth)...)
 	if site != nil {
 		mounts = append(mounts,
 			httpserver.Mount{Pattern: "GET /app", Aliases: []string{"GET /app/{path...}"}, Handler: site.Handler()},

@@ -1,0 +1,1233 @@
+{
+ "capability": "finance.settlement",
+ "version": 1,
+ "notes": "ISK is integer hundredths in text; times are Unix milliseconds in text. `settle` runs the FIFO settlement (ADR 0036) on lots and sales; `reconcile` turns stored wallet rows and journal rows into the lot fees and the sale fees and mismatch flag that settlement receives. Answers are hand-derived. The gross case above 2^63 pins the saturating arithmetic of the Rust reference.",
+ "settle": [
+  {
+   "name": "full_sale_with_fees_and_basis_is_realized",
+   "lots": [
+    {
+     "id": "l1",
+     "type_id": 34,
+     "quantity": 100,
+     "unit_cost": "500",
+     "fees": "0",
+     "acquired_at": "1"
+    }
+   ],
+   "sales": [
+    {
+     "id": "s1",
+     "type_id": 34,
+     "quantity": 100,
+     "unit_price": "800",
+     "fees": "2400",
+     "journal_mismatch": false,
+     "sold_at": "2"
+    }
+   ],
+   "sales_expected": [
+    {
+     "id": "s1",
+     "status": "realized",
+     "reason": null,
+     "profit": "27600",
+     "gross": "80000",
+     "basis": "50000",
+     "unknown_quantity": 0
+    }
+   ],
+   "unsold": [],
+   "realized_total": "27600",
+   "unresolved_gross": "0"
+  },
+  {
+   "name": "partial_sale_takes_part_of_a_lot_and_its_fee_share",
+   "lots": [
+    {
+     "id": "l1",
+     "type_id": 34,
+     "quantity": 100,
+     "unit_cost": "500",
+     "fees": "1000",
+     "acquired_at": "1"
+    }
+   ],
+   "sales": [
+    {
+     "id": "s1",
+     "type_id": 34,
+     "quantity": 40,
+     "unit_price": "800",
+     "fees": "0",
+     "journal_mismatch": false,
+     "sold_at": "2"
+    }
+   ],
+   "sales_expected": [
+    {
+     "id": "s1",
+     "status": "realized",
+     "reason": null,
+     "profit": "11600",
+     "gross": "32000",
+     "basis": "20400",
+     "unknown_quantity": 0
+    }
+   ],
+   "unsold": [
+    {
+     "lot_id": "l1",
+     "remaining": 60,
+     "basis": "30600",
+     "cost_known": true
+    }
+   ],
+   "realized_total": "11600",
+   "unresolved_gross": "0"
+  },
+  {
+   "name": "two_partial_sales_allocate_lot_fees_exactly",
+   "lots": [
+    {
+     "id": "l1",
+     "type_id": 34,
+     "quantity": 3,
+     "unit_cost": "100",
+     "fees": "100",
+     "acquired_at": "1"
+    }
+   ],
+   "sales": [
+    {
+     "id": "s1",
+     "type_id": 34,
+     "quantity": 1,
+     "unit_price": "500",
+     "fees": "0",
+     "journal_mismatch": false,
+     "sold_at": "2"
+    },
+    {
+     "id": "s2",
+     "type_id": 34,
+     "quantity": 2,
+     "unit_price": "500",
+     "fees": "0",
+     "journal_mismatch": false,
+     "sold_at": "3"
+    }
+   ],
+   "sales_expected": [
+    {
+     "id": "s1",
+     "status": "realized",
+     "reason": null,
+     "profit": "367",
+     "gross": "500",
+     "basis": "133",
+     "unknown_quantity": 0
+    },
+    {
+     "id": "s2",
+     "status": "realized",
+     "reason": null,
+     "profit": "733",
+     "gross": "1000",
+     "basis": "267",
+     "unknown_quantity": 0
+    }
+   ],
+   "unsold": [],
+   "realized_total": "1100",
+   "unresolved_gross": "0"
+  },
+  {
+   "name": "sale_beyond_known_lots_is_unresolved_never_profit",
+   "lots": [
+    {
+     "id": "l1",
+     "type_id": 34,
+     "quantity": 10,
+     "unit_cost": "500",
+     "fees": "0",
+     "acquired_at": "1"
+    }
+   ],
+   "sales": [
+    {
+     "id": "s1",
+     "type_id": 34,
+     "quantity": 25,
+     "unit_price": "800",
+     "fees": "0",
+     "journal_mismatch": false,
+     "sold_at": "2"
+    }
+   ],
+   "sales_expected": [
+    {
+     "id": "s1",
+     "status": "unresolved",
+     "reason": "basis_unknown",
+     "profit": null,
+     "gross": "20000",
+     "basis": "5000",
+     "unknown_quantity": 15
+    }
+   ],
+   "unsold": [],
+   "realized_total": "0",
+   "unresolved_gross": "20000"
+  },
+  {
+   "name": "lot_dated_after_the_sale_cannot_supply_it",
+   "lots": [
+    {
+     "id": "l1",
+     "type_id": 34,
+     "quantity": 10,
+     "unit_cost": "500",
+     "fees": "0",
+     "acquired_at": "10"
+    }
+   ],
+   "sales": [
+    {
+     "id": "s1",
+     "type_id": 34,
+     "quantity": 5,
+     "unit_price": "800",
+     "fees": "0",
+     "journal_mismatch": false,
+     "sold_at": "2"
+    }
+   ],
+   "sales_expected": [
+    {
+     "id": "s1",
+     "status": "unresolved",
+     "reason": "basis_unknown",
+     "profit": null,
+     "gross": "4000",
+     "basis": "0",
+     "unknown_quantity": 5
+    }
+   ],
+   "unsold": [
+    {
+     "lot_id": "l1",
+     "remaining": 10,
+     "basis": "5000",
+     "cost_known": true
+    }
+   ],
+   "realized_total": "0",
+   "unresolved_gross": "4000"
+  },
+  {
+   "name": "lot_without_a_known_cost_gives_unknown_basis",
+   "lots": [
+    {
+     "id": "l1",
+     "type_id": 34,
+     "quantity": 10,
+     "unit_cost": null,
+     "fees": "0",
+     "acquired_at": "1"
+    }
+   ],
+   "sales": [
+    {
+     "id": "s1",
+     "type_id": 34,
+     "quantity": 10,
+     "unit_price": "800",
+     "fees": "0",
+     "journal_mismatch": false,
+     "sold_at": "2"
+    }
+   ],
+   "sales_expected": [
+    {
+     "id": "s1",
+     "status": "unresolved",
+     "reason": "basis_unknown",
+     "profit": null,
+     "gross": "8000",
+     "basis": "0",
+     "unknown_quantity": 10
+    }
+   ],
+   "unsold": [],
+   "realized_total": "0",
+   "unresolved_gross": "8000"
+  },
+  {
+   "name": "unknown_cost_lot_left_unsold_is_not_costed",
+   "lots": [
+    {
+     "id": "l1",
+     "type_id": 34,
+     "quantity": 10,
+     "unit_cost": null,
+     "fees": "50",
+     "acquired_at": "1"
+    }
+   ],
+   "sales": [
+    {
+     "id": "s1",
+     "type_id": 34,
+     "quantity": 4,
+     "unit_price": "800",
+     "fees": "0",
+     "journal_mismatch": false,
+     "sold_at": "2"
+    }
+   ],
+   "sales_expected": [
+    {
+     "id": "s1",
+     "status": "unresolved",
+     "reason": "basis_unknown",
+     "profit": null,
+     "gross": "3200",
+     "basis": "0",
+     "unknown_quantity": 4
+    }
+   ],
+   "unsold": [
+    {
+     "lot_id": "l1",
+     "remaining": 6,
+     "basis": "30",
+     "cost_known": false
+    }
+   ],
+   "realized_total": "0",
+   "unresolved_gross": "3200"
+  },
+  {
+   "name": "missing_fees_are_unreconciled_not_zero",
+   "lots": [
+    {
+     "id": "l1",
+     "type_id": 34,
+     "quantity": 10,
+     "unit_cost": "500",
+     "fees": "0",
+     "acquired_at": "1"
+    }
+   ],
+   "sales": [
+    {
+     "id": "s1",
+     "type_id": 34,
+     "quantity": 10,
+     "unit_price": "800",
+     "fees": null,
+     "journal_mismatch": false,
+     "sold_at": "2"
+    }
+   ],
+   "sales_expected": [
+    {
+     "id": "s1",
+     "status": "unresolved",
+     "reason": "fees_unreconciled",
+     "profit": null,
+     "gross": "8000",
+     "basis": "5000",
+     "unknown_quantity": 0
+    }
+   ],
+   "unsold": [],
+   "realized_total": "0",
+   "unresolved_gross": "8000"
+  },
+  {
+   "name": "confirmed_zero_fees_are_realized",
+   "lots": [
+    {
+     "id": "l1",
+     "type_id": 34,
+     "quantity": 10,
+     "unit_cost": "500",
+     "fees": "0",
+     "acquired_at": "1"
+    }
+   ],
+   "sales": [
+    {
+     "id": "s1",
+     "type_id": 34,
+     "quantity": 10,
+     "unit_price": "800",
+     "fees": "0",
+     "journal_mismatch": false,
+     "sold_at": "2"
+    }
+   ],
+   "sales_expected": [
+    {
+     "id": "s1",
+     "status": "realized",
+     "reason": null,
+     "profit": "3000",
+     "gross": "8000",
+     "basis": "5000",
+     "unknown_quantity": 0
+    }
+   ],
+   "unsold": [],
+   "realized_total": "3000",
+   "unresolved_gross": "0"
+  },
+  {
+   "name": "journal_mismatch_wins_over_unknown_basis_and_fees",
+   "lots": [],
+   "sales": [
+    {
+     "id": "s1",
+     "type_id": 34,
+     "quantity": 10,
+     "unit_price": "800",
+     "fees": null,
+     "journal_mismatch": true,
+     "sold_at": "2"
+    }
+   ],
+   "sales_expected": [
+    {
+     "id": "s1",
+     "status": "unresolved",
+     "reason": "journal_mismatch",
+     "profit": null,
+     "gross": "8000",
+     "basis": "0",
+     "unknown_quantity": 10
+    }
+   ],
+   "unsold": [],
+   "realized_total": "0",
+   "unresolved_gross": "8000"
+  },
+  {
+   "name": "another_item_type_is_never_basis",
+   "lots": [
+    {
+     "id": "l1",
+     "type_id": 35,
+     "quantity": 10,
+     "unit_cost": "500",
+     "fees": "0",
+     "acquired_at": "1"
+    }
+   ],
+   "sales": [
+    {
+     "id": "s1",
+     "type_id": 34,
+     "quantity": 10,
+     "unit_price": "800",
+     "fees": "0",
+     "journal_mismatch": false,
+     "sold_at": "2"
+    }
+   ],
+   "sales_expected": [
+    {
+     "id": "s1",
+     "status": "unresolved",
+     "reason": "basis_unknown",
+     "profit": null,
+     "gross": "8000",
+     "basis": "0",
+     "unknown_quantity": 10
+    }
+   ],
+   "unsold": [
+    {
+     "lot_id": "l1",
+     "remaining": 10,
+     "basis": "5000",
+     "cost_known": true
+    }
+   ],
+   "realized_total": "0",
+   "unresolved_gross": "8000"
+  },
+  {
+   "name": "fifo_by_acquisition_time_then_lot_id_across_lots",
+   "lots": [
+    {
+     "id": "a",
+     "type_id": 34,
+     "quantity": 5,
+     "unit_cost": "100",
+     "fees": "0",
+     "acquired_at": "2"
+    },
+    {
+     "id": "b",
+     "type_id": 34,
+     "quantity": 5,
+     "unit_cost": "200",
+     "fees": "0",
+     "acquired_at": "1"
+    }
+   ],
+   "sales": [
+    {
+     "id": "s1",
+     "type_id": 34,
+     "quantity": 6,
+     "unit_price": "1000",
+     "fees": "0",
+     "journal_mismatch": false,
+     "sold_at": "5"
+    }
+   ],
+   "sales_expected": [
+    {
+     "id": "s1",
+     "status": "realized",
+     "reason": null,
+     "profit": "4900",
+     "gross": "6000",
+     "basis": "1100",
+     "unknown_quantity": 0
+    }
+   ],
+   "unsold": [
+    {
+     "lot_id": "a",
+     "remaining": 4,
+     "basis": "400",
+     "cost_known": true
+    }
+   ],
+   "realized_total": "4900",
+   "unresolved_gross": "0"
+  },
+  {
+   "name": "equal_times_order_by_id",
+   "lots": [
+    {
+     "id": "b",
+     "type_id": 34,
+     "quantity": 1,
+     "unit_cost": "200",
+     "fees": "0",
+     "acquired_at": "1"
+    },
+    {
+     "id": "a",
+     "type_id": 34,
+     "quantity": 1,
+     "unit_cost": "100",
+     "fees": "0",
+     "acquired_at": "1"
+    }
+   ],
+   "sales": [
+    {
+     "id": "s1",
+     "type_id": 34,
+     "quantity": 1,
+     "unit_price": "1000",
+     "fees": "0",
+     "journal_mismatch": false,
+     "sold_at": "5"
+    }
+   ],
+   "sales_expected": [
+    {
+     "id": "s1",
+     "status": "realized",
+     "reason": null,
+     "profit": "900",
+     "gross": "1000",
+     "basis": "100",
+     "unknown_quantity": 0
+    }
+   ],
+   "unsold": [
+    {
+     "lot_id": "b",
+     "remaining": 1,
+     "basis": "200",
+     "cost_known": true
+    }
+   ],
+   "realized_total": "900",
+   "unresolved_gross": "0"
+  },
+  {
+   "name": "equal_sale_times_order_by_id_and_the_first_takes_the_cheaper_lot",
+   "lots": [
+    {
+     "id": "l1",
+     "type_id": 34,
+     "quantity": 1,
+     "unit_cost": "100",
+     "fees": "0",
+     "acquired_at": "1"
+    },
+    {
+     "id": "l2",
+     "type_id": 34,
+     "quantity": 1,
+     "unit_cost": "300",
+     "fees": "0",
+     "acquired_at": "2"
+    }
+   ],
+   "sales": [
+    {
+     "id": "sb",
+     "type_id": 34,
+     "quantity": 1,
+     "unit_price": "1000",
+     "fees": "0",
+     "journal_mismatch": false,
+     "sold_at": "5"
+    },
+    {
+     "id": "sa",
+     "type_id": 34,
+     "quantity": 1,
+     "unit_price": "1000",
+     "fees": "0",
+     "journal_mismatch": false,
+     "sold_at": "5"
+    }
+   ],
+   "sales_expected": [
+    {
+     "id": "sa",
+     "status": "realized",
+     "reason": null,
+     "profit": "900",
+     "gross": "1000",
+     "basis": "100",
+     "unknown_quantity": 0
+    },
+    {
+     "id": "sb",
+     "status": "realized",
+     "reason": null,
+     "profit": "700",
+     "gross": "1000",
+     "basis": "300",
+     "unknown_quantity": 0
+    }
+   ],
+   "unsold": [],
+   "realized_total": "1600",
+   "unresolved_gross": "0"
+  },
+  {
+   "name": "sale_below_basis_is_a_realized_loss",
+   "lots": [
+    {
+     "id": "l1",
+     "type_id": 34,
+     "quantity": 1,
+     "unit_cost": "125",
+     "fees": "0",
+     "acquired_at": "1"
+    }
+   ],
+   "sales": [
+    {
+     "id": "s1",
+     "type_id": 34,
+     "quantity": 1,
+     "unit_price": "100",
+     "fees": "0",
+     "journal_mismatch": false,
+     "sold_at": "2"
+    }
+   ],
+   "sales_expected": [
+    {
+     "id": "s1",
+     "status": "realized",
+     "reason": null,
+     "profit": "-25",
+     "gross": "100",
+     "basis": "125",
+     "unknown_quantity": 0
+    }
+   ],
+   "unsold": [],
+   "realized_total": "-25",
+   "unresolved_gross": "0"
+  },
+  {
+   "name": "fees_can_turn_a_gain_into_a_loss",
+   "lots": [
+    {
+     "id": "l1",
+     "type_id": 34,
+     "quantity": 1,
+     "unit_cost": "100",
+     "fees": "0",
+     "acquired_at": "1"
+    }
+   ],
+   "sales": [
+    {
+     "id": "s1",
+     "type_id": 34,
+     "quantity": 1,
+     "unit_price": "110",
+     "fees": "15",
+     "journal_mismatch": false,
+     "sold_at": "2"
+    }
+   ],
+   "sales_expected": [
+    {
+     "id": "s1",
+     "status": "realized",
+     "reason": null,
+     "profit": "-5",
+     "gross": "110",
+     "basis": "100",
+     "unknown_quantity": 0
+    }
+   ],
+   "unsold": [],
+   "realized_total": "-5",
+   "unresolved_gross": "0"
+  },
+  {
+   "name": "two_lots_with_fee_remainders",
+   "lots": [
+    {
+     "id": "a",
+     "type_id": 34,
+     "quantity": 4,
+     "unit_cost": "250",
+     "fees": "7",
+     "acquired_at": "1"
+    },
+    {
+     "id": "b",
+     "type_id": 34,
+     "quantity": 2,
+     "unit_cost": "300",
+     "fees": "5",
+     "acquired_at": "2"
+    }
+   ],
+   "sales": [
+    {
+     "id": "s1",
+     "type_id": 34,
+     "quantity": 5,
+     "unit_price": "2000",
+     "fees": "0",
+     "journal_mismatch": false,
+     "sold_at": "5"
+    }
+   ],
+   "sales_expected": [
+    {
+     "id": "s1",
+     "status": "realized",
+     "reason": null,
+     "profit": "8691",
+     "gross": "10000",
+     "basis": "1309",
+     "unknown_quantity": 0
+    }
+   ],
+   "unsold": [
+    {
+     "lot_id": "b",
+     "remaining": 1,
+     "basis": "303",
+     "cost_known": true
+    }
+   ],
+   "realized_total": "8691",
+   "unresolved_gross": "0"
+  },
+  {
+   "name": "gross_above_the_signed_64_bit_range_is_clamped_like_the_reference",
+   "lots": [],
+   "sales": [
+    {
+     "id": "s1",
+     "type_id": 34,
+     "quantity": 2,
+     "unit_price": "4611686018427387904",
+     "fees": "0",
+     "journal_mismatch": false,
+     "sold_at": "2"
+    }
+   ],
+   "sales_expected": [
+    {
+     "id": "s1",
+     "status": "unresolved",
+     "reason": "basis_unknown",
+     "profit": null,
+     "gross": "9223372036854775807",
+     "basis": "0",
+     "unknown_quantity": 2
+    }
+   ],
+   "unsold": [],
+   "realized_total": "0",
+   "unresolved_gross": "9223372036854775807"
+  }
+ ],
+ "reconcile": [
+  {
+   "name": "adopted_purchase_keeps_the_pilots_fees_without_a_broker_row",
+   "lots": [
+    {
+     "id": "l900",
+     "origin": "wallet",
+     "character_id": "1",
+     "source_ref": "900",
+     "type_id": 34,
+     "quantity": 100,
+     "unit_cost": "500",
+     "fees": "250",
+     "acquired_at": "10"
+    }
+   ],
+   "sales": [],
+   "journal": [
+    {
+     "character_id": "1",
+     "journal_id": "5",
+     "kind": "market_transaction",
+     "amount": "-50000",
+     "context_id": "900",
+     "context_id_type": "market_transaction_id"
+    }
+   ],
+   "lots_expected": [
+    {
+     "id": "l900",
+     "fees": "250"
+    }
+   ],
+   "sales_expected": []
+  },
+  {
+   "name": "broker_row_replaces_the_pilots_purchase_fees",
+   "lots": [
+    {
+     "id": "l900",
+     "origin": "wallet",
+     "character_id": "1",
+     "source_ref": "900",
+     "type_id": 34,
+     "quantity": 100,
+     "unit_cost": "500",
+     "fees": "250",
+     "acquired_at": "10"
+    }
+   ],
+   "sales": [],
+   "journal": [
+    {
+     "character_id": "1",
+     "journal_id": "6",
+     "kind": "brokers_fee",
+     "amount": "-300",
+     "context_id": "900",
+     "context_id_type": "market_transaction_id"
+    }
+   ],
+   "lots_expected": [
+    {
+     "id": "l900",
+     "fees": "300"
+    }
+   ],
+   "sales_expected": []
+  },
+  {
+   "name": "tax_and_broker_rows_of_the_transaction_make_the_fees",
+   "lots": [],
+   "sales": [
+    {
+     "id": "s777",
+     "origin": "wallet",
+     "character_id": "1",
+     "source_ref": "777",
+     "journal_ref": "5",
+     "type_id": 34,
+     "quantity": 40,
+     "unit_price": "800",
+     "fees_manual": null
+    }
+   ],
+   "journal": [
+    {
+     "character_id": "1",
+     "journal_id": "5",
+     "kind": "market_transaction",
+     "amount": "32000",
+     "context_id": "777",
+     "context_id_type": "market_transaction_id"
+    },
+    {
+     "character_id": "1",
+     "journal_id": "7",
+     "kind": "transaction_tax",
+     "amount": "-800",
+     "context_id": "777",
+     "context_id_type": "market_transaction_id"
+    },
+    {
+     "character_id": "1",
+     "journal_id": "8",
+     "kind": "brokers_fee",
+     "amount": "-200",
+     "context_id": "777",
+     "context_id_type": "market_transaction_id"
+    },
+    {
+     "character_id": "1",
+     "journal_id": "9",
+     "kind": "transaction_tax",
+     "amount": "-999",
+     "context_id": "778",
+     "context_id_type": "market_transaction_id"
+    }
+   ],
+   "lots_expected": [],
+   "sales_expected": [
+    {
+     "id": "s777",
+     "fees": "1000",
+     "journal_mismatch": false
+    }
+   ]
+  },
+  {
+   "name": "no_tax_row_means_unreconciled_not_zero",
+   "lots": [],
+   "sales": [
+    {
+     "id": "s777",
+     "origin": "wallet",
+     "character_id": "1",
+     "source_ref": "777",
+     "journal_ref": "5",
+     "type_id": 34,
+     "quantity": 40,
+     "unit_price": "800",
+     "fees_manual": null
+    }
+   ],
+   "journal": [
+    {
+     "character_id": "1",
+     "journal_id": "5",
+     "kind": "market_transaction",
+     "amount": "32000",
+     "context_id": "777",
+     "context_id_type": "market_transaction_id"
+    }
+   ],
+   "lots_expected": [],
+   "sales_expected": [
+    {
+     "id": "s777",
+     "fees": null,
+     "journal_mismatch": false
+    }
+   ]
+  },
+  {
+   "name": "broker_row_alone_is_not_a_confirmation",
+   "lots": [],
+   "sales": [
+    {
+     "id": "s777",
+     "origin": "wallet",
+     "character_id": "1",
+     "source_ref": "777",
+     "journal_ref": "5",
+     "type_id": 34,
+     "quantity": 40,
+     "unit_price": "800",
+     "fees_manual": null
+    }
+   ],
+   "journal": [
+    {
+     "character_id": "1",
+     "journal_id": "8",
+     "kind": "brokers_fee",
+     "amount": "-200",
+     "context_id": "777",
+     "context_id_type": "market_transaction_id"
+    }
+   ],
+   "lots_expected": [],
+   "sales_expected": [
+    {
+     "id": "s777",
+     "fees": null,
+     "journal_mismatch": false
+    }
+   ]
+  },
+  {
+   "name": "pilots_figure_fills_in_only_without_a_tax_row",
+   "lots": [],
+   "sales": [
+    {
+     "id": "s777",
+     "origin": "wallet",
+     "character_id": "1",
+     "source_ref": "777",
+     "journal_ref": "5",
+     "type_id": 34,
+     "quantity": 40,
+     "unit_price": "800",
+     "fees_manual": "900"
+    }
+   ],
+   "journal": [],
+   "lots_expected": [],
+   "sales_expected": [
+    {
+     "id": "s777",
+     "fees": "900",
+     "journal_mismatch": false
+    }
+   ]
+  },
+  {
+   "name": "journal_tax_replaces_the_pilots_figure",
+   "lots": [],
+   "sales": [
+    {
+     "id": "s777",
+     "origin": "wallet",
+     "character_id": "1",
+     "source_ref": "777",
+     "journal_ref": "5",
+     "type_id": 34,
+     "quantity": 40,
+     "unit_price": "800",
+     "fees_manual": "900"
+    }
+   ],
+   "journal": [
+    {
+     "character_id": "1",
+     "journal_id": "7",
+     "kind": "transaction_tax",
+     "amount": "-800",
+     "context_id": "777",
+     "context_id_type": "market_transaction_id"
+    }
+   ],
+   "lots_expected": [],
+   "sales_expected": [
+    {
+     "id": "s777",
+     "fees": "800",
+     "journal_mismatch": false
+    }
+   ]
+  },
+  {
+   "name": "journal_amount_that_disagrees_is_flagged",
+   "lots": [],
+   "sales": [
+    {
+     "id": "s777",
+     "origin": "wallet",
+     "character_id": "1",
+     "source_ref": "777",
+     "journal_ref": "5",
+     "type_id": 34,
+     "quantity": 40,
+     "unit_price": "800",
+     "fees_manual": null
+    }
+   ],
+   "journal": [
+    {
+     "character_id": "1",
+     "journal_id": "5",
+     "kind": "market_transaction",
+     "amount": "31999",
+     "context_id": "777",
+     "context_id_type": "market_transaction_id"
+    },
+    {
+     "character_id": "1",
+     "journal_id": "7",
+     "kind": "transaction_tax",
+     "amount": "-800",
+     "context_id": "777",
+     "context_id_type": "market_transaction_id"
+    }
+   ],
+   "lots_expected": [],
+   "sales_expected": [
+    {
+     "id": "s777",
+     "fees": "800",
+     "journal_mismatch": true
+    }
+   ]
+  },
+  {
+   "name": "another_characters_journal_row_with_the_same_id_is_ignored",
+   "lots": [],
+   "sales": [
+    {
+     "id": "s777",
+     "origin": "wallet",
+     "character_id": "1",
+     "source_ref": "777",
+     "journal_ref": "5",
+     "type_id": 34,
+     "quantity": 40,
+     "unit_price": "800",
+     "fees_manual": null
+    }
+   ],
+   "journal": [
+    {
+     "character_id": "2",
+     "journal_id": "7",
+     "kind": "transaction_tax",
+     "amount": "-800",
+     "context_id": "777",
+     "context_id_type": "market_transaction_id"
+    }
+   ],
+   "lots_expected": [],
+   "sales_expected": [
+    {
+     "id": "s777",
+     "fees": null,
+     "journal_mismatch": false
+    }
+   ]
+  },
+  {
+   "name": "manual_sale_uses_only_its_own_fee_figure",
+   "lots": [],
+   "sales": [
+    {
+     "id": "s777",
+     "origin": "manual",
+     "character_id": null,
+     "source_ref": null,
+     "journal_ref": null,
+     "type_id": 34,
+     "quantity": 40,
+     "unit_price": "800",
+     "fees_manual": "0"
+    }
+   ],
+   "journal": [
+    {
+     "character_id": "1",
+     "journal_id": "7",
+     "kind": "transaction_tax",
+     "amount": "-800",
+     "context_id": "777",
+     "context_id_type": "market_transaction_id"
+    }
+   ],
+   "lots_expected": [],
+   "sales_expected": [
+    {
+     "id": "s777",
+     "fees": "0",
+     "journal_mismatch": false
+    }
+   ]
+  },
+  {
+   "name": "a_refund_like_positive_fee_row_counts_as_zero_paid",
+   "lots": [],
+   "sales": [
+    {
+     "id": "s777",
+     "origin": "wallet",
+     "character_id": "1",
+     "source_ref": "777",
+     "journal_ref": "5",
+     "type_id": 34,
+     "quantity": 40,
+     "unit_price": "800",
+     "fees_manual": null
+    }
+   ],
+   "journal": [
+    {
+     "character_id": "1",
+     "journal_id": "7",
+     "kind": "transaction_tax",
+     "amount": "50",
+     "context_id": "777",
+     "context_id_type": "market_transaction_id"
+    }
+   ],
+   "lots_expected": [],
+   "sales_expected": [
+    {
+     "id": "s777",
+     "fees": "0",
+     "journal_mismatch": false
+    }
+   ]
+  },
+  {
+   "name": "rows_of_another_context_type_are_not_fees",
+   "lots": [],
+   "sales": [
+    {
+     "id": "s777",
+     "origin": "wallet",
+     "character_id": "1",
+     "source_ref": "777",
+     "journal_ref": "5",
+     "type_id": 34,
+     "quantity": 40,
+     "unit_price": "800",
+     "fees_manual": null
+    }
+   ],
+   "journal": [
+    {
+     "character_id": "1",
+     "journal_id": "7",
+     "kind": "transaction_tax",
+     "amount": "-800",
+     "context_id": "777",
+     "context_id_type": "order_id"
+    }
+   ],
+   "lots_expected": [],
+   "sales_expected": [
+    {
+     "id": "s777",
+     "fees": null,
+     "journal_mismatch": false
+    }
+   ]
+  }
+ ]
+}

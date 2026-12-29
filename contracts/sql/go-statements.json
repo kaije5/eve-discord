@@ -267,6 +267,533 @@
     "int8:int8"
    ]
   },
+  "finance.journal.all": {
+   "sql_sha256": "090291fa6c849e08f2e6d14b419cc15f667daf6eecac328996ddb868e1500c29",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "character_id:int8",
+    "journal_id:int8",
+    "ref_type:text",
+    "amount:int8",
+    "context_id:int8",
+    "context_id_type:text",
+    "entry_at:int8"
+   ]
+  },
+  "finance.journal.erase": {
+   "sql_sha256": "ddff823f215bb9d51b90929f20efc09264b735763128db5456d72ee03bc3fe68",
+   "params": [
+    "text"
+   ],
+   "columns": []
+  },
+  "finance.journal.insert": {
+   "sql_sha256": "c03e84a3d57ce355aafa11b50a9c690aad4b02d4fefb4001a4b20610bd901a77",
+   "params": [
+    "text",
+    "int8",
+    "int8",
+    "text",
+    "int8",
+    "int8",
+    "text",
+    "int8",
+    "int8"
+   ],
+   "columns": []
+  },
+  "finance.journal.purge": {
+   "sql_sha256": "8a61450a8bd0d5eab1d84d2689f5212b86f5ca3224e74e38079f7849062a422a",
+   "params": [
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "finance.lots.adopt": {
+   "sql_sha256": "64e9b1f6bdec74eb99a567de424c27ed4a90fec156681b691e858b4188a4b82d",
+   "params": [
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "text",
+    "text"
+   ],
+   "columns": []
+  },
+  "finance.lots.adopt_candidates": {
+   "sql_sha256": "a98461cd64953400c4113d779b4a4a712a5bce3e8921ec483dc4a91584ee1e44",
+   "params": [
+    "text",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "int8"
+   ],
+   "columns": [
+    "lot_id:text",
+    "character_id:int8",
+    "acquired_at:int8"
+   ]
+  },
+  "finance.lots.all": {
+   "sql_sha256": "e758e0ed49253c492d291f1f268eb27208165258f49edeaf73a97c30ca7849a7",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "lot_id:text",
+    "origin:text",
+    "adopted:int8",
+    "character_id:int8",
+    "source_ref:int8",
+    "type_id:int8",
+    "quantity:int8",
+    "unit_cost:int8",
+    "fees:int8",
+    "location_id:int8",
+    "acquired_at:int8",
+    "category:text",
+    "note:text",
+    "version:int8",
+    "author:text"
+   ]
+  },
+  "finance.lots.classify": {
+   "sql_sha256": "9975d8ab57722e5577e36b3b772b9d9a23d77cda58b6c909762ac082d70f9f7b",
+   "params": [
+    "text",
+    "int8",
+    "text",
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "finance.lots.count": {
+   "sql_sha256": "d358d46289badc484af8e544a16aa522b710b1069cfbcaddff58fc83723f7be6",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "count:int8"
+   ]
+  },
+  "finance.lots.delete_manual": {
+   "sql_sha256": "f236286b222b60658e5c09f9ad9d6e7144df3d75905c0ac785f6ad2b21d7f970",
+   "params": [
+    "text",
+    "text"
+   ],
+   "columns": []
+  },
+  "finance.lots.erase": {
+   "sql_sha256": "32d9941fdbd9ee458e24e384f7878129c427371f4aa82a0c96632d2e75d5be48",
+   "params": [
+    "text"
+   ],
+   "columns": []
+  },
+  "finance.lots.exists": {
+   "sql_sha256": "8668ba6bdf9a842af5254ade5a147d214d46141f89f0f79fb35eb869292c824a",
+   "params": [
+    "text",
+    "text"
+   ],
+   "columns": [
+    "int8:int8"
+   ]
+  },
+  "finance.lots.insert_manual": {
+   "sql_sha256": "48235ff8de203c2b93a75a5b90a7cfe4175b673ac2925d919bc241149aa057ab",
+   "params": [
+    "text",
+    "text",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "text",
+    "text",
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "finance.lots.insert_wallet": {
+   "sql_sha256": "6fb7db06ec86df6743fcb3cf839b4f5103aee154c284a892f6dc971d6ba5fdd7",
+   "params": [
+    "text",
+    "text",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "int8"
+   ],
+   "columns": []
+  },
+  "finance.lots.known_wallet": {
+   "sql_sha256": "99ee5a5718c82b413d93ac2a3135db5bf07233f4ff29ca2a4aeafb10060f472b",
+   "params": [
+    "text",
+    "int8",
+    "int8"
+   ],
+   "columns": [
+    "int8:int8"
+   ]
+  },
+  "finance.lots.purge_wallet": {
+   "sql_sha256": "442f3a6cb19a4fa1f3df7a59d5936dd08648a0c2198e2c81d82b96d103243036",
+   "params": [
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "finance.lots.revert_adopted": {
+   "sql_sha256": "fb7294f2bd4c371405fe98b34ab50fbff598b84f24954b8be47ff8a9df2e666a",
+   "params": [
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "finance.lots.twins": {
+   "sql_sha256": "1079016bf447d5fee00e92b4b3e23b185b741c45488c94a0be19032e54d1d670",
+   "params": [
+    "text",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "int8"
+   ],
+   "columns": [
+    "character_id:int8",
+    "source_ref:int8"
+   ]
+  },
+  "finance.sales.adopt": {
+   "sql_sha256": "e8969ad7ccf315b6d950d3dda8b2276a139c3b4009924e232b1b18c5b5c470db",
+   "params": [
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "text",
+    "text"
+   ],
+   "columns": []
+  },
+  "finance.sales.adopt_candidates": {
+   "sql_sha256": "e30521b1040f514384983fe162c3d04efdd93147c23b5f840d81d20c35554a0a",
+   "params": [
+    "text",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "int8"
+   ],
+   "columns": [
+    "sale_id:text",
+    "character_id:int8",
+    "sold_at:int8"
+   ]
+  },
+  "finance.sales.all": {
+   "sql_sha256": "dadc8d1674e229311764fd452bfa5fbfb4c2a8c5cb19dd7df33fb6c81c4eb14b",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "sale_id:text",
+    "origin:text",
+    "adopted:int8",
+    "character_id:int8",
+    "source_ref:int8",
+    "journal_ref:int8",
+    "type_id:int8",
+    "quantity:int8",
+    "unit_price:int8",
+    "fees_manual:int8",
+    "fees_author:text",
+    "fees_at:int8",
+    "location_id:int8",
+    "sold_at:int8",
+    "category:text",
+    "note:text",
+    "version:int8",
+    "author:text"
+   ]
+  },
+  "finance.sales.classify": {
+   "sql_sha256": "c6baea0ce9ffdf43abb8c7248dedf6b67f4302c9978656c26d9f1abad3ab131e",
+   "params": [
+    "text",
+    "int8",
+    "text",
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "finance.sales.count": {
+   "sql_sha256": "73698f06fa943a184b71668844298393d6845bf228ff099c98c45d26ea4d1799",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "count:int8"
+   ]
+  },
+  "finance.sales.delete_manual": {
+   "sql_sha256": "734866a33d357634009a0654a7addc625169da10e4ff9aa18307349fadacda7d",
+   "params": [
+    "text",
+    "text"
+   ],
+   "columns": []
+  },
+  "finance.sales.erase": {
+   "sql_sha256": "796e87e85708c0a7409b3cf24bdf8a7de938116651d16be474c891a35615d36a",
+   "params": [
+    "text"
+   ],
+   "columns": []
+  },
+  "finance.sales.exists": {
+   "sql_sha256": "df1bcae16ff08ce3e9a2f70193d11559b4c1ac87a4c51c0ca9a93631a7147a38",
+   "params": [
+    "text",
+    "text"
+   ],
+   "columns": [
+    "int8:int8"
+   ]
+  },
+  "finance.sales.insert_manual": {
+   "sql_sha256": "e64e7abd7a6d2b016b97e1dae10f2c1372027195271272a50f998a1aa536e4f1",
+   "params": [
+    "text",
+    "text",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "text",
+    "int8",
+    "int8",
+    "int8",
+    "text",
+    "text",
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "finance.sales.insert_wallet": {
+   "sql_sha256": "5df0dd42ca4f55bc78039f710ab4642cebe4fc8067cc810e3c46dbb8a4aaf0a6",
+   "params": [
+    "text",
+    "text",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "int8"
+   ],
+   "columns": []
+  },
+  "finance.sales.known_wallet": {
+   "sql_sha256": "430dd6a8778c35c183bc334453d4043edffcc96f3ca29a55375bc12c328dd5e4",
+   "params": [
+    "text",
+    "int8",
+    "int8"
+   ],
+   "columns": [
+    "int8:int8"
+   ]
+  },
+  "finance.sales.purge_wallet": {
+   "sql_sha256": "9b8b27fb0e3e4961f6e53689f580ee89776f9ab7c78a96c85dfbc649e5129828",
+   "params": [
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "finance.sales.revert_adopted": {
+   "sql_sha256": "0eb48104c5f7455f1fbe1ac27282e5b93e83d34c1a15e8b93f2ad9e5635377d0",
+   "params": [
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "finance.sales.set_fees": {
+   "sql_sha256": "9781d3262dc91e8a1c1c626b6cf8d616db38e9de2e0c15b6d796f1c418fe36a5",
+   "params": [
+    "int8",
+    "text",
+    "int8",
+    "text",
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "finance.sales.twins": {
+   "sql_sha256": "8ebd909e10e861d4fccd4bfee92102e36e4e7e6e705710851c8b52e83de2d2a5",
+   "params": [
+    "text",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "int8"
+   ],
+   "columns": [
+    "character_id:int8",
+    "source_ref:int8"
+   ]
+  },
+  "finance.sources.all": {
+   "sql_sha256": "319596990a968c9aaab949abb6bcd75940d907bc8562c62327743ea2b2a42df4",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "character_id:int8",
+    "committed_at:int8",
+    "observed_at:int8",
+    "skipped_invalid:int8",
+    "skipped_other:int8"
+   ]
+  },
+  "finance.sources.erase": {
+   "sql_sha256": "3376c3a1ec3e9ca0a6dbcdc4b875203c9a93a8706a76b8e2a0e239ea07e8b921",
+   "params": [
+    "text"
+   ],
+   "columns": []
+  },
+  "finance.sources.purge": {
+   "sql_sha256": "0e5ca684d45c035f677bac253761ebce4c197cfe27d5ca40af374ba4d65b82ea",
+   "params": [
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "finance.sources.upsert": {
+   "sql_sha256": "49f5b9cbe08618bf8ab75ceca30bec47ab74baa3c0f47a0c379b47bba89cbc76",
+   "params": [
+    "text",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "int8"
+   ],
+   "columns": []
+  },
+  "finance.transfers.all": {
+   "sql_sha256": "17ba4bdec2a8fd4933bef507719274c8a2b54e96e888c04dd80bd64ad15cc27f",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "transfer_id:text",
+    "kind:text",
+    "from_character:int8",
+    "to_character:int8",
+    "type_id:int8",
+    "quantity:int8",
+    "amount:int8",
+    "moved_at:int8",
+    "note:text",
+    "author:text"
+   ]
+  },
+  "finance.transfers.count": {
+   "sql_sha256": "6a6eca1479ec0f737bccf14574ed2a969a8b6512eac0f159feef6eb1c3a587fc",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "count:int8"
+   ]
+  },
+  "finance.transfers.delete": {
+   "sql_sha256": "a85c0e4392813c6baaa63b08e0df83f00fdcc13210d873bff618e0c2073a37e3",
+   "params": [
+    "text",
+    "text"
+   ],
+   "columns": []
+  },
+  "finance.transfers.erase": {
+   "sql_sha256": "828aa685f9cb7188cc16b1076dabf510fcf3273a6632690ef9568c21f54e5b86",
+   "params": [
+    "text"
+   ],
+   "columns": []
+  },
+  "finance.transfers.insert": {
+   "sql_sha256": "227208252a18ac9a50752cd75cca635f164c449f39da58231c61e6da39618acf",
+   "params": [
+    "text",
+    "text",
+    "text",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "text",
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "finance.workspace.lock": {
+   "sql_sha256": "a257049dc2fd1cdb9b1be5d0c1d129fc1ca0ddb6b7960751b276aa1b7fd734f8",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "int8:int8"
+   ]
+  },
   "grants.accounts.character_linked": {
    "sql_sha256": "7a02ec8f625390b185e9152497f175edc3d72cbbbc1355c10b919f5f91a300c1",
    "params": [

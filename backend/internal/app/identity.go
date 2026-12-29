@@ -10,6 +10,7 @@ import (
 
 	"github.com/kaije5/eve-discord/backend/internal/kernel/clock"
 	"github.com/kaije5/eve-discord/backend/internal/kernel/id"
+	"github.com/kaije5/eve-discord/backend/internal/kernel/webauth"
 	accdiscord "github.com/kaije5/eve-discord/backend/internal/modules/accounts/adapters/discord"
 	acceve "github.com/kaije5/eve-discord/backend/internal/modules/accounts/adapters/eve"
 	accpg "github.com/kaije5/eve-discord/backend/internal/modules/accounts/adapters/pgstore"
@@ -54,11 +55,13 @@ type identity struct {
 	acc  *accapp.Service
 	sink *discord.Client
 	link *marketLink
+	// auth authenticates the console requests of the modules that serve routes of their own.
+	auth webauth.Authenticator
 }
 
 // wireIdentity builds accounts, grants and the Discord side from the configuration. It touches no
 // network; register does, at start.
-func wireIdentity(db *pg.Pool, rds *redisx.Client, cfg *config.Config, opts Options) (*identity, error) {
+func wireIdentity(db *pg.Pool, rds *redisx.Client, cfg *config.Config, opts Options, fin *financeParts) (*identity, error) {
 	clk := opts.Clock
 	if clk == nil {
 		clk = clock.System{}
@@ -104,9 +107,17 @@ func wireIdentity(db *pg.Pool, rds *redisx.Client, cfg *config.Config, opts Opti
 		if err != nil {
 			return nil, fmt.Errorf("grants: %w", err)
 		}
-		// Feature modules add their offers here as they are ported; until then a grant can be
-		// listed and removed but none can be requested.
-		features, err := grantsdomain.NewFeatures(nil)
+		// Feature modules add their offers, sources and purgers here as they are ported. A purger is
+		// always registered, so a disabled module still clears its data on a disconnect.
+		var offers []grantsdomain.Feature
+		var sources []grantsapp.Source
+		purgers := []grantsapp.Purger{fin.wallet}
+		if fin.importing {
+			offers = append(offers, grantsdomain.Feature{Name: fin.wallet.Feature(), Scopes: []string{fin.wallet.Scope()}})
+			sources = append(sources, fin.wallet)
+		}
+		grantStore.WithSyncPlan(fin.syncPlan())
+		features, err := grantsdomain.NewFeatures(offers)
 		if err != nil {
 			return nil, fmt.Errorf("grants: %w", err)
 		}
@@ -116,11 +127,16 @@ func wireIdentity(db *pg.Pool, rds *redisx.Client, cfg *config.Config, opts Opti
 		}
 		grants = grantsapp.New(grantsapp.Deps{Store: grantStore, Vault: ring, Characters: grantStore, SSO: grantseve.NewSSO(ssoClient),
 			Secrets: grantseve.Secrets{}, OneTime: state, Leases: leaseBridge{redisq.NewLeases(rds.Redis(), keys)}, Clock: clk,
-			Features: features, StateTTL: cfg.Security.OAuthStateTTL})
+			Features: features, Sources: sources, Purgers: purgers, StateTTL: cfg.Security.OAuthStateTTL})
 		accListeners = append(accListeners, grants)
 		accErasers = append(accErasers, grants)
 		out.jobs = append(out.jobs, grantsjobs.SyncRegistration(grants))
 	}
+
+	// The finance eraser and removal hook run whatever the switches say: data of a module that was
+	// switched off must still go when its workspace or character does.
+	accListeners = append(accListeners, fin.eraser)
+	accErasers = append(accErasers, fin.eraser)
 
 	acc := accapp.New(accapp.Deps{Store: accpg.New(db, id.Random{}), OneTime: state, Sessions: accsessions.New(state), Counter: state,
 		Identity: acceve.NewIdentity(ssoClient), Secrets: acceve.Secrets{}, Sink: dc, Alerts: out.link, Clock: clk,
@@ -139,6 +155,7 @@ func wireIdentity(db *pg.Pool, rds *redisx.Client, cfg *config.Config, opts Opti
 			CallbackPath: cfg.Eve.RedirectURI.Path, TrustedProxies: cfg.Web.TrustedProxies, Modules: accweb.Modules{
 				Grants: cfg.Grants.Enabled, Inventory: cfg.Inventory.Enabled, Contracts: cfg.Contracts.Enabled, Logistics: cfg.Logistics.Enabled,
 				Finance: cfg.Finance.Enabled, Industry: cfg.Industry.Enabled, Colonies: cfg.Colonies.Enabled, Planning: cfg.Planning.Enabled}}, grantCallback)
+		out.auth = web
 		out.mounts = append(out.mounts, web.Mounts()...)
 		if grants != nil {
 			out.mounts = append(out.mounts, grantsweb.New(web, grants).Mounts()...)
