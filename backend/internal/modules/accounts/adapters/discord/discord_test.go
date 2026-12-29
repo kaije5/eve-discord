@@ -1,0 +1,348 @@
+package discord_test
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/kaije5/eve-discord/backend/internal/kernel/clock"
+	"github.com/kaije5/eve-discord/backend/internal/kernel/id"
+	"github.com/kaije5/eve-discord/backend/internal/modules/accounts/adapters/discord"
+	"github.com/kaije5/eve-discord/backend/internal/modules/accounts/application"
+	"github.com/kaije5/eve-discord/backend/internal/modules/accounts/domain"
+	platform "github.com/kaije5/eve-discord/backend/internal/platform/discord"
+)
+
+type fakeAccounts struct {
+	mu          sync.Mutex
+	admitErr    error
+	loginErr    error
+	logoutN     uint32
+	logoutErr   error
+	deleteErr   error
+	testOutcome application.TestOutcome
+	testErr     error
+	profile     application.Profile
+
+	calls []string
+}
+
+func (f *fakeAccounts) note(s string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, s)
+}
+
+func (f *fakeAccounts) count(s string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	n := 0
+	for _, c := range f.calls {
+		if c == s {
+			n++
+		}
+	}
+	return n
+}
+
+func (f *fakeAccounts) AdmitCommand(id.DiscordUser) error { f.note("admit"); return f.admitErr }
+func (f *fakeAccounts) BeginLogin(context.Context, id.DiscordUser) (string, error) {
+	f.note("login")
+	return "https://login.example.test/authorize?state=abc", f.loginErr
+}
+func (f *fakeAccounts) Logout(context.Context, id.DiscordUser) (uint32, error) {
+	f.note("logout")
+	return f.logoutN, f.logoutErr
+}
+func (f *fakeAccounts) DeleteAccount(context.Context, id.DiscordUser) (uint64, error) {
+	f.note("delete")
+	return 3, f.deleteErr
+}
+func (f *fakeAccounts) Profile(context.Context, id.DiscordUser) (application.Profile, error) {
+	f.note("profile")
+	return f.profile, nil
+}
+func (f *fakeAccounts) SendTestNotification(_ context.Context, _ id.DiscordUser, consent bool) (application.TestOutcome, error) {
+	if consent {
+		f.note("test:consent")
+	} else {
+		f.note("test:no-consent")
+	}
+	return f.testOutcome, f.testErr
+}
+func (f *fakeAccounts) Scopes() []string        { return []string{"esi-a.v1"} }
+func (f *fakeAccounts) LoginTTL() time.Duration { return 10 * time.Minute }
+
+// prompts is a one-time store whose entries can be made to expire.
+type prompts struct {
+	mu sync.Mutex
+	m  map[string]string
+}
+
+func (p *prompts) Put(_ context.Context, k, v string, _ time.Duration) (bool, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if _, ok := p.m[k]; ok {
+		return false, nil
+	}
+	p.m[k] = v
+	return true, nil
+}
+
+func (p *prompts) Take(_ context.Context, k string) (string, bool, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	v, ok := p.m[k]
+	delete(p.m, k)
+	return v, ok, nil
+}
+
+func (p *prompts) expireAll() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.m = map[string]string{}
+}
+
+type seq struct{ n int }
+
+func (s *seq) next() (string, error) { s.n++; return "n" + string(rune('a'+s.n)) + "xyz", nil }
+
+type rig struct {
+	acc *fakeAccounts
+	p   *prompts
+	r   *discord.Router
+}
+
+func newRig() *rig {
+	acc := &fakeAccounts{logoutN: 1, testOutcome: application.TestDelivered}
+	p := &prompts{m: map[string]string{}}
+	s := &seq{}
+	return &rig{acc: acc, p: p, r: discord.New(acc, p, s.next, 60*time.Second)}
+}
+
+var (
+	alice = id.NewDiscordUser(1001)
+	bob   = id.NewDiscordUser(2002)
+)
+
+func (g *rig) command(user id.DiscordUser, name string) platform.Reply {
+	return g.r.Handle(context.Background(), platform.Interaction{Kind: platform.KindCommand, User: user, Command: name})
+}
+
+func (g *rig) press(user id.DiscordUser, customID string) platform.Reply {
+	return g.r.Handle(context.Background(), platform.Interaction{Kind: platform.KindComponent, User: user, CustomID: customID})
+}
+
+func text(r platform.Reply) string { return r.Title + " " + strings.Join(r.Lines, " ") }
+
+func TestEveryCommandIsAdmittedBeforeItDoesAnything(t *testing.T) {
+	for _, name := range []string{"eve-login", "eve-logout", "eve-delete-account", "eve-profile", "eve-test-notification"} {
+		g := newRig()
+		g.acc.admitErr = domain.ErrRateLimited
+		reply := g.command(alice, name)
+		if !strings.Contains(text(reply), "too quickly") || len(reply.Buttons) != 0 || reply.Update {
+			t.Fatalf("%s: %q", name, text(reply))
+		}
+		if g.acc.count("admit") != 1 || len(g.acc.calls) != 1 {
+			t.Fatalf("%s did work before admission: %v", name, g.acc.calls)
+		}
+		if len(g.p.m) != 0 {
+			t.Fatalf("%s created a prompt for a refused user", name)
+		}
+	}
+}
+
+func TestLoginShowsTheLinkItsLifetimeAndTheScopes(t *testing.T) {
+	g := newRig()
+	reply := g.command(alice, "eve-login")
+	s := text(reply)
+	for _, want := range []string{"https://login.example.test/authorize?state=abc", "10 minutes", "esi-a.v1"} {
+		if !strings.Contains(s, want) {
+			t.Fatalf("missing %q in %q", want, s)
+		}
+	}
+	g.acc.loginErr = domain.ErrRateLimited
+	if s := text(g.command(alice, "eve-login")); !strings.Contains(s, "too quickly") {
+		t.Fatalf("%q", s)
+	}
+}
+
+func TestAnUnknownCommandDoesNothing(t *testing.T) {
+	g := newRig()
+	if reply := g.command(alice, "eve-nonsense"); reply.Title == "" {
+		t.Fatal("no answer")
+	}
+	if g.acc.count("login")+g.acc.count("logout")+g.acc.count("delete")+g.acc.count("profile") != 0 {
+		t.Fatalf("%v", g.acc.calls)
+	}
+}
+
+func TestLogoutNeedsTheOwnersConfirmationAndRunsOnce(t *testing.T) {
+	g := newRig()
+	prompt := g.command(alice, "eve-logout")
+	if len(prompt.Buttons) != 2 || !prompt.Buttons[0].Danger || prompt.Buttons[1].Danger {
+		t.Fatalf("%+v", prompt.Buttons)
+	}
+	if g.acc.count("logout") != 0 {
+		t.Fatal("logout ran before confirmation")
+	}
+	yes := prompt.Buttons[0].CustomID
+	if !strings.HasPrefix(yes, "acct:logout_yes:1001:") || len(yes) > 100 {
+		t.Fatalf("custom id %q", yes)
+	}
+	done := g.press(alice, yes)
+	if !done.Update || len(done.Buttons) != 0 || g.acc.count("logout") != 1 || !strings.Contains(text(done), "unlinked") {
+		t.Fatalf("%+v calls %v", done, g.acc.calls)
+	}
+	// The same button again: nothing happens a second time.
+	again := g.press(alice, yes)
+	if g.acc.count("logout") != 1 || !again.Update || !strings.Contains(strings.ToLower(text(again)), "expired") {
+		t.Fatalf("replay ran again: %v %q", g.acc.calls, text(again))
+	}
+}
+
+func TestAButtonBelongsToTheUserItWasMadeFor(t *testing.T) {
+	g := newRig()
+	prompt := g.command(alice, "eve-delete-account")
+	yes := prompt.Buttons[0].CustomID
+	// Bob presses Alice's button, whatever the custom id says.
+	refusal := g.press(bob, yes)
+	if refusal.Update || !strings.Contains(text(refusal), "someone else") || g.acc.count("delete") != 0 {
+		t.Fatalf("%+v %v", refusal, g.acc.calls)
+	}
+	// A custom id forged to name Bob does not work for Alice either, and does not spend her prompt.
+	forged := strings.Replace(yes, ":1001:", ":2002:", 1)
+	if r := g.press(alice, forged); g.acc.count("delete") != 0 || r.Update {
+		t.Fatalf("forged id accepted: %v", g.acc.calls)
+	}
+	// Bob could not burn Alice's prompt: her own press still works.
+	done := g.press(alice, yes)
+	if g.acc.count("delete") != 1 || !strings.Contains(text(done), "deleted") {
+		t.Fatalf("Alice's own press must still work: %v %q", g.acc.calls, text(done))
+	}
+}
+
+func TestAPromptIsBoundToItsOwnAction(t *testing.T) {
+	g := newRig()
+	logout := g.command(alice, "eve-logout")
+	// The nonce of a logout prompt, carried by a delete button, must not delete anything.
+	parts := strings.Split(logout.Buttons[0].CustomID, ":")
+	forged := "acct:delete_yes:1001:" + parts[3]
+	g.press(alice, forged)
+	if g.acc.count("delete") != 0 {
+		t.Fatal("a logout prompt confirmed an account deletion")
+	}
+}
+
+func TestAnExpiredPromptChangesNothing(t *testing.T) {
+	g := newRig()
+	prompt := g.command(alice, "eve-test-notification")
+	g.p.expireAll()
+	reply := g.press(alice, prompt.Buttons[0].CustomID)
+	if !reply.Update || !strings.Contains(strings.ToLower(text(reply)), "expired") || g.acc.count("test:consent") != 0 {
+		t.Fatalf("%q %v", text(reply), g.acc.calls)
+	}
+}
+
+func TestCancelChangesNothingAndSpendsThePrompt(t *testing.T) {
+	g := newRig()
+	prompt := g.command(alice, "eve-logout")
+	cancel := g.press(alice, prompt.Buttons[1].CustomID)
+	if !cancel.Update || !strings.Contains(text(cancel), "Nothing was changed") || g.acc.count("logout") != 0 {
+		t.Fatalf("%q %v", text(cancel), g.acc.calls)
+	}
+	g.press(alice, prompt.Buttons[0].CustomID)
+	if g.acc.count("logout") != 0 {
+		t.Fatal("a cancelled prompt could still be confirmed")
+	}
+}
+
+func TestMalformedAndUnknownButtonsAreRefusedWithoutSideEffects(t *testing.T) {
+	g := newRig()
+	for _, bad := range []string{"", "acct", "acct:logout_yes", "acct:logout_yes:1001", "acct:logout_yes:abc:n", "acct:nope:1001:n",
+		"other:logout_yes:1001:n", "acct:logout_yes:1001:" + strings.Repeat("n", 33), "acct:logout_yes:1001:n!", strings.Repeat("a", 101)} {
+		r := g.press(alice, bad)
+		if r.Title == "" || g.acc.count("logout") != 0 {
+			t.Fatalf("%q: %+v %v", bad, r, g.acc.calls)
+		}
+	}
+}
+
+func TestTestNotificationRequiresConfirmationAndPassesConsent(t *testing.T) {
+	g := newRig()
+	prompt := g.command(alice, "eve-test-notification")
+	if g.acc.count("test:consent") != 0 {
+		t.Fatal("a test message was sent before confirmation")
+	}
+	done := g.press(alice, prompt.Buttons[0].CustomID)
+	if g.acc.count("test:consent") != 1 || g.acc.count("test:no-consent") != 0 || !strings.Contains(text(done), "sent") {
+		t.Fatalf("%v %q", g.acc.calls, text(done))
+	}
+}
+
+func TestTestNotificationOutcomesAreExplainedToTheUser(t *testing.T) {
+	for name, c := range map[string]struct {
+		out  application.TestOutcome
+		err  error
+		want string
+	}{
+		"uninstalled": {application.TestOutcome{Kind: application.KindNeedsAttention, Code: domain.CodeAppUninstalled}, nil, "not installed"},
+		"blocked":     {application.TestOutcome{Kind: application.KindNeedsAttention, Code: domain.CodeBlocked}, nil, "Unblock"},
+		"other":       {application.TestOutcome{Kind: application.KindNeedsAttention, Code: domain.CodeOther}, nil, "refused"},
+		"transient":   {application.TestTransientFailure, nil, "temporary"},
+		"cooldown":    {application.TestOutcome{}, domain.TestTooSoon(30 * time.Second), "30 seconds"},
+		"internal":    {application.TestOutcome{}, errors.New("db password=hunter2"), "Something went wrong"},
+	} {
+		g := newRig()
+		g.acc.testOutcome, g.acc.testErr = c.out, c.err
+		prompt := g.command(alice, "eve-test-notification")
+		got := text(g.press(alice, prompt.Buttons[0].CustomID))
+		if !strings.Contains(got, c.want) || strings.Contains(got, "hunter2") {
+			t.Fatalf("%s: %q", name, got)
+		}
+	}
+}
+
+func TestAFailedDeletionTellsTheUserToRunItAgain(t *testing.T) {
+	g := newRig()
+	g.acc.deleteErr = errors.New("one eraser failed")
+	prompt := g.command(alice, "eve-delete-account")
+	got := text(g.press(alice, prompt.Buttons[0].CustomID))
+	if !strings.Contains(got, "Run /eve-delete-account again") || strings.Contains(got, "eraser") {
+		t.Fatalf("%q", got)
+	}
+}
+
+func TestProfileNeverMentionsCredentials(t *testing.T) {
+	g := newRig()
+	now := clock.Millis(1_800_000_000_000)
+	g.acc.profile = application.Profile{User: alice, Delivery: domain.NeedsAttention(domain.CodeBlocked), ActiveAlerts: 4, MemberSince: &now,
+		Character: &domain.LinkedCharacter{Character: id.NewCharacter(77), Name: "Test Pilot", LinkedAt: now}}
+	s := text(g.command(alice, "eve-profile"))
+	for _, want := range []string{"Test Pilot", "77", "<@1001>", "blocked", "Active alerts: 4"} {
+		if !strings.Contains(s, want) {
+			t.Fatalf("missing %q in %q", want, s)
+		}
+	}
+	for _, banned := range []string{"token", "secret", "owner"} {
+		if strings.Contains(strings.ToLower(s), banned) {
+			t.Fatalf("profile mentions %q: %q", banned, s)
+		}
+	}
+}
+
+func TestCommandsAreTheFiveAccountCommands(t *testing.T) {
+	var names []string
+	for _, c := range discord.Commands() {
+		if c.Description == "" || len(c.Description) > 100 {
+			t.Fatalf("%+v", c)
+		}
+		names = append(names, c.Name)
+	}
+	if strings.Join(names, ",") != "eve-login,eve-logout,eve-delete-account,eve-profile,eve-test-notification" {
+		t.Fatalf("%v", names)
+	}
+}

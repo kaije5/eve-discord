@@ -22,6 +22,7 @@ Rules:
 | `EVE_COMPANION__DISCORD__APPLICATION_ID` | u64 | none | yes | Discord application ID (non-zero). |
 | `EVE_COMPANION__DISCORD__BOT_TOKEN` | secret | none | yes | Bot token. Never logged. |
 | `EVE_COMPANION__DISCORD__DEV_GUILD_ID` | u64 | unset | no | Guild for instant command registration in development. |
+| `EVE_COMPANION__DISCORD__PUBLIC_KEY` | 64 hex chars | unset | no (yes for the Go backend to answer Discord commands) | The application's public key from the Discord developer portal. Verifies every interaction request. Without it the Go backend does not serve the interactions endpoint ([ADR 0043](../adr/0043-http-interactions-ingress.md)). Not a secret. |
 | `EVE_COMPANION__EVE__CLIENT_ID` | string | none | yes | EVE developer application client ID. |
 | `EVE_COMPANION__EVE__CLIENT_SECRET` | secret | none | yes | EVE developer application client secret. Never logged. |
 | `EVE_COMPANION__EVE__REDIRECT_URI` | URL | none | yes | OAuth redirect URI registered with the EVE application. |

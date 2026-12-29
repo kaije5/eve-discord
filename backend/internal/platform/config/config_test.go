@@ -149,6 +149,24 @@ func TestEmptyAndBlankValuesCountAsAbsent(t *testing.T) {
 	}
 }
 
+func TestDiscordPublicKeyIsOptionalHexOfThirtyTwoBytes(t *testing.T) {
+	if c := mustLoad(t, base()); c.Discord.PublicKey != nil {
+		t.Fatal("an unset public key must stay nil")
+	}
+	good := strings.Repeat("ab", 32)
+	c := mustLoad(t, with("DISCORD__PUBLIC_KEY", good))
+	if len(c.Discord.PublicKey) != 32 || c.Discord.PublicKey[0] != 0xab {
+		t.Fatalf("decoded key = %x", []byte(c.Discord.PublicKey))
+	}
+	for _, bad := range []string{"zz", strings.Repeat("ab", 31), strings.Repeat("ab", 33), strings.Repeat("xy", 32)} {
+		_, err := load(t, with("DISCORD__PUBLIC_KEY", bad))
+		var ce *config.Error
+		if !errors.As(err, &ce) || ce.Key != p+"DISCORD__PUBLIC_KEY" {
+			t.Errorf("%q: err = %v", bad, err)
+		}
+	}
+}
+
 func TestUnknownPrefixedKeyIsRejectedOtherKeysIgnored(t *testing.T) {
 	_, err := load(t, with("NOT__A__KEY", "x"))
 	var ce *config.Error
@@ -391,7 +409,7 @@ func TestKnownKeysCoverEveryRustKeyAndAreDocumented(t *testing.T) {
 		}
 		delete(known, m[1])
 	}
-	goOnly := map[string]bool{p + "DATABASE__MIGRATE_ON_START": true, p + "DATABASE__MIGRATIONS_DIR": true}
+	goOnly := map[string]bool{p + "DATABASE__MIGRATE_ON_START": true, p + "DATABASE__MIGRATIONS_DIR": true, p + "DISCORD__PUBLIC_KEY": true}
 	for k := range known {
 		if !goOnly[k] {
 			t.Errorf("Go key %s is not in the Go-only list", k)
