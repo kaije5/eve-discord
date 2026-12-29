@@ -166,6 +166,10 @@ func TestASuccessfulSendRendersTheOriginalCrossingWithAStableNonce(t *testing.T)
 		!strings.Contains(m.Body, "sell price at or above 10.00 ISK") {
 		t.Fatalf("message = %+v", m)
 	}
+	// The buttons carry the event, never the owner.
+	if len(m.Actions) < 2 || m.Actions[len(m.Actions)-1].ID != "market:info:7" || m.Actions[len(m.Actions)-2].ID != "market:manage:7" {
+		t.Fatalf("actions = %+v", m.Actions)
+	}
 }
 
 func TestADuplicateJobSendsNothingTheSecondTime(t *testing.T) {

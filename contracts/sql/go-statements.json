@@ -4309,6 +4309,16 @@
     "event_id:int8"
    ]
   },
+  "marketalerts.events.last_trigger": {
+   "sql_sha256": "1463a1aee448a060a930da46dadab89e0c16394daa3c4515a5ba6e03bdde99ea",
+   "params": [
+    "int8"
+   ],
+   "columns": [
+    "created_at:int8",
+    "coalesce:text"
+   ]
+  },
   "marketalerts.notifications.cancel": {
    "sql_sha256": "5a002283dfc7b71eecf71fa7712bbe8bb6074970fc5b8dfa46c2f2e75f6b4eaa",
    "params": [
@@ -4377,6 +4387,16 @@
     "updated_at:int8"
    ]
   },
+  "marketalerts.notifications.pause_allowed": {
+   "sql_sha256": "538d170fcceacc6cf336d94836dd5dfe27f24b61e77c317c81e02c509e0f120e",
+   "params": [
+    "int8",
+    "int8"
+   ],
+   "columns": [
+    "exists:bool"
+   ]
+  },
   "marketalerts.notifications.queue": {
    "sql_sha256": "1642e5fcf5aedf4a1894985024d09449aa42ad04f6a74aa20b731bbaa33e2211",
    "params": [
@@ -4384,6 +4404,16 @@
     "int8"
    ],
    "columns": []
+  },
+  "marketalerts.notifications.sent_alert": {
+   "sql_sha256": "8116db760b499ae560ae8f734dfec6460a692ecd5cdce74254cec5896b423443",
+   "params": [
+    "int8",
+    "int8"
+   ],
+   "columns": [
+    "alert_id:int8"
+   ]
   },
   "marketalerts.notifications.settle_unconfirmed": {
    "sql_sha256": "29d8793aa8396c73f8a47dfbabf3ae94297604021b126a4d0f315b1b0ebb9627",
@@ -4446,6 +4476,42 @@
     "int8"
    ],
    "columns": [
+    "name:text"
+   ]
+  },
+  "marketdata.catalog.search_items": {
+   "sql_sha256": "124ae7975bd471b9734d794806391cc613ab650fd45ceed7fafd6d7f9056ba2d",
+   "params": [
+    "text",
+    "text",
+    "int8"
+   ],
+   "columns": [
+    "type_id:int8",
+    "name:text"
+   ]
+  },
+  "marketdata.catalog.search_regions": {
+   "sql_sha256": "161fd3a24e328e36441c70706c7def04fb7f044347d8bfff937ba1dd635cbbc5",
+   "params": [
+    "text",
+    "text",
+    "int8"
+   ],
+   "columns": [
+    "region_id:int8",
+    "name:text"
+   ]
+  },
+  "marketdata.catalog.search_stations": {
+   "sql_sha256": "3ae019e63d9ed4983d5ce9e9f244574643c2ce63852b3160cfe38f7ec5dbe81d",
+   "params": [
+    "text",
+    "text",
+    "int8"
+   ],
+   "columns": [
+    "station_id:int8",
     "name:text"
    ]
   },

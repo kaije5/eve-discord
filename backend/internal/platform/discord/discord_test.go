@@ -381,3 +381,35 @@ func TestConfigIsValidated(t *testing.T) {
 		}
 	}
 }
+
+func TestRegistrationCarriesOptionsChoicesAndAutocomplete(t *testing.T) {
+	min1 := int64(1)
+	raw, err := json.Marshal(discord.WireCommands([]discord.Command{{Name: "eve-list-alerts", Description: "Show your alerts with current prices",
+		Options: []discord.Option{
+			{Name: "item", Description: "Item to watch", Type: discord.OptionString, Required: true, Autocomplete: true},
+			{Name: "direction", Description: "Above or below", Type: discord.OptionInteger, Choices: []discord.OptionChoice{{Name: "above", Value: 0}, {Name: "below", Value: 1}}},
+			{Name: "repeat", Description: "Repeat", Type: discord.OptionBoolean},
+			{Name: "page", Description: "Page", Type: discord.OptionInteger, MinValue: &min1},
+		}}, {Name: "eve-help", Description: "Help"}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []struct {
+		Name    string
+		Options []map[string]any
+	}
+	if err := json.Unmarshal(raw, &got); err != nil || len(got) != 2 || len(got[0].Options) != 4 || got[1].Options != nil {
+		t.Fatalf("%v %s", err, raw)
+	}
+	item, dir, repeat, page := got[0].Options[0], got[0].Options[1], got[0].Options[2], got[0].Options[3]
+	if item["type"] != float64(3) || item["required"] != true || item["autocomplete"] != true {
+		t.Errorf("item: %v", item)
+	}
+	choices, _ := dir["choices"].([]any)
+	if dir["type"] != float64(4) || len(choices) != 2 || choices[1].(map[string]any)["value"] != float64(1) || dir["required"] != nil && dir["required"] != false {
+		t.Errorf("direction: %v", dir)
+	}
+	if repeat["type"] != float64(5) || page["min_value"] != float64(1) {
+		t.Errorf("repeat %v page %v", repeat, page)
+	}
+}

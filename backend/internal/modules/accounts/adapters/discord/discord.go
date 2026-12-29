@@ -87,6 +87,22 @@ type Extension interface {
 	Button(ctx context.Context, in platform.Interaction) platform.Reply
 }
 
+// Autocompleter is an extension that suggests values while the user types an option of one of its
+// commands.
+type Autocompleter interface {
+	Autocomplete(ctx context.Context, in platform.Interaction) []platform.Choice
+}
+
+// Autocomplete implements platform.Autocompleter: the extension that owns the command suggests; an
+// account command, an unknown one or an extension without suggestions offers nothing. A suggestion
+// is not a command, so it does not count against the command budget.
+func (r *Router) Autocomplete(ctx context.Context, in platform.Interaction) []platform.Choice {
+	if a, ok := r.owner(in.Command).(Autocompleter); ok {
+		return a.Autocomplete(ctx, in)
+	}
+	return nil
+}
+
 // Router implements platform.Router for the account commands.
 type Router struct {
 	acc    Accounts
@@ -99,7 +115,10 @@ type Router struct {
 	ext       []Extension
 }
 
-var _ platform.Router = (*Router)(nil)
+var (
+	_ platform.Router        = (*Router)(nil)
+	_ platform.Autocompleter = (*Router)(nil)
+)
 
 // New builds the router. nonce returns a fresh alphanumeric value; ttl is how long a confirmation
 // stays usable.

@@ -12,6 +12,7 @@ import (
 	"github.com/kaije5/eve-discord/backend/internal/kernel/id"
 	accapp "github.com/kaije5/eve-discord/backend/internal/modules/accounts/application"
 	accdomain "github.com/kaije5/eve-discord/backend/internal/modules/accounts/domain"
+	alertsdiscord "github.com/kaije5/eve-discord/backend/internal/modules/marketalerts/adapters/discord"
 	alertsjobs "github.com/kaije5/eve-discord/backend/internal/modules/marketalerts/adapters/jobs"
 	alertspg "github.com/kaije5/eve-discord/backend/internal/modules/marketalerts/adapters/pgstore"
 	alertsapp "github.com/kaije5/eve-discord/backend/internal/modules/marketalerts/application"
@@ -144,10 +145,13 @@ func wireMarket(db *pg.Pool, cfg *config.Config, opts Options, ident *identity, 
 	sync := alertsapp.NewDemandSync(alertStore, demand)
 	pol := policy{acc: ident.acc}
 	evaluator := alertsapp.NewEvaluator(alertStore, reader, pol, sync, clk, log)
-	service := alertsapp.NewService(alertsapp.ServiceDeps{Store: alertStore, Demand: demand, Sync: sync, Catalog: dataStore, Clock: clk, IDs: ids},
-		alertsapp.Settings{Cooldown: cfg.Market.AlertCooldown, MaxPerUser: cfg.Market.MaxAlertsPerUser, PeriodsDays: cfg.Market.SupportedPeriodsDays})
+	service := alertsapp.NewService(alertsapp.ServiceDeps{Store: alertStore, Demand: demand, Sync: sync, Catalog: dataStore, Clock: clk, IDs: ids,
+		Prices: reader, Policy: pol, Search: catalogSearch{dataStore}, Actions: alertStore},
+		alertsapp.Settings{Cooldown: cfg.Market.AlertCooldown, MaxPerUser: cfg.Market.MaxAlertsPerUser, PeriodsDays: cfg.Market.SupportedPeriodsDays,
+			DefaultRegion: id.Region(cfg.Market.DefaultRegionID)})
 	delivery := alertsapp.NewDelivery(alertsapp.DeliveryDeps{Store: alertStore, Catalog: dataStore, Policy: pol, Sink: ident.sink, Clock: clk, Log: log})
 	ident.link.alerts = service
+	ident.alerts.a = alertsdiscord.New(service)
 	ident.link.eraser = alertsapp.NewEraser(alertStore, demand, clk)
 
 	m := &market{esi: client, catalog: dataStore, demand: demand,

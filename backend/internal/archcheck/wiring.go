@@ -28,22 +28,23 @@ type WiringRules struct {
 // BackendWiring is the table for backend/internal/app. A new module adds its wiring file here.
 var BackendWiring = WiringRules{
 	Files: map[string][]string{
-		"colonies.go":  {"colonies"},
-		"contracts.go": {"contracts"},
-		"finance.go":   {"finance"},
-		"identity.go":  {"accounts", "grants"},
-		"industry.go":  {"industry"},
-		"inventory.go": {"inventory"},
-		"logistics.go": {"logistics"},
-		"market.go":    {"marketalerts", "marketdata"},
-		"planning.go":  {"planning"},
-		"today.go":     {"today"},
+		"alerts_discord.go": {"marketalerts", "marketdata"},
+		"colonies.go":       {"colonies"},
+		"contracts.go":      {"contracts"},
+		"finance.go":        {"finance"},
+		"identity.go":       {"accounts", "grants"},
+		"industry.go":       {"industry"},
+		"inventory.go":      {"inventory"},
+		"logistics.go":      {"logistics"},
+		"market.go":         {"marketalerts", "marketdata"},
+		"planning.go":       {"planning"},
+		"today.go":          {"today"},
 	},
 	Shared: map[string][]string{
 		// The sync schedule a feature hands the grants store when it is consented to.
 		"grants/adapters/pgstore": {"SyncPlan", "Sync"},
 		// The interface a module's Discord command satisfies to join the accounts router.
-		"accounts/adapters/discord": {"Extension"},
+		"accounts/adapters/discord": {"Extension", "Autocompleter"},
 	},
 }
 

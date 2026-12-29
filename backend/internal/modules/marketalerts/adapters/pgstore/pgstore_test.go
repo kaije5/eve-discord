@@ -654,3 +654,92 @@ func TestDatabaseFailuresAreTransientForTheJobSystem(t *testing.T) {
 		t.Fatalf("category = %v err = %v", fault.CategoryOf(err), err)
 	}
 }
+
+// ---- what the notification buttons and the list read
+
+func (r rig) sendNotification(t *testing.T, ev int64) {
+	t.Helper()
+	ctx := context.Background()
+	if ok, err := r.store.Claim(ctx, ev, 1, t0+5000, "sending"); err != nil || !ok {
+		t.Fatalf("claim: %v %v", ok, err)
+	}
+	if _, _, err := r.store.Finish(ctx, application.Finish{EventID: ev, Attempt: 1, State: "sent", StartedAt: t0 + 5000, Now: t0 + 5500, Correlation: corr}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestLastTriggerIsTheNewestTriggeredEventWithItsDeliveryState(t *testing.T) {
+	r := setup(t)
+	ctx := context.Background()
+	aid, ev := r.pendingNotification(t, alice)
+	got, err := r.store.LastTrigger(ctx, aid)
+	if err != nil || got == nil || got.Delivery != "pending" {
+		t.Fatalf("queued = %+v %v", got, err)
+	}
+	r.sendNotification(t, ev)
+	if got, err = r.store.LastTrigger(ctx, aid); err != nil || got == nil || got.Delivery != "sent" {
+		t.Fatalf("sent = %+v %v", got, err)
+	}
+	// A crossing inside the cooldown is not a trigger, and an alert that never fired has none.
+	other := r.create(t, alice, "quiet")
+	r.write(t, other, 0, domain.State{Phase: domain.Met}, crossing(other, application.DeliverySuppressedCooldown, false), t0+2000)
+	if got, err = r.store.LastTrigger(ctx, other); err != nil || got != nil {
+		t.Fatalf("cooldown only = %+v %v", got, err)
+	}
+	// A triggered event with no notification row reports its own disposition.
+	third := r.create(t, alice, "noconsent")
+	r.write(t, third, 0, domain.State{Phase: domain.Met}, crossing(third, application.DeliverySuppressedConsent, true), t0+2000)
+	if got, err = r.store.LastTrigger(ctx, third); err != nil || got == nil || got.Delivery != "suppressed_no_consent" {
+		t.Fatalf("no consent = %+v %v", got, err)
+	}
+}
+
+func TestSentAlertFindsOnlyASentNotificationOfTheCallersLiveAlert(t *testing.T) {
+	r := setup(t)
+	ctx := context.Background()
+	aid, ev := r.pendingNotification(t, alice)
+	if _, ok, err := r.store.SentAlert(ctx, alice, ev); err != nil || ok {
+		t.Fatalf("a notification that was not sent yet: ok=%v err=%v", ok, err)
+	}
+	r.sendNotification(t, ev)
+	if got, ok, err := r.store.SentAlert(ctx, alice, ev); err != nil || !ok || got != aid {
+		t.Fatalf("sent = %d %v %v", got, ok, err)
+	}
+	if _, ok, err := r.store.SentAlert(ctx, bob, ev); err != nil || ok {
+		t.Fatalf("another user's event must read as missing: ok=%v err=%v", ok, err)
+	}
+	if _, ok, err := r.store.SentAlert(ctx, alice, ev+1000); err != nil || ok {
+		t.Fatalf("an unknown event: ok=%v err=%v", ok, err)
+	}
+	r.exec(`UPDATE market_alerts_alerts SET status = 'deleted' WHERE alert_id = $1`, int64(aid))
+	if _, ok, err := r.store.SentAlert(ctx, alice, ev); err != nil || ok {
+		t.Fatalf("a deleted alert: ok=%v err=%v", ok, err)
+	}
+}
+
+func TestPauseIsAllowedOnlyForTheNewestSentTriggerThatStillOffersIt(t *testing.T) {
+	r := setup(t)
+	ctx := context.Background()
+	aid, ev := r.pendingNotification(t, alice)
+	if ok, err := r.store.PauseAllowed(ctx, aid, ev); err != nil || ok {
+		t.Fatalf("not sent yet: ok=%v err=%v", ok, err)
+	}
+	r.sendNotification(t, ev)
+	if ok, err := r.store.PauseAllowed(ctx, aid, ev); err != nil || !ok {
+		t.Fatalf("sent: ok=%v err=%v", ok, err)
+	}
+	if ok, err := r.store.PauseAllowed(ctx, aid+1, ev); err != nil || ok {
+		t.Fatalf("another alert: ok=%v err=%v", ok, err)
+	}
+	// A newer triggered event supersedes this one.
+	r.exec(`INSERT INTO market_alerts_events (event_key, alert_id, owner_id, outcome, price, observed_at, delivery, created_at)
+VALUES ('newer', $1, $2, 'triggered', 1, 1, 'pending', 1)`, int64(aid), int64(alice.Get()))
+	if ok, err := r.store.PauseAllowed(ctx, aid, ev); err != nil || ok {
+		t.Fatalf("superseded: ok=%v err=%v", ok, err)
+	}
+	r.exec(`UPDATE market_alerts_events SET outcome = 'cooldown' WHERE event_key = 'newer'`)
+	r.exec(`UPDATE market_alerts_notifications SET pause_enabled = 0 WHERE event_id = $1`, ev)
+	if ok, err := r.store.PauseAllowed(ctx, aid, ev); err != nil || ok {
+		t.Fatalf("pause switched off: ok=%v err=%v", ok, err)
+	}
+}

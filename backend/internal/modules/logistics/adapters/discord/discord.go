@@ -181,7 +181,7 @@ func New(c Console, w Workspaces) *Actions { return &Actions{console: c, ws: w} 
 
 // Commands are the slash commands to register.
 func (*Actions) Commands() []platform.Command {
-	return []platform.Command{{Name: Command, Description: "Show your trips in progress and confirm what you collected or delivered"}}
+	return []platform.Command{{Name: Command, Description: "Shows your trips in progress, with buttons to confirm collection and delivery."}}
 }
 
 // OwnsButton says whether a component id is one of this module's.

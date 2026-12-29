@@ -3,6 +3,7 @@ package pgstore
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"github.com/kaije5/eve-discord/backend/internal/kernel/id"
 	"github.com/kaije5/eve-discord/backend/internal/platform/pg"
@@ -82,4 +83,90 @@ func (s *Store) Categories(ctx context.Context, types []id.Type) (map[id.Type]ui
 		return nil, infra("categories", err)
 	}
 	return out, nil
+}
+
+// Hit is one catalog search result.
+type Hit struct {
+	ID   uint64
+	Name string
+}
+
+const (
+	maxSearchText  = 64
+	maxSearchLimit = 25
+)
+
+// The searches serve the Discord autocompletes. A user's % and _ are escaped so they match
+// themselves; prefix matches sort first, then by name.
+var (
+	searchItems = pg.Static("marketdata.catalog.search_items",
+		`SELECT type_id, name FROM market_data_types
+WHERE marketable = 1 AND name_lower LIKE $1 ESCAPE '\'
+ORDER BY (name_lower LIKE $2 ESCAPE '\') DESC, name_lower COLLATE "C" LIMIT $3`)
+	searchRegions = pg.Static("marketdata.catalog.search_regions",
+		`SELECT region_id, name FROM market_data_regions
+WHERE name_lower LIKE $1 ESCAPE '\'
+ORDER BY (name_lower LIKE $2 ESCAPE '\') DESC, name_lower COLLATE "C" LIMIT $3`)
+	searchStations = pg.Static("marketdata.catalog.search_stations",
+		`SELECT station_id, name FROM market_data_stations
+WHERE name_lower LIKE $1 ESCAPE '\'
+ORDER BY (name_lower LIKE $2 ESCAPE '\') DESC, name_lower COLLATE "C" LIMIT $3`)
+)
+
+func searchPatterns(text string) (contains, prefix string) {
+	var b strings.Builder
+	for _, r := range strings.ToLower(text) {
+		b.WriteString(escapeLike(r))
+	}
+	s := b.String()
+	return "%" + s + "%", s + "%"
+}
+
+func escapeLike(r rune) string {
+	if r == '%' || r == '_' || r == '\\' {
+		return `\` + string(r)
+	}
+	return string(r)
+}
+
+func (s *Store) search(ctx context.Context, st pg.Stmt, text string, limit int) ([]Hit, error) {
+	if r := []rune(text); len(r) > maxSearchText {
+		text = string(r[:maxSearchText])
+	}
+	limit = min(max(limit, 1), maxSearchLimit)
+	contains, prefix := searchPatterns(text)
+	rows, err := s.db.Query(ctx, st, contains, prefix, int64(limit))
+	if err != nil {
+		return nil, infra("search", err)
+	}
+	defer rows.Close()
+	var out []Hit
+	for rows.Next() {
+		var idv int64
+		var h Hit
+		if err := rows.Scan(&idv, &h.Name); err != nil {
+			return nil, infra("search", err)
+		}
+		if idv < 0 {
+			return nil, corrupt("search id")
+		}
+		h.ID = uint64(idv)
+		out = append(out, h)
+	}
+	return out, infra("search", rows.Err())
+}
+
+// SearchItems finds marketable item types by name.
+func (s *Store) SearchItems(ctx context.Context, text string, limit int) ([]Hit, error) {
+	return s.search(ctx, searchItems, text, limit)
+}
+
+// SearchRegions finds regions by name.
+func (s *Store) SearchRegions(ctx context.Context, text string, limit int) ([]Hit, error) {
+	return s.search(ctx, searchRegions, text, limit)
+}
+
+// SearchStations finds NPC stations by name.
+func (s *Store) SearchStations(ctx context.Context, text string, limit int) ([]Hit, error) {
+	return s.search(ctx, searchStations, text, limit)
 }

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"math/big"
 	"regexp"
+	"strings"
 
 	"github.com/kaije5/eve-discord/backend/internal/kernel/clock"
 	"github.com/kaije5/eve-discord/backend/internal/kernel/money"
@@ -353,4 +354,34 @@ func satSub(a, b int64) int64 {
 		return -1 << 63
 	}
 	return d
+}
+
+// Rounded writes the value to at most places decimals, ties to the even digit, without trailing
+// zeros ("12.5", "-3", never "-0"). A deviation is negative below the average.
+func (d Decimal) Rounded(places int) string {
+	r := d.rat()
+	neg := r.Sign() < 0
+	scale := new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(places)), nil)
+	num := new(big.Int).Mul(new(big.Int).Abs(r.Num()), scale)
+	q, rem := new(big.Int).QuoRem(num, r.Denom(), new(big.Int))
+	switch twice := rem.Lsh(rem, 1).Cmp(r.Denom()); {
+	case twice > 0, twice == 0 && q.Bit(0) == 1:
+		q.Add(q, big.NewInt(1))
+	}
+	if q.Sign() == 0 {
+		return "0"
+	}
+	digits := q.String()
+	for len(digits) <= places {
+		digits = "0" + digits
+	}
+	whole, frac := digits[:len(digits)-places], strings.TrimRight(digits[len(digits)-places:], "0")
+	out := whole
+	if frac != "" {
+		out += "." + frac
+	}
+	if neg {
+		out = "-" + out
+	}
+	return out
 }

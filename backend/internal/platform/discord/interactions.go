@@ -23,11 +23,17 @@ const (
 	typePing      = 1
 	typeCommand   = 2
 	typeComponent = 3
+	typeComplete  = 4
 
 	respPong      = 1
 	respMessage   = 4
+	respChoices   = 8
 	respUpdate    = 7
 	flagEphemeral = 64
+
+	// Discord's limits for the answer to an autocomplete.
+	maxChoices   = 25
+	maxChoiceLen = 100
 )
 
 // InteractionKind says what the user did.
@@ -36,6 +42,7 @@ type InteractionKind uint8
 const (
 	KindCommand InteractionKind = iota + 1
 	KindComponent
+	KindAutocomplete
 )
 
 // Interaction is what a router needs to know. User is the person who acted: for a button it is the
@@ -45,6 +52,11 @@ type Interaction struct {
 	User     id.DiscordUser
 	Command  string
 	CustomID string
+	// Options are the arguments the user gave, as text: a string as typed, an integer in decimal,
+	// a boolean as "true" or "false". For an autocomplete they are what has been typed so far.
+	Options map[string]string
+	// Focused names the option an autocomplete is for.
+	Focused string
 }
 
 // Button is a button under a reply.
@@ -54,9 +66,20 @@ type Button struct {
 	Danger   bool
 }
 
+// Choice is one suggestion of an autocomplete.
+type Choice struct{ Name, Value string }
+
+// Autocompleter is implemented by a router that suggests values while the user types. A router that
+// does not implement it answers every autocomplete with no suggestions.
+type Autocompleter interface {
+	Autocomplete(ctx context.Context, in Interaction) []Choice
+}
+
 // Reply is a private answer. Update replaces the message a button was pressed on instead of sending
-// a new one; an update without buttons removes them.
+// a new one; an update without buttons removes them. Content is a plain message without an embed,
+// used when Title is empty.
 type Reply struct {
+	Content string
 	Title   string
 	Lines   []string
 	Buttons []Button
@@ -68,11 +91,27 @@ type Router interface {
 	Handle(ctx context.Context, in Interaction) Reply
 }
 
+type payloadOption struct {
+	Name    string          `json:"name"`
+	Value   json.RawMessage `json:"value"`
+	Focused bool            `json:"focused"`
+}
+
+// text is an option value as the text a user would have typed.
+func (o payloadOption) text() string {
+	var s string
+	if json.Unmarshal(o.Value, &s) == nil {
+		return s
+	}
+	return strings.Trim(string(o.Value), " \"")
+}
+
 type payload struct {
 	Type int `json:"type"`
 	Data struct {
-		Name     string `json:"name"`
-		CustomID string `json:"custom_id"`
+		Name     string          `json:"name"`
+		CustomID string          `json:"custom_id"`
+		Options  []payloadOption `json:"options"`
 	} `json:"data"`
 	Member struct {
 		User struct {
@@ -117,6 +156,10 @@ func NewInteractionHandler(publicKey ed25519.PublicKey, router Router, clk clock
 			http.Error(w, "bad request", http.StatusBadRequest)
 			return
 		}
+		if in.Kind == KindAutocomplete {
+			writeJSON(w, wireChoices(complete(r.Context(), router, in)))
+			return
+		}
 		reply, ok := run(r.Context(), router, in)
 		if !ok {
 			http.Error(w, "internal error", http.StatusInternalServerError)
@@ -154,9 +197,21 @@ func interactionOf(p payload) (Interaction, bool) {
 		return Interaction{}, false
 	}
 	in := Interaction{User: id.NewDiscordUser(n)}
+	if len(p.Data.Options) > 0 {
+		in.Options = make(map[string]string, len(p.Data.Options))
+		for _, o := range p.Data.Options {
+			in.Options[o.Name] = o.text()
+			if o.Focused {
+				in.Focused = o.Name
+			}
+		}
+	}
 	switch p.Type {
-	case typeCommand:
+	case typeCommand, typeComplete:
 		in.Kind, in.Command = KindCommand, p.Data.Name
+		if p.Type == typeComplete {
+			in.Kind = KindAutocomplete
+		}
 		if in.Command == "" {
 			return Interaction{}, false
 		}
@@ -182,6 +237,52 @@ func run(ctx context.Context, router Router, in Interaction) (reply Reply, ok bo
 	return router.Handle(ctx, in), true
 }
 
+// complete asks the router for suggestions; a router that cannot, or that panics, offers none.
+func complete(ctx context.Context, router Router, in Interaction) (out []Choice) {
+	a, ok := router.(Autocompleter)
+	if !ok {
+		return nil
+	}
+	defer func() {
+		if recover() != nil {
+			slog.Error("an autocomplete handler panicked")
+			out = nil
+		}
+	}()
+	return a.Autocomplete(ctx, in)
+}
+
+type choicesWire struct {
+	Type int `json:"type"`
+	Data struct {
+		Choices []choiceWire `json:"choices"`
+	} `json:"data"`
+}
+
+type choiceWire struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+func clip(s string) string {
+	if r := []rune(s); len(r) > maxChoiceLen {
+		return string(r[:maxChoiceLen])
+	}
+	return s
+}
+
+func wireChoices(in []Choice) choicesWire {
+	out := choicesWire{Type: respChoices}
+	out.Data.Choices = []choiceWire{}
+	for _, c := range in {
+		if len(out.Data.Choices) == maxChoices {
+			break
+		}
+		out.Data.Choices = append(out.Data.Choices, choiceWire{Name: clip(c.Name), Value: clip(c.Value)})
+	}
+	return out
+}
+
 func writeJSON(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
@@ -189,6 +290,7 @@ func writeJSON(w http.ResponseWriter, v any) {
 }
 
 type replyData struct {
+	Content         string      `json:"content,omitempty"`
 	Embeds          []embed     `json:"embeds"`
 	Components      []actionRow `json:"components"`
 	AllowedMentions mentions    `json:"allowed_mentions"`
@@ -203,6 +305,9 @@ type replyWire struct {
 func wireReply(r Reply) replyWire {
 	d := replyData{Embeds: []embed{{Title: r.Title, Description: strings.Join(r.Lines, "\n\n")}},
 		Components: []actionRow{}, AllowedMentions: mentions{Parse: []string{}}}
+	if r.Title == "" && r.Content != "" {
+		d.Content, d.Embeds = r.Content, []embed{}
+	}
 	// A row holds at most five buttons and a message at most five rows.
 	const perRow, maxButtons = 5, 25
 	buttons := r.Buttons

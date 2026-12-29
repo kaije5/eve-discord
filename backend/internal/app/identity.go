@@ -64,6 +64,8 @@ type identity struct {
 	assets *assetsLink
 	// trips is the /eve-trips command, bound once logistics is wired and only when it is on.
 	trips *lateTrips
+	// alerts is the alert commands and notification buttons, bound once market alerts is wired.
+	alerts *lateAlerts
 	// grants is the grants service, nil with the module off; Today reads it for its source.
 	grants *grantsapp.Service
 }
@@ -111,7 +113,7 @@ func wireIdentity(db *pg.Pool, rds *redisx.Client, cfg *config.Config, opts Opti
 	accErasers := []accapp.WorkspaceEraser{col.eraser, con.eraser, ind.eraser, trips.eraser, plan.eraser, td.eraser}
 	accListeners = append(accListeners, col.eraser, con.eraser, ind.eraser, trips.eraser)
 	var grantCallback accweb.GrantCallback
-	out := &identity{link: &marketLink{}, sink: dc, assets: &assetsLink{}, trips: &lateTrips{}}
+	out := &identity{link: &marketLink{}, sink: dc, assets: &assetsLink{}, trips: &lateTrips{}, alerts: &lateAlerts{}}
 
 	// Inventory's deletion hooks work with the module switched off: stock data that exists must go
 	// when a workspace, a character or a grant goes.
@@ -201,7 +203,7 @@ func wireIdentity(db *pg.Pool, rds *redisx.Client, cfg *config.Config, opts Opti
 
 	if key := cfg.Discord.PublicKey; key != nil {
 		nonce := func() (string, error) { return id.Random{}.Hex(), nil }
-		router := accdiscord.New(acc, state, nonce, confirmTTL).WithExtension(out.trips)
+		router := accdiscord.New(acc, state, nonce, confirmTTL).WithExtension(out.trips).WithExtension(out.alerts)
 		if cfg.Web.Enabled {
 			router.WithDashboard(strings.TrimSuffix(cfg.App.PublicBaseURL.String(), "/") + "/app/")
 		}
