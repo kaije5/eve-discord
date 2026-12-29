@@ -69,7 +69,7 @@ type identity struct {
 
 // wireIdentity builds accounts, grants and the Discord side from the configuration. It touches no
 // network; register does, at start.
-func wireIdentity(db *pg.Pool, rds *redisx.Client, cfg *config.Config, opts Options, fin *financeParts, col *coloniesParts, con *contractsParts, ind *industryParts, trips *logisticsParts) (*identity, error) {
+func wireIdentity(db *pg.Pool, rds *redisx.Client, cfg *config.Config, opts Options, fin *financeParts, col *coloniesParts, con *contractsParts, ind *industryParts, trips *logisticsParts, plan *planningParts) (*identity, error) {
 	clk := opts.Clock
 	if clk == nil {
 		clk = clock.System{}
@@ -107,7 +107,7 @@ func wireIdentity(db *pg.Pool, rds *redisx.Client, cfg *config.Config, opts Opti
 	var grants *grantsapp.Service
 	var accListeners []accapp.RemovalListener
 	// Colonies' eraser and listener are registered even with the module off: deletion must work.
-	accErasers := []accapp.WorkspaceEraser{col.eraser, con.eraser, ind.eraser, trips.eraser}
+	accErasers := []accapp.WorkspaceEraser{col.eraser, con.eraser, ind.eraser, trips.eraser, plan.eraser}
 	accListeners = append(accListeners, col.eraser, con.eraser, ind.eraser, trips.eraser)
 	var grantCallback accweb.GrantCallback
 	out := &identity{link: &marketLink{}, sink: dc, assets: &assetsLink{}, trips: &lateTrips{}}

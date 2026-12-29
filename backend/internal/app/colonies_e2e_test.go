@@ -454,7 +454,11 @@ func TestAConsentedColonyIsReadAndExpiryRemindsOnceAndARestartedExtractorNeverSe
 	if n := w.count(t, `SELECT COUNT(*) FROM colonies_reminders WHERE state = 'sent' AND expiry_at = $1`, expiry.UnixMilli()); n != 1 {
 		t.Fatalf("the old expiry has %d sent reminders, want only the one sent before the restart", n)
 	}
-	for _, a := range w.esi.auth {
+	// The fake ESI appends under its lock while the app may still be polling.
+	w.esi.mu.Lock()
+	auths := append([]string(nil), w.esi.auth...)
+	w.esi.mu.Unlock()
+	for _, a := range auths {
 		if a == "" || strings.Contains(a, "refresh") {
 			t.Errorf("an ESI request carried the authorization %q", a)
 		}

@@ -127,12 +127,19 @@ func TestReadyzFailsNamingPostgresWhenTheDatabaseGoesAway(t *testing.T) {
 
 func TestStartRefusesAnEnabledFeatureTheBuildDoesNotProvide(t *testing.T) {
 	e := setup(t)
-	_, err := app.Start(context.Background(), e.config(t, "WEB__ENABLED", "true", "GRANTS__ENABLED", "true", "INVENTORY__ENABLED", "true", "CONTRACTS__ENABLED", "true", "LOGISTICS__ENABLED", "true", "INDUSTRY__ENABLED", "true", "COLONIES__ENABLED", "true", "FINANCE__ENABLED", "true", "PLANNING__ENABLED", "true"), e.logger())
+	cfg := e.config(t, "WEB__ENABLED", "true", "GRANTS__ENABLED", "true", "INVENTORY__ENABLED", "true", "CONTRACTS__ENABLED", "true", "LOGISTICS__ENABLED", "true", "INDUSTRY__ENABLED", "true", "COLONIES__ENABLED", "true", "FINANCE__ENABLED", "true", "PLANNING__ENABLED", "true")
+	// After G05 wave D every feature of the configuration is built.
+	if missing := app.Unsupported(cfg); len(missing) != 0 {
+		t.Fatalf("features the build does not provide: %v", missing)
+	}
+	// The refusal still works for a feature that is switched on but not built.
+	defer app.WithoutFeature("planning")()
+	_, err := app.Start(context.Background(), cfg, e.logger())
 	if err == nil || !strings.Contains(err.Error(), "planning") {
 		t.Fatalf("err = %v", err)
 	}
 	if strings.Contains(err.Error(), "web") || strings.Contains(err.Error(), "grants") || strings.Contains(err.Error(), "inventory") || strings.Contains(err.Error(), "contracts") || strings.Contains(err.Error(), "logistics") {
-		t.Fatalf("web, grants, inventory, contracts and logistics are provided and must not be reported: %v", err)
+		t.Fatalf("features that are provided must not be reported: %v", err)
 	}
 }
 
