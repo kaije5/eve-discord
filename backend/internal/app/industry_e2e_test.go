@@ -683,3 +683,213 @@ func TestIndustryFillsFromEveAndPlansHoldRealStockThroughDelivery(t *testing.T) 
 		t.Errorf("%d job executions failed in a healthy flow", got)
 	}
 }
+
+func TestAHalfMadePlanIsSettledAtRecoveryAndReleasesItsRealHolds(t *testing.T) {
+	w := newIndWorld(t, true)
+	ctx := context.Background()
+	a := w.signIn(t, pilot(indA, "Alpha"))
+	ws := w.workspaceOf(t, a)
+	w.addStock(t, a, typeTrit, 1000)
+	w.addStock(t, a, typePyerite, 5)
+	svc := w.r.Industry()
+
+	bp, err := svc.AddBlueprint(ctx, ws, industry.NewBlueprint{BlueprintType: 681, ProductType: typeProduct, ProductPerRun: 2, Kind: industry.Original,
+		RecipeVersion: "typed", Materials: []industry.Material{{Type: typeTrit, Base: 100}, {Type: typePyerite, Base: 2}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// A creation that died after the first hold: the plan is pending, Tritanium is held in the real
+	// inventory under the plan's key and Pyerite is not.
+	plan := strings.Repeat("a", 32)
+	now := int64(w.clk.Now())
+	w.sql(t, `INSERT INTO industry_plans (plan_id, workspace_id, blueprint_id, name, runs, modifiers_bp, source_kind, location_id, state, version, created_at, updated_at)
+		VALUES ($1, $2, $3, 'Half made', 1, '', 'manual', $4, 'pending', 1, $5, $5)`, plan, a.workspace, bp.ID, int64(indStation), now)
+	w.sql(t, `INSERT INTO industry_plan_inputs (plan_id, workspace_id, type_id, quantity) VALUES ($1, $2, 34, 100), ($1, $2, 35, 2)`, plan, a.workspace)
+	g := inventory.GroupKey{Source: inventory.ManualSource(), LocationID: indStation, TypeID: typeTrit}
+	if _, err := w.r.Stock().Inventory.Reserve(ctx, authority.Mint(ws), inventory.ReserveRequest{
+		IdempotencyKey: "industry:" + plan + ":34", OwnerRef: "industry:" + plan, Group: g, Quantity: 100}); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.available(t, ws, typeTrit); got != 900 {
+		t.Fatalf("Tritanium free with the half-made hold = %d", got)
+	}
+
+	// Too young to be abandoned: the creation may still be running, so recovery leaves it.
+	if n, err := svc.Recover(ctx); err != nil || n != 0 {
+		t.Fatalf("recovery of a fresh pending plan: %d %v", n, err)
+	}
+	if got := w.available(t, ws, typeTrit); got != 900 {
+		t.Fatalf("a fresh pending plan lost its hold: %d", got)
+	}
+	if n := w.count(t, `SELECT COUNT(*) FROM industry_plans WHERE plan_id = $1`, plan); n != 1 {
+		t.Fatal("a fresh pending plan was removed")
+	}
+
+	// After ten minutes it is abandoned: the held units come back, nothing is left held for
+	// Pyerite, and the plan is gone, so the blueprint is free again.
+	w.clk.Advance(11 * time.Minute)
+	if n, err := svc.Recover(ctx); err != nil || n != 1 {
+		t.Fatalf("recovery: %d %v", n, err)
+	}
+	if got := w.available(t, ws, typeTrit); got != 1000 {
+		t.Fatalf("Tritanium free after recovery = %d", got)
+	}
+	if got := w.available(t, ws, typePyerite); got != 5 {
+		t.Fatalf("Pyerite free after recovery = %d", got)
+	}
+	if n := w.count(t, `SELECT COUNT(*) FROM industry_plans WHERE plan_id = $1`, plan); n != 0 {
+		t.Fatal("the abandoned plan is still stored")
+	}
+	if n := w.count(t, `SELECT COUNT(*) FROM inventory_reservations WHERE workspace_id = $1 AND state = 'active'`, a.workspace); n != 0 {
+		t.Fatalf("%d holds are still active", n)
+	}
+	if _, err := svc.CreatePlan(ctx, ws, industry.NewPlan{BlueprintID: bp.ID, Name: "Again", Runs: 1, Source: inventory.ManualSource(), LocationID: indStation}); err != nil {
+		t.Fatalf("the blueprint is not free after recovery: %v", err)
+	}
+	// A repeat finds nothing to do.
+	if n, err := svc.Recover(ctx); err != nil || n != 0 {
+		t.Fatalf("a second recovery: %d %v", n, err)
+	}
+}
+
+// industryTables are the tables that hold a workspace's industry data.
+var industryTables = []string{"industry_blueprints", "industry_plans", "industry_plan_inputs", "industry_character_blueprints",
+	"industry_character_jobs", "industry_character_skills", "industry_character_standings", "industry_observation_state",
+	"industry_facility_profiles", "industry_job_claims"}
+
+// syncNow writes the outbox row a grants scheduler would write for one source, which a system-clock
+// test cannot wait for.
+func (w *indWorld) syncNow(t *testing.T, grant, source string, n int) {
+	t.Helper()
+	var gen int64
+	if err := w.conn.QueryRow(context.Background(), `SELECT generation FROM grants_grants WHERE grant_id = $1`, grant).Scan(&gen); err != nil {
+		t.Fatal(err)
+	}
+	now := int64(w.now())
+	env := map[string]any{
+		"job_id": fmt.Sprintf("00000000-0000-4000-8000-%012d", n), "job_type": "grants.sync", "schema_version": 1,
+		"created_at": now, "scheduled_for": now, "correlation_id": fmt.Sprintf("11111111-0000-4000-8000-%012d", n),
+		"idempotency_key": fmt.Sprintf("e2e-industry-sync-%d", n),
+		"payload":         map[string]any{"grant_id": grant, "source": source, "expected_generation": gen},
+	}
+	raw, err := json.Marshal(env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.sql(t, `INSERT INTO outbox (event_id, event_type, queue, envelope, idempotency_key, status, available_at, created_at)
+VALUES ($1, 'grants.sync', 'auth-refresh', $2, $3, 'pending', $4, $4)`, env["job_id"], string(raw), env["idempotency_key"], now)
+}
+
+func (w *indWorld) now() clock.Millis {
+	if w.clk != nil {
+		return w.clk.Now()
+	}
+	return clock.System{}.Now()
+}
+
+func TestErasingOneAccountRemovesOnlyItsIndustryDataAndADisconnectRemovesTheObservations(t *testing.T) {
+	w := newIndWorld(t, false)
+	ctx := context.Background()
+	for _, ch := range []uint64{indA, indB} {
+		w.ind.set(ch, "blueprints", `[{"item_id":1,"type_id":681,"location_id":60003760,"location_flag":"Hangar","quantity":-1,"runs":-1,"material_efficiency":10,"time_efficiency":20}]`)
+		w.ind.set(ch, "industry/jobs", `[]`)
+		w.ind.set(ch, "skills", `{"skills":[{"skill_id":3380,"active_skill_level":5,"trained_skill_level":5,"skillpoints_in_skill":1}],"total_sp":1}`)
+		w.ind.set(ch, "standings", `[{"from_id":500001,"from_type":"faction","standing":1.0}]`)
+	}
+	w.waitFor(t, "the recipes", func() bool { return w.count(t, `SELECT COUNT(*) FROM industry_sde_recipes`) == 1 })
+
+	// Alpha is linked to Discord user 1001 first, then signs in with the browser: one workspace.
+	if page := w.discordLink(t, "1001", pilot(indA, "Alpha")); !strings.Contains(page, "Alpha") {
+		t.Fatalf("link page: %q", page)
+	}
+	a := w.signIn(t, pilot(indA, "Alpha"))
+	b := w.signIn(t, pilot(indB, "Bravo"))
+	if a.workspace == b.workspace {
+		t.Fatal("two pilots share a workspace")
+	}
+	n := 0
+	for _, u := range []user{a, b} {
+		grant := w.grant(t, u)
+		for _, source := range []string{"industry", "industry_skills"} {
+			n++
+			w.syncNow(t, grant, source, n)
+		}
+		ws := w.workspaceOf(t, u)
+		w.waitFor(t, "both syncs", func() bool {
+			return w.count(t, `SELECT COUNT(*) FROM industry_character_blueprints WHERE workspace_id = $1`, u.workspace) == 1 &&
+				w.count(t, `SELECT COUNT(*) FROM industry_character_skills WHERE workspace_id = $1`, u.workspace) == 1
+		})
+		w.addStock(t, u, typeTrit, 5000)
+		w.addStock(t, u, typePyerite, 100)
+		fill, svc := w.r.IndustryFill(), w.r.Industry()
+		ch := id.NewCharacter(u.pilot.Character)
+		if err := fill.SaveProfile(ctx, ws, industry.FacilityProfile{Name: "Home", SystemID: indSystem, FacilityTaxBP: 200}); err != nil {
+			t.Fatal(err)
+		}
+		bp, err := fill.AdoptBlueprint(ctx, ws, ch, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := svc.CreatePlan(ctx, ws, industry.NewPlan{BlueprintID: bp.ID, Name: "Run", Runs: 2, Source: inventory.ManualSource(), LocationID: indStation}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rowsOf := func(ws string) map[string]int {
+		out := map[string]int{}
+		for _, table := range industryTables {
+			out[table] = w.count(t, `SELECT COUNT(*) FROM `+table+` WHERE workspace_id = $1`, ws)
+		}
+		return out
+	}
+	before := rowsOf(b.workspace)
+	for _, table := range industryTables {
+		if rowsOf(a.workspace)[table] == 0 && table != "industry_job_claims" && table != "industry_character_jobs" && table != "industry_character_standings" {
+			t.Fatalf("setup: alpha has no rows in %s", table)
+		}
+	}
+	if o := w.overview(t, a); len(o.Plans) != 1 || len(o.Blueprints) != 1 {
+		t.Fatalf("alpha's overview: %+v", o)
+	}
+
+	// Alpha deletes the account in Discord.
+	yes, _ := w.ask(t, "1001", "eve-delete-account")
+	if text := w.press(t, "1001", yes); !strings.Contains(text, "deleted") {
+		t.Fatalf("delete: %q", text)
+	}
+	for table, count := range rowsOf(a.workspace) {
+		if count != 0 {
+			t.Errorf("%s still holds %d rows of the deleted workspace", table, count)
+		}
+	}
+	after := rowsOf(b.workspace)
+	for table, count := range before {
+		if after[table] != count {
+			t.Errorf("%s: bravo had %d rows before alpha's deletion and %d after", table, count, after[table])
+		}
+	}
+	if o := w.overview(t, b); len(o.Plans) != 1 || len(o.Blueprints) != 1 {
+		t.Fatalf("bravo's overview after alpha's deletion: %+v", o)
+	}
+	if n := w.count(t, `SELECT COUNT(*) FROM industry_sde_recipes`); n != 1 {
+		t.Fatalf("the shared recipes were removed with an account: %d", n)
+	}
+
+	// Bravo disconnects the character: what ESI told about it goes, the pilot's own plans stay.
+	var grants struct {
+		Grants []struct {
+			ID string `json:"id"`
+		} `json:"grants"`
+	}
+	if err := json.Unmarshal([]byte(body(t, w.do(t, "GET", "/api/v1/grants", nil, b.session))), &grants); err != nil || len(grants.Grants) != 1 {
+		t.Fatalf("grants of bravo: %+v %v", grants, err)
+	}
+	if status, raw := w.send(t, "DELETE", "/api/v1/grants/"+grants.Grants[0].ID, "", b); status != 204 {
+		t.Fatalf("disconnect: %d %s", status, raw)
+	}
+	for _, table := range []string{"industry_character_blueprints", "industry_character_jobs", "industry_character_skills", "industry_character_standings", "industry_observation_state"} {
+		if n := w.count(t, `SELECT COUNT(*) FROM `+table+` WHERE workspace_id = $1`, b.workspace); n != 0 {
+			t.Errorf("%s still holds %d observations after the disconnect", table, n)
+		}
+	}
+}
