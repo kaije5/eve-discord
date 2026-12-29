@@ -6,7 +6,6 @@ package app_test
 // browser or a Discord user.
 
 import (
-	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
@@ -94,7 +93,7 @@ type world struct {
 	sso  *ssotest.Server
 	dc   *fakeDiscord
 	priv ed25519.PrivateKey
-	log  *bytes.Buffer
+	log  *syncBuffer
 }
 
 func newWorld(t *testing.T) world {
