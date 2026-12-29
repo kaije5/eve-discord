@@ -57,13 +57,13 @@ newtree() { # name -> path of a new detached worktree of HEAD, untimed
   local p="$dir/wt-$1"; git worktree add -q --detach "$p" HEAD >/dev/null || { echo "git worktree add failed: $p" >&2; exit 1; }; echo "$p"
 }
 now() { date +%s.%N; }
-secs() { awk -v s="$1" -v e="$2" 'BEGIN{printf "%.2f", e-s}'; }
+secs() { awk -v s="$1" -v e="$2" 'BEGIN{printf "%.3f", e-s}'; }
 # t <command...>: seconds of a successful command; a failing command fails the whole benchmark.
 t() { local s e; s=$(now); "$@" >"$dir/last.out" 2>&1 || { echo "FAILED: $*" >&2; tail -20 "$dir/last.out" >&2; exit 1; }; e=$(now); secs "$s" "$e"; }
 emit() { [ -n "$3" ] || { echo "no time recorded for $1 run $2" >&2; exit 1; }; echo "$1,$2,$3"; }
 size_of() { du -sh "$1" | cut -f1; }
 bytes_of() { stat -c %s "$1"; }
-append() { printf '\n%s\n' "$2" >> "$1"; } # blank line first: gofmt rejects a comment glued to a closing brace
+append() { printf '\n%s\n' "$2" >> "$1"; } # blank line first, as gofmt wants
 
 # ---------------------------------------------------------------------------------------------- Go
 if [ "$mode" = go ]; then
@@ -117,22 +117,22 @@ if [ "$mode" = go ]; then
   e=$(newtree edit); g=$e/backend; prime "$e"
   cd "$g"
   for i in $(seq "$reps"); do
-    append "$leaf" "// bench $i a"; emit edit-check "$i" "$(t go build ./...)"
+    append "$leaf" "func benchProbe${i}a() int { return $i }"; emit edit-check "$i" "$(t go build ./...)"
     append "$api" "const BenchAPI$i = $i // bench"; emit edit-api-check "$i" "$(t go build ./...)"
-    append "$leaf" "// bench $i b"
+    append "$leaf" "func benchProbe${i}b() int { return $i }"
     emit edit-test-compile "$i" "$(t go test -c -o "$dir/domain.test" ./internal/modules/marketalerts/domain)"
     s=$(now); "$dir/domain.test" -test.v -test.count=1 -test.run '^Test' >"$dir/run.out" 2>&1 || { tail "$dir/run.out" >&2; exit 1; }
     emit edit-test-run "$i" "$(secs "$s" "$(now)")"; n=$(guard_pass "$dir/run.out")
-    append "$leaf" "// bench $i c"
+    append "$leaf" "func benchProbe${i}c() int { return $i }"
     emit edit-test-total "$i" "$(t go test -count=1 -v -run '^Test' ./internal/modules/marketalerts/domain)"; guard_pass "$dir/last.out" >/dev/null
     append "$api" "const BenchAPITest$i = $i // bench"
     emit edit-api-test-total "$i" "$(t go test -count=1 -v -run '^Test' ./internal/modules/marketalerts/application)"; m=$(guard_pass "$dir/last.out")
-    append "$leaf" "// bench $i d"
+    append "$leaf" "func benchProbe${i}d() int { return $i }"
     emit edit-build "$i" "$(t go build -o "$dir/companion" ./cmd/companion)"
     append "$api" "const BenchAPIBuild$i = $i // bench"
     emit edit-api-build "$i" "$(t go build -o "$dir/companion" ./cmd/companion)"
     if [ -n "${TEST_POSTGRES_URL:-}" ]; then
-      append "$leaf" "// bench $i e"
+      append "$leaf" "func benchProbe${i}e() int { return $i }"
       emit edit-db-test-compile "$i" "$(t go test -c -o "$dir/db.test" ./internal/modules/marketalerts/adapters/pgstore)"
       s=$(now); (cd internal/modules/marketalerts/adapters/pgstore && "$dir/db.test" -test.v -test.count=1 -test.run 'TestPercentage|TestChangeReports|TestClaim|TestACrossing' >"$dir/run.out" 2>&1) || { tail "$dir/run.out" >&2; exit 1; }
       emit edit-db-test-run "$i" "$(secs "$s" "$(now)")"; d=$(guard_pass "$dir/run.out")
@@ -148,7 +148,7 @@ if [ "$mode" = go ]; then
   if [ -n "${TEST_POSTGRES_URL:-}" ] && [ -n "${TEST_REDIS_URL:-}" ]; then
     (cd "$g" && go test -race -count=1 -run '^$' ./... >/dev/null 2>&1) # the race-instrumented cache is primed untimed
     for i in $(seq "$reps"); do
-      append "$leaf" "// bench $i full"
+      append "$leaf" "func benchProbe${i}full() int { return $i }"
       emit full-gofmt "$i" "$(t sh -c 'test -z "$(gofmt -l .)"')"
       emit full-vet "$i" "$(t go vet ./...)"
       emit full-importcheck "$i" "$(t go run ./cmd/importcheck .)"
@@ -164,7 +164,7 @@ if [ "$mode" = go ]; then
 
   # two worktrees at once on one shared cache, and the same work one after the other
   a=$(newtree twoA); b=$(newtree twoB); prime "$a"; prime "$b"
-  edit_pair() { append "$a/backend/$leaf" "// bench $1 a"; append "$b/backend/$leaf" "// bench $1 b"; }
+  edit_pair() { local t=${1//-/_}; append "$a/backend/$leaf" "func benchProbeA$t() int { return 1 }"; append "$b/backend/$leaf" "func benchProbeB$t() int { return 1 }"; }
   par() { # par <name> <i> <command...>: the command in both worktrees at once; one row per worktree
     local name=$1 i=$2; shift 2; local s; s=$(now)
     (cd "$a/backend" && "$@" >"$dir/pa.out" 2>&1; echo "$(secs "$s" "$(now)")" >"$dir/pa.t") &
@@ -227,11 +227,11 @@ done
 e=$(newtree edit); cd "$e"
 cargo check -p companion --locked >/dev/null 2>&1; cargo test -p market-alerts --lib --locked --no-run >/dev/null 2>&1; cargo build -p companion --locked >/dev/null 2>&1
 for i in $(seq "$reps"); do
-  append "$leaf" "// bench $i a"; emit edit-check "$i" "$(t cargo check -p companion --locked)"
+  append "$leaf" "#[allow(dead_code)] fn bench_probe_${i}_a() -> u32 { $i }"; emit edit-check "$i" "$(t cargo check -p companion --locked)"
   append "$api" "pub const BENCH_API_$i: u32 = $i; // bench"; emit edit-api-check "$i" "$(t cargo check -p companion --locked)"
-  append "$leaf" "// bench $i b"; emit edit-test-total "$i" "$(t cargo test -p market-alerts --lib --locked "$filter")"; n=$(guard_rust "$dir/last.out")
+  append "$leaf" "#[allow(dead_code)] fn bench_probe_${i}_b() -> u32 { $i }"; emit edit-test-total "$i" "$(t cargo test -p market-alerts --lib --locked "$filter")"; n=$(guard_rust "$dir/last.out")
   append "$api" "pub const BENCH_API_T$i: u32 = $i; // bench"; emit edit-api-test-total "$i" "$(t cargo test -p market-alerts --lib --locked "$filter")"; guard_rust "$dir/last.out" >/dev/null
-  append "$leaf" "// bench $i c"; emit edit-build "$i" "$(t cargo build -p companion --locked)"
+  append "$leaf" "#[allow(dead_code)] fn bench_probe_${i}_c() -> u32 { $i }"; emit edit-build "$i" "$(t cargo build -p companion --locked)"
   append "$api" "pub const BENCH_API_B$i: u32 = $i; // bench"; emit edit-api-build "$i" "$(t cargo build -p companion --locked)"
 done
 echo "# focused tests executed: $n; debug binary: $(bytes_of "$CARGO_TARGET_DIR/debug/companion") bytes; target dir $(size_of "$CARGO_TARGET_DIR")" >&2
@@ -239,7 +239,7 @@ git -C "$e" checkout -- . >/dev/null 2>&1 || true
 
 a=$(newtree twoA); b=$(newtree twoB)
 for w in "$a" "$b"; do (cd "$w" && cargo check -p companion --locked && cargo test -p market-alerts --lib --locked --no-run && cargo build -p companion --locked) >/dev/null 2>&1; done
-edit_pair() { append "$a/$leaf" "// bench $1 a"; append "$b/$leaf" "// bench $1 b"; }
+edit_pair() { local t=${1//-/_}; append "$a/$leaf" "#[allow(dead_code)] fn bench_probe_a_$t() -> u32 { 1 }"; append "$b/$leaf" "#[allow(dead_code)] fn bench_probe_b_$t() -> u32 { 1 }"; }
 for i in $(seq "$reps"); do
   edit_pair "$i"
   ta=$(cd "$a" && t cargo test -p market-alerts --lib --locked "$filter"); guard_rust "$dir/last.out" >/dev/null
