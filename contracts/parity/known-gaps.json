@@ -24,6 +24,13 @@
    "scenario": "identity",
    "shows": "monitoring_",
    "disposition": "Owner decision with G02: port the sampler or retire the tables."
+  },
+  {
+   "id": "G04-grants-sync-state-write",
+   "summary": "Go reads per-source sync state (the grants list shows source, last_complete_at, next_eligible_at and state) but nothing writes grants_sync_state: a sync does not record its outcome, a rate-limit cool-down is not kept, a source that fails does not turn stale or upstream_error, a 401 from a source does not mark the grant needs_reauth, and the next eligible time is not set.",
+   "effect": "After cutover every source shows as never synced; a rate-limited or failing source is retried without the recorded cool-down; the Today attention items for stale, rate-limited and failing sources never appear (modules/grants/src/attention.rs).",
+   "not_demonstrated": "A sync needs a credential sealed with the Rust key format and ESI answers per source; the harness seeds grants with a placeholder ciphertext and no sync is due, so no scenario runs one. The read side is proved against Rust by the grants scenario.",
+   "disposition": "Owner decision before G07: port the Rust runner policy (modules/grants/src/runner.rs: cool-down skip, record_sync, failure classification, half-interval floor) and add a sync scenario with a sealed credential."
   }
  ]
 }

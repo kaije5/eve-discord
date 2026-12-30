@@ -65,6 +65,52 @@ jobs:
         run: |
           if git ls-files backend | grep -q 'testdata/rapid/'; then echo "rapid failure files are committed"; exit 1; fi
 
+  # G06 parity: the pinned Rust reference (tag v0.1.0-rc.6 plus the clock seam, built by
+  # scripts/parity-rust.sh) and the Go candidate run the same scenarios against separate
+  # disposable databases and are compared step by step. This job needs a Rust toolchain; the job
+  # above does not. It reads the tag, not the working tree, so a change to the Rust sources does
+  # not change what it compares against.
+  parity:
+    runs-on: ubuntu-latest
+    env:
+      TEST_POSTGRES_URL: postgres://postgres:ci-only-disposable@127.0.0.1:5432/postgres
+      TEST_REDIS_URL: redis://127.0.0.1:6379
+      PARITY_RUST_REF: v0.1.0-rc.6
+      PARITY_RUST_DIR: /home/runner/parity-rust
+      # Without the Rust build the parity tests fail here instead of skipping.
+      PARITY_REQUIRED: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Start disposable PostgreSQL and Redis
+        run: |
+          docker run -d --name ci-postgres -p 127.0.0.1:5432:5432 \
+            -e POSTGRES_PASSWORD=ci-only-disposable postgres:17 \
+            postgres -c max_connections=400 -c fsync=off
+          docker run -d --name ci-redis -p 127.0.0.1:6379:6379 redis:7.4
+          for _ in $(seq 1 60); do
+            docker exec ci-postgres pg_isready -U postgres && docker exec ci-redis redis-cli ping && exit 0
+            sleep 1
+          done
+          docker logs ci-postgres; docker logs ci-redis
+          exit 1
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - name: Cache the reference build
+        uses: actions/cache@v4
+        with:
+          path: /home/runner/parity-rust
+          key: parity-rust-${{ env.PARITY_RUST_REF }}-${{ hashFiles('contracts/parity/rust/**', 'scripts/parity-rust.sh') }}
+      - name: Build the Rust reference with the clock seam
+        run: echo "PARITY_RUST_SERVER=$(bash scripts/parity-rust.sh)" >> "$GITHUB_ENV"
+      - name: Parity (Rust reference against Go)
+        working-directory: backend
+        run: go test -race -count=1 -v ./internal/parity
+
   # The isolated Go deployment (compose.go.yaml) in a project of its own, with fake credentials:
   # build, migrate once, serve, refuse an unmigrated database, back up, restore, stop gracefully.
   # The Rust compose smoke test in ci.yml is unchanged.

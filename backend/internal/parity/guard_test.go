@@ -100,10 +100,19 @@ func TestKnownGapsAreListedAndUsed(t *testing.T) {
 	all := scenarios(t)
 	seen := map[string]bool{}
 	for _, x := range g.Gaps {
-		if seen[x.ID] || x.Summary == "" || x.Effect == "" || x.Disposition == "" || x.Shows == "" {
+		if seen[x.ID] || x.Summary == "" || x.Effect == "" || x.Disposition == "" {
 			t.Errorf("gap %q is duplicated or incomplete", x.ID)
 		}
 		seen[x.ID] = true
+		if x.Scenario == "" {
+			if x.NotDemonstrated == "" {
+				t.Errorf("gap %q has no scenario and does not say why", x.ID)
+			}
+			continue
+		}
+		if x.Shows == "" {
+			t.Errorf("gap %q names a scenario but not the text its difference contains", x.ID)
+		}
 		if _, ok := all[x.Scenario]; !ok {
 			t.Errorf("gap %q names the unknown scenario %q", x.ID, x.Scenario)
 		}
@@ -131,8 +140,8 @@ func TestKnownGapsAreListedAndUsed(t *testing.T) {
 // difference the gap describes. A gap whose difference is gone is closed and must leave the list.
 func TestKnownGapsStillDiffer(t *testing.T) {
 	if os.Getenv("PARITY_RUST_SERVER") == "" {
-		if os.Getenv("CI") != "" {
-			t.Fatal("PARITY_RUST_SERVER is not set")
+		if os.Getenv("PARITY_REQUIRED") != "" {
+			t.Fatal("PARITY_REQUIRED is set but PARITY_RUST_SERVER is not")
 		}
 		t.Skip("PARITY_RUST_SERVER is not set (scripts/parity-rust.sh builds it)")
 	}
@@ -143,6 +152,9 @@ func TestKnownGapsStillDiffer(t *testing.T) {
 	all := scenarios(t)
 	t.Setenv("PARITY_STRICT_GAPS", "1")
 	for _, x := range g.Gaps {
+		if x.Scenario == "" {
+			continue
+		}
 		t.Run(x.ID, func(t *testing.T) {
 			sc := all[x.Scenario]
 			d := compare.Diff(run(t, Rust, sc), run(t, Go, sc))

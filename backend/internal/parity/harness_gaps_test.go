@@ -19,6 +19,8 @@ type Gap struct {
 	Summary  string `json:"summary"`
 	Effect   string `json:"effect"`
 	Scenario string `json:"scenario"`
+	// NotDemonstrated, instead of Scenario and Shows, says why the harness cannot show the gap.
+	NotDemonstrated string `json:"not_demonstrated,omitempty"`
 	// Shows is text the difference contains when the gap is not tolerated.
 	Shows string `json:"shows"`
 	// Disposition is what the owner has to decide before cutover.

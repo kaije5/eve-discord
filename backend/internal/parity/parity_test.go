@@ -80,8 +80,8 @@ func TestGoIsDeterministic(t *testing.T) {
 // TestParityWithRust compares Go with the Rust reference on every scenario.
 func TestParityWithRust(t *testing.T) {
 	if os.Getenv("PARITY_RUST_SERVER") == "" {
-		if os.Getenv("CI") != "" {
-			t.Fatal("PARITY_RUST_SERVER is not set: build the reference with scripts/parity-rust.sh")
+		if os.Getenv("PARITY_REQUIRED") != "" {
+			t.Fatal("PARITY_REQUIRED is set but PARITY_RUST_SERVER is not: build the reference with scripts/parity-rust.sh")
 		}
 		t.Skip("PARITY_RUST_SERVER is not set (scripts/parity-rust.sh builds it)")
 	}
