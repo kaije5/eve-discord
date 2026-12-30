@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 )
 
@@ -19,6 +20,10 @@ type Rules struct {
 	Jitter       []JitterRule `json:"jitter"`
 	RowFilters   []RowFilter  `json:"row_filters"`
 	JSONColumns  []ColumnRule `json:"json_columns"`
+	// TickKeys masks the jittered instant a recurring job's idempotency key ends with.
+	TickKeys []TickRule `json:"tick_keys"`
+	// JSONKeys drops one top-level member of a JSON column.
+	JSONKeys []JSONKeyRule `json:"json_keys"`
 	// IgnoredBodies lists request paths whose answer body is not compared, only the status.
 	IgnoredBodies []BodyRule `json:"ignored_bodies"`
 	// URLKeys names response members holding a URL that points at the fake SSO of one backend.
@@ -26,6 +31,63 @@ type Rules struct {
 	// QuiesceIgnore is a pattern on outbox idempotency keys of work the other backend does not
 	// have and that never settles here (an open gap); the wait for background work skips it.
 	QuiesceIgnore string `json:"quiesce_ignore"`
+}
+
+// JSONKeyRule drops one top-level member of a JSON column (it is a ColumnRule that names a member).
+type JSONKeyRule struct {
+	Table  string `json:"table"`
+	Column string `json:"column"`
+	Key    string `json:"key"`
+	Reason string `json:"reason"`
+}
+
+// TickRule names the tables whose rows carry the key of a scheduled run, "<job>@<instant>". The
+// scheduler spreads the instant by up to a tenth of the interval, so it differs between backends
+// and between runs. Pattern has one group: the instant. An instant equal to the scenario's start
+// is a run that was due at start-up and stays; a later one up to now is masked, in the key column
+// and in the envelope's key and scheduled_for.
+type TickRule struct {
+	Tables  []string `json:"tables"`
+	Pattern string   `json:"pattern"`
+	Reason  string   `json:"reason"`
+}
+
+func (r *Rules) maskTicks(table string, row map[string]any, start, now int64) {
+	for _, t := range r.TickKeys {
+		listed := false
+		for _, name := range t.Tables {
+			listed = listed || name == table
+		}
+		if !listed {
+			continue
+		}
+		re := regexp.MustCompile(t.Pattern)
+		mask := func(key string) (string, bool) {
+			m := re.FindStringSubmatchIndex(key)
+			if m == nil || len(m) < 4 {
+				return key, false
+			}
+			n, err := strconv.ParseInt(key[m[2]:m[3]], 10, 64)
+			if err != nil || n <= start || n > now {
+				return key, false
+			}
+			return key[:m[2]] + "<tick>" + key[m[3]:], true
+		}
+		masked := false
+		if k, ok := row["idempotency_key"].(string); ok {
+			row["idempotency_key"], masked = mask(k)
+		}
+		if env, ok := row["envelope"].(map[string]any); ok {
+			if k, ok := env["idempotency_key"].(string); ok {
+				var m2 bool
+				env["idempotency_key"], m2 = mask(k)
+				masked = masked || m2
+			}
+			if masked {
+				env["scheduled_for"] = "<tick>"
+			}
+		}
+	}
 }
 
 // BodyRule leaves out the body of the answers to one path.
@@ -77,6 +139,9 @@ func (u *URLRule) apply(raw string) string {
 
 // RowFilter leaves out the rows of one table whose column matches a pattern.
 type RowFilter struct {
+	// Gap, when set, names a known gap (known-gaps.json): the filter hides what that gap leaves
+	// out, and is off in the strict run.
+	Gap     string `json:"gap,omitempty"`
 	Table   string `json:"table"`
 	Column  string `json:"column"`
 	Pattern string `json:"pattern"`
@@ -85,7 +150,7 @@ type RowFilter struct {
 
 func (r *Rules) filtered(table string, row map[string]any) bool {
 	for _, f := range r.RowFilters {
-		if f.Table != table {
+		if f.Table != table || (f.Gap != "" && !gapOpen(f.Gap)) {
 			continue
 		}
 		if v, ok := row[f.Column].(string); ok && regexp.MustCompile(f.Pattern).MatchString(v) {
@@ -133,6 +198,8 @@ type ColumnRule struct {
 
 // TableRule leaves one table out of the durable state.
 type TableRule struct {
+	// Gap names a known gap this rule hides (see RowFilter).
+	Gap    string `json:"gap,omitempty"`
 	Table  string `json:"table"`
 	Reason string `json:"reason"`
 }
@@ -201,6 +268,29 @@ func (r *Rules) Check() error {
 			return fmt.Errorf("table rule %s needs a reason", t.Table)
 		}
 	}
+	for _, t := range r.TickKeys {
+		if t.Reason == "" {
+			return fmt.Errorf("tick rule %q needs a reason", t.Pattern)
+		}
+		if _, err := regexp.Compile(t.Pattern); err != nil {
+			return err
+		}
+	}
+	for _, k := range r.JSONKeys {
+		if k.Reason == "" || business.MatchString(k.Key) {
+			return fmt.Errorf("json key rule %s.%s.%s needs a reason and may not name a business value", k.Table, k.Column, k.Key)
+		}
+	}
+	for _, u := range r.URLKeys {
+		if u.Reason == "" || business.MatchString(u.Key) {
+			return fmt.Errorf("url rule %q needs a reason", u.Key)
+		}
+	}
+	for _, b := range r.IgnoredBodies {
+		if b.Reason == "" {
+			return fmt.Errorf("ignored body %q needs a reason", b.Path)
+		}
+	}
 	return nil
 }
 
@@ -227,11 +317,19 @@ func (r *Rules) canonical(table string, row map[string]any) {
 			}
 		}
 	}
+	for _, k := range r.JSONKeys {
+		if k.Table != table {
+			continue
+		}
+		if m, ok := row[k.Column].(map[string]any); ok {
+			delete(m, k.Key)
+		}
+	}
 }
 
 func (r *Rules) dropsTable(table string) bool {
 	for _, t := range r.Tables {
-		if t.Table == table {
+		if t.Table == table && (t.Gap == "" || gapOpen(t.Gap)) {
 			return true
 		}
 	}

@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"syscall"
@@ -131,6 +132,16 @@ func (b *Backend) Start(ctx context.Context, env *compare.Env, sc compare.Scenar
 	snapshot, err := os.ReadFile(filepath.Join(repoRoot(), "contracts", "parity", "snapshot.sql"))
 	if err != nil {
 		return err
+	}
+	for _, name := range sc.Seed.Fragments {
+		if name != filepath.Base(name) {
+			return fmt.Errorf("fragment %q must be a file name", name)
+		}
+		frag, err := os.ReadFile(filepath.Join(repoRoot(), "contracts", "parity", "fragments", name))
+		if err != nil {
+			return err
+		}
+		snapshot = append(append(snapshot, '\n'), frag...)
 	}
 	if _, err := b.conn.Exec(ctx, string(snapshot)); err != nil {
 		return fmt.Errorf("the synthetic snapshot did not load: %w", err)
@@ -283,6 +294,9 @@ func tail(s string) string {
 func (b *Backend) Stop(context.Context) error {
 	if b.stop != nil {
 		b.stop()
+	}
+	if dir := os.Getenv("PARITY_DUMP"); dir != "" && b.logs != nil {
+		_ = os.WriteFile(filepath.Join(dir, strings.ReplaceAll(b.tb.Name(), "/", "_")+"."+string(b.kind)+".log"), []byte(b.logs.String()), 0o644)
 	}
 	return nil
 }
@@ -525,7 +539,26 @@ func (b *Backend) Facts(ctx context.Context, _ *compare.Env) (map[string]any, er
 	if dms == nil {
 		dms = []any{}
 	}
+	// The order of two messages to different people is the order two concurrent send workers
+	// finished in; the order of one person's messages is kept.
+	sort.SliceStable(dms, func(i, j int) bool { return dmUser(dms[i]) < dmUser(dms[j]) })
+	if gapOpen("G01-alert-dm-actions") {
+		// Known gap: Go sends no buttons. While it is open the buttons are left out on both sides.
+		for _, m := range dms {
+			if mm, ok := m.(map[string]any); ok {
+				mm["actions"] = []any{}
+			}
+		}
+	}
 	return map[string]any{"direct_messages": dms}, nil
+}
+
+func dmUser(m any) string {
+	if mm, ok := m.(map[string]any); ok {
+		u, _ := mm["user"].(string)
+		return u
+	}
+	return ""
 }
 
 // discordRecorder stands in for Discord for a Go backend: it answers like Discord and records the

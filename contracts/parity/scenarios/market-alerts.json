@@ -1,0 +1,30 @@
+{
+ "name": "market-alerts",
+ "notes": "Market data and market alerts: one collection serves three alerts of two players, two are met and are told once, the third is not; a later collection with a lower price re-arms the repeating alert and the one-shot alert stays completed.",
+ "covers": [],
+ "seed": {
+  "clock_unix_ms": 1765000000000,
+  "fragments": ["market-alerts.sql"],
+  "workspaces": [{"alias": "pilot-a", "characters": [2112000001]}, {"alias": "pilot-b", "characters": [2112000002]}],
+  "esi": [
+   {"path": "/markets/10000002/orders", "status": 200,
+    "headers": {"ETag": "\"v1\"", "Expires": "Sat, 06 Dec 2025 05:51:40 GMT", "Last-Modified": "Sat, 06 Dec 2025 05:46:40 GMT", "X-Pages": "1"},
+    "body": [
+     {"duration": 90, "is_buy_order": false, "issued": "2025-12-05T10:00:00Z", "location_id": 60003760, "min_volume": 1, "order_id": 1, "price": 120.0, "range": "region", "system_id": 30000142, "type_id": 34, "volume_remain": 1000, "volume_total": 1000},
+     {"duration": 90, "is_buy_order": false, "issued": "2025-12-05T10:00:00Z", "location_id": 60003760, "min_volume": 1, "order_id": 2, "price": 125.0, "range": "region", "system_id": 30000142, "type_id": 34, "volume_remain": 1000, "volume_total": 1000},
+     {"duration": 90, "is_buy_order": true, "issued": "2025-12-05T10:00:00Z", "location_id": 60003760, "min_volume": 1, "order_id": 3, "price": 90.0, "range": "region", "system_id": 30000142, "type_id": 34, "volume_remain": 1000, "volume_total": 1000}
+    ]},
+   {"path": "/markets/10000002/history", "status": 200,
+    "headers": {"ETag": "\"h1\"", "Expires": "Sun, 07 Dec 2025 11:05:00 GMT", "Last-Modified": "Sat, 06 Dec 2025 05:46:40 GMT"},
+    "body": [
+     {"average": 100.0, "date": "2025-12-04", "highest": 110.0, "lowest": 90.0, "order_count": 50, "volume": 1000},
+     {"average": 102.0, "date": "2025-12-05", "highest": 112.0, "lowest": 92.0, "order_count": 55, "volume": 1100}
+    ]}
+  ]
+ },
+ "steps": [
+  {"name": "before the first collection", "expect_status": 200, "request": {"method": "GET", "path": "/api/v1/me", "as": "pilot-a"}},
+  {"name": "after the first collection", "advance_ms": 400000, "expect_status": 200, "request": {"method": "GET", "path": "/api/v1/me", "as": "pilot-a"}},
+  {"name": "an hour later", "advance_ms": 3600000, "expect_status": 200, "request": {"method": "GET", "path": "/api/v1/me", "as": "pilot-b"}}
+ ]
+}

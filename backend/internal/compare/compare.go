@@ -43,9 +43,12 @@ type Seed struct {
 	ClockUnixMs int64 `json:"clock_unix_ms"`
 	// Config overrides the settings both backends are started with (EVE_COMPANION__ keys without
 	// the prefix), for the disabled-module and flag scenarios.
-	Config     map[string]string `json:"config,omitempty"`
-	Workspaces []SeedWorkspace   `json:"workspaces"`
-	ESI        []ESIRoute        `json:"esi"`
+	Config map[string]string `json:"config,omitempty"`
+	// Fragments are extra synthetic SQL files (contracts/parity/fragments) loaded after the shared
+	// snapshot, for state only some scenarios start from.
+	Fragments  []string        `json:"fragments,omitempty"`
+	Workspaces []SeedWorkspace `json:"workspaces"`
+	ESI        []ESIRoute      `json:"esi"`
 }
 
 // SeedWorkspace is a workspace with a stable alias; the environment gives it a fixed id.
@@ -59,6 +62,8 @@ type ESIRoute struct {
 	Path   string          `json:"path"`
 	Status int             `json:"status"`
 	Body   json.RawMessage `json:"body"`
+	// Headers are sent with the answer (ETag, Expires, X-Pages of a market feed).
+	Headers map[string]string `json:"headers,omitempty"`
 }
 
 // Step is one request, optionally after the clock moved.
@@ -212,6 +217,9 @@ func (r *ESIRecorder) serve(w http.ResponseWriter, req *http.Request) {
 		_, _ = w.Write([]byte(`{"error":"not recorded"}`))
 		return
 	}
+	for k, v := range rt.Headers {
+		w.Header().Set(k, v)
+	}
 	w.WriteHeader(rt.Status)
 	_, _ = w.Write(rt.Body)
 }
@@ -358,7 +366,11 @@ func Run(ctx context.Context, sc Scenario, t Target) (Result, error) {
 		return Result{}, fmt.Errorf("facts: %w", err)
 	}
 	res.Facts = m.value(facts).(map[string]any)
-	res.Effects = append(env.ESI.Requests(), env.Discord.Messages()...)
+	// Requests of concurrent workers have no defined arrival order: they are compared as a sorted
+	// list, so a different count or a different request still differs. Messages keep their order.
+	esi := env.ESI.Requests()
+	sort.SliceStable(esi, func(i, j int) bool { return esi[i].Detail < esi[j].Detail })
+	res.Effects = append(esi, env.Discord.Messages()...)
 	for i := range res.Effects {
 		res.Effects[i].Detail = m.text(res.Effects[i].Detail)
 	}

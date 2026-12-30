@@ -82,6 +82,7 @@ func dumpTable(ctx context.Context, conn *pgx.Conn, table string, rules *Rules, 
 		}
 		rules.applyJitter(table, row, start, now)
 		rules.canonical(table, row)
+		rules.maskTicks(table, row, start, now)
 		b, _ := json.Marshal(row)
 		entries = append(entries, entry{key: hexID.ReplaceAllString(string(b), "<id>"), row: row})
 	}

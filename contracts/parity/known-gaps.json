@@ -1,0 +1,29 @@
+{
+ "notes": "Known differences between the Rust reference and the Go candidate that the parity harness tolerates until the owner decides. A gap is behaviour the candidate lacks, not an incidental field. Each names the scenario that shows it and the text its difference contains; TestKnownGapsStillDiffer runs that scenario with PARITY_STRICT_GAPS=1 and fails when the text is gone, so a closed gap must be removed from this list.",
+ "gaps": [
+  {
+   "id": "G01-alert-dm-actions",
+   "summary": "Go has none of the market-alert Discord commands (eve-market-price-alert, eve-market-average-alert, eve-list-alerts, eve-pause-alert, eve-resume-alert, eve-delete-alert) and sends alert direct messages without the Pause alert, Manage alerts and Market details buttons; the buttons' clicks (market:pause|manage|info:<event>) are not handled.",
+   "effect": "A player cannot create, list, pause, resume or delete a price alert in Go; existing alerts still evaluate and message. The MVP's main feature is absent after cutover.",
+   "scenario": "market-alerts",
+   "shows": "actions",
+   "disposition": "Owner decision before G07: port the commands, button handling and rendering (modules/market-alerts/src/discord), or accept loss. The harness seeds alerts by SQL because the Rust reference can only be commanded through the Discord gateway."
+  },
+  {
+   "id": "G02-unregistered-jobs",
+   "summary": "Go registers no handler or schedule for four recurring Rust jobs: grants.rotate_keys (key re-encryption and the purge sweep), SampleMonitoring, RunRetention (retention of executions, outbox, completion guards) and SyncStaticData (SDE refresh).",
+   "effect": "After cutover nothing prunes job and outbox history, re-encrypts credentials after a key change, refreshes static data or samples monitoring.",
+   "scenario": "identity",
+   "shows": "scheduled_jobs",
+   "disposition": "Owner decision before G07: port each, or document why Go does without it. Retention and key rotation affect long-run operation and the key-change procedure."
+  },
+  {
+   "id": "G03-monitoring-sampler",
+   "summary": "Go writes no monitoring_* rows (state, buckets, series, incidents) because the sampler is not ported; the monitoring routes answer 404 in both backends.",
+   "effect": "No monitoring history or incident record is kept in Go.",
+   "scenario": "identity",
+   "shows": "monitoring_",
+   "disposition": "Owner decision with G02: port the sampler or retire the tables."
+  }
+ ]
+}
