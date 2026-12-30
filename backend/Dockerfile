@@ -25,6 +25,8 @@ RUN go build -trimpath -ldflags='-s -w' -o /out/companion ./cmd/companion
 
 # No shell, no package manager: the binary, the CA bundle, the shared migrations and the web shell.
 FROM gcr.io/distroless/static-debian12:nonroot AS runtime
+# Links the package to this repository, which lets the workflow token create it on first push.
+LABEL org.opencontainers.image.source="https://github.com/kaije5/eve-discord"
 WORKDIR /app
 COPY --from=builder /out/companion /usr/local/bin/companion
 # One migration history for both backends. The runner refuses a file that differs from the
