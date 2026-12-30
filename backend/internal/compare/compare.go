@@ -46,7 +46,10 @@ type Seed struct {
 	Config map[string]string `json:"config,omitempty"`
 	// Fragments are extra synthetic SQL files (contracts/parity/fragments) loaded after the shared
 	// snapshot, for state only some scenarios start from.
-	Fragments  []string        `json:"fragments,omitempty"`
+	Fragments []string `json:"fragments,omitempty"`
+	// SDE selects the static data export the backends read: "" (the catalog of the snapshot),
+	// "newer" or "malformed" (harness_sde_test.go).
+	SDE        string          `json:"sde,omitempty"`
 	Workspaces []SeedWorkspace `json:"workspaces"`
 	ESI        []ESIRoute      `json:"esi"`
 }

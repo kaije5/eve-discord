@@ -4582,6 +4582,69 @@
     "volume_micro_m3:int8"
    ]
   },
+  "marketdata.catalog_import.clear_regions": {
+   "sql_sha256": "023eef52543602a3430c34d2570ebb3f10d00a6d188c468db30e9c799bd6d3ef",
+   "params": [],
+   "columns": []
+  },
+  "marketdata.catalog_import.clear_stations": {
+   "sql_sha256": "d5da5067a41e4fa9b0c0db96e66c8ce1ef358d87e4e8de9fd02c1b30ac0be09d",
+   "params": [],
+   "columns": []
+  },
+  "marketdata.catalog_import.clear_types": {
+   "sql_sha256": "48e0b6b399e0e6a0713086153974955bc2add94d2a641d4c352efcb47460766c",
+   "params": [],
+   "columns": []
+  },
+  "marketdata.catalog_import.fingerprint": {
+   "sql_sha256": "9e08fafc2dc366cb0e37e183994330bf6f94a5da1ca083bbba89815939b19472",
+   "params": [],
+   "columns": [
+    "fingerprint:text"
+   ]
+  },
+  "marketdata.catalog_import.insert_regions": {
+   "sql_sha256": "3b4e3ebc6b54c9e122b37df877a7948213f07adbb2511be23fd2348d5a3f0f75",
+   "params": [
+    "_int8",
+    "_text",
+    "_text"
+   ],
+   "columns": []
+  },
+  "marketdata.catalog_import.insert_stations": {
+   "sql_sha256": "ec20a6769cc7cd37a9122e0d8e055c43408ae435f5aa08363bfba0db37b72982",
+   "params": [
+    "_int8",
+    "_text",
+    "_text",
+    "_int8"
+   ],
+   "columns": []
+  },
+  "marketdata.catalog_import.insert_types": {
+   "sql_sha256": "72fa51c977d66468f4e5d933f0116aeca7136b6687d4012cff170a4404062c6e",
+   "params": [
+    "_int8",
+    "_text",
+    "_text",
+    "_int8",
+    "_int8",
+    "_int8",
+    "_int8"
+   ],
+   "columns": []
+  },
+  "marketdata.catalog_import.put_release": {
+   "sql_sha256": "117195faaabb81e1b53e0e11afdf54c5041a421d0ac45a9ffba5976720a9ba0f",
+   "params": [
+    "text",
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
   "marketdata.demand.lock_creation_exclusive": {
    "sql_sha256": "b0fead9eef67821254a1714e4901525ed57c14d2ef885075d73126efa61ddde0",
    "params": [],

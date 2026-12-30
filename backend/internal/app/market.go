@@ -19,11 +19,13 @@ import (
 	marketesi "github.com/kaije5/eve-discord/backend/internal/modules/marketdata/adapters/esi"
 	marketjobs "github.com/kaije5/eve-discord/backend/internal/modules/marketdata/adapters/jobs"
 	marketpg "github.com/kaije5/eve-discord/backend/internal/modules/marketdata/adapters/pgstore"
+	marketsde "github.com/kaije5/eve-discord/backend/internal/modules/marketdata/adapters/sde"
 	marketapp "github.com/kaije5/eve-discord/backend/internal/modules/marketdata/application"
 	"github.com/kaije5/eve-discord/backend/internal/platform/config"
 	"github.com/kaije5/eve-discord/backend/internal/platform/esi"
 	"github.com/kaije5/eve-discord/backend/internal/platform/jobs"
 	"github.com/kaije5/eve-discord/backend/internal/platform/pg"
+	"github.com/kaije5/eve-discord/backend/internal/platform/sdeexport"
 )
 
 const (
@@ -33,6 +35,18 @@ const (
 	// esiMaxBody bounds one ESI response; a full page of 1,000 orders is a few hundred kilobytes.
 	esiMaxBody = 8 << 20
 )
+
+// sdeHost is the static data export host the catalog refresh reads when Options names none. It is a
+// variable so that the tests of this package (sde_host_test.go) can replace it: the refresh is due
+// at every start, so a test that started the application with the real host would download the
+// export.
+var sdeHost = defaultSDEBase
+
+// scheduleCatalogRefresh says whether start-up schedules the catalog refresh. It is always true in
+// production. The tests of this package turn it off (sde_host_test.go) because the schedule is due
+// at once and the refresh would replace the catalog those tests seed; the tests of the refresh turn
+// it back on.
+var scheduleCatalogRefresh = true
 
 // marketLink joins accounts and market alerts, which need each other: accounts asks how many
 // alerts a workspace has and tells alerts to erase a user, alerts asks accounts whether a user may
@@ -139,6 +153,17 @@ func wireMarket(db *pg.Pool, cfg *config.Config, opts Options, ident *identity, 
 	orders := marketapp.NewOrdersCollector(dataStore, source, clk, ids, true, log)
 	history := marketapp.NewHistoryCollector(dataStore, source, clk, ids, cfg.Market.SupportedPeriodsDays, true)
 	reader := marketapp.NewReader(dataStore, clk, cfg.Market.FreshnessLimit)
+	// The catalog refresh reads the static data export; no request is made until its job runs.
+	sdeBase := opts.SDEBaseURL
+	if sdeBase == "" {
+		sdeBase = sdeHost
+	}
+	catalogSource, err := marketsde.New(sdeexport.Config{BaseURL: sdeBase, Timeout: max(cfg.Eve.RequestTimeout, sdeMinTimeout),
+		MaxBytes: sdeMaxBytes, UserAgent: cfg.Eve.UserAgent})
+	if err != nil {
+		return nil, err
+	}
+	catalog := marketapp.NewCatalogImporter(dataStore, catalogSource, clk)
 	demand := marketapp.NewDemand(dataStore, clk)
 
 	alertStore := alertspg.New(db, ids)
@@ -164,9 +189,15 @@ func wireMarket(db *pg.Pool, cfg *config.Config, opts Options, ident *identity, 
 				return fmt.Errorf("market data: %w", err)
 			}
 			log.Info("market schedules reconciled", "created", report.Created, "removed", report.Removed)
+			// The catalog refresh is due at every start; the stored fingerprint makes it cheap.
+			if scheduleCatalogRefresh {
+				if err := marketjobs.EnsureSyncSchedule(ctx, db, clk.Now(), cfg.Market.SDESyncInterval); err != nil {
+					return fmt.Errorf("market data: %w", err)
+				}
+			}
 			return nil
 		}}
-	m.jobs = append(m.jobs, marketjobs.OrdersRegistration(orders), marketjobs.HistoryRegistration(history))
+	m.jobs = append(m.jobs, marketjobs.SyncRegistration(catalog, log), marketjobs.OrdersRegistration(orders), marketjobs.HistoryRegistration(history))
 	m.jobs = append(m.jobs, alertsjobs.Registrations(evaluator, delivery)...)
 	return m, nil
 }
