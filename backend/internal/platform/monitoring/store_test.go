@@ -468,64 +468,6 @@ func TestOpenIncidentCountsBySeverity(t *testing.T) {
 	}
 }
 
-func TestPruneRemovesWeekOldBucketsAndResolvedIncidentsButKeepsOpenOnes(t *testing.T) {
-	r := newRig(t)
-	ctx := context.Background()
-	old := day
-	record(t, r, old+60_000, assessAt(old+60_000, stalledEvaluation(1, 200*time.Second, old+60_000)))
-	record(t, r, old+120_000, assessAt(old+120_000))
-	// A condition that stays open past the week.
-	missing := func(at clock.Millis) opt {
-		return func(e *k.Evidence) {
-			s := stage(2, 1)
-			s.ObservedAt = at
-			s.Outstanding[k.MarketMissing] = 1
-			s.OldestDueSince = ptr(at.Plus(-time.Hour))
-			e.Collection = s
-		}
-	}
-	record(t, r, old+180_000, assessAt(old+180_000, missing(old+180_000)))
-	fresh := day + monitoring.RetentionMs + 10*monitoring.BucketMs
-	record(t, r, fresh, assessAt(fresh, missing(fresh)))
-
-	// A row exactly at the cutoff stays.
-	n, err := r.store.Prune(ctx, day+monitoring.RetentionMs, 100)
-	if err != nil || n.Buckets != 0 {
-		t.Fatalf("%v %+v", err, n)
-	}
-	n, err = r.store.Prune(ctx, fresh, 100)
-	if err != nil || n.Buckets != 1 || n.Incidents != 1 {
-		t.Fatalf("%v %+v", err, n)
-	}
-	rest := allIncidents(t, r)
-	if len(rest) != 1 || rest[0].ResolvedAt != nil || rest[0].Component != "collection" {
-		t.Fatalf("an open incident must outlive retention: %+v", rest)
-	}
-	if h := history(t, r, fresh, fresh+1); h[0].Coverage == nil {
-		t.Fatal("recent history was removed")
-	}
-	var series int
-	if err := pgtest.Connect(t, r.db).QueryRow(ctx, `SELECT count(*) FROM monitoring_bucket_series WHERE bucket_start < $1`, int64(fresh)-monitoring.RetentionMs).Scan(&series); err != nil || series != 0 {
-		t.Fatalf("series of a removed bucket must go with it: %d %v", series, err)
-	}
-}
-
-func TestPruneRespectsTheBatch(t *testing.T) {
-	r := newRig(t)
-	for i := range 5 {
-		at := day + clock.Millis(i)*monitoring.BucketMs
-		record(t, r, at+60_000, assessAt(at+60_000))
-	}
-	n, err := r.store.Prune(context.Background(), day+monitoring.RetentionMs+10*monitoring.BucketMs, 2)
-	if err != nil || n.Buckets != 2 {
-		t.Fatalf("%v %+v", err, n)
-	}
-	n, _ = r.store.Prune(context.Background(), day+monitoring.RetentionMs+10*monitoring.BucketMs, 10)
-	if n.Buckets != 3 {
-		t.Fatalf("%+v", n)
-	}
-}
-
 func TestTwoRecordersOfTheSameSlotCountItOnce(t *testing.T) {
 	r := newRig(t)
 	var wg sync.WaitGroup

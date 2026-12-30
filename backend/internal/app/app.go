@@ -238,6 +238,8 @@ func StartWith(ctx context.Context, cfg *config.Config, log *slog.Logger, opts O
 	opts.Jobs = append(opts.Jobs, col.jobs...)
 	opts.Jobs = append(opts.Jobs, con.jobs...)
 	opts.Jobs = append(opts.Jobs, ind.jobs...)
+	ret := wireRetention(db, cfg, clk, log)
+	opts.Jobs = append(opts.Jobs, ret.jobs...)
 	eng, err := newEngine(db, rds, cfg, log, opts)
 	if err != nil {
 		closeAll()
@@ -317,6 +319,11 @@ func StartWith(ctx context.Context, cfg *config.Config, log *slog.Logger, opts O
 		return nil, err
 	}
 	if err := trips.ensure(ctx); err != nil {
+		_ = ln.Close()
+		closeAll()
+		return nil, err
+	}
+	if err := ret.ensure(ctx); err != nil {
 		_ = ln.Close()
 		closeAll()
 		return nil, err

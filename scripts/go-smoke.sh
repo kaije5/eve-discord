@@ -101,9 +101,10 @@ else
 fi
 
 # 4b. Work evidence and recovery (G02.6). The running application dispatches an outbox row. The row
-# is written to the static-data queue, which no module consumes (the static-data import is not
-# ported), so the message waits in its stream. A queue with a handler would dead-letter the
-# unregistered smoke job: the colonies tick made the maintenance queue one of those in G05. After a
+# is written to the auth-refresh queue, which only the grants module consumes and grants are off in
+# this deployment, so the message waits in its stream. A queue with a handler would dead-letter the
+# unregistered smoke job: the colonies tick made the maintenance queue one of those in G05 and the
+# catalog refresh did the same to the static-data queue in G06.7D. After a
 # backup and restore into a new database, a new application on a fresh Redis namespace republishes
 # it exactly once.
 report() { compose run --rm --no-deps -T "$@" companion work-report 2>/dev/null; }
@@ -111,11 +112,11 @@ rep=$(report)
 echo "$rep" | grep -q '"available":true' && pass "work-report reads PostgreSQL and Redis" || { failed "work-report"; echo "$rep" | head -3; }
 now=$(date +%s%3N)
 ev='{"job_id":"00000000-0000-4000-8000-000000000001","job_type":"SmokeUnregistered","schema_version":1,"created_at":'"$now"',"scheduled_for":'"$now"',"attempt":0,"correlation_id":"00000000-0000-4000-8000-000000000002","idempotency_key":"smoke-1","payload":{}}'
-psql_app -c "INSERT INTO outbox (event_id, event_type, queue, envelope, idempotency_key, status, available_at, created_at) VALUES ('smoke-event-1', 'smoke.event', 'jobs:static-data', \$q\$$ev\$q\$, 'smoke-1', 'pending', $now, $now)" >/dev/null 2>&1 \
+psql_app -c "INSERT INTO outbox (event_id, event_type, queue, envelope, idempotency_key, status, available_at, created_at) VALUES ('smoke-event-1', 'smoke.event', 'jobs:auth:refresh', \$q\$$ev\$q\$, 'smoke-1', 'pending', $now, $now)" >/dev/null 2>&1 \
   && pass "an outbox event was written" || failed "could not write the outbox event"
 published=0
 for _ in $(seq 1 30); do
-  rep=$(report); echo "$rep" | grep -q '"StaticData":1' && echo "$rep" | grep -q '"status":"published"' && { published=1; break; }; sleep 1
+  rep=$(report); echo "$rep" | grep -q '"AuthRefresh":1' && echo "$rep" | grep -q '"status":"published"' && { published=1; break; }; sleep 1
 done
 [ "$published" = 1 ] && pass "the application published the event once (queue depth 1, outbox row published)" || { failed "the event was not published"; echo "$rep" | head -3; }
 mkdir -p "$WORK/backups2"
@@ -128,11 +129,11 @@ if bash scripts/backup.sh "$WORK/backups2" >"$WORK/backup2.log" 2>&1; then
     recovered=0
     for _ in $(seq 1 60); do
       rep=$(COMPANION_DB_NAME=smoke_recovered report "${rcv[@]}")
-      echo "$rep" | grep -q '"StaticData":1' && { recovered=1; break; }; sleep 1
+      echo "$rep" | grep -q '"AuthRefresh":1' && { recovered=1; break; }; sleep 1
     done
     sleep 3
     rep=$(COMPANION_DB_NAME=smoke_recovered report "${rcv[@]}")
-    if [ "$recovered" = 1 ] && echo "$rep" | grep -q '"StaticData":1' && echo "$rep" | grep -q '"status":"published"'; then
+    if [ "$recovered" = 1 ] && echo "$rep" | grep -q '"AuthRefresh":1' && echo "$rep" | grep -q '"status":"published"'; then
       pass "the new deployment republished the interrupted work exactly once on a fresh Redis namespace"
     else failed "recovery after restore"; echo "$rep" | head -3; fi
     $ENGINE rm -f "$PROJECT-recovered" >/dev/null 2>&1

@@ -80,12 +80,6 @@ FROM monitoring_bucket_series WHERE bucket_start >= $1 AND bucket_start < $2 ORD
 FROM monitoring_incidents WHERE id < $1 ORDER BY id DESC LIMIT $2`)
 	incidentCounts = pg.Static("monitoring.incidents.open_counts",
 		`SELECT severity, count(*) FROM monitoring_incidents WHERE resolved_at IS NULL GROUP BY severity`)
-	pruneBuckets = pg.Static("monitoring.prune.buckets",
-		`DELETE FROM monitoring_buckets WHERE bucket_start IN
-(SELECT bucket_start FROM monitoring_buckets WHERE bucket_start < $1 ORDER BY bucket_start LIMIT $2 FOR UPDATE SKIP LOCKED)`)
-	pruneIncidents = pg.Static("monitoring.prune.incidents",
-		`DELETE FROM monitoring_incidents WHERE id IN
-(SELECT id FROM monitoring_incidents WHERE resolved_at IS NOT NULL AND resolved_at < $1 ORDER BY id LIMIT $2 FOR UPDATE SKIP LOCKED)`)
 )
 
 // Store is the monitoring history in PostgreSQL.
@@ -583,29 +577,4 @@ func (s *Store) OpenIncidentCounts(ctx context.Context) (map[k.Status]uint64, er
 		out[k.Status(severity)] = toUint64(n)
 	}
 	return out, rows.Err()
-}
-
-// Pruned counts what one Prune removed.
-type Pruned struct{ Buckets, Incidents uint64 }
-
-// Prune removes buckets that start before now - 7 days and resolved incidents resolved before it,
-// at most batch of each. Open incidents are never removed. A row exactly at the cutoff stays. The
-// series of a removed bucket go with it (foreign key). The retention job owns when and how often
-// this runs; this is only the monitoring tables' share of it.
-func (s *Store) Prune(ctx context.Context, now clock.Millis, batch uint32) (Pruned, error) {
-	cutoff := int64(now) - RetentionMs
-	var out Pruned
-	err := s.db.InTx(ctx, pg.TxOptions{}, func(ctx context.Context, tx *pg.Tx) error {
-		b, err := tx.Exec(ctx, pruneBuckets, cutoff, int64(batch))
-		if err != nil {
-			return err
-		}
-		i, err := tx.Exec(ctx, pruneIncidents, cutoff, int64(batch))
-		if err != nil {
-			return err
-		}
-		out = Pruned{Buckets: toUint64(b), Incidents: toUint64(i)}
-		return nil
-	})
-	return out, err
 }

@@ -55,6 +55,8 @@ type memStore struct {
 	conflicts int // WriteEvaluation reports "not written" this many times before it works
 	writes    int
 	limit     bool
+	// pauseAllowed stands for the store's newest-sent-trigger check inside Change.
+	pauseAllowed func(application.AlertID, int64) bool
 }
 
 func newMem() *memStore {
@@ -132,6 +134,10 @@ func (m *memStore) Change(_ context.Context, c application.Change) (application.
 		return application.ChangeResult{}, nil
 	}
 	res := application.ChangeResult{Found: true, Before: a.Status}
+	if c.PauseEvent != 0 && (m.pauseAllowed == nil || !m.pauseAllowed(c.ID, c.PauseEvent)) {
+		res.Superseded = true
+		return res, nil
+	}
 	for _, f := range c.From {
 		if f == a.Status {
 			res.Applied = true

@@ -2,8 +2,8 @@ id,kind,module,disposition,target,rationale
 007650a10acaf982,static,marketdata,unported,marketdata,
 011516a55d2e6076,static,accounts,unported,accounts,
 0138996270fb6274,static,marketdata,unported,marketdata,
-01a6297434f42b27,static,monitoring,go,monitoring.prune.incidents,
-023eef52543602a3,static,marketdata,unported,marketdata,
+01a6297434f42b27,static,monitoring,go,retention.monitoring.remove_resolved_incidents,
+023eef52543602a3,static,marketdata,go,marketdata.catalog_import.clear_regions,
 037913e8b69cb482,static,monitoring,go,monitoring.incidents.page,
 04711e91cbf1f2dd,static,finance,go,finance.transfers.insert,
 04ec5b14757f2e66,static,inventory,go,inventory.states.stock,
@@ -74,9 +74,9 @@ id,kind,module,disposition,target,rationale
 2c47e693aa25056c,static,industry,unported,industry,
 2c77b9bcda484f66,static,colonies,go,colonies.pickups.by_id,"Go reads the whole pickup, confirm key included, with one statement (colonies.pickups.by_id)."
 2c94fa78a4a3eba5,static,colonies,go,colonies.reminders.release,
-2d0644745b779342,static,marketdata,unported,marketdata,
+2d0644745b779342,static,marketdata,go,marketdata.catalog_import.insert_stations,
 2d578e8549b2166f,static,accounts,unported,accounts,
-2d85f63a2b30e2e1,static,marketdata,unported,marketdata,
+2d85f63a2b30e2e1,static,marketdata,go,marketdata.catalog_import.insert_regions,
 2da9c08d9a45f4bc,static,marketdata,unported,marketdata,
 2e4d6f4603566163,static,industry,unported,industry,
 2ef5ddd077d9eb35,static,planning,go,planning.suggestions.change_status,
@@ -106,7 +106,7 @@ id,kind,module,disposition,target,rationale
 40d50019b5bf0258,static,industry,unported,industry,
 414673ec0ebf171b,static,industry,unported,industry,
 419a89805b5b1c5a,static,industry,unported,industry,
-41d158206b51a83c,static,marketdata,unported,marketdata,
+41d158206b51a83c,static,marketdata,go,marketalerts.retention.remove_deleted_alerts,
 431ca1afd6f6fd75,static,planning,go,planning.goals.product,
 43c3b42eec3c3497,static,logistics,go,logistics.erase.holds,
 44373ffb27b35432,static,marketdata,unported,marketdata,
@@ -122,7 +122,7 @@ id,kind,module,disposition,target,rationale
 47587a3b42d34fca,static,marketdata,go,marketdata.catalog.search_stations,
 482b0ca0c8b92c1d,static,inventory,go,inventory.reservations.by_key,
 485130a39a8887c7,static,contracts,go,contracts.sources.upsert,
-48e0b6b399e0e6a0,static,marketdata,unported,marketdata,
+48e0b6b399e0e6a0,static,marketdata,go,marketdata.catalog_import.clear_types,
 4a0591f2ba588ef5,static,contracts,retired,,"Go sets the evidence-conflict flag in the same statement that updates an imported contract (contracts.obligations.update_imported) instead of a separate update; the flag is never set on insert, because a new row has no earlier evidence to contradict."
 4abb727aa95b1996,static,grants,unported,grants,
 4afd792d6cfec2b3,static,marketdata,unported,marketdata,
@@ -140,7 +140,7 @@ id,kind,module,disposition,target,rationale
 4e9ee6ef56564acc,static,inventory,go,inventory.reservations.insert,
 4f2e4187305dcb5b,static,platform,go,jobs.outbox.release_claimed,
 4f74338500a168c1,static,finance,go,finance.sales.adopt_candidates,
-507c8ccc9f55cb87,static,marketdata,unported,marketdata,
+507c8ccc9f55cb87,static,marketdata,go,marketdata.retention.remove_snapshot_locations,
 50b43c78098b9e4a,static,industry,unported,industry,
 5122040806a6451e,static,inventory,go,inventory.states.floors,
 512e29e6b4891554,static,grants,unported,grants,
@@ -193,7 +193,7 @@ id,kind,module,disposition,target,rationale
 65b06fb462465307,static,logistics,go,logistics.holds.types,
 65d3b04c1e0d4598,static,contracts,go,contracts.obligations.prune,
 66d04e97751915e6,static,industry,unported,industry,
-6860e629ce3a3091,static,marketdata,unported,marketdata,
+6860e629ce3a3091,static,marketdata,go,marketdata.catalog_import.put_release,
 68a0e91d540ea81a,static,inventory,go,inventory.snapshots.delete_character,
 68aa2669c0939f6c,static,marketdata,unported,marketdata,
 68ab9e5fc3011cdb,static,platform,go,jobs.outbox.pending_count,
@@ -247,7 +247,7 @@ id,kind,module,disposition,target,rationale
 7b4674a7dbfc4912,static,industry,unported,industry,
 7b490006f9fcf238,static,logistics,go,logistics.trips.set_exit,
 7b8f57896723e3e5,static,marketdata,unported,marketdata,
-7bda381714e0844e,static,monitoring,go,monitoring.prune.buckets,
+7bda381714e0844e,static,monitoring,go,retention.monitoring.remove_buckets,
 7bf34f8650cd24e7,static,marketdata,unported,marketdata,
 7c751857c7b29d3a,static,logistics,go,logistics.lines.set_reservation,
 7cf4899a0f3687d2,static,planning,go,planning.exports.of_key,
@@ -288,7 +288,7 @@ id,kind,module,disposition,target,rationale
 8b1b116c00edc4c6,static,monitoring,go,monitoring.state.read,
 8b29b743f66e84a6,static,grants,unported,grants,
 8baec5054b7e905b,static,marketdata,unported,marketdata,
-8bdeb98ea3f9d0e0,static,marketdata,unported,marketdata,
+8bdeb98ea3f9d0e0,static,marketdata,go,marketalerts.retention.remove_events,
 8c64ca9653528526,static,platform,go,jobs.schedules.upsert,
 8cdafc36558bd056,static,planning,go,planning.goals.complete,
 8d1f3802ba6dce74,static,colonies,go,colonies.reminders.insert,
@@ -315,11 +315,11 @@ id,kind,module,disposition,target,rationale
 99bc795db82e27de,static,platform,unported,platform,
 9a5e450494e21136,static,logistics,go,logistics.lines.clear_reservation,
 9aef50daafdbd57e,static,planning,go,planning.suggestions.commit,
-9cf154c6b0a5889a,static,marketdata,unported,marketdata,
+9cf154c6b0a5889a,static,marketdata,go,marketdata.retention.remove_snapshot,
 9d6d435cb6396042,static,marketdata,unported,marketdata,
 9d906bfd38a29454,static,accounts,unported,accounts,
 9d9ac775d51d0ba6,static,inventory,go,inventory.reservations.set_state,
-9e08fafc2dc366cb,static,marketdata,unported,marketdata,
+9e08fafc2dc366cb,static,marketdata,go,marketdata.catalog_import.fingerprint,
 9e1d26af86e1193e,static,industry,unported,industry,
 9e598e93a23f623a,static,industry,unported,industry,
 9eae10a754d4026c,static,industry,unported,industry,
@@ -375,7 +375,7 @@ b67ebd2ec9466cd3,static,industry,unported,industry,
 b69bdd6dc73a1a63,static,marketdata,unported,marketdata,
 b7368169672096ef,static,finance,go,finance.sales.adopt,
 b75a1c60cc353753,static,accounts,unported,accounts,
-b7f0811749d829fa,static,marketdata,unported,marketdata,
+b7f0811749d829fa,static,marketdata,go,marketdata.retention.remove_history,
 b857f6ef9be26312,static,planning,go,planning.suggestions.close_missed,
 b8a5fd5f5c0894c6,static,marketdata,unported,marketdata,
 b8cb196491a95ec0,static,marketdata,unported,marketdata,
@@ -439,7 +439,7 @@ d3d454780a414274,static,accounts,unported,accounts,
 d3e8b6896cbbe0f4,static,marketdata,unported,marketdata,
 d4f63c56c86615ab,static,inventory,go,inventory.groups.insert,
 d569ad621fc70182,static,colonies,go,colonies.reminders.claim,
-d5da5067a41e4fa9,static,marketdata,unported,marketdata,
+d5da5067a41e4fa9,static,marketdata,go,marketdata.catalog_import.clear_stations,
 d67cb7a6e357be1b,static,platform,go,jobs.schedules.due,
 d6bdbe9d15d25b89,static,inventory,go,inventory.snapshots.insert,
 d6c89dd5b6ab4b3f,static,marketdata,go,marketalerts.events.last_trigger,
@@ -452,7 +452,7 @@ d850342361ff8dbf,static,industry,unported,industry,
 d8edd53e254eec5f,static,marketdata,unported,marketdata,
 d95fc14320be0fb5,static,logistics,go,logistics.events.of_trip,
 da069bb69729ec8c,static,marketdata,unported,marketdata,
-da71104a9e6ff462,static,marketdata,unported,marketdata,
+da71104a9e6ff462,static,marketdata,go,marketdata.catalog_import.insert_types,
 da8bce1e68ef2f18,static,planning,go,planning.cycle.edges,
 db762f5ab3ad4bcd,static,industry,unported,industry,
 db95254a1a7bdd85,static,planning,go,planning.goals.plan_taken,
@@ -521,8 +521,8 @@ fd9f8fbdb28948bc,static,contracts,go,contracts.items.delete,
 fdfa6d574189167a,static,logistics,go,logistics.lines.delete,
 fed98c06512c1a38,static,marketdata,unported,marketdata,
 fedb6e94d4b25f51,static,marketdata,unported,marketdata,
-fee92f1ee7c5e7b5,static,platform,unported,platform,
-dyn:crates/platform-storage/src/retention.rs::prune_jobs,dynamic,platform,unported,platform,
+fee92f1ee7c5e7b5,static,platform,go,retention.jobs.remove_outbox,
+dyn:crates/platform-storage/src/retention.rs::prune_jobs,dynamic,platform,go,retention.jobs.eligible_outbox,
 dyn:modules/accounts/src/pg.rs::delete_user,dynamic,accounts,unported,accounts,
 dyn:modules/contracts/src/pg.rs::get,dynamic,contracts,go,contracts.obligations.get,
 dyn:modules/contracts/src/pg.rs::list,dynamic,contracts,go,contracts.obligations.list,
@@ -542,7 +542,7 @@ dyn:modules/market-alerts/src/store.rs::active_for_market,dynamic,alerts,unporte
 dyn:modules/market-alerts/src/store.rs::all_active,dynamic,alerts,unported,alerts,
 dyn:modules/market-alerts/src/store.rs::by_owner,dynamic,alerts,unported,alerts,
 dyn:modules/market-alerts/src/store.rs::get,dynamic,alerts,unported,alerts,
-dyn:modules/market-data/src/postgres/catalog.rs::replace,dynamic,marketdata,unported,marketdata,
+dyn:modules/market-data/src/postgres/catalog.rs::replace,dynamic,marketdata,retired,,"Go runs the same delete, insert and release statements in one transaction (marketdata.catalog_import.*, pgstore.ReplaceCatalog). It sends each table as one unnest array insert instead of a row-by-row loop, so no dynamic statement remains."
 dyn:modules/market-data/src/postgres/subscriptions.rs::lock_creation,dynamic,marketdata,unported,marketdata,
 go:jobs.evidence.outbox_counts,new,platform,new,jobs.evidence.outbox_counts,"Counts outbox rows by status and queue for the operator work report (G02.6); the Rust build exposes only the pending count."
 go:jobs.evidence.execution_counts,new,platform,new,jobs.evidence.execution_counts,"Counts job attempts by status and job type for the operator work report (G02.6)."
@@ -759,7 +759,7 @@ go:logistics.trips.lock,new,logistics,new,logistics.trips.lock,"Go logistics sto
 go:logistics.workspace.lock,new,logistics,new,logistics.workspace.lock,"Go logistics store (G05 wave C): a statement the Rust module did not have. The workspace row is locked so concurrent creates cannot pass the open-trip limit together."
 go:planning.workspace.lock,new,planning,new,planning.workspace.lock,"Go planning store (G05 wave D): a statement the Rust module did not have. The workspace row is locked first, then the goal row, so a create, an edit and a refresh of one workspace are decided one after the other and the cycle check and the goal limit cannot be raced."
 go:today.workspace.lock,new,today,new,today.workspace.lock,"Go today store (G05 wave E): a statement the Rust module did not have under this text. The workspace row is locked so concurrent snoozes of different keys cannot pass the limit together."
-go:marketalerts.notifications.pause_allowed,new,marketalerts,new,marketalerts.notifications.pause_allowed,"Go market alerts (G06.2): ports the pause-button check of the Rust notification action (newest sent trigger that still offers the pause), which is not in the Rust checked-query list. Go runs it as one read before the guarded pause; Rust ran it inside the pause transaction."
+go:marketalerts.notifications.pause_allowed,new,marketalerts,new,marketalerts.notifications.pause_allowed,"Go market alerts (G06.2): ports the pause-button check of the Rust notification action (newest sent trigger that still offers the pause), which is not in the Rust checked-query list. Go runs it inside the pause transaction after the alert row is locked, as Rust does (G06.7F)."
 go:grants.sync_state.of_workspace,new,grants,new,grants.sync_state.of_workspace,"Go grants list (G06): reads the per-source sync state of a workspace's grants for `GET /api/v1/grants`, as the Rust `sync_rows` does per grant; found by the parity harness."
 go:marketdata.monitor.demanded,new,marketdata,new,marketdata.monitor.demanded,"Evidence read of the monitoring sample (G06.7E): the Rust MarketMonitor assembles the same facts with unchecked sqlx queries; Go declares them as statements so each is prepared and listed."
 go:marketdata.monitor.baselines,new,marketdata,new,marketdata.monitor.baselines,"Evidence read of the monitoring sample (G06.7E): the baseline revisions of the demanded markets, read in the same repeatable-read transaction as the markets."
@@ -771,3 +771,6 @@ go:marketalerts.monitor.finished_deliveries,new,marketalerts,new,marketalerts.mo
 go:marketalerts.monitor.suppressed_events,new,marketalerts,new,marketalerts.monitor.suppressed_events,"Evidence read of the monitoring sample (G06.7E): crossings that never became deliveries, counted as suppressed outcomes."
 go:marketalerts.monitor.crossings,new,marketalerts,new,marketalerts.monitor.crossings,"Evidence read of the monitoring sample (G06.7E): crossings by creation time over the trailing day."
 go:marketalerts.monitor.last_sent,new,marketalerts,new,marketalerts.monitor.last_sent,"Evidence read of the monitoring sample (G06.7E): the time of the newest sent notification."
+go:retention.jobs.remove_executions_of_outbox,new,platform,new,retention.jobs.remove_executions_of_outbox,"G06.7C: the Rust prune_jobs deletes the execution rows of the selected outbox keys with a format!-built statement (dyn:crates/platform-storage/src/retention.rs::prune_jobs); Go declares each step of the same transaction as its own static statement."
+go:retention.jobs.remove_orphan_executions,new,platform,new,retention.jobs.remove_orphan_executions,"G06.7C: the second step of the Rust prune_jobs (final execution rows without an outbox row, such as those of scheduled jobs), declared as its own static statement."
+go:marketdata.retention.expired_snapshots,new,marketdata,new,marketdata.retention.expired_snapshots,"G06.7C: the Rust market-data retention selects the expired, unheld subscriptions with FOR UPDATE OF s SKIP LOCKED through a sqlx call that is not in the checked-query list; same text and order."

@@ -81,7 +81,8 @@ func TestStartRunsAnOutboxEventThroughTheRegisteredHandlerAndShowsTheWork(t *tes
 	}
 	eventually(t, "the success to be stored and shown", func() bool {
 		_, body := get(t, r, "/metrics")
-		return strings.Contains(body, "jobs_completed_total 1") && strings.Contains(body, "outbox_pending 0")
+		// The retention job (scheduled at once, G06.7C) completes too, so the count is at least one.
+		return regexp.MustCompile(`jobs_completed_total [1-9]`).MatchString(body) && strings.Contains(body, "outbox_pending 0")
 	})
 	var status string
 	if err := pgtest.Connect(t, e.db).QueryRow(context.Background(), `SELECT status FROM job_executions WHERE job_id = $1`, env.JobID).Scan(&status); err != nil || status != "succeeded" {
@@ -110,11 +111,10 @@ func TestMetricsShowTheEngineEvenWithoutAnyJobType(t *testing.T) {
 	e := setup(t)
 	r, _ := start(t, e, e.config(t))
 	_, body := get(t, r, "/metrics")
-	// The monitoring sample is always scheduled, so its first run may be queued, running or done
-	// when this scrape happens: each family is there with a number, whatever it is.
-	for _, family := range []string{"jobs_completed_total", "outbox_pending", "workers_active"} {
-		if !regexp.MustCompile(`(?m)^` + family + ` [0-9]+$`).MatchString(body) {
-			t.Fatalf("metrics lack a numeric %q:\n%s", family, body)
+	// The retention and monitoring schedules fire at start (G06.7C, G06.7E), so the values are not fixed; the series exist.
+	for _, want := range []string{`jobs_completed_total \d+`, `outbox_pending \d+`, `workers_active \d+`} {
+		if !regexp.MustCompile(want).MatchString(body) {
+			t.Fatalf("metrics lack %q:\n%s", want, body)
 		}
 	}
 }

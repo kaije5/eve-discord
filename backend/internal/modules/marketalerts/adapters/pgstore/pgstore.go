@@ -458,6 +458,18 @@ func (s *Store) Change(ctx context.Context, c application.Change) (application.C
 			return corrupt("status")
 		}
 		res = application.ChangeResult{Found: true, Before: before}
+		if c.PauseEvent != 0 {
+			// The row is locked, so an evaluation that is writing a newer crossing has committed
+			// or not started: this read cannot miss it, and the pause and the check are one decision.
+			var allowed bool
+			if err := tx.QueryRow(ctx, pauseAllowed, c.PauseEvent, int64(c.ID)).Scan(&allowed); err != nil {
+				return err
+			}
+			if !allowed {
+				res.Superseded = true
+				return nil
+			}
+		}
 		for _, f := range c.From {
 			if f == before {
 				res.Applied = true
@@ -782,13 +794,4 @@ func (s *Store) SentAlert(ctx context.Context, owner id.DiscordUser, event int64
 		return 0, false, infra("sent alert", err)
 	}
 	return application.AlertID(alertID), true, nil
-}
-
-// PauseAllowed implements application.ActionStore.
-func (s *Store) PauseAllowed(ctx context.Context, alertID application.AlertID, event int64) (bool, error) {
-	var ok bool
-	if err := s.db.QueryRow(ctx, pauseAllowed, event, int64(alertID)).Scan(&ok); err != nil {
-		return false, infra("pause allowed", err)
-	}
-	return ok, nil
 }
