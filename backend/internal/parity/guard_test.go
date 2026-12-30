@@ -243,3 +243,65 @@ func TestTheComparisonSeesEveryKindOfDifference(t *testing.T) {
 		}
 	})
 }
+
+// TestNoBehaviouralGapOrQuiescenceExclusionIsOpen is the closure of G06 parity (G06.7G): the list of
+// tolerated gaps is empty, no row filter or table rule hides a gap, and the quiescence check
+// ignores no queued work. A later change that tolerates a difference has to change this test too,
+// on purpose and in review.
+func TestNoBehaviouralGapOrQuiescenceExclusionIsOpen(t *testing.T) {
+	g, err := LoadGaps()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(g.Gaps) != 0 {
+		t.Errorf("known-gaps.json lists %d tolerated gaps; parity is closed", len(g.Gaps))
+	}
+	r, err := LoadRules()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.QuiesceIgnore != "" {
+		t.Errorf("quiesce_ignore %q hides queued work of one backend from the quiescence check", r.QuiesceIgnore)
+	}
+	for _, f := range r.RowFilters {
+		if f.Gap != "" {
+			t.Errorf("a row filter on %s hides the gap %q", f.Table, f.Gap)
+		}
+	}
+	for _, tb := range r.Tables {
+		if tb.Gap != "" {
+			t.Errorf("a table rule on %s hides the gap %q", tb.Table, tb.Gap)
+		}
+	}
+}
+
+// TestCIRunsParityStrictAndRequired fails when the parity job of the Go workflow stops running the
+// strict comparison against the pinned Rust reference: without PARITY_REQUIRED a missing reference
+// skips the tests, and without PARITY_STRICT_GAPS a tolerated gap would stay hidden.
+func TestCIRunsParityStrictAndRequired(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join(repoRoot(), ".github", "workflows", "go.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(raw)
+	start := strings.Index(text, "\n  parity:\n")
+	if start < 0 {
+		t.Fatal("the Go workflow has no parity job")
+	}
+	job := text[start+1:]
+	// Cut at the next job: a line of exactly two spaces then a name and a colon.
+	lines := strings.Split(job, "\n")
+	body := []string{lines[0]}
+	for _, l := range lines[1:] {
+		if len(l) > 2 && l[:2] == "  " && l[2] != ' ' && l[2] != '#' && strings.HasSuffix(strings.TrimSpace(l), ":") {
+			break
+		}
+		body = append(body, l)
+	}
+	parity := strings.Join(body, "\n")
+	for _, want := range []string{`PARITY_REQUIRED: "1"`, `PARITY_STRICT_GAPS: "1"`, "go test -race -count=1"} {
+		if !strings.Contains(parity, want) {
+			t.Errorf("the parity job of go.yml lacks %q", want)
+		}
+	}
+}
