@@ -1,6 +1,6 @@
 # G08 retirement gate and change set
 
-Status 2026-12-31: **G08 is in progress and the gate is not open.** Rust is not retired. This document holds the gate, the evidence gathered so far and the exact change that follows when the gate opens. The plan is [G08](../superpowers/plans/2026-12-28-go-migration.md#g08--retire-rust-and-reopen-the-production-loop). Nothing here authorises a deployment, a deletion of data or a merge.
+Status 2026-12-31: **G08 is in progress and the gate is not open.** Rust is not retired: the removal exists only as a draft pull request and is not merged. This document holds the gate, the evidence gathered so far and the exact change that follows when the gate opens. The plan is [G08](../superpowers/plans/2026-12-28-go-migration.md#g08--retire-rust-and-reopen-the-production-loop). Nothing here authorises a deployment, a deletion of data or a merge.
 
 ## Gate: what must be true before the Rust removal change merges
 
@@ -58,15 +58,15 @@ All of this was read or recomputed on the host; none of it was taken from a summ
 - **Frozen reference inputs.** `contracts/frozen/rust-config-keys.txt` (83 keys), `rust-dynamic-statements.txt` (22 ids) and `rust-tests.txt` (1,874 test ids), and the SDE fixtures in `contracts/fixtures/sde`, replace reads of `apps/`, `crates/` and `modules/` in the Go tests. Each frozen file has a drift test that runs only while the Rust sources exist.
 - **Single required check.** `go-required` in `.github/workflows/go.yml` aggregates `go`, `web`, `docs`, `schema`, `vulncheck`, `parity` and `compose-smoke`. A test fails when a job is added and not aggregated.
 
-## The change set of the removal pull request
+## The change set of the removal pull request (draft, prepared 2026-12-31)
 
-Opened as a **draft** on its own branch so it can be reviewed now and merged only when the gate holds. It contains nothing else.
+Opened as a **draft** on its own branch, stacked on the Go-only checks change, so it can be reviewed now and merged only when the gate holds. It contains nothing else. Verification from a clean checkout without Rust is recorded in its pull request.
 
-**Removed:** `apps/companion`, `crates/`, `modules/`, `vendor/`, `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `rustfmt.toml`, `contracts/rust-reference/`, `contracts/parity/rust/`, `scripts/parity-rust.sh`, the Rust `Dockerfile` and `compose.yaml`, `.github/workflows/ci.yml`, the `parity` job and the Rust-source tests of the Go build, the Rust-only scripts, Rust rules in `AGENTS.md`.
+**Removed:** `apps/companion`, `crates/`, `modules/`, `vendor/`, `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `rustfmt.toml`, `contracts/rust-reference/`, `contracts/parity/rust/`, `scripts/parity-rust.sh`, the Rust `Dockerfile` and `compose.yaml`, `.github/workflows/ci.yml`, the `parity` job, the Rust-source tests and Rust launcher of the Go parity harness, the Rust-only scripts, Rust rules in `AGENTS.md`. Documentation that names `cargo` is marked as history, not rewritten.
 
 **Kept and checked from a clean checkout without Rust:** `apps/web` and its build; `migrations/` and `sql/` (one shared history); `backend/` and its Docker build; `contracts/` including `frozen/`, `fixtures/`, `parity/golden`, `parity/scenarios`, `coverage.csv`, `sql/`; `scripts/backup.sh`, `restore.sh`, `verify-go-recovery.sh`, `rehearse-cutover.sh`, `go-*`; every ADR and historical specification (amended, not deleted); the `cutover` tool.
 
-**Replaced:** `compose.go.yaml` becomes `compose.yaml`; the Go image tag series; the required check becomes `go-required`; `cargo audit` becomes `govulncheck`; the Rust parity comparison becomes `TestGoMatchesRecordedRustReference`.
+**Replaced:** `compose.go.yaml` becomes `compose.yaml` (project name and volumes unchanged); the image tag series stays `go-v*`; the required check becomes `go-required`; `cargo audit` becomes `govulncheck`; the Rust parity comparison becomes `TestGoMatchesRecordedRustReference`.
 
 **Sequence (new required checks before old ones go):**
 1. This change merges. `go-required` must be green on at least one `main` push and one pull request.

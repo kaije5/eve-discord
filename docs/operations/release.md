@@ -1,24 +1,23 @@
 # Release
 
-> **Go migration ([ADR 0040](../adr/0040-go-backend-migration.md)).** This document describes the Rust backend (L02 reference). The Go replacement in `backend/` follows the same boundaries with checked package imports; its rules are added in G01. Both backends share the PostgreSQL schema.
+> **Since G08 ([ADR 0045](../adr/0045-retire-the-rust-backend.md)) the release is the Go image.** Sections that name `cargo`, `v*` tags or the Rust `ci.yml` below record the Rust-era releases (`v0.1.0-rc.1` to `rc.6`) and are history. The current procedure is [Go image publication](#go-image-publication-candidate-for-the-g07-cutover) and, for a window, [the cutover runbook](backup-restore.md#cutover-to-the-go-backend-rehearsed-on-synthetic-data).
 
 Authoritative checklist for releasing EVE Companion. First release: `0.1.0` (the MVP). The owner decides when to tag. No tag, GitHub release or image push happens without that decision.
 
 ## 1. Automated gates
-Run on the exact commit to be tagged, with a test Redis (`REDIS_URL`, see [testing](../development/testing.md)):
+Run on the exact commit to be tagged, with throwaway PostgreSQL and Redis (`TEST_POSTGRES_URL`, `TEST_REDIS_URL`, see [testing](../development/testing.md)):
 
 ```sh
-cargo fmt --all -- --check
-cargo clippy --workspace --all-targets --all-features -- -D warnings
-cargo test --workspace --all-features
-cargo build --workspace --release --locked
-bash scripts/check-docs.sh
-cargo audit
-cargo tree -d
-bash scripts/compose-smoke.sh
+cd backend
+gofmt -l .                      # prints nothing
+go vet ./...
+go run ./cmd/importcheck .
+go test -race -count=1 ./...
+cd .. && bash scripts/check-docs.sh && bash scripts/go-coverage.sh check
+bash scripts/go-smoke.sh
 ```
 
-All must pass. `cargo audit` may report only the warnings accepted in the [release review](../development/release-review.md). `cargo tree -d` must not show a second TLS stack. CI runs the same gates on the pull request.
+All must pass. CI runs the same gates plus the web suite, the PostgreSQL schema check and `govulncheck`; the aggregate job `go-required` is the required check. (The Rust-era gates were `cargo fmt`, `clippy`, `test`, `build --locked`, `cargo audit` and `compose-smoke.sh`.)
 
 ## 2. Live checks
 Each check must pass or be accepted in writing as a known limitation before tagging `0.1.0`.
@@ -42,7 +41,7 @@ Each check must pass or be accepted in writing as a known limitation before tagg
 
 ## 3. Tag and deploy
 1. Merge the release pull request to `main` after the gates and live checks.
-2. Move the `Unreleased` entries of `CHANGELOG.md` under `## 0.1.0 — <date>`. `Cargo.toml` already says `0.1.0`.
+2. Move the `Unreleased` entries of `CHANGELOG.md` under the release heading.
 3. Tag: `git tag -a v0.1.0 -m "EVE Companion 0.1.0"` and push the tag.
 4. Wait for the tag workflow and deploy with Compose as in [registry deployment](deployment.md#registry-deployment). Set `EVE_COMPANION__APP__ENVIRONMENT=production` and a user agent with a contact.
 
@@ -57,10 +56,10 @@ The CI workflow runs again on a version tag. It accepts the workspace version pr
 
 ## Go image publication (candidate for the G07 cutover)
 
-The Go backend image ([ADR 0040](../adr/0040-go-backend-migration.md)) has its own tag series and its own package, so it can never be confused with a Rust release. The Rust tags `v*` and the `ci.yml` publish job are unchanged.
+The Go backend image ([ADR 0040](../adr/0040-go-backend-migration.md)) has its own tag series and its own package, so it can never be confused with a Rust-era release. The Rust tags `v*` and the `ci.yml` publish job were removed in G08.
 
 - **Tag.** `go-vX.Y.Z` or `go-vX.Y.Z-rc.N` (N positive), checked by `scripts/go-release-tag.sh` and tested by `scripts/test-go-release-tag.sh`. Creating and pushing the tag is the owner's decision. It deploys nothing.
-- **Gates.** On the tagged commit the Go workflow (`.github/workflows/go.yml`) runs the Go suite, the parity run against the pinned Rust reference and the Go compose smoke test. The publish job needs all three.
+- **Gates.** On the tagged commit the Go workflow (`.github/workflows/go.yml`) runs every job, including the replay of the recorded Rust results. The publish job needs `go-required`, which aggregates them.
 - **Image.** The publish job pushes the image the smoke test ran, never a rebuild, to `ghcr.io/kaije5/eve-discord-go:<tag>`. Keep the package private. Read the immutable digest from the Actions summary and deploy by digest, never by tag.
 - **Cutover binary.** The same job builds `cmd/cutover` from the same commit and uploads it as the artifact `cutover-<tag>`. The summary records its sha256 next to the image digest, as the G07 preconditions require.
 - **First publish.** The first push of `go-v0.1.0-rc.1` failed with `error from registry: denied` after the layers uploaded: a new package that is not linked to the repository cannot be created with the workflow token. The image now carries the label `org.opencontainers.image.source`, which links the package on first push. `go-v0.1.0-rc.1` published nothing and is never reused; the next tag is `rc.2`.

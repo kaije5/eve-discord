@@ -1,15 +1,15 @@
 name: Go
 
-# Independent of ci.yml: no Rust toolchain, no cargo (only the parity job builds the pinned Rust
-# reference, until G08 replaces it with the recorded results in contracts/parity/golden). This
-# workflow carries every check a change needs once Rust is retired: Go, web, documentation, the
-# PostgreSQL schema, vulnerability scan, compose smoke test and the aggregate job `go-required`,
-# which is the single required check for the main branch (G08). It runs on every pull request.
+# The only CI workflow since G08: no Rust toolchain, no cargo. It carries every check a change
+# needs: Go (including the replay of the recorded Rust results in contracts/parity/golden), web,
+# documentation, the PostgreSQL schema, vulnerability scan, compose smoke test and the aggregate
+# job `go-required`, which is the single required check for the main branch. It runs on every
+# pull request.
 on:
   push:
     branches: [main]
-    # A Go image release is a separate tag series from the Rust one (v*, ci.yml). Only the publish
-    # job below acts on it; every other job here runs unchanged on the tagged commit.
+    # Image releases use the tag series go-vX.Y.Z[-rc.N]. Only the publish job below acts on it;
+    # every other job here runs unchanged on the tagged commit.
     tags: ["go-v*"]
   pull_request:
 
@@ -64,7 +64,7 @@ jobs:
       - name: Go release tag check
         run: bash scripts/test-go-release-tag.sh
 
-  # The web application: the same four steps ci.yml runs, so retiring ci.yml loses none of them.
+  # The web application: type check, unit tests, build and the browser suite.
   web:
     runs-on: ubuntu-latest
     defaults:
@@ -130,7 +130,7 @@ jobs:
   # cancelled dependency fail it instead of passing silently.
   go-required:
     if: always()
-    needs: [go, parity, web, docs, schema, vulncheck, compose-smoke]
+    needs: [go, web, docs, schema, vulncheck, compose-smoke]
     runs-on: ubuntu-latest
     steps:
       - name: Every required job succeeded
@@ -142,58 +142,8 @@ jobs:
               sys.exit("not successful: %s" % bad)
           print("all required jobs succeeded")'
 
-  # G06 parity: the pinned Rust reference (tag v0.1.0-rc.6 plus the clock seam, built by
-  # scripts/parity-rust.sh) and the Go candidate run the same scenarios against separate
-  # disposable databases and are compared step by step. This job needs a Rust toolchain; the job
-  # above does not. It reads the tag, not the working tree, so a change to the Rust sources does
-  # not change what it compares against.
-  parity:
-    runs-on: ubuntu-latest
-    env:
-      TEST_POSTGRES_URL: postgres://postgres:ci-only-disposable@127.0.0.1:5432/postgres
-      TEST_REDIS_URL: redis://127.0.0.1:6379
-      PARITY_RUST_REF: v0.1.0-rc.6
-      PARITY_RUST_DIR: /home/runner/parity-rust
-      # Without the Rust build the parity tests fail here instead of skipping.
-      PARITY_REQUIRED: "1"
-      # The comparison never tolerates a known gap (G06.7G: none is open). A difference fails the job;
-      # a test also fails if known-gaps.json lists a gap again.
-      PARITY_STRICT_GAPS: "1"
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-          fetch-tags: true
-      - name: Start disposable PostgreSQL and Redis
-        run: |
-          docker run -d --name ci-postgres -p 127.0.0.1:5432:5432 \
-            -e POSTGRES_PASSWORD=ci-only-disposable postgres:17 \
-            postgres -c max_connections=400 -c fsync=off
-          docker run -d --name ci-redis -p 127.0.0.1:6379:6379 redis:7.4
-          for _ in $(seq 1 60); do
-            docker exec ci-postgres pg_isready -U postgres && docker exec ci-redis redis-cli ping && exit 0
-            sleep 1
-          done
-          docker logs ci-postgres; docker logs ci-redis
-          exit 1
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: backend/go.mod
-          cache-dependency-path: backend/go.sum
-      - name: Cache the reference build
-        uses: actions/cache@v4
-        with:
-          path: /home/runner/parity-rust
-          key: parity-rust-${{ env.PARITY_RUST_REF }}-${{ hashFiles('contracts/parity/rust/**', 'scripts/parity-rust.sh') }}
-      - name: Build the Rust reference with the clock seam
-        run: echo "PARITY_RUST_SERVER=$(bash scripts/parity-rust.sh)" >> "$GITHUB_ENV"
-      - name: Parity (Rust reference against Go)
-        working-directory: backend
-        run: go test -race -count=1 -timeout 40m -v ./internal/parity
-
-  # The isolated Go deployment (compose.go.yaml) in a project of its own, with fake credentials:
+  # The Go deployment (compose.yaml) in a project of its own, with fake credentials:
   # build, migrate once, serve, refuse an unmigrated database, back up, restore, stop gracefully.
-  # The Rust compose smoke test in ci.yml is unchanged.
   compose-smoke:
     runs-on: ubuntu-latest
     steps:

@@ -133,35 +133,6 @@ func TestKnownGapsAreListedAndUsed(t *testing.T) {
 	}
 }
 
-// TestKnownGapsStillDiffer runs each gap's scenario with the gaps not tolerated and requires the
-// difference the gap describes. A gap whose difference is gone is closed and must leave the list.
-func TestKnownGapsStillDiffer(t *testing.T) {
-	if os.Getenv("PARITY_RUST_SERVER") == "" {
-		if os.Getenv("PARITY_REQUIRED") != "" {
-			t.Fatal("PARITY_REQUIRED is set but PARITY_RUST_SERVER is not")
-		}
-		t.Skip("PARITY_RUST_SERVER is not set (scripts/parity-rust.sh builds it)")
-	}
-	g, err := LoadGaps()
-	if err != nil {
-		t.Fatal(err)
-	}
-	all := scenarios(t)
-	t.Setenv("PARITY_STRICT_GAPS", "1")
-	for _, x := range g.Gaps {
-		if x.Scenario == "" {
-			continue
-		}
-		t.Run(x.ID, func(t *testing.T) {
-			sc := all[x.Scenario]
-			d := compare.Diff(run(t, Rust, sc), run(t, Go, sc))
-			if !strings.Contains(strings.Join(d, "\n"), x.Shows) {
-				t.Fatalf("gap %s no longer differs (looked for %q): remove it from known-gaps.json", x.ID, x.Shows)
-			}
-		})
-	}
-}
-
 // TestTheComparisonSeesEveryKindOfDifference proves the comparison and the normalisation rules
 // together cannot hide a change of ISK, a quantity, a time boundary, ownership, evidence or the
 // count of rows: each is applied to one copy of the snapshot and must show up in the diff.
@@ -275,37 +246,6 @@ func TestNoBehaviouralGapOrQuiescenceExclusionIsOpen(t *testing.T) {
 	}
 }
 
-// TestCIRunsParityStrictAndRequired fails when the parity job of the Go workflow stops running the
-// strict comparison against the pinned Rust reference: without PARITY_REQUIRED a missing reference
-// skips the tests, and without PARITY_STRICT_GAPS a tolerated gap would stay hidden.
-func TestCIRunsParityStrictAndRequired(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(repoRoot(), ".github", "workflows", "go.yml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	text := string(raw)
-	start := strings.Index(text, "\n  parity:\n")
-	if start < 0 {
-		t.Fatal("the Go workflow has no parity job")
-	}
-	job := text[start+1:]
-	// Cut at the next job: a line of exactly two spaces then a name and a colon.
-	lines := strings.Split(job, "\n")
-	body := []string{lines[0]}
-	for _, l := range lines[1:] {
-		if len(l) > 2 && l[:2] == "  " && l[2] != ' ' && l[2] != '#' && strings.HasSuffix(strings.TrimSpace(l), ":") {
-			break
-		}
-		body = append(body, l)
-	}
-	parity := strings.Join(body, "\n")
-	for _, want := range []string{`PARITY_REQUIRED: "1"`, `PARITY_STRICT_GAPS: "1"`, "go test -race -count=1"} {
-		if !strings.Contains(parity, want) {
-			t.Errorf("the parity job of go.yml lacks %q", want)
-		}
-	}
-}
-
 // TestGoRequiredAggregatesEveryJob fails when a job is added to the Go workflow and not to the
 // aggregate `go-required`, the single check the main branch requires (G08). `publish` is the one
 // job that must not be in it: it runs after go-required and only for tags.
@@ -343,7 +283,7 @@ func TestGoRequiredAggregatesEveryJob(t *testing.T) {
 			t.Errorf("go-required does not need %q: %s", j, needs)
 		}
 	}
-	for _, want := range []string{"go", "web", "docs", "schema", "vulncheck", "parity", "compose-smoke"} {
+	for _, want := range []string{"go", "web", "docs", "schema", "vulncheck", "compose-smoke"} {
 		found := false
 		for _, j := range jobs {
 			found = found || j == want

@@ -50,7 +50,7 @@ func run(t *testing.T, kind Kind, sc compare.Scenario) compare.Result {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b := NewBackend(t, kind, rules, os.Getenv("PARITY_RUST_SERVER"))
+	b := NewBackend(t, kind, rules)
 	res, err := compare.Run(context.Background(), sc, b)
 	if err != nil {
 		t.Fatalf("%s run of %q: %v\nlogs:\n%s", kind, sc.Name, err, tail(b.Logs()))
@@ -65,10 +65,9 @@ func run(t *testing.T, kind Kind, sc compare.Scenario) compare.Result {
 // TestGoIsDeterministic runs every scenario twice against Go: two disposable databases, same
 // snapshot. Any difference is incidental noise the rules do not yet declare.
 func TestGoIsDeterministic(t *testing.T) {
-	// It costs two Go runs per scenario; it runs where the Rust comparison runs (the parity job and
-	// a developer who built the reference), and anywhere with PARITY_DETERMINISM=1.
-	if os.Getenv("PARITY_RUST_SERVER") == "" && os.Getenv("PARITY_DETERMINISM") == "" {
-		t.Skip("set PARITY_RUST_SERVER or PARITY_DETERMINISM=1 to run every scenario twice against Go")
+	// It costs two Go runs per scenario, so it runs on request: PARITY_DETERMINISM=1.
+	if os.Getenv("PARITY_DETERMINISM") == "" {
+		t.Skip("set PARITY_DETERMINISM=1 to run every scenario twice against Go")
 	}
 	all := scenarios(t)
 	for _, n := range names(all) {
@@ -84,7 +83,9 @@ func TestGoIsDeterministic(t *testing.T) {
 
 // goldenDir holds the recorded results of the pinned Rust reference (G08): one file per scenario,
 // the normalised Result of the Rust run. They are the independent expected cases that outlive the
-// Rust build: TestGoMatchesRecordedRustReference needs no Rust.
+// Rust build: TestGoMatchesRecordedRustReference needs no Rust. The files are frozen: the Rust
+// reference is retired, so a change to one is a reviewed change of expected behaviour, never a
+// re-recording from Go.
 func goldenDir() string { return filepath.Join(repoRoot(), "contracts", "parity", "golden") }
 
 func goldenBytes(t *testing.T, res compare.Result) []byte {
@@ -107,48 +108,8 @@ func roundTrip(t *testing.T, res compare.Result) compare.Result {
 	return out
 }
 
-// TestParityWithRust compares Go with the Rust reference on every scenario. With PARITY_RECORD=1 it
-// rewrites the golden files from the Rust run; otherwise it also fails when a golden file no longer
-// equals the Rust run, so the recorded results cannot drift from the reference while it exists.
-func TestParityWithRust(t *testing.T) {
-	if os.Getenv("PARITY_RUST_SERVER") == "" {
-		if os.Getenv("PARITY_REQUIRED") != "" {
-			t.Fatal("PARITY_REQUIRED is set but PARITY_RUST_SERVER is not: build the reference with scripts/parity-rust.sh")
-		}
-		t.Skip("PARITY_RUST_SERVER is not set (scripts/parity-rust.sh builds it)")
-	}
-	all := scenarios(t)
-	for _, n := range names(all) {
-		sc := all[n]
-		t.Run(n, func(t *testing.T) {
-			rust, goRes := run(t, Rust, sc), run(t, Go, sc)
-			if d := compare.Diff(rust, goRes); len(d) > 0 {
-				t.Fatalf("Rust (a) differs from Go (b):\n%s", strings.Join(d, "\n"))
-			}
-			path := filepath.Join(goldenDir(), sc.Name+".json")
-			if os.Getenv("PARITY_RECORD") == "1" {
-				if err := os.MkdirAll(goldenDir(), 0o755); err != nil {
-					t.Fatal(err)
-				}
-				if err := os.WriteFile(path, goldenBytes(t, rust), 0o644); err != nil {
-					t.Fatal(err)
-				}
-				return
-			}
-			want, err := os.ReadFile(path)
-			if err != nil {
-				t.Fatalf("no recorded result for %q: %v (PARITY_RECORD=1 records it)", sc.Name, err)
-			}
-			if string(want) != string(goldenBytes(t, rust)) {
-				t.Fatalf("contracts/parity/golden/%s.json differs from the Rust run (PARITY_RECORD=1 rewrites it)", sc.Name)
-			}
-		})
-	}
-}
-
 // TestGoMatchesRecordedRustReference needs no Rust: it runs every scenario on Go and compares with
-// the result recorded from the pinned Rust reference. This is the check that continues after the
-// Rust build is retired (G08).
+// the result recorded from the pinned Rust reference. It is the parity check since G08.
 func TestGoMatchesRecordedRustReference(t *testing.T) {
 	all := scenarios(t)
 	files, _ := filepath.Glob(filepath.Join(goldenDir(), "*.json"))

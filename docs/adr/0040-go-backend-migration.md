@@ -1,7 +1,7 @@
 # ADR 0040: Go backend migration beside the L02 Rust reference
 
 ## Status
-Proposed 2026-12-28. The owner selected a same-repository migration after L02 on 2026-12-28. Amends [ADR 0001](0001-rust-and-tokio.md) for the replacement backend only. Carries [ADR 0003](0003-workspace-boundaries.md) and [ADR 0033](0033-postgresql-and-checked-sql.md) into Go. Implementation and cutover are pending. Plan: [Go migration](../superpowers/plans/2026-12-28-go-migration.md). Interfaces: [Go interfaces](../superpowers/specs/2026-12-28-go-interfaces.md).
+Proposed 2026-12-28. The owner selected a same-repository migration after L02 on 2026-12-28. Amends [ADR 0001](0001-rust-and-tokio.md) for the replacement backend only. Carries [ADR 0003](0003-workspace-boundaries.md) and [ADR 0033](0033-postgresql-and-checked-sql.md) into Go. Cutover done 2026-12-31 (G07); the Rust backend's retirement is [ADR 0045](0045-retire-the-rust-backend.md). Plan: [Go migration](../superpowers/plans/2026-12-28-go-migration.md). Interfaces: [Go interfaces](../superpowers/specs/2026-12-28-go-interfaces.md).
 
 ## Context
 Repeated compilation across worktrees is costly. Reuse improved a Rust check in an experiment, but full iteration and parallel throughput remain unproven. The owner prioritises reusable interfaces and exact ISK ahead of additional features. Users may sign in again, and pending execution attempts need no continuity.

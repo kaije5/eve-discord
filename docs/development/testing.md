@@ -1,6 +1,6 @@
 # Testing
 
-> **Go migration ([ADR 0040](../adr/0040-go-backend-migration.md)).** This document describes the Rust backend (L02 reference). The Go replacement in `backend/` follows the same boundaries with checked package imports; its rules are added in G01. Both backends share the PostgreSQL schema.
+> **Since G08 ([ADR 0045](../adr/0045-retire-the-rust-backend.md)) only the Go build exists.** Sections that give `cargo` commands, `#[ignore]` tests or Rust file paths describe the Rust-era suite and are history: they cannot be run any more, and the sources are at the tag `rust-l02-final`. The Go sections below are current.
 
 Authoritative source for test layers and how to run them.
 
@@ -12,10 +12,11 @@ Test-driven: write a failing test, watch it fail for the expected reason, write 
 ## Layers
 | Layer | Where | Run |
 |---|---|---|
-| Unit | `#[cfg(test)]` modules next to the code | `cargo test --workspace` |
-| Integration | `crates/*/tests`, `apps/*/tests` | `cargo test --workspace --all-features` |
-| Property-based (`proptest`) | with the layer it protects, from Phase 4 | same |
-| Mocked external APIs (`wiremock`) | integration tests, from Phase 3 | same |
+| Unit | `*_test.go` next to the code | `cd backend && go test -race -count=1 ./...` |
+| Integration (PostgreSQL, Redis) | `backend/internal/**` with `TEST_POSTGRES_URL`, `TEST_REDIS_URL` | same |
+| Property-based (`rapid`) | with the layer it protects | same |
+| Mocked external APIs (`httptest`) | integration tests | same |
+| Recorded reference results | `contracts/parity/golden` | `go test ./internal/parity` |
 | Live external (Discord, ESI, SSO) | opt-in only, never in CI with production credentials | documented per feature |
 | Web shell unit (Vitest, jsdom) | `apps/web/src/*.test.ts(x)` | `cd apps/web && pnpm install --frozen-lockfile && pnpm typecheck && pnpm test` |
 | Web shell browser and accessibility (Playwright, Chromium, axe-core, desktop 1280 and mobile 375 widths, API answered by the test) | `apps/web/e2e` | `cd apps/web && pnpm build && pnpm exec playwright install chromium && pnpm e2e` |
@@ -190,7 +191,7 @@ go test -race -count=1 ./...
 
 Tests that need PostgreSQL or Redis read `TEST_POSTGRES_URL` (a server URL with rights to create databases, for example `postgres://postgres:...@127.0.0.1:5432/postgres`) and `TEST_REDIS_URL`. `internal/platform/pgtest` creates one private database per test and drops it afterwards; `internal/platform/redistest` gives each test its own key prefix and wipes it. Use throwaway containers (PostgreSQL 17 with `max_connections=300`, Redis 7); never point these at a real deployment. Locally a test that finds the variable unset **skips** and says why. When `CI` is set, it **fails** instead, so a missing server in the workflow cannot pass silently. Tests inject clocks and never sleep for time to pass.
 
-`bash scripts/go-smoke.sh` builds the Go image and exercises `compose.go.yaml` in a project of its own with fake credentials (migrate once, serve, probes, refusal of an unmigrated database, backup, restore drill, database outage, graceful stop). The `compose-smoke` job in `.github/workflows/go.yml` runs it. It never touches `compose.yaml` or a real deployment.
+`bash scripts/go-smoke.sh` builds the Go image and exercises `compose.yaml` in a project of its own with fake credentials (migrate once, serve, probes, refusal of an unmigrated database, backup, restore drill, database outage, graceful stop). The `compose-smoke` job in `.github/workflows/go.yml` runs it. It never touches `compose.yaml` or a real deployment.
 
 Changing a migration file or adding one: run `UPDATE_MIGRATION_MANIFEST=1 go test ./internal/platform/migrate -run Manifest` and review the diff. The manifest may only gain rows; a test compares it with the rows the Rust migrator wrote (`contracts/sql/sqlx-migrations.json`).
 
@@ -332,15 +333,14 @@ Shared cases come first. `contracts/cases/http/today.json` (13 frozen examples) 
 - **Known gaps: none.** Behaviour Go lacks is not an incidental field, and since G06.7G the list `contracts/parity/known-gaps.json` is empty and must stay so: `TestNoBehaviouralGapOrQuiescenceExclusionIsOpen` fails when a gap is listed, when a row filter or table rule names one, or when `quiesce_ignore` hides queued work of one backend from the quiescence check. The `parity` job of the Go workflow runs with `PARITY_STRICT_GAPS=1` and `PARITY_REQUIRED=1` (`TestCIRunsParityStrictAndRequired` fails if either leaves the workflow), so a difference fails the job instead of being tolerated. The gap machinery (`gapOpen`, `TestKnownGapsStillDiffer`) stays for a future owner decision, which must change those tests on purpose.
 - **Coverage.** 19 scenarios (13 route and module scenarios, 235 steps, 21 with an immediate replay; the three grants-sync scenarios of G06.7A, a sealed grant against a controlled ESI: success, rate limit, outage; and the three static-data scenarios of G06.7D: a richer release, a malformed release that must keep the catalog, an unchanged release that must cost no table download; they also compare the requests each backend made to the export): identity, inventory, colonies and Today, contracts, logistics, finance, industry, planning, grants, platform probes with monitoring and web, market data with market alerts (three alerts on one market, seeded by SQL, because the reference creates alerts only through the Discord gateway), and the two disabled-module scenarios (every module off; every optional feature off). `TestEveryRouteIsCovered` fails when a row of `contracts/http/routes.csv` is not named by a scenario's `covers`, and `TestEveryModuleIsExercised` when a module has no scenario.
 
-Commands (from the repository root; throwaway PostgreSQL and Redis only):
+Since G08 the Rust reference is not built any more. Its results are recorded in `contracts/parity/golden/<scenario>.json` and the comparison is `TestGoMatchesRecordedRustReference` (see [Go-only expected cases](#go-only-expected-cases-and-recovery-check-g08)):
 
 ```
-export PARITY_RUST_SERVER="$(bash scripts/parity-rust.sh)"   # first build is long; later ones are incremental
 cd backend
 TEST_POSTGRES_URL=... TEST_REDIS_URL=... go test -count=1 -v ./internal/parity
 ```
 
-Without `PARITY_RUST_SERVER` the Rust comparison and the Go-versus-Go determinism run (every scenario twice against Go, which must agree; also `PARITY_DETERMINISM=1`) skip; the route and module guards, the gap list check and the self-tests still run. `PARITY_REQUIRED=1` turns the skip into a failure and `PARITY_STRICT_GAPS=1` shows any tolerated gap instead of hiding it (the `parity` job of `.github/workflows/go.yml` sets both). `PARITY_DUMP=<dir>` writes every result and each backend's log.
+The Go-versus-Go determinism run (every scenario twice against Go, which must agree) runs with `PARITY_DETERMINISM=1`. The route and module guards, the gap list check and the self-tests always run. The golden files are frozen: change one only as a reviewed change of expected behavior.
 
 Limits: the Rust reference can be commanded over the Discord gateway only, so the six alert commands are not driven (the alert messages, with their buttons, are compared); the ESI answers are recorded and static per path, so a market that changes price over time is not modelled; monitoring answers 404 in both backends, but the `monitoring_*` tables are compared exactly since G06.7E, with no rule in `normalise.json`: the harness seeds the `monitoring-sample` schedule disabled and takes one sample at rest per clock instant (`sampleAtRest`), because a sample at the instant of other due work races with it in both backends, so the cadence is not shown by parity; the Go sample lists a gateway that never reports only under the harness, because the reference always lists one; the browser is not involved (G06.2). A grants sync with a sealed credential is run by the `grants-sync*` scenarios (G06.7A): the step method `CONSENT` performs a full authorisation against the stand-in SSO, the `sealed` rule in `normalise.json` opens each side's stored refresh token and compares whether it is the newest the stand-in issued, and the `retry_jitter` rule checks a retry time against the equal-jitter window. The first run of the hourly `grants.rotate_keys` job is compared; its later runs are left out by a `later_runs` row filter, because the scheduler spreads each by up to a tenth of the interval at random and so which step it falls in differs between two runs of one backend. Keep one job and one source of a grant per step in such scenarios, and do not exhaust a rate-limited job (Go allows 50 attempts, Rust four).
 
@@ -403,6 +403,6 @@ Not covered, by design: any real data, the Rust image, real Discord, EVE or ESI,
 
 ### Go-only expected cases and recovery check (G08)
 
-- `contracts/parity/golden/<scenario>.json` is the recorded, normalised result of the pinned Rust reference for each parity scenario. `go test ./internal/parity -run TestGoMatchesRecordedRustReference` replays every scenario on Go and compares; it needs PostgreSQL and Redis (`TEST_POSTGRES_URL`, `TEST_REDIS_URL`) and no Rust. To re-record while the Rust build exists: `PARITY_RUST_SERVER=$(bash scripts/parity-rust.sh) PARITY_RECORD=1 PARITY_REQUIRED=1 PARITY_STRICT_GAPS=1 go test ./internal/parity -run TestParityWithRust` and review the diff. Without `PARITY_RECORD`, that test also fails when a golden file differs from the Rust run.
-- `contracts/frozen/` holds what the Go tests used to read from the Rust sources: `rust-config-keys.txt`, `rust-dynamic-statements.txt`, `rust-tests.txt`. Regenerate the test list with `bash scripts/go-coverage.sh freeze`. `bash scripts/go-coverage.sh retire` is the gate for deleting the Rust tests.
+- `contracts/parity/golden/<scenario>.json` is the recorded, normalised result of the pinned Rust reference (`v0.1.0-rc.6` plus a clock seam, recorded 2026-12-31, strict, 19 scenarios) for each parity scenario. `go test ./internal/parity -run TestGoMatchesRecordedRustReference` replays every scenario on Go and compares; it needs PostgreSQL and Redis (`TEST_POSTGRES_URL`, `TEST_REDIS_URL`) and no Rust. The files are frozen. To re-record you need the tag `rust-l02-final`, a Rust toolchain and the recording code of the commit before the removal.
+- `contracts/frozen/` holds what the Go tests used to read from the Rust sources: `rust-config-keys.txt`, `rust-dynamic-statements.txt`, `rust-tests.txt`. `bash scripts/go-coverage.sh check` reads `rust-tests.txt` now that the sources are gone; `bash scripts/go-coverage.sh retire` listed the rows that still needed a disposition.
 - `bash scripts/verify-go-recovery.sh DUMP [LIVE_FINGERPRINT]` restores a Go-era backup into throwaway containers, scrubs the grants, starts Go with placeholders only, empties Redis and starts again. It reads no env file and no live service; the dump is its only input. See the [G08 gate](g08-retirement.md).
