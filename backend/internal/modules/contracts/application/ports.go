@@ -129,6 +129,8 @@ type RawItem struct {
 type Fetched struct {
 	Contracts  []RawContract
 	ObservedAt *clock.Millis
+	// Expires is when ESI's cache of the list ends (the first page's Expires); nil when it did not say.
+	Expires *clock.Millis
 	// SkippedInvalid counts rows dropped for missing or malformed fields.
 	SkippedInvalid uint32
 }

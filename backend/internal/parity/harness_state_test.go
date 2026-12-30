@@ -77,10 +77,12 @@ func dumpTable(ctx context.Context, conn *pgx.Conn, table string, rules *Rules, 
 			}
 			row[f.Name] = plain(vals[i])
 		}
+		rules.openSealed(table, row)
 		if rules.filtered(table, row) {
 			continue
 		}
 		rules.applyJitter(table, row, start, now)
+		rules.applyRetryJitter(table, row)
 		rules.canonical(table, row)
 		rules.maskTicks(table, row, start, now)
 		b, _ := json.Marshal(row)

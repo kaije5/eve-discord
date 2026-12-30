@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/kaije5/eve-discord/backend/internal/kernel/clock"
 	"github.com/kaije5/eve-discord/backend/internal/kernel/fault"
@@ -101,7 +102,7 @@ func TestSyncResolvesGroupsAndCommitsOneSnapshot(t *testing.T) {
 	cats := &fakeCategories{cats: map[id.Type]uint32{trit: 4, pye: 4}}
 	snaps := &fakeSnapshots{}
 	a := actors.For(t, wsID)
-	if err := newSource(api, cats, snaps).Sync(context.Background(), a, syncChar, secret.New("tok")); err != nil {
+	if _, err := newSource(api, cats, snaps).Sync(context.Background(), a, syncChar, secret.New("tok")); err != nil {
 		t.Fatal(err)
 	}
 	if api.token != "tok" {
@@ -124,7 +125,7 @@ func TestSyncResolvesGroupsAndCommitsOneSnapshot(t *testing.T) {
 
 func TestAnEmptyAssetListStillPublishesAnEmptySnapshot(t *testing.T) {
 	snaps := &fakeSnapshots{}
-	if err := newSource(&fakeAPI{}, &fakeCategories{}, snaps).Sync(context.Background(), actors.For(t, wsID), syncChar, secret.New("t")); err != nil {
+	if _, err := newSource(&fakeAPI{}, &fakeCategories{}, snaps).Sync(context.Background(), actors.For(t, wsID), syncChar, secret.New("t")); err != nil {
 		t.Fatal(err)
 	}
 	if len(snaps.commits) != 1 || len(snaps.commits[0].Groups) != 0 {
@@ -135,7 +136,7 @@ func TestAnEmptyAssetListStillPublishesAnEmptySnapshot(t *testing.T) {
 func TestAnAPIFailureKeepsItsClassAndCommitsNothing(t *testing.T) {
 	limited := fault.NewRateLimited(30_000_000_000, "slow down")
 	snaps := &fakeSnapshots{}
-	err := newSource(&fakeAPI{err: limited}, &fakeCategories{}, snaps).Sync(context.Background(), actors.For(t, wsID), syncChar, secret.New("t"))
+	_, err := newSource(&fakeAPI{err: limited}, &fakeCategories{}, snaps).Sync(context.Background(), actors.For(t, wsID), syncChar, secret.New("t"))
 	if !errors.Is(err, limited) || fault.CategoryOf(err) != fault.RateLimited || len(snaps.commits) != 0 {
 		t.Fatalf("err %v commits %d", err, len(snaps.commits))
 	}
@@ -144,7 +145,7 @@ func TestAnAPIFailureKeepsItsClassAndCommitsNothing(t *testing.T) {
 func TestACategoryOutageEndsTheRunTransientWithoutPublishing(t *testing.T) {
 	api := &fakeAPI{fetched: application.Fetched{Rows: []domain.AssetRow{row(1, trit, 1, jita, domain.LocationStation, "Hangar")}}}
 	snaps := &fakeSnapshots{}
-	err := newSource(api, &fakeCategories{err: errors.New("db password=hunter2")}, snaps).Sync(context.Background(), actors.For(t, wsID), syncChar, secret.New("t"))
+	_, err := newSource(api, &fakeCategories{err: errors.New("db password=hunter2")}, snaps).Sync(context.Background(), actors.For(t, wsID), syncChar, secret.New("t"))
 	if fault.CategoryOf(err) != fault.TransientInfra || len(snaps.commits) != 0 {
 		t.Fatalf("err %v commits %d", err, len(snaps.commits))
 	}
@@ -155,11 +156,11 @@ func TestACategoryOutageEndsTheRunTransientWithoutPublishing(t *testing.T) {
 
 func TestAStoreFailureIsTransientAndAGoneWorkspaceIsDropped(t *testing.T) {
 	api := &fakeAPI{}
-	err := newSource(api, &fakeCategories{}, &fakeSnapshots{err: errors.New("down")}).Sync(context.Background(), actors.For(t, wsID), syncChar, secret.New("t"))
+	_, err := newSource(api, &fakeCategories{}, &fakeSnapshots{err: errors.New("down")}).Sync(context.Background(), actors.For(t, wsID), syncChar, secret.New("t"))
 	if fault.CategoryOf(err) != fault.TransientInfra {
 		t.Fatalf("store failure: %v", err)
 	}
-	err = newSource(api, &fakeCategories{}, &fakeSnapshots{err: application.ErrWorkspaceGone}).Sync(context.Background(), actors.For(t, wsID), syncChar, secret.New("t"))
+	_, err = newSource(api, &fakeCategories{}, &fakeSnapshots{err: application.ErrWorkspaceGone}).Sync(context.Background(), actors.For(t, wsID), syncChar, secret.New("t"))
 	if err != nil {
 		t.Fatalf("a workspace erased during the sync leaves nothing to do: %v", err)
 	}
@@ -232,5 +233,22 @@ func TestLatestObservationIsEsiTimeElseCommitTime(t *testing.T) {
 	snaps.err = errors.New("down")
 	if _, _, err := o.Latest(context.Background(), ws, syncChar); fault.CategoryOf(err) != fault.TransientInfra {
 		t.Fatalf("outage: %v", err)
+	}
+}
+
+// Mirrors the Rust source test: the report carries ESI's cache expiry relative to the run.
+func TestTheReportCarriesTheCacheExpiryAndNothingWhenESIGaveNone(t *testing.T) {
+	exp := clock.Millis(1_000_000 + 1_800_000)
+	api := &fakeAPI{fetched: application.Fetched{Expires: &exp}}
+	report, err := newSource(api, &fakeCategories{}, &fakeSnapshots{}).Sync(context.Background(), actors.For(t, wsID), syncChar, secret.New("t"))
+	if err != nil || report.NextEligibleIn != 30*time.Minute {
+		t.Fatalf("%v %v", report, err)
+	}
+	report, err = newSource(&fakeAPI{}, &fakeCategories{}, &fakeSnapshots{}).Sync(context.Background(), actors.For(t, wsID), syncChar, secret.New("t"))
+	if err != nil || report.NextEligibleIn != 0 {
+		t.Fatalf("no expiry given: %v %v", report, err)
+	}
+	if got := newSource(api, &fakeCategories{}, &fakeSnapshots{}).Interval(); got != time.Hour {
+		t.Fatalf("interval %v", got)
 	}
 }

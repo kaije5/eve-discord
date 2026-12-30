@@ -25,8 +25,14 @@ func TestAGrantThatNeedsConsentAgainStopsSyncing(t *testing.T) {
 	if err := r.svc.SyncGrant(context.Background(), as(ws), gs[0].ID, "inventory-sync", 1); !errors.Is(err, domain.ErrNeedsReauth) {
 		t.Fatalf("%v", err)
 	}
-	if got := r.schedules(); len(got) != 0 {
-		t.Fatalf("a rejected token must stop the schedule: %+v", got)
+	got := r.schedules()
+	if len(got) == 0 {
+		t.Fatal("the schedules stay in place, as in the reference")
+	}
+	for _, s := range got {
+		if s.Enabled != 0 {
+			t.Fatalf("a rejected token must switch the schedule off: %+v", s)
+		}
 	}
 }
 

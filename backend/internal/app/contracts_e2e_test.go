@@ -506,8 +506,20 @@ func (w *conWorld) advanceAndSync(t *testing.T, d time.Duration, character uint6
 	t.Helper()
 	w.clk.Advance(d)
 	at := int64(w.clk.Now())
+	extra, last := 0, time.Now()
 	w.eventually(t, fmt.Sprintf("a contracts read at or after %d", at), func() bool {
-		return w.count(t, `SELECT COUNT(*) FROM contracts_sources WHERE character_id = $1 AND committed_at >= $2`, int64(character), at) == 1
+		if w.count(t, `SELECT COUNT(*) FROM contracts_sources WHERE character_id = $1 AND committed_at >= $2`, int64(character), at) == 1 {
+			return true
+		}
+		// A periodic sync that was still finishing when the clock moved records a cool-down of
+		// half the interval from the later instant and the run due now is skipped, as in the
+		// reference. Once nothing is running, the clock moves again, past that cool-down.
+		if extra < 3 && time.Since(last) > 3*time.Second && w.count(t, `SELECT COUNT(*) FROM job_executions WHERE job_type = 'grants.sync' AND status = 'running'`) == 0 {
+			extra, last = extra+1, time.Now()
+			w.clk.Advance(17 * time.Minute)
+			at = int64(w.clk.Now())
+		}
+		return false
 	})
 }
 

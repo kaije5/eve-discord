@@ -202,42 +202,47 @@ func convertLayout(ch id.Character, s rawSummary, raw rawLayout) (domain.Layout,
 }
 
 // CharacterColonies implements application.API: every colony of ch with its layout, or an error.
-func (a *API) CharacterColonies(ctx context.Context, ch id.Character, token secret.Secret) ([]domain.Layout, error) {
+func (a *API) CharacterColonies(ctx context.Context, ch id.Character, token secret.Secret) (application.Fetched, error) {
 	listPath := fmt.Sprintf("/characters/%d/planets/", ch.Get())
 	list, err := a.c.GetAuthed(ctx, listPath, planetsGroup, token)
 	if err != nil {
-		return nil, err
+		return application.Fetched{}, err
 	}
 	var summaries []rawSummary
 	if err := json.Unmarshal(list.Body, &summaries); err != nil {
-		return nil, protocol("not a list of colonies")
+		return application.Fetched{}, protocol("not a list of colonies")
 	}
 	if len(summaries) > MaxPlanets {
-		return nil, protocol("unexpected number of colonies")
+		return application.Fetched{}, protocol("unexpected number of colonies")
 	}
 	out := make([]domain.Layout, 0, len(summaries))
 	seen := map[uint64]bool{}
 	for _, s := range summaries {
 		if s.PlanetID == 0 || !fits(s.PlanetID, s.SolarSystemID) || s.UpgradeLevel > maxUpgrade || seen[s.PlanetID] {
-			return nil, protocol("a colony summary is not valid")
+			return application.Fetched{}, protocol("a colony summary is not valid")
 		}
 		seen[s.PlanetID] = true
 		if _, err := isoTime(s.LastUpdate); err != nil {
-			return nil, err
+			return application.Fetched{}, err
 		}
 		resp, err := a.c.GetAuthed(ctx, fmt.Sprintf("%s%d/", listPath, s.PlanetID), planetsGroup, token)
 		if err != nil {
-			return nil, err
+			return application.Fetched{}, err
 		}
 		var raw rawLayout
 		if err := json.Unmarshal(resp.Body, &raw); err != nil {
-			return nil, protocol("not a colony layout")
+			return application.Fetched{}, protocol("not a colony layout")
 		}
 		l, err := convertLayout(ch, s, raw)
 		if err != nil {
-			return nil, err
+			return application.Fetched{}, err
 		}
 		out = append(out, l)
 	}
-	return out, nil
+	fetched := application.Fetched{Layouts: out}
+	if list.Expires != 0 {
+		at := list.Expires
+		fetched.Expires = &at
+	}
+	return fetched, nil
 }

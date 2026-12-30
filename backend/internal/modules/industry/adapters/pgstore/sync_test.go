@@ -11,6 +11,7 @@ import (
 	"github.com/kaije5/eve-discord/backend/internal/kernel/actor"
 	"github.com/kaije5/eve-discord/backend/internal/kernel/clock"
 	"github.com/kaije5/eve-discord/backend/internal/kernel/fault"
+	"github.com/kaije5/eve-discord/backend/internal/kernel/grantsync"
 	"github.com/kaije5/eve-discord/backend/internal/kernel/id"
 	"github.com/kaije5/eve-discord/backend/internal/kernel/industry"
 	"github.com/kaije5/eve-discord/backend/internal/kernel/secret"
@@ -106,9 +107,10 @@ func (s *syncRig) skills(api application.SkillsAPI) *application.SkillsSource {
 }
 
 func (s *syncRig) sync(src interface {
-	Sync(context.Context, actor.Actor, id.Character, secret.Secret) error
+	Sync(context.Context, actor.Actor, id.Character, secret.Secret) (grantsync.Report, error)
 }) error {
-	return src.Sync(bg, actors.For(s.t, wsA), me(), secret.New("tok"))
+	_, err := src.Sync(bg, actors.For(s.t, wsA), me(), secret.New("tok"))
+	return err
 }
 
 func category(t *testing.T, err error) fault.Category {
@@ -559,5 +561,17 @@ func TestAnEmptyListNeverWipesStoredCostData(t *testing.T) {
 	}
 	if v, ok, _ := r.store.CostIndex(bg, 30_000_142); !ok || v != 35_700_000 {
 		t.Fatalf("index = %d %v", v, ok)
+	}
+}
+
+// Mirrors the Rust source tests: each source waits for the slower of its two caches.
+func TestTheReportsWaitForTheSlowerCache(t *testing.T) {
+	s := newSyncRig(t)
+	api := newFakeIndustry() // blueprints expire in an hour, the jobs name no expiry
+	short := syncNow + 300_000
+	api.jobRows.Expires = &short
+	report, err := s.industry(api).Sync(bg, actors.For(s.t, wsA), me(), secret.New("tok"))
+	if err != nil || report.NextEligibleIn != time.Hour {
+		t.Fatalf("%v %v", report, err)
 	}
 }

@@ -1772,7 +1772,7 @@
    "columns": []
   },
   "grants.grants.of_workspace": {
-   "sql_sha256": "fb626b6c1becd606de574eab391886a60dfceb24827fd6712f5a83a944ec19ad",
+   "sql_sha256": "108e2e8405090d8dcdc328e3eeb12be0b194aebf217f1672e5e4bbfd3dc08471",
    "params": [
     "text"
    ],
@@ -1800,6 +1800,16 @@
     "int8"
    ],
    "columns": []
+  },
+  "grants.grants.share_at_generation": {
+   "sql_sha256": "c3645fa54cf583846cb60cde2e00b1988cc28ce91bd447ad58f846a62ceeb2d6",
+   "params": [
+    "text",
+    "int8"
+   ],
+   "columns": [
+    "int8:int8"
+   ]
   },
   "grants.purges.for_update": {
    "sql_sha256": "07ead74837b857959e2b8454f8c405a3455b0757ab46345fd83711a4bb21150c",
@@ -1847,6 +1857,18 @@
    ],
    "columns": []
   },
+  "grants.sync_state.of_grant_source": {
+   "sql_sha256": "b5a64025d2eb9d399f6b493910f46a68df5ef09a67ccd23151860a12fba95500",
+   "params": [
+    "text",
+    "text"
+   ],
+   "columns": [
+    "last_complete_at:int8",
+    "next_eligible_at:int8",
+    "error_state:text"
+   ]
+  },
   "grants.sync_state.of_workspace": {
    "sql_sha256": "91b85db71854df8f1652c4466a38bf8031ab34f8bc33f59baa0bb6ce16b9dfd8",
    "params": [
@@ -1859,6 +1881,19 @@
     "next_eligible_at:int8",
     "error_state:text"
    ]
+  },
+  "grants.sync_state.record": {
+   "sql_sha256": "d00120182a6aedc2939a9a981c2f77c46e21561a5b63252c50872814f6ffc20e",
+   "params": [
+    "text",
+    "text",
+    "int8",
+    "int8",
+    "int8",
+    "text",
+    "int8"
+   ],
+   "columns": []
   },
   "industry.adopt.clear_materials": {
    "sql_sha256": "7d24f7fcd55590cc02668d9627600a0e9fca645d98a6bf74f54f7f80b7db1407",

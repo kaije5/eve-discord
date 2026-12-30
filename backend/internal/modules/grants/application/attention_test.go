@@ -8,6 +8,7 @@ import (
 
 	"github.com/kaije5/eve-discord/backend/internal/kernel/actor"
 	"github.com/kaije5/eve-discord/backend/internal/kernel/attention"
+	"github.com/kaije5/eve-discord/backend/internal/kernel/clock"
 	"github.com/kaije5/eve-discord/backend/internal/kernel/id"
 	"github.com/kaije5/eve-discord/backend/internal/modules/grants/application"
 	"github.com/kaije5/eve-discord/backend/internal/modules/grants/domain"
@@ -79,5 +80,45 @@ func TestTheSourceReadsTheActorsGrantsAndHidesTheCause(t *testing.T) {
 	l.err = context.Canceled
 	if _, err := src.Items(context.Background(), a); !errors.Is(err, context.Canceled) {
 		t.Fatalf("a cancelled caller must stay cancelled: %v", err)
+	}
+}
+
+// Mirrors the Rust attention tests (modules/grants/src/attention.rs): a source that is stale, rate
+// limited or failing is worth a look; a source that is fine or that waits for reconnecting is not.
+func TestASourceThatIsNotOkIsWorthALookAndKeepsItsLastCompleteTime(t *testing.T) {
+	last := clock.Millis(1234)
+	v := view(t, domain.Active)
+	v.Sources = []application.SyncRow{
+		{Source: "a", State: "ok"},
+		{Source: "b", State: "stale", LastCompleteAt: &last},
+		{Source: "c", State: "rate_limited"},
+		{Source: "d", State: "upstream_error"},
+		{Source: "e", State: "reauth_required"},
+	}
+	items := application.AttentionItems([]application.View{v})
+	if len(items) != 3 {
+		t.Fatalf("%+v", items)
+	}
+	want := []struct{ key, title, evidence string }{
+		{"grants:sync:" + grantID + ":b", "The b data is out of date", "stale"},
+		{"grants:sync:" + grantID + ":c", "The c data is waiting on EVE's rate limit", "rate_limited"},
+		{"grants:sync:" + grantID + ":d", "The d data hit an error from EVE", "upstream_error"},
+	}
+	for i, w := range want {
+		g := items[i]
+		if g.Key != w.key || g.Title != w.title || g.Evidence != w.evidence || g.Band != attention.WorthALook || g.Rank != 5 || g.Link != "/app/settings" || g.Source != "grants" || g.Detail == nil {
+			t.Fatalf("%d: %+v", i, g)
+		}
+	}
+	if items[0].ObservedAt == nil || *items[0].ObservedAt != last || items[1].ObservedAt != nil {
+		t.Fatalf("observed: %+v", items)
+	}
+}
+
+func TestAGrantThatNeedsReauthShowsOnlyThatItemNotItsSources(t *testing.T) {
+	v := view(t, domain.NeedsReauth)
+	v.Sources = []application.SyncRow{{Source: "a", State: "stale"}}
+	if items := application.AttentionItems([]application.View{v}); len(items) != 1 || items[0].Evidence != "reauth" {
+		t.Fatalf("%+v", items)
 	}
 }

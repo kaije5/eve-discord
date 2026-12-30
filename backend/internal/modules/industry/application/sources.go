@@ -9,6 +9,7 @@ import (
 	"github.com/kaije5/eve-discord/backend/internal/kernel/actor"
 	"github.com/kaije5/eve-discord/backend/internal/kernel/clock"
 	"github.com/kaije5/eve-discord/backend/internal/kernel/fault"
+	"github.com/kaije5/eve-discord/backend/internal/kernel/grantsync"
 	"github.com/kaije5/eve-discord/backend/internal/kernel/id"
 	"github.com/kaije5/eve-discord/backend/internal/kernel/industry"
 	"github.com/kaije5/eve-discord/backend/internal/kernel/secret"
@@ -95,27 +96,31 @@ func (*IndustrySource) Feature() string { return IndustryFeature }
 func (*IndustrySource) Interval() time.Duration { return IndustryInterval }
 
 // Sync implements grants' Source.
-func (s *IndustrySource) Sync(ctx context.Context, a actor.Actor, ch id.Character, token secret.Secret) error {
+func (s *IndustrySource) Sync(ctx context.Context, a actor.Actor, ch id.Character, token secret.Secret) (grantsync.Report, error) {
 	bps, err := s.api.Blueprints(ctx, ch, token)
 	if err != nil {
-		return err
+		return grantsync.Report{}, err
 	}
 	if err := complete("blueprint", bps.SkippedInvalid); err != nil {
-		return err
+		return grantsync.Report{}, err
 	}
 	jobs, err := s.api.Jobs(ctx, ch, token)
 	if err != nil {
-		return err
+		return grantsync.Report{}, err
 	}
 	if err := complete("job", jobs.SkippedInvalid); err != nil {
-		return err
+		return grantsync.Report{}, err
 	}
 	if err := connected(ctx, s.guard, a.Workspace(), ch, IndustryFeature); err != nil {
-		return err
+		return grantsync.Report{}, err
 	}
-	return storeFault(s.store.ReplaceIndustry(ctx, a.Workspace(), ch, s.clk.Now(),
+	now := s.clk.Now()
+	if err := storeFault(s.store.ReplaceIndustry(ctx, a.Workspace(), ch, now,
 		Observed[BlueprintObs]{ObservedAt: bps.ObservedAt, Rows: bps.Rows},
-		Observed[JobObs]{ObservedAt: jobs.ObservedAt, Rows: jobs.Rows}))
+		Observed[JobObs]{ObservedAt: jobs.ObservedAt, Rows: jobs.Rows})); err != nil {
+		return grantsync.Report{}, err
+	}
+	return grantsync.Report{NextEligibleIn: grantsync.Until(grantsync.Later(bps.Expires, jobs.Expires), now)}, nil
 }
 
 // SkillsSource reads a character's skills and standings (feature "industry_skills").
@@ -138,25 +143,29 @@ func (*SkillsSource) Feature() string { return SkillsFeature }
 func (*SkillsSource) Interval() time.Duration { return SkillsInterval }
 
 // Sync implements grants' Source.
-func (s *SkillsSource) Sync(ctx context.Context, a actor.Actor, ch id.Character, token secret.Secret) error {
+func (s *SkillsSource) Sync(ctx context.Context, a actor.Actor, ch id.Character, token secret.Secret) (grantsync.Report, error) {
 	skills, err := s.api.Skills(ctx, ch, token)
 	if err != nil {
-		return err
+		return grantsync.Report{}, err
 	}
 	if err := complete("skill", skills.SkippedInvalid); err != nil {
-		return err
+		return grantsync.Report{}, err
 	}
 	standings, err := s.api.Standings(ctx, ch, token)
 	if err != nil {
-		return err
+		return grantsync.Report{}, err
 	}
 	if err := complete("standing", standings.SkippedInvalid); err != nil {
-		return err
+		return grantsync.Report{}, err
 	}
 	if err := connected(ctx, s.guard, a.Workspace(), ch, SkillsFeature); err != nil {
-		return err
+		return grantsync.Report{}, err
 	}
-	return storeFault(s.store.ReplaceSkillsAndStandings(ctx, a.Workspace(), ch, s.clk.Now(),
+	now := s.clk.Now()
+	if err := storeFault(s.store.ReplaceSkillsAndStandings(ctx, a.Workspace(), ch, now,
 		Observed[SkillObs]{ObservedAt: skills.ObservedAt, Rows: skills.Rows},
-		Observed[StandingObs]{ObservedAt: standings.ObservedAt, Rows: standings.Rows}))
+		Observed[StandingObs]{ObservedAt: standings.ObservedAt, Rows: standings.Rows})); err != nil {
+		return grantsync.Report{}, err
+	}
+	return grantsync.Report{NextEligibleIn: grantsync.Until(grantsync.Later(skills.Expires, standings.Expires), now)}, nil
 }

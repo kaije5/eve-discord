@@ -16,6 +16,7 @@ import (
 
 	"github.com/kaije5/eve-discord/backend/internal/kernel/actor"
 	"github.com/kaije5/eve-discord/backend/internal/kernel/clock"
+	"github.com/kaije5/eve-discord/backend/internal/kernel/fault"
 	"github.com/kaije5/eve-discord/backend/internal/kernel/id"
 	"github.com/kaije5/eve-discord/backend/internal/kernel/secret"
 	"github.com/kaije5/eve-discord/backend/internal/modules/grants/domain"
@@ -262,7 +263,9 @@ func (s *Service) FinishConsent(ctx context.Context, session id.Workspace, state
 		// A re-consent replaced an older credential: it must not stay valid at EVE.
 		s.afterDelete(ctx, []Credential{*previous})
 	}
-	s.remember(granted.ID, granted.Generation, tok)
+	// The access token of the consent is not kept: like the reference, the first use refreshes, which
+	// also rotates the stored credential once, so what is stored and what EVE has agree from then on.
+	_ = granted
 	return nil
 }
 
@@ -471,7 +474,7 @@ func (s *Service) refresh(ctx context.Context, c Credential) (secret.Secret, int
 	case errors.Is(err, ErrLegacyKey):
 		// Sealed by the Rust backend: never opened here. The user consents again.
 		s.markReauth(ctx, g)
-		return secret.Secret{}, 0, domain.ErrNeedsReauth
+		return secret.Secret{}, 0, errRejected
 	case err != nil:
 		// A key that is missing or a value that does not authenticate is a configuration or data
 		// fault. The row is left alone: guessing "needs reauth" would hide a wrong key.
@@ -481,7 +484,7 @@ func (s *Service) refresh(ctx context.Context, c Credential) (secret.Secret, int
 	tok, err := s.d.SSO.Refresh(ctx, refresh)
 	if errors.Is(err, ErrGrantRejected) {
 		s.markReauth(ctx, g)
-		return secret.Secret{}, 0, domain.ErrNeedsReauth
+		return secret.Secret{}, 0, errRejected
 	}
 	if err != nil {
 		return secret.Secret{}, 0, unavailable("refresh", err)
@@ -489,7 +492,7 @@ func (s *Service) refresh(ctx context.Context, c Credential) (secret.Secret, int
 	if tok.Character != g.Character || tok.OwnerHash != g.OwnerHash {
 		// The credential now belongs to another character or account.
 		s.markReauth(ctx, g)
-		return secret.Secret{}, 0, domain.ErrNeedsReauth
+		return secret.Secret{}, 0, errRejected
 	}
 	sealed, err := s.d.Vault.Seal(tok.Refresh, bind)
 	if err != nil {
@@ -508,6 +511,15 @@ func (s *Service) refresh(ctx context.Context, c Credential) (secret.Secret, int
 	s.remember(g.ID, g.Generation, tok)
 	return tok.Access, g.Generation, nil
 }
+
+// rejected is ErrNeedsReauth for a grant this call just found unusable, as opposed to one that
+// already needed consent: only the first is recorded as the state of the source that was running.
+type rejected struct{}
+
+func (rejected) Error() string        { return domain.ErrNeedsReauth.Error() }
+func (rejected) Is(target error) bool { return target == domain.ErrNeedsReauth }
+
+var errRejected error = rejected{}
 
 func (s *Service) markReauth(ctx context.Context, g domain.Grant) {
 	if _, err := s.d.Store.MarkNeedsReauth(ctx, g.ID, g.Generation, s.d.Clock.Now()); err != nil {
@@ -564,17 +576,97 @@ func (s *Service) SyncGrant(ctx context.Context, a actor.Actor, gid id.Grant, so
 	if !enabled {
 		return domain.ErrNotFound
 	}
+	now := s.d.Clock.Now()
+	// A replay of a finished job, or a delivery inside a cool-down, ends without calling ESI.
+	row, err := s.d.Store.SyncRow(ctx, gid, source)
+	if err != nil {
+		return unavailable("sync state", err)
+	}
+	if row != nil && row.NextEligibleAt != nil && *row.NextEligibleAt > now {
+		return nil
+	}
 	token, gen, err := s.tokenFor(ctx, gid, a.Workspace())
 	if err != nil {
+		if errors.Is(err, errRejected) {
+			// EVE no longer accepts the credential: the source that was running shows it.
+			s.recordQuietly(ctx, gid, expectedGen, source, SyncOutcome{Now: now, State: domain.SyncReauthRequired})
+		}
 		return err
 	}
 	if gen != expectedGen {
 		return domain.ErrStale
 	}
-	if err := src.Sync(ctx, a, g.Character, token); err != nil {
+	report, err := src.Sync(ctx, a, g.Character, token)
+	if err != nil {
+		return s.syncFailed(ctx, g, source, err, now)
+	}
+	if err := s.settleAfterSync(ctx, a, g, src.Feature()); err != nil {
 		return err
 	}
-	return s.settleAfterSync(ctx, a, g, src.Feature())
+	done := s.d.Clock.Now()
+	// A source that reports no cache expiry is still not run again before half its interval, so a
+	// redelivered job is told apart from the next scheduled run.
+	wait := max(report.NextEligibleIn, src.Interval()/2)
+	next := done.Plus(wait)
+	recorded, err := s.d.Store.RecordSync(ctx, gid, expectedGen, source, SyncOutcome{Now: done, Complete: true, State: domain.SyncOK, NextEligibleAt: &next})
+	if err != nil {
+		return unavailable("record sync", err)
+	}
+	if recorded && report.NextEligibleIn > src.Interval() {
+		if err := s.d.Store.DeferSync(ctx, gid, source, done.Plus(report.NextEligibleIn)); err != nil {
+			return unavailable("defer sync", err)
+		}
+	}
+	return nil
+}
+
+// recordQuietly writes a sync outcome that is only informative: a failure to write it must not
+// change what the caller returns.
+func (s *Service) recordQuietly(ctx context.Context, gid id.Grant, gen int64, source string, o SyncOutcome) {
+	if _, err := s.d.Store.RecordSync(ctx, gid, gen, source, o); err != nil {
+		slog.Warn("could not record a sync outcome")
+	}
+}
+
+// syncFailed classifies the failure of a source by its fault category, records it for the source
+// and returns what the job system should do with it. The grant is checked first: a run for a grant
+// that was disconnected or replaced meanwhile has nothing to record, and its failure is moot.
+func (s *Service) syncFailed(ctx context.Context, g domain.Grant, source string, cause error, now clock.Millis) error {
+	if fault.IsCancellation(cause) || fault.IsAmbiguous(cause) {
+		return cause
+	}
+	cur, err := s.d.Store.Credential(ctx, g.ID)
+	if err != nil {
+		return unavailable("credential", err)
+	}
+	if cur == nil || cur.Grant.Generation != g.Generation {
+		return domain.ErrStale
+	}
+	out := SyncOutcome{Now: now}
+	switch category := fault.CategoryOf(cause); category {
+	case fault.RateLimited:
+		wait := fault.RetryOf(cause).After
+		until := now.Plus(wait)
+		out.State, out.NextEligibleAt = domain.SyncRateLimited, &until
+	case fault.Authentication:
+		// ESI refused the token: only the player can fix it, so the job ends without an error.
+		marked, err := s.d.Store.MarkNeedsReauth(ctx, g.ID, g.Generation, now)
+		if err != nil {
+			return unavailable("mark needs reauth", err)
+		}
+		s.forget(g.ID)
+		if marked {
+			out.State = domain.SyncReauthRequired
+			s.recordQuietly(ctx, g.ID, g.Generation, source, out)
+		}
+		return nil
+	case fault.TransientInfra, fault.StaleData:
+		out.State = domain.SyncStale
+	default:
+		out.State = domain.SyncUpstreamError
+	}
+	s.recordQuietly(ctx, g.ID, g.Generation, source, out)
+	return cause
 }
 
 // settleAfterSync closes the window in which a disconnect runs while a source is still writing: the

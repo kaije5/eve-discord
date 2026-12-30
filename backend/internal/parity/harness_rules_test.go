@@ -1,8 +1,10 @@
 package parity
 
 import (
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -31,6 +33,90 @@ type Rules struct {
 	// QuiesceIgnore is a pattern on outbox idempotency keys of work the other backend does not
 	// have and that never settles here (an open gap); the wait for background work skips it.
 	QuiesceIgnore string `json:"quiesce_ignore"`
+	// RetryJitter bounds the instant a failed attempt is retried at: the back-off is exponential
+	// with equal jitter, so the exact instant is random in both backends.
+	RetryJitter []RetryJitterRule `json:"retry_jitter"`
+	// Sealed names columns that hold a credential each backend sealed with its own format and a
+	// random nonce, so the stored bytes can never be equal. They are compared by what they open to.
+	Sealed []SealedRule `json:"sealed"`
+
+	// opener is the running backend's own way to open a sealed credential; set by NewBackend.
+	opener func(plainBinding map[string]any, keyID string, sealed []byte) (plain string, current bool, err error)
+}
+
+// SealedRule is one sealed column: the ciphertext, the column naming the key that sealed it and the
+// columns of the row it is bound to (grant, workspace, character, in that order).
+type SealedRule struct {
+	Table      string   `json:"table"`
+	Ciphertext string   `json:"ciphertext"`
+	Key        string   `json:"key"`
+	Bound      []string `json:"bound"`
+	Reason     string   `json:"reason"`
+}
+
+// RetryJitterRule: a retry is due between half and the whole of base*2^attempt (capped at max) after
+// the attempt finished. A value inside that window is masked; one outside it stays visible, so a
+// backend that waits too long or too short still differs.
+type RetryJitterRule struct {
+	Table   string `json:"table"`
+	Column  string `json:"column"`
+	From    string `json:"from"`
+	Attempt string `json:"attempt"`
+	BaseMs  int64  `json:"base_ms"`
+	MaxMs   int64  `json:"max_ms"`
+	Reason  string `json:"reason"`
+}
+
+func (r *Rules) applyRetryJitter(table string, row map[string]any) {
+	for _, j := range r.RetryJitter {
+		if j.Table != table {
+			continue
+		}
+		at, ok1 := row[j.Column].(int64)
+		from, ok2 := row[j.From].(int64)
+		attempt, ok3 := row[j.Attempt].(int64)
+		if !ok1 || !ok2 || !ok3 {
+			continue
+		}
+		raw := float64(j.BaseMs)
+		for i := int64(0); i < attempt && raw < float64(j.MaxMs); i++ {
+			raw *= 2
+		}
+		raw = math.Min(raw, float64(j.MaxMs))
+		if at >= from+int64(math.Round(raw*0.5)) && at <= from+int64(raw) {
+			row[j.Column] = "<within the retry window>"
+		}
+	}
+}
+
+// openSealed replaces a sealed credential by what it opens to ("sealed(plaintext)") and the key id by
+// whether it is the current key; a value that does not open (the placeholder of the snapshot, a
+// credential of another backend) becomes "unopenable". The comparison then proves that both
+// backends stored the same refresh token under a key they can use.
+func (r *Rules) openSealed(table string, row map[string]any) {
+	if r.opener == nil {
+		return
+	}
+	for _, sr := range r.Sealed {
+		if sr.Table != table {
+			continue
+		}
+		raw, _ := row[sr.Ciphertext].(string)
+		keyID, _ := row[sr.Key].(string)
+		b, err := hex.DecodeString(strings.TrimPrefix(raw, "0x"))
+		if err != nil {
+			continue
+		}
+		plain, current, err := r.opener(row, keyID, b)
+		switch {
+		case err != nil:
+			row[sr.Ciphertext], row[sr.Key] = "unopenable", "unopenable"
+		case current:
+			row[sr.Ciphertext], row[sr.Key] = "sealed("+plain+")", "current key"
+		default:
+			row[sr.Ciphertext], row[sr.Key] = "sealed("+plain+")", "previous key"
+		}
+	}
 }
 
 // JSONKeyRule drops one top-level member of a JSON column (it is a ColumnRule that names a member).
@@ -284,6 +370,16 @@ func (r *Rules) Check() error {
 	for _, u := range r.URLKeys {
 		if u.Reason == "" || business.MatchString(u.Key) {
 			return fmt.Errorf("url rule %q needs a reason", u.Key)
+		}
+	}
+	for _, j := range r.RetryJitter {
+		if j.Reason == "" || j.Table != "job_executions" || j.BaseMs <= 0 || j.MaxMs < j.BaseMs {
+			return fmt.Errorf("retry jitter rule %s.%s needs a reason, a base and a cap and is allowed on job_executions only", j.Table, j.Column)
+		}
+	}
+	for _, sr := range r.Sealed {
+		if sr.Reason == "" || sr.Table == "" || sr.Ciphertext == "" || sr.Key == "" || len(sr.Bound) != 3 {
+			return fmt.Errorf("sealed rule on %s needs a reason, the columns and the three binding columns", sr.Table)
 		}
 	}
 	for _, b := range r.IgnoredBodies {

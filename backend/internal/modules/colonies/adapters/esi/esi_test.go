@@ -85,7 +85,8 @@ func (r *rig) mountOK() {
 }
 
 func (r *rig) fetch() ([]domain.Layout, error) {
-	return r.api.CharacterColonies(context.Background(), id.NewCharacter(character), secret.New(bearer))
+	f, err := r.api.CharacterColonies(context.Background(), id.NewCharacter(character), secret.New(bearer))
+	return f.Layouts, err
 }
 
 func TestListsPlanetsAndReadsEachLayout(t *testing.T) {

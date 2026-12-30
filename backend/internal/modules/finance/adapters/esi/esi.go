@@ -93,6 +93,14 @@ func observed(lastModified string) *clock.Millis {
 	return &v
 }
 
+// expires is the cache expiry of a response, nil when ESI sent none.
+func expires(e clock.Millis) *clock.Millis {
+	if e == 0 {
+		return nil
+	}
+	return &e
+}
+
 type rawEntry struct {
 	ID            *uint64         `json:"id"`
 	RefType       *string         `json:"ref_type"`
@@ -128,7 +136,7 @@ func (s *Source) Journal(ctx context.Context, ch id.Character, token secret.Secr
 	if err != nil {
 		return application.JournalRead{}, err
 	}
-	res := application.JournalRead{ObservedAt: observed(paged.LastModified)}
+	res := application.JournalRead{ObservedAt: observed(paged.LastModified), Expires: expires(paged.Expires)}
 	for _, body := range paged.Pages {
 		els, err := elements(body)
 		if err != nil {
@@ -185,7 +193,7 @@ func (s *Source) Transactions(ctx context.Context, ch id.Character, token secret
 	if err != nil {
 		return application.TransactionsRead{}, err
 	}
-	res := application.TransactionsRead{ObservedAt: observed(resp.LastModified)}
+	res := application.TransactionsRead{ObservedAt: observed(resp.LastModified), Expires: expires(resp.Expires)}
 	for _, el := range els {
 		if t, ok := parseTransaction(el); ok {
 			res.Transactions = append(res.Transactions, t)

@@ -152,7 +152,10 @@ type source struct {
 	feat   string
 	calls  []syncCall
 	err    error
-	onSync func() // runs inside Sync, to play something happening while the source works
+	report application.SyncReport
+	// interval is what the source says it syncs every; zero means one hour.
+	interval time.Duration
+	onSync   func() // runs inside Sync, to play something happening while the source works
 }
 
 type syncCall struct {
@@ -163,14 +166,20 @@ type syncCall struct {
 
 func (s *source) Name() string    { return s.name }
 func (s *source) Feature() string { return s.feat }
-func (s *source) Sync(_ context.Context, a authority.Actor, ch id.Character, token secret.Secret) error {
+func (s *source) Interval() time.Duration {
+	if s.interval == 0 {
+		return time.Hour
+	}
+	return s.interval
+}
+func (s *source) Sync(_ context.Context, a authority.Actor, ch id.Character, token secret.Secret) (application.SyncReport, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.calls = append(s.calls, syncCall{a.Workspace(), ch, token.Reveal()})
 	if s.onSync != nil {
 		s.onSync()
 	}
-	return s.err
+	return s.report, s.err
 }
 
 type purger struct {

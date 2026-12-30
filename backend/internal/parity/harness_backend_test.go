@@ -86,8 +86,10 @@ type session struct {
 // NewBackend prepares a backend of the given kind. rustBin is the path of the Rust parity server
 // binary (see scripts/parity-rust.sh) and is only used for Rust.
 func NewBackend(tb testing.TB, kind Kind, rules *Rules, rustBin string) *Backend {
-	return &Backend{kind: kind, tb: tb, rules: rules, rustBin: rustBin, sessions: map[string]*session{},
+	b := &Backend{kind: kind, tb: tb, rules: rules, rustBin: rustBin, sessions: map[string]*session{},
 		client: &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }, Timeout: 30 * time.Second}}
+	rules.opener = b.openSealed
+	return b
 }
 
 // Conn is the backend's own database connection, for tests that look at durable state.
@@ -399,6 +401,60 @@ func (b *Backend) signIn(alias string) (*session, error) {
 	return s, nil
 }
 
+// consentMethod is the scenario's pseudo-method for the whole browser consent: start it with a POST
+// to the path, let the stand-in SSO approve it for the character's recorded owner with exactly the
+// scopes the authorise URL asks for, and come back through the shared callback with the session. The
+// answer is the callback's status and where it sent the browser. Each backend seals the refresh
+// token it gets with its own vault, so what is stored differs in form and is compared by its
+// plaintext (see sealedColumns in the rules).
+const consentMethod = "CONSENT"
+
+func (b *Backend) consent(s *session, path string, body []byte) (compare.Response, error) {
+	start, err := b.send(s, "POST", path, body)
+	if err != nil || start.Status != 200 {
+		return start, err
+	}
+	var started struct {
+		AuthorizeURL string `json:"authorize_url"`
+	}
+	if err := json.Unmarshal(start.Body, &started); err != nil || started.AuthorizeURL == "" {
+		return start, fmt.Errorf("consent start: %s", start.Body)
+	}
+	var want struct {
+		Character string `json:"character_id"`
+	}
+	if err := json.Unmarshal(body, &want); err != nil {
+		return start, err
+	}
+	var character uint64
+	if _, err := fmt.Sscan(want.Character, &character); err != nil {
+		return start, err
+	}
+	var owner string
+	if err := b.conn.QueryRow(context.Background(), `SELECT owner_hash FROM accounts_characters WHERE character_id = $1`, int64(character)).Scan(&owner); err != nil {
+		return start, fmt.Errorf("the consenting character is not seeded: %w", err)
+	}
+	b.sso.NextLogin(ssotest.Claims{Character: character, Name: "Pilot", Owner: owner})
+	approve, err := b.client.Get(started.AuthorizeURL)
+	if err != nil {
+		return start, err
+	}
+	approve.Body.Close()
+	back, err := b.rewrite(approve.Header.Get("Location"))
+	if err != nil {
+		return start, err
+	}
+	req, _ := http.NewRequest("GET", back, nil)
+	req.AddCookie(s.cookie)
+	done, err := b.client.Do(req)
+	if err != nil {
+		return start, err
+	}
+	done.Body.Close()
+	loc, _ := json.Marshal(map[string]string{"location": strings.TrimPrefix(done.Header.Get("Location"), b.base)})
+	return compare.Response{Status: done.StatusCode, Body: loc}, nil
+}
+
 func cookieNamed(resp *http.Response, name string) *http.Cookie {
 	for _, c := range resp.Cookies() {
 		if c.Name == name && c.MaxAge >= 0 && c.Value != "" {
@@ -460,7 +516,13 @@ func (b *Backend) Do(_ context.Context, env *compare.Env, req compare.Request) (
 		b.sessions[req.As] = s
 	}
 	path := strings.ReplaceAll(req.Path, "{ws}", env.Workspaces[req.As])
-	resp, err := b.send(s, req.Method, path, req.Body)
+	var resp compare.Response
+	var err error
+	if req.Method == consentMethod {
+		resp, err = b.consent(s, path, req.Body)
+	} else {
+		resp, err = b.send(s, req.Method, path, req.Body)
+	}
 	if err != nil {
 		return resp, err
 	}
@@ -569,6 +631,17 @@ func (b *Backend) quiesced(ctx context.Context) error {
 	}
 	if open > 0 {
 		return fmt.Errorf("%d queued jobs have not finished", open)
+	}
+	// A job put off for a retry whose time has come but that no worker has taken yet has an
+	// execution record that is not running, so the check above counts it as finished.
+	var retrying int
+	if err := b.conn.QueryRow(ctx, `SELECT count(*) FROM job_executions j WHERE j.status = 'retry' AND j.retry_at <= $1
+		AND NOT EXISTS (SELECT 1 FROM job_executions n WHERE n.job_id = j.job_id AND n.attempt > j.attempt)`,
+		int64(b.env.Clock.Now())).Scan(&retrying); err != nil {
+		return err
+	}
+	if retrying > 0 {
+		return fmt.Errorf("%d retries are due", retrying)
 	}
 	return nil
 }

@@ -37,7 +37,7 @@ var (
 VALUES ($1, $2, $3, $4, $5, $6, 'active', $7, $8, $9, $9)`)
 	insertFeature = pg.Static("grants.features.insert", `INSERT INTO grants_features (grant_id, feature, enabled_at) VALUES ($1, $2, $3)`)
 	grantsOf      = pg.Static("grants.grants.of_workspace",
-		`SELECT grant_id, workspace_id, character_id, owner_hash, scopes, generation, status, refresh_ciphertext, key_id, created_at, updated_at FROM grants_grants WHERE workspace_id = $1 ORDER BY created_at, character_id`)
+		`SELECT grant_id, workspace_id, character_id, owner_hash, scopes, generation, status, refresh_ciphertext, key_id, created_at, updated_at FROM grants_grants WHERE workspace_id = $1 ORDER BY created_at, grant_id COLLATE "C"`)
 	grantByID           = pg.Static("grants.grants.by_id", `SELECT grant_id, workspace_id, character_id, owner_hash, scopes, generation, status, refresh_ciphertext, key_id, created_at, updated_at FROM grants_grants WHERE grant_id = $1`)
 	featuresOfWorkspace = pg.Static("grants.features.of_workspace",
 		`SELECT f.grant_id, f.feature FROM grants_features f JOIN grants_grants g USING (grant_id) WHERE g.workspace_id = $1 ORDER BY f.feature`)
@@ -45,6 +45,21 @@ VALUES ($1, $2, $3, $4, $5, $6, 'active', $7, $8, $9, $9)`)
 		`SELECT s.grant_id, s.source, s.last_complete_at, s.next_eligible_at, s.error_state
 FROM grants_sync_state s JOIN grants_grants g ON g.grant_id = s.grant_id
 WHERE g.workspace_id = $1 ORDER BY s.grant_id, s.source COLLATE "C"`)
+	syncRowOf = pg.Static("grants.sync_state.of_grant_source",
+		`SELECT last_complete_at, next_eligible_at, error_state FROM grants_sync_state WHERE grant_id = $1 AND source = $2`)
+	// FOR SHARE: a disconnect or reconnect of the grant waits for the write, and a write that comes
+	// after it finds the grant gone or in a newer generation instead of failing on the foreign key.
+	grantAtGeneration = pg.Static("grants.grants.share_at_generation",
+		`SELECT 1::BIGINT FROM grants_grants WHERE grant_id = $1 AND generation = $2 FOR SHARE`)
+	recordSync = pg.Static("grants.sync_state.record",
+		`INSERT INTO grants_sync_state (grant_id, source, last_complete_at, last_attempt_at, next_eligible_at, error_state, failures)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+ON CONFLICT (grant_id, source) DO UPDATE SET
+ last_complete_at = COALESCE(excluded.last_complete_at, grants_sync_state.last_complete_at),
+ last_attempt_at = excluded.last_attempt_at,
+ next_eligible_at = excluded.next_eligible_at,
+ error_state = excluded.error_state,
+ failures = CASE WHEN excluded.error_state = 'ok' THEN 0 ELSE grants_sync_state.failures + 1 END`)
 	featuresOfGrant = pg.Static("grants.features.of_grant", `SELECT feature FROM grants_features WHERE grant_id = $1 ORDER BY feature`)
 	saveRefresh     = pg.Static("grants.grants.save_refresh",
 		`UPDATE grants_grants SET refresh_ciphertext = $1, key_id = $2, updated_at = $3 WHERE grant_id = $4 AND generation = $5 AND status = 'active'`)
@@ -108,6 +123,20 @@ func removeSchedules(ctx context.Context, tx *pg.Tx, g id.Grant) error {
 	}
 	for _, k := range keys {
 		if err := jobstore.RemoveSchedule(ctx, tx, k); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// disableSchedules switches off every sync schedule of a grant, inside tx.
+func disableSchedules(ctx context.Context, tx *pg.Tx, g id.Grant) error {
+	keys, err := jobstore.ScheduleKeysWithPrefix(ctx, tx, syncKeyPrefixOf(g))
+	if err != nil {
+		return err
+	}
+	for _, k := range keys {
+		if err := jobstore.DisableSchedule(ctx, tx, k); err != nil {
 			return err
 		}
 	}
@@ -354,8 +383,9 @@ func (s *Store) MarkNeedsReauth(ctx context.Context, g id.Grant, expectedGen int
 		if !marked {
 			return nil
 		}
-		// A grant that needs consent again cannot sync; the new consent writes new schedules.
-		return removeSchedules(ctx, tx, g)
+		// A grant that needs consent again cannot sync. Its schedules stay, switched off, as in the
+		// reference; a new consent replaces the grant and with it every schedule.
+		return disableSchedules(ctx, tx, g)
 	})
 	return marked, wrap("mark needs reauth", err)
 }
@@ -556,4 +586,57 @@ func millisPtr(v *int64) *clock.Millis {
 	}
 	m := clock.Millis(*v)
 	return &m
+}
+
+// SyncRow implements application.Store.
+func (s *Store) SyncRow(ctx context.Context, g id.Grant, source string) (*application.SyncRow, error) {
+	r := application.SyncRow{Source: source}
+	var last, next *int64
+	err := s.db.QueryRow(ctx, syncRowOf, g.String(), source).Scan(&last, &next, &r.State)
+	if errors.Is(err, pg.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, wrap("sync row", err)
+	}
+	r.LastCompleteAt, r.NextEligibleAt = millisPtr(last), millisPtr(next)
+	return &r, nil
+}
+
+// RecordSync implements application.Store.
+func (s *Store) RecordSync(ctx context.Context, g id.Grant, expectedGen int64, source string, o application.SyncOutcome) (bool, error) {
+	var written bool
+	err := s.db.InTx(ctx, pg.TxOptions{}, func(ctx context.Context, tx *pg.Tx) error {
+		var one int64
+		switch err := tx.QueryRow(ctx, grantAtGeneration, g.String(), expectedGen).Scan(&one); {
+		case errors.Is(err, pg.ErrNoRows):
+			return nil
+		case err != nil:
+			return err
+		}
+		var complete, next *int64
+		if o.Complete {
+			v := int64(o.Now)
+			complete = &v
+		}
+		if o.NextEligibleAt != nil {
+			v := int64(*o.NextEligibleAt)
+			next = &v
+		}
+		failures := int64(1)
+		if o.State == domain.SyncOK {
+			failures = 0
+		}
+		if _, err := tx.Exec(ctx, recordSync, g.String(), source, complete, int64(o.Now), next, o.State, failures); err != nil {
+			return err
+		}
+		written = true
+		return nil
+	})
+	return written, wrap("record sync", err)
+}
+
+// DeferSync implements application.Store.
+func (s *Store) DeferSync(ctx context.Context, g id.Grant, source string, next clock.Millis) error {
+	return wrap("defer sync", jobstore.AdvanceSchedule(ctx, s.db, syncKeyPrefixOf(g)+source, next))
 }

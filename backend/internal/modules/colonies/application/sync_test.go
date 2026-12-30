@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/kaije5/eve-discord/backend/internal/kernel/clock"
 	"github.com/kaije5/eve-discord/backend/internal/kernel/colonies"
@@ -19,11 +20,12 @@ type fakeAPI struct {
 	layouts []domain.Layout
 	err     error
 	token   string
+	expires *clock.Millis
 }
 
-func (f *fakeAPI) CharacterColonies(_ context.Context, _ id.Character, token secret.Secret) ([]domain.Layout, error) {
+func (f *fakeAPI) CharacterColonies(_ context.Context, _ id.Character, token secret.Secret) (application.Fetched, error) {
 	f.token = token.Reveal()
-	return f.layouts, f.err
+	return application.Fetched{Layouts: f.layouts, Expires: f.expires}, f.err
 }
 
 type fakeGuard struct {
@@ -69,7 +71,8 @@ type syncRig struct {
 func (r *syncRig) sync(t *testing.T) error {
 	t.Helper()
 	src := application.NewSource(r.api, r.store, r.guard, r.clk)
-	return src.Sync(context.Background(), actors.For(t, ws.String()), id.NewCharacter(77), secret.New("access-token-canary"))
+	_, err := src.Sync(context.Background(), actors.For(t, ws.String()), id.NewCharacter(77), secret.New("access-token-canary"))
+	return err
 }
 
 func newSyncRig() *syncRig {
@@ -157,5 +160,17 @@ func TestAMissingWorkspaceIsMissingDataAndAStorageFailureIsTransient(t *testing.
 	r.store.err = errors.New("connection reset")
 	if got := fault.CategoryOf(r.sync(t)); got != fault.TransientInfra {
 		t.Fatalf("storage failure: %v", got)
+	}
+}
+
+// Mirrors the Rust source test: the report carries the colony list's cache expiry.
+func TestTheReportCarriesTheCacheExpiry(t *testing.T) {
+	r := newSyncRig()
+	exp := r.clk.Now().Plus(10 * time.Minute)
+	r.api.expires = &exp
+	src := application.NewSource(r.api, r.store, r.guard, r.clk)
+	report, err := src.Sync(context.Background(), actors.For(t, ws.String()), id.NewCharacter(77), secret.New("t"))
+	if err != nil || report.NextEligibleIn != 10*time.Minute {
+		t.Fatalf("%v %v", report, err)
 	}
 }

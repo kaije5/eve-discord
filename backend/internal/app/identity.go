@@ -45,8 +45,6 @@ const (
 	DiscordPath = "/discord/interactions"
 	// confirmTTL is how long a confirmation button stays usable.
 	confirmTTL = 5 * time.Minute
-	// assetsSyncInterval is how often a character's assets are read: ESI caches them for an hour.
-	assetsSyncInterval = time.Hour
 )
 
 // identity is the wired accounts and grants modules: what they mount, register and start.
@@ -307,5 +305,5 @@ func inventorySyncPlan(enabled bool) grantspg.SyncPlan {
 	if !enabled {
 		return nil
 	}
-	return grantspg.SyncPlan{invapp.AssetsFeature: {{Source: invapp.SourceName, Interval: assetsSyncInterval}}}
+	return grantspg.SyncPlan{invapp.AssetsFeature: {{Source: invapp.SourceName, Interval: invapp.SyncInterval}}}
 }

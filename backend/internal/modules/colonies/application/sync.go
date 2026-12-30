@@ -9,6 +9,7 @@ import (
 	"github.com/kaije5/eve-discord/backend/internal/kernel/clock"
 	"github.com/kaije5/eve-discord/backend/internal/kernel/colonies"
 	"github.com/kaije5/eve-discord/backend/internal/kernel/fault"
+	"github.com/kaije5/eve-discord/backend/internal/kernel/grantsync"
 	"github.com/kaije5/eve-discord/backend/internal/kernel/id"
 	"github.com/kaije5/eve-discord/backend/internal/kernel/secret"
 )
@@ -48,24 +49,25 @@ func (*Source) Interval() time.Duration { return SyncInterval }
 // commits nothing: the old layouts stay and go stale on their own. The check and the commit are
 // two steps; a grant revoked in between is purged by its own purge, which waits on the same
 // workspace lock as the commit, so the window is the time between them.
-func (s *Source) Sync(ctx context.Context, a actor.Actor, ch id.Character, token secret.Secret) error {
-	layouts, err := s.api.CharacterColonies(ctx, ch, token)
+func (s *Source) Sync(ctx context.Context, a actor.Actor, ch id.Character, token secret.Secret) (grantsync.Report, error) {
+	fetched, err := s.api.CharacterColonies(ctx, ch, token)
 	if err != nil {
-		return err
+		return grantsync.Report{}, err
 	}
 	observed := s.clk.Now()
 	ok, err := s.guard.Connected(ctx, a.Workspace(), ch)
 	if err != nil {
-		return fault.Wrap(fault.TransientInfra, "the grant could not be checked", err)
+		return grantsync.Report{}, fault.Wrap(fault.TransientInfra, "the grant could not be checked", err)
 	}
 	if !ok {
-		return fault.New(fault.Authorization, "the character is no longer connected")
+		return grantsync.Report{}, fault.New(fault.Authorization, "the character is no longer connected")
 	}
-	if err := s.store.CommitLayouts(ctx, a.Workspace(), ch, layouts, observed, s.clk.Now()); err != nil {
+	now := s.clk.Now()
+	if err := s.store.CommitLayouts(ctx, a.Workspace(), ch, fetched.Layouts, observed, now); err != nil {
 		if errors.Is(err, colonies.ErrNotFound) {
-			return fault.New(fault.MissingData, "the workspace no longer exists")
+			return grantsync.Report{}, fault.New(fault.MissingData, "the workspace no longer exists")
 		}
-		return fault.Wrap(fault.TransientInfra, "the colonies could not be saved", err)
+		return grantsync.Report{}, fault.Wrap(fault.TransientInfra, "the colonies could not be saved", err)
 	}
-	return nil
+	return grantsync.Report{NextEligibleIn: grantsync.Until(fetched.Expires, now)}, nil
 }
