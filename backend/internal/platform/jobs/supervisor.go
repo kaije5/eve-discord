@@ -17,8 +17,10 @@ const (
 	idlePoll     = 50 * time.Millisecond
 	readBatch    = 16
 	consumerName = "worker"
-	// maxDeferred bounds the deliveries held in memory because their job type is at its limit.
-	// Beyond it they are let go (they stay pending in Redis), so one backlog cannot hoard memory.
+	// maxDeferred bounds, per queue, the deliveries held in memory because their job type is at its
+	// limit. A queue whose waiting room is full is not read until it drains (a backlog stays in the
+	// stream, which is bounded by the dispatcher's backpressure), so one backlog cannot hoard memory
+	// and nothing is let go to wait for the reclaim interval.
 	maxDeferred  = 64
 	promoteBatch = 100
 )
@@ -171,7 +173,9 @@ func (s *Supervisor) Tick(ctx context.Context) (int, error) {
 	if _, err := s.tr.PromoteDue(ctx, now, promoteBatch); err != nil {
 		return 0, err
 	}
-	reclaim := !s.reclaimed || now >= s.lastReclaim.Plus(max(s.cfg.ReclaimIdle/2, idlePoll))
+	// A sweep of the pending list that has not reached its end goes on at once: one page per
+	// interval would take hours to recover a long list after a crash.
+	reclaim := !s.reclaimed || s.sweeping() || now >= s.lastReclaim.Plus(max(s.cfg.ReclaimIdle/2, idlePoll))
 	if reclaim {
 		s.lastReclaim, s.reclaimed = now, true
 	}
@@ -196,20 +200,27 @@ func (s *Supervisor) Tick(ctx context.Context) (int, error) {
 		if budget == 0 {
 			break
 		}
+		// What this pass may take from the queue: the room left to wait in, because a delivery that
+		// cannot start (its job type is at its limit) waits there. A full waiting room means no
+		// read at all, so nothing has to be let go.
+		qBudget := min(budget, maxDeferred-s.deferredIn(q))
+		if qBudget <= 0 {
+			continue
+		}
 		var ds []Delivery
 		if reclaim {
 			cursor := s.cursors[q]
 			if cursor == "" {
 				cursor = "0-0"
 			}
-			page, err := s.tr.Reclaim(ctx, q, consumerName, s.cfg.ReclaimIdle, cursor, min(budget, readBatch))
+			page, err := s.tr.Reclaim(ctx, q, consumerName, s.cfg.ReclaimIdle, cursor, min(qBudget, readBatch))
 			if err != nil {
 				return spawned, err
 			}
 			s.cursors[q] = page.NextCursor
 			ds = append(ds, page.Deliveries...)
 		}
-		if room := min(max(budget-len(ds), 0), readBatch); room > 0 {
+		if room := min(max(qBudget-len(ds), 0), readBatch); room > 0 {
 			fresh, err := s.tr.Read(ctx, q, consumerName, room)
 			if err != nil {
 				return spawned, err
@@ -228,12 +239,11 @@ func (s *Supervisor) Tick(ctx context.Context) (int, error) {
 			case s.trySpawn(d):
 				budget = max(budget-1, 0)
 				spawned++
-			case len(s.deferred) < maxDeferred:
+			case s.deferredIn(d.Queue) < maxDeferred:
 				s.deferred = append(s.deferred, d)
 			default:
-				// Too many wait for a full job type. Stop holding this one: it stays pending in
-				// Redis and is reclaimed after ReclaimIdle. Reading goes on, so other job types
-				// are never starved by one backlog.
+				// Cannot happen while reading is capped by the waiting room; kept as a safety. The
+				// delivery stays pending in Redis and is reclaimed after ReclaimIdle.
 				s.unmarkActive(d)
 				s.addWait(d)
 			}
@@ -243,6 +253,28 @@ func (s *Supervisor) Tick(ctx context.Context) (int, error) {
 		s.first = (s.first + 1) % len(queues)
 	}
 	return spawned, nil
+}
+
+// sweeping reports whether a reclaim sweep of some queue has more pages: its cursor has not come
+// back to the start.
+func (s *Supervisor) sweeping() bool {
+	for _, c := range s.cursors {
+		if c != "" && c != "0-0" {
+			return true
+		}
+	}
+	return false
+}
+
+// deferredIn is how many held deliveries belong to queue q.
+func (s *Supervisor) deferredIn(q Queue) int {
+	n := 0
+	for _, d := range s.deferred {
+		if d.Queue == q {
+			n++
+		}
+	}
+	return n
 }
 
 func activeKey(d Delivery) string { return d.Queue.Suffix() + ":" + d.EntryID }

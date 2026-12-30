@@ -161,6 +161,22 @@ What this says and does not say:
 - Database size is lower with sampling only because fewer simulated rounds ran; the monitoring history itself is small (400 KiB for 14 days in the sampler-alone run, so about 200 KiB at the seven-day retention).
 - Not measured: real ESI and Discord latency, a multi-day soak, a long-lived process on production hardware.
 
+### Go backend on PostgreSQL (G06.4)
+The figures above describe the Rust backend on SQLite and stay as history. The Go backend is measured with one repeatable command that needs only Go and a container engine (podman or docker):
+
+```
+bash scripts/capacity.sh           # 1,000 users, 10,000 alerts, 1,000 markets
+bash scripts/capacity.sh smoke     # 50 users, 500 alerts, 50 markets, about 7 minutes
+```
+
+The script starts a throwaway PostgreSQL 17 (2 CPUs, 2 GiB, `max_connections=300`) and Redis 7 (1 CPU, 512 MiB) with unique container names and random loopback ports, runs `TestCapacityAndRecovery` (`backend/internal/app/capacity_test.go`, skipped unless `CAPACITY=1`) without `-race`, samples the containers every two seconds, writes `results.md`, `results.json`, `run.log`, `container-stats.csv` and `host.txt` under `~/.cache/eve-capacity/<time>` (never a RAM-backed directory) and removes the containers. Everything is synthetic: users, markets, a controlled ESI and a controlled Discord on loopback. It never reads an env file, touches a deployment, a backup or an external service. `CAPACITY_CFG="WORKERS__GLOBAL_CONCURRENCY=8,..."` overrides settings for an experiment; with none, the shipped defaults run. The harness helpers (`backend/internal/testkit/capacity`) have unit tests that run in the normal suite.
+
+What it does, in order: (1) seeds the users by SQL and creates every alert through the alert service from eight callers; (2) a burst in which every alert crosses at once (the worst case; the Rust test used the same); (3) a refresh with unchanged prices; (4) a graceful stop in the middle of a burst and a restart; (5) the same with Redis wiped; (6) Discord answering 503 for a while; (7) a Discord rate limit with `Retry-After`; (8) a cancellation while sends wait for an answer that never comes. The manual clock follows the wall clock all the time, so back-off, reclaiming and ESI's per-minute limit take as long as in service; scenarios add jumps on top, and the first collection of the markets runs the clock ten times faster than the wall because ESI limits history to 100 requests a minute (1,000 markets need ten simulated minutes). The Go build has no Discord gateway connection (interactions arrive over HTTP and the bot sends over REST), so "gateway loss" is exercised as a Discord REST outage.
+
+Budgets, fixed before the first target-size run and never changed to pass: one collection per region and type and refresh interval whatever the number of users or alerts; every notification delivered exactly once; the burst drained at 14.5 notifications per second or better (the Rust reference on PostgreSQL at smoke size) and within 925 s (the SQLite result); peak resident memory of the test process at most 574 MiB (the Rust test process at this population; both include the fakes); the 99th percentile of a connection wait at most 0.5 s with no acquire timeout and no deadlock; `/readyz` at most 500 ms and a list of a user's alerts at most 1 s (95th percentile, no failure) during the burst; the Notifications stream never above the backpressure limit plus one batch; a stop within the shutdown timeout plus 2 s; a restart ready within 30 s. A missed budget fails the test and is listed under "MISSED BUDGETS AND FINDINGS".
+
+Results, the defects the measurement found and fixed, what is still open and the comparison with the build baseline: [capacity results](capacity-results.md).
+
 ## Go backend
 
 Run in `backend/` (no Rust toolchain needed):

@@ -94,3 +94,27 @@ func TestRandomJitterStaysInTheUnitInterval(t *testing.T) {
 		}
 	}
 }
+
+// A budget that is used up for a whole minute (ESI's 100 history requests per minute against 1,000
+// markets that all start together) made the later jobs wait through several windows, and each wait
+// used up an attempt; with the ordinary limit of five the last ones were dead-lettered and never
+// collected (G06.4). Waiting for a limit is not failing, so it has a limit of its own.
+func TestWaitingForARateLimitDoesNotUseUpTheOrdinaryAttemptBudget(t *testing.T) {
+	p := jobs.RetryPolicy{Base: time.Second, Max: time.Minute, MaxAttempts: 5}
+	rl := fault.Retry{Class: fault.ClassRateLimit, After: 30 * time.Second}
+	for _, made := range []uint32{5, 6, 20, jobs.RateLimitMaxAttempts - 1} {
+		if d := p.Decide(made, rl, jobs.FixedJitter(0)); d.DeadLetter {
+			t.Fatalf("attempt %d of a rate-limited job was dead-lettered: %+v", made, d)
+		}
+	}
+	if d := p.Decide(jobs.RateLimitMaxAttempts, rl, jobs.FixedJitter(0)); !d.DeadLetter {
+		t.Fatalf("a job that has waited for a limit %d times must stop: %+v", jobs.RateLimitMaxAttempts, d)
+	}
+	if d := p.Decide(5, transient(), jobs.FixedJitter(0)); !d.DeadLetter {
+		t.Fatalf("an ordinary failure still stops at the attempt limit: %+v", d)
+	}
+	generous := jobs.RetryPolicy{Base: time.Second, Max: time.Minute, MaxAttempts: jobs.RateLimitMaxAttempts + 10}
+	if d := generous.Decide(jobs.RateLimitMaxAttempts+5, rl, jobs.FixedJitter(0)); d.DeadLetter {
+		t.Fatalf("a larger configured limit is never cut down: %+v", d)
+	}
+}

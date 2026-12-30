@@ -899,3 +899,51 @@ func TestABusyQueueDoesNotKeepTheOtherQueuesUnreadPassAfterPass(t *testing.T) {
 		t.Fatalf("after two passes the quiet queue's job had not run (busy ran %d): the first queue starved it", busy.Load())
 	}
 }
+
+// A backlog of a job type with a small concurrency limit used to be read faster than it could be
+// held; what did not fit was let go and stayed pending until ReclaimIdle (two minutes in service)
+// had passed, so a burst drained in slow waves (G06.4). Reading stops while the queue's waiting
+// room is full, so the backlog drains pass after pass with no waiting on the reclaim interval.
+func TestABacklogBeyondTheWaitingRoomDrainsWithoutWaitingForTheReclaimInterval(t *testing.T) {
+	r := newRig(t)
+	r.cfg.ReclaimIdle = time.Hour // nothing becomes reclaimable during the test
+	r.cfg.GlobalConcurrency = 16
+	var done atomic.Int32
+	h := func(context.Context, jobs.JobContext, job.Envelope) error { done.Add(1); return nil }
+	s := r.supervisor(r.ready(reg("Slow", jobs.Notifications, h, jobs.Options{Concurrency: 1})))
+	const total = 300
+	for i := 1; i <= total; i++ {
+		r.post(i, fmt.Sprintf("k%d", i), "Slow", jobs.Notifications)
+	}
+	for pass := 0; pass < 2*total && done.Load() < total; pass++ {
+		r.step(s)
+	}
+	if got := done.Load(); got != total {
+		t.Fatalf("%d of %d jobs ran; the rest were let go and wait for the reclaim interval (depth %d)", got, total, r.depth(jobs.Notifications))
+	}
+}
+
+// A restart found the abandoned messages of a crashed worker and reclaimed one page of them per
+// reclaim interval, so a long list took hours (G06.4). A sweep that has not reached the end of the
+// pending list goes on at the next pass.
+func TestAbandonedMessagesAreReclaimedPageAfterPageWithoutWaitingForTheNextInterval(t *testing.T) {
+	r := newRig(t)
+	r.cfg.ReclaimIdle = 0
+	var done atomic.Int32
+	h := func(context.Context, jobs.JobContext, job.Envelope) error { done.Add(1); return nil }
+	s := r.supervisor(r.ready(reg("T", jobs.Notifications, h, jobs.Options{Concurrency: 16})))
+	const total = 100
+	for i := 1; i <= total; i++ {
+		r.post(i, fmt.Sprintf("k%d", i), "T", jobs.Notifications)
+	}
+	if _, err := r.q.Read(context.Background(), jobs.Notifications, "worker", total); err != nil { // a worker took them all and died
+		t.Fatal(err)
+	}
+	// The clock never moves: only the sweep itself may bring the next page.
+	for pass := 0; pass < 20 && done.Load() < total; pass++ {
+		r.step(s)
+	}
+	if got := done.Load(); got != total {
+		t.Fatalf("%d of %d abandoned messages were reclaimed in 20 passes with no time passing", got, total)
+	}
+}
