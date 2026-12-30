@@ -3,6 +3,7 @@ package app_test
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -109,9 +110,11 @@ func TestMetricsShowTheEngineEvenWithoutAnyJobType(t *testing.T) {
 	e := setup(t)
 	r, _ := start(t, e, e.config(t))
 	_, body := get(t, r, "/metrics")
-	for _, want := range []string{"jobs_completed_total 0", "outbox_pending 0", "workers_active 0"} {
-		if !strings.Contains(body, want) {
-			t.Fatalf("metrics lack %q:\n%s", want, body)
+	// The monitoring sample is always scheduled, so its first run may be queued, running or done
+	// when this scrape happens: each family is there with a number, whatever it is.
+	for _, family := range []string{"jobs_completed_total", "outbox_pending", "workers_active"} {
+		if !regexp.MustCompile(`(?m)^` + family + ` [0-9]+$`).MatchString(body) {
+			t.Fatalf("metrics lack a numeric %q:\n%s", family, body)
 		}
 	}
 }

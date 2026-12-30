@@ -27,26 +27,6 @@
   {
    "table": "_sqlx_migrations",
    "reason": "installed_on and execution_time are the migrator's own bookkeeping; the history rows are compared by a separate contract (contracts/sql/sqlx-migrations.json)"
-  },
-  {
-   "table": "monitoring_state",
-   "reason": "written by the monitoring sampler, an open gap (contracts/parity/known-gaps.json)",
-   "gap": "G03-monitoring-sampler"
-  },
-  {
-   "table": "monitoring_buckets",
-   "reason": "same: monitoring sampler",
-   "gap": "G03-monitoring-sampler"
-  },
-  {
-   "table": "monitoring_bucket_series",
-   "reason": "same: monitoring sampler",
-   "gap": "G03-monitoring-sampler"
-  },
-  {
-   "table": "monitoring_incidents",
-   "reason": "same: monitoring sampler",
-   "gap": "G03-monitoring-sampler"
   }
  ],
  "jitter": [
@@ -61,33 +41,33 @@
   {
    "table": "outbox",
    "column": "idempotency_key",
-   "pattern": "^(grants-rotate-keys|monitoring-sample|retention|sde-sync)@[0-9]+$",
-   "reason": "Execution, outbox and guard rows of the four recurring jobs Go does not register yet (known gap G02); the rows are hidden only while the gap is open.",
+   "pattern": "^(grants-rotate-keys|retention|sde-sync)@[0-9]+$",
+   "reason": "Execution, outbox and guard rows of the recurring jobs Go does not register yet (known gap G02); the rows are hidden only while the gap is open.",
    "gap": "G02-unregistered-jobs"
   },
   {
    "table": "job_executions",
    "column": "idempotency_key",
-   "pattern": "^(grants-rotate-keys|monitoring-sample|retention|sde-sync)@[0-9]+$",
-   "reason": "Execution, outbox and guard rows of the four recurring jobs Go does not register yet (known gap G02); the rows are hidden only while the gap is open.",
+   "pattern": "^(grants-rotate-keys|retention|sde-sync)@[0-9]+$",
+   "reason": "Execution, outbox and guard rows of the recurring jobs Go does not register yet (known gap G02); the rows are hidden only while the gap is open.",
    "gap": "G02-unregistered-jobs"
   },
   {
    "table": "job_completion_guards",
    "column": "idempotency_key",
-   "pattern": "^(grants-rotate-keys|monitoring-sample|retention|sde-sync)@[0-9]+$",
-   "reason": "Execution, outbox and guard rows of the four recurring jobs Go does not register yet (known gap G02); the rows are hidden only while the gap is open.",
+   "pattern": "^(grants-rotate-keys|retention|sde-sync)@[0-9]+$",
+   "reason": "Execution, outbox and guard rows of the recurring jobs Go does not register yet (known gap G02); the rows are hidden only while the gap is open.",
    "gap": "G02-unregistered-jobs"
   },
   {
    "table": "scheduled_jobs",
    "column": "schedule_key",
-   "pattern": "^(grants-rotate-keys|monitoring-sample|retention|sde-sync)$",
+   "pattern": "^(grants-rotate-keys|retention|sde-sync)$",
    "reason": "schedules the Go backend does not have yet; they are tracked as open gaps in contracts/parity/known-gaps.json and a test fails when the set changes",
    "gap": "G02-unregistered-jobs"
   }
  ],
- "quiesce_ignore": "^(sde-sync|retention|monitoring-sample|grants-rotate-keys)@",
+ "quiesce_ignore": "^(sde-sync|retention|grants-rotate-keys)@",
  "json_columns": [
   {
    "table": "outbox",

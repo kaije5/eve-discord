@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/kaije5/eve-discord/backend/internal/kernel/clock"
@@ -147,6 +148,21 @@ type Client struct {
 	ua      string
 	compat  string
 	maxBody int64
+	// lastOK is the clock time of the newest successful answer; noSuccess before the first.
+	lastOK atomic.Int64
+}
+
+const noSuccess = int64(-1)
+
+// LastSuccess is when ESI last answered a request with a success (2xx) or a confirmed cached copy
+// (304), or nil before the first. Failures and local throttling never move it.
+func (c *Client) LastSuccess() *clock.Millis {
+	v := c.lastOK.Load()
+	if v == noSuccess {
+		return nil
+	}
+	at := clock.Millis(v)
+	return &at
 }
 
 // New validates the configuration and builds the client.
@@ -165,11 +181,13 @@ func New(cfg Config, clk clock.Clock) (*Client, error) {
 		return nil, errors.New("esi: the compatibility date must be YYYY-MM-DD")
 	}
 	base := *cfg.BaseURL
-	return &Client{
+	c := &Client{
 		base: &base,
 		http: &http.Client{Timeout: cfg.Timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }},
 		clk:  clk, budget: newBudget(clk, cfg.TokenReserve), ua: cfg.UserAgent, compat: cfg.CompatibilityDate, maxBody: cfg.MaxBodyBytes,
-	}, nil
+	}
+	c.lastOK.Store(noSuccess)
+	return c, nil
 }
 
 func hasControl(s string) bool {
@@ -283,6 +301,7 @@ func (c *Client) do(ctx context.Context, pathAndQuery, group, ifNoneMatch string
 	case status >= 500:
 		return Response{}, &Error{Kind: KindServer, Status: status}
 	case status == http.StatusNotModified:
+		c.lastOK.Store(int64(c.clk.Now()))
 		return c.build(status, nil, h), nil
 	case status >= 200 && status < 300:
 		body, err := io.ReadAll(io.LimitReader(resp.Body, c.maxBody+1))
@@ -292,6 +311,7 @@ func (c *Client) do(ctx context.Context, pathAndQuery, group, ifNoneMatch string
 		if int64(len(body)) > c.maxBody {
 			return Response{}, &Error{Kind: KindTooLarge}
 		}
+		c.lastOK.Store(int64(c.clk.Now()))
 		return c.build(status, body, h), nil
 	case status == http.StatusUnauthorized || status == http.StatusForbidden:
 		return Response{}, &Error{Kind: KindUnauthorized, Status: status}

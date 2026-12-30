@@ -73,6 +73,8 @@ type Backend struct {
 	env      *compare.Env
 	start    int64 // the scenario's first instant, Unix ms
 	client   *http.Client
+	// sampledAt is the clock instant of the last monitoring sample the harness took, 0 before any.
+	sampledAt int64
 }
 
 type session struct {
@@ -146,6 +148,14 @@ func (b *Backend) Start(ctx context.Context, env *compare.Env, sc compare.Scenar
 	if _, err := b.conn.Exec(ctx, string(snapshot)); err != nil {
 		return fmt.Errorf("the synthetic snapshot did not load: %w", err)
 	}
+	// The monitoring sample is held: both backends keep an existing schedule's enabled flag, so a row
+	// that starts disabled never runs by itself. A sample that fires at the instant of a collection,
+	// an evaluation or a delivery sees a different half of that work in each run, in either backend,
+	// so the harness takes it at rest instead (sampleAtRest).
+	if _, err := b.conn.Exec(ctx, `INSERT INTO scheduled_jobs (schedule_key, queue, job_type, schema_version, payload, interval_ms, next_run_at, enabled, updated_at)
+VALUES ('monitoring-sample', 'jobs:maintenance', 'SampleMonitoring', 1, '{}', 60000, $1, 0, $1)`, b.start); err != nil {
+		return fmt.Errorf("the held monitoring schedule: %w", err)
+	}
 	b.sso = ssotest.New(b.tb, env.Clock)
 	b.dc = newDiscordRecorder(b.tb)
 
@@ -218,7 +228,9 @@ func (b *Backend) startGo(ctx context.Context, env *compare.Env, pairs map[strin
 	b.logs = &lockedBuffer{}
 	run, stop := context.WithCancel(context.WithoutCancel(ctx))
 	r, err := app.StartWith(run, cfg, slog.New(slog.NewJSONHandler(b.logs, &slog.HandlerOptions{Level: slog.LevelInfo})),
-		app.Options{Clock: env.Clock, SDEBaseURL: "http://127.0.0.1:1", SSOBaseURL: b.sso.URL, DiscordBaseURL: b.dc.srv.URL, ESIBaseURL: env.ESI.URL()})
+		app.Options{Clock: env.Clock, SDEBaseURL: "http://127.0.0.1:1", SSOBaseURL: b.sso.URL, DiscordBaseURL: b.dc.srv.URL, ESIBaseURL: env.ESI.URL(),
+			// The Rust reference always lists a gateway, which no harness shard ever reports. Go has no gateway, so the sample lists one that never reports either.
+			MonitoringGateway: func() *bool { return nil }})
 	if err != nil {
 		stop()
 		return fmt.Errorf("go backend: %w", err)
@@ -479,6 +491,11 @@ func (b *Backend) State(ctx context.Context, _ *compare.Env) (map[string]any, er
 			time.Sleep(60 * time.Millisecond)
 			continue
 		}
+		if sampled, err := b.sampleAtRest(ctx); err != nil {
+			return nil, err
+		} else if sampled {
+			continue
+		}
 		st, err := DumpState(ctx, b.conn, b.rules, b.start, int64(b.env.Clock.Now()))
 		if err != nil {
 			return nil, err
@@ -495,6 +512,39 @@ func (b *Backend) State(ctx context.Context, _ *compare.Env) (map[string]any, er
 	}
 }
 
+// sampleAtRest takes one monitoring sample when the clock has moved since the last one: it makes
+// the held schedule due now, waits until the sample is stored (its slot is the instant), and holds
+// the schedule again. The state it sees is the settled state of the step, the same in both
+// backends. It reports whether it sampled, so the caller waits for the quiet again.
+func (b *Backend) sampleAtRest(ctx context.Context) (bool, error) {
+	now := int64(b.env.Clock.Now())
+	if now <= b.sampledAt {
+		return false, nil
+	}
+	if _, err := b.conn.Exec(ctx, `UPDATE scheduled_jobs SET enabled = 1, next_run_at = $1 WHERE schedule_key = 'monitoring-sample'`, now); err != nil {
+		return false, err
+	}
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		var n int
+		if err := b.conn.QueryRow(ctx, `SELECT count(*) FROM monitoring_state WHERE last_slot = $1`, now).Scan(&n); err != nil {
+			return false, err
+		}
+		if n == 1 {
+			break
+		}
+		if time.Now().After(deadline) {
+			return false, fmt.Errorf("the monitoring sample did not run\n%s", tail(b.logs.String()))
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if _, err := b.conn.Exec(ctx, `UPDATE scheduled_jobs SET enabled = 0 WHERE schedule_key = 'monitoring-sample'`); err != nil {
+		return false, err
+	}
+	b.sampledAt = now
+	return true, nil
+}
+
 // quiesced is nil when no schedule is due and every queued job has run to its end: the state a
 // step leaves is then complete. Jobs are found in the outbox; each must be published and have an
 // execution record that is not still running.
@@ -505,7 +555,7 @@ func (b *Backend) quiesced(ctx context.Context) error {
 	}
 	var due, open int
 	if err := b.conn.QueryRow(ctx, `SELECT count(*) FROM scheduled_jobs WHERE enabled = 1 AND next_run_at <= $1 AND schedule_key !~ $2`,
-		int64(b.env.Clock.Now()), "^(grants-rotate-keys|monitoring-sample|retention|sde-sync)$").Scan(&due); err != nil {
+		int64(b.env.Clock.Now()), "^(grants-rotate-keys|retention|sde-sync)$").Scan(&due); err != nil {
 		return err
 	}
 	if due > 0 {

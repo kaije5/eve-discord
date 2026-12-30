@@ -3,19 +3,11 @@
  "gaps": [
   {
    "id": "G02-unregistered-jobs",
-   "summary": "Go registers no handler or schedule for four recurring Rust jobs: grants.rotate_keys (key re-encryption and the purge sweep), SampleMonitoring, RunRetention (retention of executions, outbox, completion guards) and SyncStaticData (SDE refresh).",
-   "effect": "After cutover nothing prunes job and outbox history, re-encrypts credentials after a key change, refreshes static data or samples monitoring.",
+   "summary": "Go registers no handler or schedule for three recurring Rust jobs: grants.rotate_keys (key re-encryption and the purge sweep), RunRetention (retention of executions, outbox, completion guards) and SyncStaticData (SDE refresh).",
+   "effect": "After cutover nothing prunes job and outbox history, re-encrypts credentials after a key change, refreshes static data.",
    "scenario": "identity",
    "shows": "scheduled_jobs",
    "disposition": "Owner decision before G07: port each, or document why Go does without it. Retention and key rotation affect long-run operation and the key-change procedure."
-  },
-  {
-   "id": "G03-monitoring-sampler",
-   "summary": "Go writes no monitoring_* rows (state, buckets, series, incidents) because the sampler is not ported; the monitoring routes answer 404 in both backends.",
-   "effect": "No monitoring history or incident record is kept in Go.",
-   "scenario": "identity",
-   "shows": "monitoring_",
-   "disposition": "Owner decision with G02: port the sampler or retire the tables."
   },
   {
    "id": "G04-grants-sync-state-write",

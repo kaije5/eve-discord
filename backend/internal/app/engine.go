@@ -33,6 +33,11 @@ type Options struct {
 	// SDEBaseURL points the industry recipe reader at a controlled server (tests); empty means
 	// the real static data export host.
 	SDEBaseURL string
+	// MonitoringGateway makes the monitoring sample list the Discord gateway as an optional
+	// dependency, answering its state (nil: unknown). Production leaves it nil: this backend has no
+	// gateway, and a dependency that can never report would hide platform warnings. Only the parity
+	// harness sets it, to compare the sample with the Rust reference, which always lists one.
+	MonitoringGateway func() *bool
 
 	// shared is set by StartWith: what the modules of one process share (the one ESI client).
 	shared *esiHolder

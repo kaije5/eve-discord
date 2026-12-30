@@ -147,6 +147,50 @@ func TestConditionalRequestsReturnNotModifiedWithoutABody(t *testing.T) {
 	}
 }
 
+func TestLastSuccessFollowsTheClockAndIgnoresFailures(t *testing.T) {
+	r := newRig(t, 0, 1<<20, func(w http.ResponseWriter, req *http.Request) {
+		switch req.URL.Path {
+		case "/gone":
+			w.WriteHeader(http.StatusNotFound)
+		case "/busy":
+			w.WriteHeader(http.StatusServiceUnavailable)
+		case "/same":
+			w.WriteHeader(http.StatusNotModified)
+		default:
+			_, _ = w.Write([]byte("[]"))
+		}
+	})
+	if r.c.LastSuccess() != nil {
+		t.Fatal("no request has succeeded yet")
+	}
+	for _, path := range []string{"/gone", "/busy"} {
+		if _, err := r.c.Get(context.Background(), path, "g", ""); err == nil {
+			t.Fatalf("%s must fail", path)
+		}
+	}
+	if r.c.LastSuccess() != nil {
+		t.Fatal("a failure is not a success")
+	}
+	if _, err := r.c.Get(context.Background(), "/ok", "g", ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.c.LastSuccess(); got == nil || *got != t0 {
+		t.Fatalf("%v", got)
+	}
+	r.clk.Advance(90 * time.Second)
+	if _, err := r.c.Get(context.Background(), "/same", "g", `"abc"`); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.c.LastSuccess(); got == nil || *got != t0+90_000 {
+		t.Fatalf("a confirmed copy counts: %v", got)
+	}
+	r.clk.Advance(time.Minute)
+	_, _ = r.c.Get(context.Background(), "/gone", "g", "")
+	if got := r.c.LastSuccess(); *got != t0+90_000 {
+		t.Fatalf("a later failure must not move it: %v", *got)
+	}
+}
+
 func TestFailuresAreTypedAndBodiesNeverAppearInErrors(t *testing.T) {
 	for _, c := range []struct {
 		status int

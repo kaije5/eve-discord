@@ -231,8 +231,10 @@ func StartWith(ctx context.Context, cfg *config.Config, log *slog.Logger, opts O
 		closeAll()
 		return nil, err
 	}
+	sampler := wireMonitoring(db, rds, cfg, opts, mk, clk, log)
 	opts.Jobs = append(append([]jobs.Registration(nil), opts.Jobs...), ident.jobs...)
 	opts.Jobs = append(opts.Jobs, mk.jobs...)
+	opts.Jobs = append(opts.Jobs, sampler.jobs...)
 	opts.Jobs = append(opts.Jobs, col.jobs...)
 	opts.Jobs = append(opts.Jobs, con.jobs...)
 	opts.Jobs = append(opts.Jobs, ind.jobs...)
@@ -252,6 +254,7 @@ func StartWith(ctx context.Context, cfg *config.Config, log *slog.Logger, opts O
 			var p observe.Prom
 			db.RenderMetrics(ctx, &p)
 			eng.render(ctx, &p)
+			sampler.render(ctx, &p)
 			return p.String()
 		},
 	}
@@ -292,6 +295,11 @@ func StartWith(ctx context.Context, cfg *config.Config, log *slog.Logger, opts O
 		_ = ln.Close()
 		closeAll()
 		return nil, err
+	}
+	if err := sampler.ensure(ctx); err != nil {
+		_ = ln.Close()
+		closeAll()
+		return nil, fmt.Errorf("monitoring: %w", err)
 	}
 	if err := col.ensure(ctx); err != nil {
 		_ = ln.Close()
