@@ -77,6 +77,10 @@ type Change struct {
 	// Kick builds the evaluation job written when the alert becomes active again, from the alert's
 	// market and new version.
 	Kick func(m market.Market, version int64) job.Envelope
+	// PauseEvent, when not zero, is the notification event a pause button was pressed on. The
+	// store checks that it is still the alert's newest sent trigger that offers the pause inside
+	// the same transaction as the change, after it holds the alert's row.
+	PauseEvent int64
 }
 
 // ChangeResult says what a Change did.
@@ -87,6 +91,9 @@ type ChangeResult struct {
 	Before Status
 	// Applied is false when Before is not one of From.
 	Applied bool
+	// Superseded is true when PauseEvent was no longer the newest sent trigger that offers the
+	// pause; nothing was changed.
+	Superseded bool
 }
 
 // EvaluationWrite is one evaluation's result: the alert's new state and, for a crossing, the

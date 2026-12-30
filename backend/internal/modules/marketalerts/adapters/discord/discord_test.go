@@ -120,6 +120,26 @@ func TestTheSixCommandsAreRegisteredWithTheRustNamesDescriptionsAndOptions(t *te
 			seenOptional = seenOptional || !o.Required
 		}
 	}
+	// poise registers every u32 option with the bounds 0 and u32::MAX (a #[min] replaces the lower
+	// one), so Discord refuses a negative or an over-large day count and page before the bot sees it.
+	bounds := func(o platform.Option, lo int64) {
+		t.Helper()
+		if o.MinValue == nil || *o.MinValue != lo || o.MaxValue == nil || *o.MaxValue != 4294967295 {
+			t.Errorf("%s bounds = %v..%v, want %d..4294967295", o.Name, o.MinValue, o.MaxValue, lo)
+		}
+	}
+	for _, c := range got {
+		switch c.Name {
+		case "eve-market-average-alert":
+			for _, o := range c.Options {
+				if o.Name == "period" {
+					bounds(o, 0)
+				}
+			}
+		case "eve-list-alerts":
+			bounds(c.Options[0], 1)
+		}
+	}
 	for _, c := range got {
 		if c.Name == "eve-list-alerts" && (c.Options[0].MinValue == nil || *c.Options[0].MinValue != 1) {
 			t.Error("page must start at 1")

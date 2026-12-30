@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { call, count, CONTROL, expectNoAxeViolations, followConsentOverLoopback, newBrowser, noHorizontalScroll, pilotId, seed, signIn } from "./support";
+import { call, count, CONTROL, expectNoAxeViolations, failedCalls, forgetFailedCalls, followConsentOverLoopback, newBrowser, noHorizontalScroll, pilotId, seed, signIn } from "./support";
 
 test("a permission is granted through EVE, feeds stock, and a revoked grant asks to reconnect without losing the page", async ({ browser, request }, info) => {
   const { context, page } = await newBrowser(browser, "full", info);
@@ -45,10 +45,7 @@ test("stock to trip to receipt: enter stock, plan a trip, reserve, collect, deli
   const { context, page } = await newBrowser(browser, "full", info);
   const char = pilotId(info, 41);
   const m = await signIn(page, request, "full", char, "Alpha Haul");
-  const failed: string[] = [];
-  page.on("response", async (r) => {
-    if (r.url().includes("/api/") && r.status() >= 400) failed.push(`${r.status()} ${r.request().method()} ${new URL(r.url()).pathname} ${await r.text().catch(() => "")}`);
-  });
+  forgetFailedCalls(info);
 
   // Stock the pilot reports by hand (the browser has no item search, so ids are typed).
   await page.goto("/app/logistics/stock");
@@ -113,7 +110,7 @@ test("stock to trip to receipt: enter stock, plan a trip, reserve, collect, deli
   expect([200, 409]).toContain(again.status);
   const after = JSON.parse((await call(page, m.csrf_token, "GET", `/api/v1/trips/${lineId}`)).text) as { lines: { delivered: number }[] };
   expect(after.lines[0]?.delivered).toBe(400);
-  expect(failed).toEqual([]);
+  expect(failedCalls(info)).toEqual([]);
   await context.close();
 });
 
