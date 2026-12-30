@@ -10,6 +10,7 @@ import (
 	"github.com/kaije5/eve-discord/backend/internal/kernel/actor"
 	"github.com/kaije5/eve-discord/backend/internal/kernel/clock"
 	"github.com/kaije5/eve-discord/backend/internal/kernel/fault"
+	"github.com/kaije5/eve-discord/backend/internal/kernel/grantsync"
 	"github.com/kaije5/eve-discord/backend/internal/kernel/id"
 	"github.com/kaije5/eve-discord/backend/internal/kernel/secret"
 	"github.com/kaije5/eve-discord/backend/internal/modules/contracts/domain"
@@ -178,10 +179,10 @@ func (s *Source) readItems(ctx context.Context, ws id.Workspace, ch id.Character
 // Sync reads, checks that the grant is still connected and commits. A failed or partial read
 // commits nothing: the old rows stay. After a commit the markets of the open exchanges are
 // published; that is derived data and a failure only logs.
-func (s *Source) Sync(ctx context.Context, a actor.Actor, ch id.Character, token secret.Secret) error {
+func (s *Source) Sync(ctx context.Context, a actor.Actor, ch id.Character, token secret.Secret) (grantsync.Report, error) {
 	fetched, err := s.api.Contracts(ctx, ch, token)
 	if err != nil {
-		return err
+		return grantsync.Report{}, err
 	}
 	invalid, other := fetched.SkippedInvalid, uint32(0)
 	contracts := make([]Imported, 0, len(fetched.Contracts))
@@ -197,30 +198,31 @@ func (s *Source) Sync(ctx context.Context, a actor.Actor, ch id.Character, token
 		}
 	}
 	if err := s.readItems(ctx, a.Workspace(), ch, token, contracts); err != nil {
-		return err
+		return grantsync.Report{}, err
 	}
 	ok, err := s.guard.Connected(ctx, a.Workspace(), ch)
 	if err != nil {
-		return fault.Wrap(fault.TransientInfra, "the grant could not be checked", err)
+		return grantsync.Report{}, fault.Wrap(fault.TransientInfra, "the grant could not be checked", err)
 	}
 	if !ok {
-		return fault.New(fault.Authorization, "the character is no longer connected")
+		return grantsync.Report{}, fault.New(fault.Authorization, "the character is no longer connected")
 	}
-	_, err = s.store.CommitSync(ctx, SyncCommit{Workspace: a.Workspace(), Character: ch, Now: s.clk.Now(), ObservedAt: fetched.ObservedAt,
+	now := s.clk.Now()
+	_, err = s.store.CommitSync(ctx, SyncCommit{Workspace: a.Workspace(), Character: ch, Now: now, ObservedAt: fetched.ObservedAt,
 		SkippedInvalid: invalid, SkippedOther: other, Contracts: contracts})
 	if err != nil {
 		if errors.Is(err, ErrNotFound) {
-			return fault.New(fault.MissingData, "the workspace no longer exists")
+			return grantsync.Report{}, fault.New(fault.MissingData, "the workspace no longer exists")
 		}
 		if fault.IsCancellation(err) {
-			return err
+			return grantsync.Report{}, err
 		}
-		return fault.Wrap(fault.TransientInfra, "the contracts could not be saved", err)
+		return grantsync.Report{}, fault.Wrap(fault.TransientInfra, "the contracts could not be saved", err)
 	}
 	if s.publisher != nil {
 		if err := s.publisher.Refresh(ctx, a.Workspace()); err != nil {
 			s.log.Warn("contracts market demand refresh failed")
 		}
 	}
-	return nil
+	return grantsync.Report{NextEligibleIn: grantsync.Until(fetched.Expires, now)}, nil
 }

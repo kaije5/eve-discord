@@ -30,6 +30,15 @@ const (
 	NeedsReauth Status = "needs_reauth"
 )
 
+// The recorded state of one source of one grant (grants_sync_state.error_state).
+const (
+	SyncOK             = "ok"
+	SyncStale          = "stale"
+	SyncRateLimited    = "rate_limited"
+	SyncReauthRequired = "reauth_required"
+	SyncUpstreamError  = "upstream_error"
+)
+
 // Grant is one character's consent in one workspace. It never holds a credential.
 type Grant struct {
 	ID        id.Grant

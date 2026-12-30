@@ -152,7 +152,10 @@ type source struct {
 	feat   string
 	calls  []syncCall
 	err    error
-	onSync func() // runs inside Sync, to play something happening while the source works
+	report application.SyncReport
+	// interval is what the source says it syncs every; zero means one hour.
+	interval time.Duration
+	onSync   func() // runs inside Sync, to play something happening while the source works
 }
 
 type syncCall struct {
@@ -163,24 +166,35 @@ type syncCall struct {
 
 func (s *source) Name() string    { return s.name }
 func (s *source) Feature() string { return s.feat }
-func (s *source) Sync(_ context.Context, a authority.Actor, ch id.Character, token secret.Secret) error {
+func (s *source) Interval() time.Duration {
+	if s.interval == 0 {
+		return time.Hour
+	}
+	return s.interval
+}
+func (s *source) Sync(_ context.Context, a authority.Actor, ch id.Character, token secret.Secret) (application.SyncReport, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.calls = append(s.calls, syncCall{a.Workspace(), ch, token.Reveal()})
 	if s.onSync != nil {
 		s.onSync()
 	}
-	return s.err
+	return s.report, s.err
 }
 
 type purger struct {
 	mu    sync.Mutex
 	calls []string
 	fail  bool
+	// onPurge runs at the start of every purge, outside the purger's own lock.
+	onPurge func()
 }
 
 func (p *purger) Name() string { return "test-purger" }
 func (p *purger) Purge(_ context.Context, ws id.Workspace, ch id.Character, features []string) error {
+	if p.onPurge != nil {
+		p.onPurge()
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.fail {

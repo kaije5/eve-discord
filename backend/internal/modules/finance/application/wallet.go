@@ -9,6 +9,7 @@ import (
 	"github.com/kaije5/eve-discord/backend/internal/kernel/actor"
 	"github.com/kaije5/eve-discord/backend/internal/kernel/clock"
 	"github.com/kaije5/eve-discord/backend/internal/kernel/fault"
+	"github.com/kaije5/eve-discord/backend/internal/kernel/grantsync"
 	"github.com/kaije5/eve-discord/backend/internal/kernel/id"
 	"github.com/kaije5/eve-discord/backend/internal/kernel/secret"
 	"github.com/kaije5/eve-discord/backend/internal/modules/finance/domain"
@@ -54,16 +55,17 @@ func (*WalletSync) Interval() time.Duration { return walletInterval }
 
 // Sync reads the wallet of ch and publishes it into the workspace of the actor. Both reads finish
 // before the single commit, so a refused token or a partial list stages nothing.
-func (w *WalletSync) Sync(ctx context.Context, a actor.Actor, ch id.Character, token secret.Secret) error {
+func (w *WalletSync) Sync(ctx context.Context, a actor.Actor, ch id.Character, token secret.Secret) (grantsync.Report, error) {
 	journal, err := w.api.Journal(ctx, ch, token)
 	if err != nil {
-		return err
+		return grantsync.Report{}, err
 	}
 	read, err := w.api.Transactions(ctx, ch, token)
 	if err != nil {
-		return err
+		return grantsync.Report{}, err
 	}
-	commit := WalletCommit{Workspace: a.Workspace(), Character: ch, Now: w.clock.Now(), ObservedAt: journal.ObservedAt,
+	now := w.clock.Now()
+	commit := WalletCommit{Workspace: a.Workspace(), Character: ch, Now: now, ObservedAt: journal.ObservedAt,
 		SkippedInvalid: journal.SkippedInvalid + read.SkippedInvalid, Transactions: read.Transactions}
 	if commit.ObservedAt == nil {
 		commit.ObservedAt = read.ObservedAt
@@ -82,14 +84,15 @@ func (w *WalletSync) Sync(ctx context.Context, a actor.Actor, ch id.Character, t
 		switch {
 		case errors.Is(err, ErrNotFound):
 			// The workspace is gone: retrying cannot help and must not recreate anything.
-			return fault.New(fault.PermanentInfra, "finance: the workspace is gone")
+			return grantsync.Report{}, fault.New(fault.PermanentInfra, "finance: the workspace is gone")
 		case errors.As(err, &inv):
 			// Retrying cannot make room; surface the fixed sentence instead of looping.
-			return fault.New(fault.PermanentInfra, "finance: "+inv.Message)
+			return grantsync.Report{}, fault.New(fault.PermanentInfra, "finance: "+inv.Message)
 		}
-		return fault.Wrap(fault.TransientInfra, "finance: the wallet could not be stored", err)
+		return grantsync.Report{}, fault.Wrap(fault.TransientInfra, "finance: the wallet could not be stored", err)
 	}
-	return nil
+	// The slower of the two caches decides when a run can bring anything new.
+	return grantsync.Report{NextEligibleIn: grantsync.Until(grantsync.Later(journal.Expires, read.Expires), now)}, nil
 }
 
 // Purge removes what ch imported when its grant had the finance feature. Idempotent.

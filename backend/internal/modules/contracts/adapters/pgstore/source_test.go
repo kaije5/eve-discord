@@ -5,6 +5,7 @@ import (
 	"errors"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/kaije5/eve-discord/backend/internal/kernel/fault"
 	"github.com/kaije5/eve-discord/backend/internal/kernel/id"
@@ -110,7 +111,8 @@ func newSourceRig(t *testing.T, contracts ...application.RawContract) *sourceRig
 }
 
 func (s *sourceRig) sync() error {
-	return s.source.Sync(context.Background(), actorOf(wsA), id.NewCharacter(char), ksecret.New("access-token-canary"))
+	_, err := s.source.Sync(context.Background(), actorOf(wsA), id.NewCharacter(char), ksecret.New("access-token-canary"))
+	return err
 }
 
 func (s *sourceRig) mustSync() {
@@ -466,5 +468,16 @@ func TestPurgeRemovesTheCharactersImports(t *testing.T) {
 	}
 	if eraser.Module() != "contracts" || eraser.Name() != "contracts" {
 		t.Fatal("names")
+	}
+}
+
+// Mirrors the Rust source test: the report carries the contract list's cache expiry.
+func TestTheReportCarriesTheListsCacheExpiry(t *testing.T) {
+	s := newSourceRig(t, rawContract(1, "courier", "outstanding"))
+	exp := s.world.clk.Now().Plus(5 * time.Minute)
+	s.api.list.Expires = &exp
+	report, err := s.source.Sync(context.Background(), actorOf(wsA), id.NewCharacter(char), ksecret.New("t"))
+	if err != nil || report.NextEligibleIn != 5*time.Minute {
+		t.Fatalf("%v %v", report, err)
 	}
 }

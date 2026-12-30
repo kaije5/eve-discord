@@ -9,15 +9,20 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
+	"time"
 
 	"github.com/kaije5/eve-discord/backend/internal/kernel/actor"
 	"github.com/kaije5/eve-discord/backend/internal/kernel/authority"
+	"github.com/kaije5/eve-discord/backend/internal/kernel/clock"
 	"github.com/kaije5/eve-discord/backend/internal/kernel/fault"
 	"github.com/kaije5/eve-discord/backend/internal/kernel/id"
 	"github.com/kaije5/eve-discord/backend/internal/kernel/job"
+	"github.com/kaije5/eve-discord/backend/internal/modules/grants/application"
 	"github.com/kaije5/eve-discord/backend/internal/modules/grants/domain"
 	"github.com/kaije5/eve-discord/backend/internal/platform/jobs"
+	jobstore "github.com/kaije5/eve-discord/backend/internal/platform/jobs/pgstore"
 )
 
 // SyncJobType is the contracted job type.
@@ -77,4 +82,72 @@ func outcome(err error) error {
 // SyncRegistration registers grants.sync on the AuthRefresh queue.
 func SyncRegistration(svc Service) jobs.Registration {
 	return jobs.Registration{Type: SyncJobType, Queue: jobs.AuthRefresh, Min: 1, Current: 1, Handler: SyncHandler(svc)}
+}
+
+const (
+	// RotateJobType is the contracted job type of the maintenance run.
+	RotateJobType = "grants.rotate_keys"
+	// RotateScheduleKey names the schedule that fires it.
+	RotateScheduleKey = "grants-rotate-keys"
+	// RotateInterval is how often credentials of another key are looked for and owed purges retried.
+	RotateInterval = time.Hour
+	rotateTimeout  = 120 * time.Second
+)
+
+// Maintainer is what the handler needs from the maintenance: one pass of key rotation and purge
+// retries.
+type Maintainer interface {
+	Run(ctx context.Context) (application.RotationReport, error)
+}
+
+// strictEmpty accepts exactly one JSON object with no members.
+func strictEmpty(raw []byte) bool {
+	if t := bytes.TrimSpace(raw); len(t) == 0 || t[0] != '{' {
+		return false // null is not an object
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	var p struct{}
+	if err := dec.Decode(&p); err != nil {
+		return false
+	}
+	_, err := dec.Token()
+	return errors.Is(err, io.EOF)
+}
+
+// RotateRegistration registers grants.rotate_keys on the Maintenance queue, one run at a time. The
+// run re-seals credentials of another key and retries owed purges; it works whatever the grants and
+// import switches say, because a credential or an owed purge that exists must still be looked after.
+// A failure is transient: the next run, or the retry, does the rest.
+func RotateRegistration(m Maintainer) jobs.Registration {
+	return jobs.Registration{
+		Type: RotateJobType, Queue: jobs.Maintenance, Min: 1, Current: 1,
+		Options: jobs.Options{Timeout: rotateTimeout, Concurrency: 1},
+		Handler: func(ctx context.Context, _ jobs.JobContext, env job.Envelope) error {
+			if !strictEmpty(env.Payload) {
+				return invalidRotate()
+			}
+			if _, err := m.Run(ctx); err != nil {
+				return fault.New(fault.TransientInfra, "grants maintenance did not finish")
+			}
+			return nil
+		},
+	}
+}
+
+func invalidRotate() error { return fault.New(fault.Validation, "malformed "+RotateJobType+" payload") }
+
+// EnsureSchedule makes sure the maintenance run is scheduled hourly. Safe at every start: an
+// existing schedule keeps its place and only its interval is brought back to the current one.
+func EnsureSchedule(ctx context.Context, db jobstore.DB, now clock.Millis) error {
+	spec := jobstore.ScheduleSpec{Key: RotateScheduleKey, Queue: jobs.Maintenance, JobType: RotateJobType, SchemaVersion: 1,
+		Payload: []byte(`{}`), Interval: RotateInterval, FirstRunAt: now}
+	added, err := jobstore.InsertScheduleIfAbsent(ctx, db, spec, now)
+	if err != nil {
+		return err
+	}
+	if !added {
+		return jobstore.SetScheduleInterval(ctx, db, RotateScheduleKey, RotateInterval, now)
+	}
+	return nil
 }

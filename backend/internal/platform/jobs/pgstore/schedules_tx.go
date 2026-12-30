@@ -37,6 +37,13 @@ func SetScheduleInterval(ctx context.Context, db DB, key string, interval time.D
 	return err
 }
 
+// DisableSchedule switches a schedule off and keeps the row and its next run time, as the reference
+// does for a grant that needs consent again; a missing key is not an error.
+func DisableSchedule(ctx context.Context, db DB, key string) error {
+	_, err := db.Exec(ctx, disableSchedule, key)
+	return err
+}
+
 // AdvanceSchedule moves a schedule's next run time.
 func AdvanceSchedule(ctx context.Context, db DB, key string, next clock.Millis) error {
 	_, err := db.Exec(ctx, advanceSchedule, int64(next), key)

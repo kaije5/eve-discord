@@ -83,9 +83,9 @@ func (c *coloniesParts) syncPlan(enabled bool) grantspg.SyncPlan {
 // lateAPI is colonies' ESI reader, bound once the shared client exists.
 type lateAPI struct{ api colapp.API }
 
-func (l *lateAPI) CharacterColonies(ctx context.Context, ch id.Character, token secret.Secret) ([]coldomain.Layout, error) {
+func (l *lateAPI) CharacterColonies(ctx context.Context, ch id.Character, token secret.Secret) (colapp.Fetched, error) {
 	if l.api == nil {
-		return nil, fault.New(fault.Configuration, "colonies are not wired")
+		return colapp.Fetched{}, fault.New(fault.Configuration, "colonies are not wired")
 	}
 	return l.api.CharacterColonies(ctx, ch, token)
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/kaije5/eve-discord/backend/internal/kernel/actor"
 	"github.com/kaije5/eve-discord/backend/internal/kernel/clock"
@@ -73,7 +74,7 @@ func TestASyncKeepsTransactionsAndFeeRowsAndCountsTheRest(t *testing.T) {
 	}
 	store := &recordingStore{}
 	src := application.NewWalletSync(api, store, clock.NewManual(now))
-	if err := src.Sync(context.Background(), wsActor(t), id.NewCharacter(2112625428), secret.New("tok")); err != nil {
+	if _, err := src.Sync(context.Background(), wsActor(t), id.NewCharacter(2112625428), secret.New("tok")); err != nil {
 		t.Fatal(err)
 	}
 	if len(store.commits) != 1 {
@@ -92,7 +93,7 @@ func TestARefusedTokenStagesNothing(t *testing.T) {
 	refused := fault.New(fault.Authentication, "ESI refused the access token")
 	store := &recordingStore{}
 	src := application.NewWalletSync(&fakeAPI{err: refused}, store, clock.NewManual(now))
-	err := src.Sync(context.Background(), wsActor(t), id.NewCharacter(1), secret.New("tok-secret-123"))
+	_, err := src.Sync(context.Background(), wsActor(t), id.NewCharacter(1), secret.New("tok-secret-123"))
 	if !errors.Is(err, refused) || len(store.commits) != 0 {
 		t.Fatalf("err %v commits %d", err, len(store.commits))
 	}
@@ -120,7 +121,7 @@ func TestCommitFailuresAreClassifiedForTheJobSystem(t *testing.T) {
 		"storage failure":       {errors.New("connection reset"), fault.TransientInfra},
 	} {
 		src := application.NewWalletSync(&fakeAPI{}, &recordingStore{err: tc.err}, clock.NewManual(now))
-		err := src.Sync(context.Background(), wsActor(t), id.NewCharacter(1), secret.New("t"))
+		_, err := src.Sync(context.Background(), wsActor(t), id.NewCharacter(1), secret.New("t"))
 		if got := fault.CategoryOf(err); got != tc.want {
 			t.Errorf("%s: category %v, want %v (%v)", name, got, tc.want, err)
 		}
@@ -148,5 +149,20 @@ func TestTheEraserRemovesAWorkspaceAndPurgesARemovedCharacter(t *testing.T) {
 	ws := wsActor(t).Workspace()
 	if err := er.CharacterRemoved(context.Background(), ws, id.NewCharacter(9)); err != nil || len(store.purged) != 1 {
 		t.Fatalf("%v %v", err, store.purged)
+	}
+}
+
+// Mirrors the Rust source test: the slower of the journal and transaction caches decides.
+func TestTheReportWaitsForTheSlowerOfTheTwoCaches(t *testing.T) {
+	slow, fast := clock.Millis(now).Plus(time.Hour), clock.Millis(now).Plus(30*time.Minute)
+	api := &fakeAPI{journal: application.JournalRead{Expires: &fast}, trans: application.TransactionsRead{Expires: &slow}}
+	report, err := application.NewWalletSync(api, &recordingStore{}, clock.NewManual(now)).Sync(context.Background(), wsActor(t), id.NewCharacter(1), secret.New("t"))
+	if err != nil || report.NextEligibleIn != time.Hour {
+		t.Fatalf("%v %v", report, err)
+	}
+	api = &fakeAPI{journal: application.JournalRead{Expires: &fast}}
+	report, _ = application.NewWalletSync(api, &recordingStore{}, clock.NewManual(now)).Sync(context.Background(), wsActor(t), id.NewCharacter(1), secret.New("t"))
+	if report.NextEligibleIn != 30*time.Minute {
+		t.Fatalf("one known cache: %v", report)
 	}
 }

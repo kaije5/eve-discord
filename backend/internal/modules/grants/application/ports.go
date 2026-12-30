@@ -7,6 +7,7 @@ import (
 
 	"github.com/kaije5/eve-discord/backend/internal/kernel/actor"
 	"github.com/kaije5/eve-discord/backend/internal/kernel/clock"
+	"github.com/kaije5/eve-discord/backend/internal/kernel/grantsync"
 	"github.com/kaije5/eve-discord/backend/internal/kernel/id"
 	"github.com/kaije5/eve-discord/backend/internal/kernel/secret"
 	"github.com/kaije5/eve-discord/backend/internal/modules/grants/domain"
@@ -74,6 +75,9 @@ type Store interface {
 	// Connect stores the consent for (workspace, character) as a grant with the id and credential
 	// in g. An existing grant of that character is replaced in the same transaction and the new one
 	// continues its generation (old + 1), so work scheduled for the old row sees a different id.
+	// A purge the character owes is settled in the same transaction for the features the new grant
+	// enables (its first sync replaces that data); a feature the replaced grant had and the new one
+	// does not is owed a purge, because no sync will replace its data.
 	// Previous is the replaced credential, so the caller can revoke it upstream. It fails with
 	// domain.ErrNotFound unless the character is still linked to the workspace when the row is
 	// written.
@@ -90,11 +94,39 @@ type Store interface {
 	Disconnect(ctx context.Context, ws id.Workspace, ch id.Character) (*Credential, error)
 	// DisconnectWorkspace does so for every grant of a workspace.
 	DisconnectWorkspace(ctx context.Context, ws id.Workspace) ([]Credential, error)
-	PendingPurges(ctx context.Context) ([]Purge, error)
+	// SettlePurge clears an owed purge unless it was recorded again since it was read.
 	SettlePurge(ctx context.Context, p Purge) error
+	// OwePurge records that the sources of features still have to purge the character, merged with
+	// what is already owed. It is how a purge that failed after a late sync write is not forgotten.
+	OwePurge(ctx context.Context, ws id.Workspace, ch id.Character, features []string) error
+	// MaintenanceStore is the rotation of credentials and the purge sweep.
+	MaintenanceStore
 	// SyncRows reads the per-source sync state of the grants of a workspace, keyed by grant id.
 	SyncRows(ctx context.Context, ws id.Workspace) (map[string][]SyncRow, error)
+	// SyncRow reads the recorded state of one source of one grant; nil when it never ran.
+	SyncRow(ctx context.Context, g id.Grant, source string) (*SyncRow, error)
+	// RecordSync writes the outcome of a run only while the grant is still at expectedGen: it holds
+	// the grant row while it writes, so a disconnect or reconnect either waits for it or makes it
+	// report false. A false answer means nothing was written.
+	RecordSync(ctx context.Context, g id.Grant, expectedGen int64, source string, o SyncOutcome) (bool, error)
+	// DeferSync moves the next run of a source's schedule.
+	DeferSync(ctx context.Context, g id.Grant, source string, next clock.Millis) error
 }
+
+// SyncOutcome is what one run of a source leaves in its sync state.
+type SyncOutcome struct {
+	Now clock.Millis
+	// Complete moves last_complete_at; a failure keeps the time of the last complete data.
+	Complete bool
+	// State is one of domain.SyncOK and its siblings.
+	State string
+	// NextEligibleAt is when the source may run again; nil clears it.
+	NextEligibleAt *clock.Millis
+}
+
+// SyncReport is what a source tells the runner about a run that succeeded. It is the same for every
+// source (internal/kernel/grantsync): the runner never learns what a source stores.
+type SyncReport = grantsync.Report
 
 // SyncRow is one source's recorded sync state for a grant. Times are nil until they happen.
 type SyncRow struct {
@@ -166,8 +198,15 @@ type Purger interface {
 
 // Source syncs one feature's data for one grant with a fresh access token. The actor is minted
 // from the grant row, never from the job payload.
+//
+// A failure is classified by its fault category and nothing else: RateLimited carries the wait
+// (fault.NewRateLimited) and is recorded as a cool-down, Authentication means ESI refused the access
+// token and the player must connect again, TransientInfra and StaleData leave the source stale, any
+// other category is an upstream error. A source that fails has written nothing.
 type Source interface {
 	Name() string
 	Feature() string
-	Sync(ctx context.Context, a actor.Actor, ch id.Character, token secret.Secret) error
+	// Interval is how often the source runs; a run is never repeated before half of it has passed.
+	Interval() time.Duration
+	Sync(ctx context.Context, a actor.Actor, ch id.Character, token secret.Secret) (SyncReport, error)
 }

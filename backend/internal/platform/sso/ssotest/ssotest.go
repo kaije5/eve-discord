@@ -87,6 +87,24 @@ func New(tb testing.TB, clk clock.Clock) *Server {
 	return s
 }
 
+// CurrentRefresh is the newest refresh token the server issued for the character and has not had
+// revoked; empty when there is none. A client that rotates correctly stores exactly this one.
+func (s *Server) CurrentRefresh(character uint64) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	best, bestSeq := "", -1
+	for tok, c := range s.refreshes {
+		var n int
+		if c.Character != character {
+			continue
+		}
+		if _, err := fmt.Sscanf(tok, "refresh-%d", &n); err == nil && n > bestSeq {
+			best, bestSeq = tok, n
+		}
+	}
+	return best
+}
+
 // NextLogin sets who the next authorization will sign in.
 func (s *Server) NextLogin(c Claims) {
 	s.mu.Lock()

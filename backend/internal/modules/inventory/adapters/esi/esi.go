@@ -99,5 +99,9 @@ func (a *Assets) CharacterAssets(ctx context.Context, ch id.Character, token sec
 		at := clock.Millis(paged.ObservedAt)
 		out.ObservedAt = &at
 	}
+	if paged.Expires != 0 {
+		at := clock.Millis(paged.Expires)
+		out.Expires = &at
+	}
 	return out, nil
 }

@@ -328,6 +328,13 @@ func StartWith(ctx context.Context, cfg *config.Config, log *slog.Logger, opts O
 		closeAll()
 		return nil, err
 	}
+	if ident.ensure != nil {
+		if err := ident.ensure(ctx); err != nil {
+			_ = ln.Close()
+			closeAll()
+			return nil, err
+		}
+	}
 	if ident.recover != nil {
 		ident.recover(ctx, log)
 	}

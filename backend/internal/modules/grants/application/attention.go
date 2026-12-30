@@ -17,9 +17,8 @@ type Lister interface {
 }
 
 // Attention is grants' source for the Today page (ADR 0039): permissions that need the pilot to
-// reconnect. Nothing here shows a token or a scope. L02 also listed sources whose sync was stale,
-// rate limited or failing; this module records no per-source sync state yet, so those items have
-// nothing to read and are not produced (see the project status).
+// reconnect, and sources whose sync is stale, rate limited or failing. Nothing here shows a token
+// or a scope.
 type Attention struct{ console Lister }
 
 // NewAttention returns the source.
@@ -41,16 +40,34 @@ func (a *Attention) Items(ctx context.Context, act actor.Actor) ([]attention.Ite
 	return nil, attention.ErrUnavailable
 }
 
-// AttentionItems are the items of a grant list: one per grant that needs reauthorisation.
+// AttentionItems are the items of a grant list (the reference's attention_items): one per grant
+// that needs reauthorisation, and, for a grant that does not, one per source that is stale, rate
+// limited or failing. A source that waits for the player to reconnect is the grant's item already.
 func AttentionItems(grants []View) []attention.Item {
 	var items []attention.Item
 	for _, g := range grants {
-		if g.Status != domain.NeedsReauth {
+		if g.Status == domain.NeedsReauth {
+			detail := "EVE stopped accepting it, so its data is not updating. Reconnect it in Settings."
+			items = append(items, attention.Item{Key: "grants:reauth:" + g.ID.String(), Source: "grants", Band: attention.NeedsNow, Rank: 0,
+				Title: "A character's EVE permission needs reconnecting", Detail: &detail, Link: attentionLink, Evidence: "reauth"})
 			continue
 		}
-		detail := "EVE stopped accepting it, so its data is not updating. Reconnect it in Settings."
-		items = append(items, attention.Item{Key: "grants:reauth:" + g.ID.String(), Source: "grants", Band: attention.NeedsNow, Rank: 0,
-			Title: "A character's EVE permission needs reconnecting", Detail: &detail, Link: attentionLink, Evidence: "reauth"})
+		for _, s := range g.Sources {
+			var words string
+			switch s.State {
+			case domain.SyncStale:
+				words = "is out of date"
+			case domain.SyncRateLimited:
+				words = "is waiting on EVE's rate limit"
+			case domain.SyncUpstreamError:
+				words = "hit an error from EVE"
+			default: // ok, and reauth_required which the grant's own item covers
+				continue
+			}
+			detail := "It is retried automatically. If it stays this way, reconnect the permission in Settings."
+			items = append(items, attention.Item{Key: "grants:sync:" + g.ID.String() + ":" + s.Source, Source: "grants", Band: attention.WorthALook, Rank: 5,
+				Title: "The " + s.Source + " data " + words, Detail: &detail, Link: attentionLink, ObservedAt: s.LastCompleteAt, Evidence: s.State})
+		}
 	}
 	return items
 }

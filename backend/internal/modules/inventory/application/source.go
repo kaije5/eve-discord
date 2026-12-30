@@ -5,10 +5,12 @@ import (
 	"errors"
 	"log/slog"
 	"slices"
+	"time"
 
 	"github.com/kaije5/eve-discord/backend/internal/kernel/actor"
 	"github.com/kaije5/eve-discord/backend/internal/kernel/clock"
 	"github.com/kaije5/eve-discord/backend/internal/kernel/fault"
+	"github.com/kaije5/eve-discord/backend/internal/kernel/grantsync"
 	"github.com/kaije5/eve-discord/backend/internal/kernel/id"
 	"github.com/kaije5/eve-discord/backend/internal/kernel/secret"
 	"github.com/kaije5/eve-discord/backend/internal/modules/inventory/domain"
@@ -21,6 +23,9 @@ const (
 	AssetsScope = "esi-assets.read_assets.v1"
 	// SourceName names the sync source; the grants runner schedules it per grant.
 	SourceName = "assets"
+	// SyncInterval is how often a character's assets are read. ESI caches them for an hour; the
+	// grants runner waits for that expiry, never less than half this interval.
+	SyncInterval = time.Hour
 )
 
 // Fetched is one complete read of a character's assets, without ESI types.
@@ -28,6 +33,8 @@ type Fetched struct {
 	Rows []domain.AssetRow
 	// ObservedAt is when ESI generated the list; nil when it did not say.
 	ObservedAt *clock.Millis
+	// Expires is when ESI's cache of the list ends (the first page's Expires); nil when it did not say.
+	Expires *clock.Millis
 	// SkippedInvalid counts rows dropped for missing or malformed fields.
 	SkippedInvalid uint32
 }
@@ -58,12 +65,15 @@ func (*AssetsSource) Name() string { return SourceName }
 // Feature is the grant feature the source needs.
 func (*AssetsSource) Feature() string { return AssetsFeature }
 
+// Interval is how often the grants scheduler runs this source for a connected character.
+func (*AssetsSource) Interval() time.Duration { return SyncInterval }
+
 // Sync reads, resolves and publishes. Nothing is published unless every step succeeded; the
-// previous snapshot stays until then.
-func (s *AssetsSource) Sync(ctx context.Context, a actor.Actor, ch id.Character, token secret.Secret) error {
+// previous snapshot stays until then. The report carries ESI's cache expiry.
+func (s *AssetsSource) Sync(ctx context.Context, a actor.Actor, ch id.Character, token secret.Secret) (grantsync.Report, error) {
 	fetched, err := s.api.CharacterAssets(ctx, ch, token)
 	if err != nil {
-		return err
+		return grantsync.Report{}, err
 	}
 	types := make([]id.Type, 0, len(fetched.Rows))
 	for _, r := range fetched.Rows {
@@ -76,9 +86,9 @@ func (s *AssetsSource) Sync(ctx context.Context, a actor.Actor, ch id.Character,
 	categories, err := s.cats.Categories(ctx, types)
 	if err != nil {
 		if fault.IsCancellation(err) {
-			return err
+			return grantsync.Report{}, err
 		}
-		return fault.Wrap(fault.TransientInfra, "item categories are temporarily unavailable", err)
+		return grantsync.Report{}, fault.Wrap(fault.TransientInfra, "item categories are temporarily unavailable", err)
 	}
 	resolved, stats := domain.Resolve(fetched.Rows, categories)
 	slog.Info("asset chains resolved",
@@ -88,20 +98,21 @@ func (s *AssetsSource) Sync(ctx context.Context, a actor.Actor, ch id.Character,
 		"unknown_flag", stats.UnknownFlag,
 		"missing_parent_flags", stats.MissingParentFlags,
 		"unknown_flags", stats.UnknownFlags)
+	now := s.clock.Now()
 	err = s.store.Commit(ctx, SnapshotCommit{
-		Workspace: a.Workspace(), Character: ch, ObservedAt: fetched.ObservedAt, Now: s.clock.Now(),
+		Workspace: a.Workspace(), Character: ch, ObservedAt: fetched.ObservedAt, Now: now,
 		SkippedInvalid: fetched.SkippedInvalid, Groups: domain.Group(resolved),
 	})
 	switch {
 	case err == nil:
-		return nil
+		return grantsync.Report{NextEligibleIn: grantsync.Until(fetched.Expires, now)}, nil
 	case errors.Is(err, ErrWorkspaceGone):
 		slog.Info("asset sync dropped: the workspace was erased meanwhile")
-		return nil
+		return grantsync.Report{}, nil
 	case fault.IsCancellation(err):
-		return fault.Ambiguous(err)
+		return grantsync.Report{}, fault.Ambiguous(err)
 	}
-	return fault.Wrap(fault.TransientInfra, "stock is temporarily unavailable", err)
+	return grantsync.Report{}, fault.Wrap(fault.TransientInfra, "stock is temporarily unavailable", err)
 }
 
 // Eraser is inventory's part of every deletion path: the workspace eraser, the character removal

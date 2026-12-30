@@ -45,12 +45,20 @@ func TestFreshConsentStoresASealedGrantWithExactlyTheRequestedScopes(t *testing.
 	if !strings.HasPrefix(keyID, "g1-") || strings.Contains(string(ciphertext), "refresh-") {
 		t.Fatalf("credential not sealed: key %q", keyID)
 	}
-	// The access token issued with the consent is usable without another call to EVE.
+	// Like the reference, the consent keeps no access token: the first use refreshes once (which
+	// rotates the stored credential, so parity compares the same refresh token), and the next use
+	// is served from the cache without another call to EVE.
 	before, _ := r.srv.Counts()
 	tok, gen, err := r.svc.AccessToken(context.Background(), as(ws), char(100))
-	after, _ := r.srv.Counts()
-	if err != nil || tok.Reveal() == "" || gen != 1 || before != after {
-		t.Fatalf("token %v gen %d calls %d->%d", err, gen, before, after)
+	first, _ := r.srv.Counts()
+	if err != nil || tok.Reveal() == "" || gen != 1 || first != before+1 {
+		t.Fatalf("token %v gen %d calls %d->%d", err, gen, before, first)
+	}
+	if _, _, err := r.svc.AccessToken(context.Background(), as(ws), char(100)); err != nil {
+		t.Fatal(err)
+	}
+	if again, _ := r.srv.Counts(); again != first {
+		t.Fatalf("the refreshed token was not cached: %d -> %d", first, again)
 	}
 }
 

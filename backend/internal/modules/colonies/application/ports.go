@@ -51,7 +51,14 @@ type Sink interface {
 // API is where a character's colonies come from: one complete read or an error, never a part.
 // The ESI adapter implements it. Errors are classified faults.
 type API interface {
-	CharacterColonies(ctx context.Context, ch id.Character, token secret.Secret) ([]domain.Layout, error)
+	CharacterColonies(ctx context.Context, ch id.Character, token secret.Secret) (Fetched, error)
+}
+
+// Fetched is one complete read of a character's colonies.
+type Fetched struct {
+	Layouts []domain.Layout
+	// Expires is when ESI's cache of the colony list ends; nil when it did not say.
+	Expires *clock.Millis
 }
 
 // Guard says whether a character may still be synced. It is checked right before the commit, so

@@ -1,0 +1,130 @@
+{
+ "name": "grants-sync-outage",
+ "notes": "Grants sync (G06.7A): ESI answers 503 for a character's assets. The source turns stale, the job is retried with back-off until its attempts are used up, and the failure count and the Today item are compared. Alone in its scenario so that its retries never overlap another job.",
+ "covers": [],
+ "seed": {
+  "clock_unix_ms": 1765000000000,
+  "fragments": [
+   "grants-sync.sql"
+  ],
+  "workspaces": [
+   {
+    "alias": "pilot-a",
+    "characters": [
+     2112000001
+    ]
+   },
+   {
+    "alias": "pilot-b",
+    "characters": [
+     2112000002
+    ]
+   }
+  ],
+  "esi": [
+   {
+    "path": "/characters/2112000013/assets",
+    "status": 503,
+    "body": {
+     "error": "down"
+    }
+   }
+  ]
+ },
+ "steps": [
+  {
+   "name": "consent: assets, ESI is down",
+   "expect_status": 303,
+   "request": {
+    "method": "CONSENT",
+    "path": "/api/v1/grants",
+    "as": "pilot-a",
+    "body": {
+     "character_id": "2112000013",
+     "features": [
+      "assets"
+     ]
+    }
+   }
+  },
+  {
+   "name": "retry 1",
+   "expect_status": 200,
+   "request": {
+    "method": "GET",
+    "path": "/api/v1/grants",
+    "as": "pilot-a"
+   },
+   "advance_ms": 300000
+  },
+  {
+   "name": "retry 2",
+   "expect_status": 200,
+   "request": {
+    "method": "GET",
+    "path": "/api/v1/grants",
+    "as": "pilot-a"
+   },
+   "advance_ms": 300000
+  },
+  {
+   "name": "retry 3",
+   "expect_status": 200,
+   "request": {
+    "method": "GET",
+    "path": "/api/v1/grants",
+    "as": "pilot-a"
+   },
+   "advance_ms": 300000
+  },
+  {
+   "name": "retry 4",
+   "expect_status": 200,
+   "request": {
+    "method": "GET",
+    "path": "/api/v1/grants",
+    "as": "pilot-a"
+   },
+   "advance_ms": 300000
+  },
+  {
+   "name": "retry 5",
+   "expect_status": 200,
+   "request": {
+    "method": "GET",
+    "path": "/api/v1/grants",
+    "as": "pilot-a"
+   },
+   "advance_ms": 300000
+  },
+  {
+   "name": "retry 6",
+   "expect_status": 200,
+   "request": {
+    "method": "GET",
+    "path": "/api/v1/grants",
+    "as": "pilot-a"
+   },
+   "advance_ms": 300000
+  },
+  {
+   "name": "retry 7",
+   "expect_status": 200,
+   "request": {
+    "method": "GET",
+    "path": "/api/v1/grants",
+    "as": "pilot-a"
+   },
+   "advance_ms": 300000
+  },
+  {
+   "name": "today",
+   "expect_status": 200,
+   "request": {
+    "method": "GET",
+    "path": "/api/v1/today",
+    "as": "pilot-a"
+   }
+  }
+ ]
+}

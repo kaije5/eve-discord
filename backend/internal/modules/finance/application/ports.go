@@ -50,14 +50,18 @@ type JournalEntry struct {
 type JournalRead struct {
 	Entries    []JournalEntry
 	ObservedAt *clock.Millis
+	// Expires is when ESI's cache of the journal ends (the first page's); nil when it did not say.
+	Expires *clock.Millis
 	// SkippedInvalid counts rows dropped for missing or malformed fields.
 	SkippedInvalid uint32
 }
 
 // TransactionsRead is the recent market transactions of a character.
 type TransactionsRead struct {
-	Transactions   []WalletTransaction
-	ObservedAt     *clock.Millis
+	Transactions []WalletTransaction
+	ObservedAt   *clock.Millis
+	// Expires is when ESI's cache of the list ends; nil when it did not say.
+	Expires        *clock.Millis
 	SkippedInvalid uint32
 }
 

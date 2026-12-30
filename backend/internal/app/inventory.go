@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"time"
 
 	"github.com/kaije5/eve-discord/backend/internal/kernel/actor"
 	"github.com/kaije5/eve-discord/backend/internal/kernel/clock"
 	"github.com/kaije5/eve-discord/backend/internal/kernel/fault"
+	"github.com/kaije5/eve-discord/backend/internal/kernel/grantsync"
 	"github.com/kaije5/eve-discord/backend/internal/kernel/id"
 	"github.com/kaije5/eve-discord/backend/internal/kernel/secret"
 	invesi "github.com/kaije5/eve-discord/backend/internal/modules/inventory/adapters/esi"
@@ -30,18 +32,21 @@ type assetsLink struct {
 func (*assetsLink) Name() string    { return invapp.SourceName }
 func (*assetsLink) Feature() string { return invapp.AssetsFeature }
 
+// Interval is how often the assets are read: the source's own, known before it is bound.
+func (*assetsLink) Interval() time.Duration { return invapp.SyncInterval }
+
 func (l *assetsLink) bind(src *invapp.AssetsSource) {
 	l.mu.Lock()
 	l.src = src
 	l.mu.Unlock()
 }
 
-func (l *assetsLink) Sync(ctx context.Context, a actor.Actor, ch id.Character, token secret.Secret) error {
+func (l *assetsLink) Sync(ctx context.Context, a actor.Actor, ch id.Character, token secret.Secret) (grantsync.Report, error) {
 	l.mu.RLock()
 	src := l.src
 	l.mu.RUnlock()
 	if src == nil {
-		return fault.New(fault.PermanentInfra, "the asset source is not wired")
+		return grantsync.Report{}, fault.New(fault.PermanentInfra, "the asset source is not wired")
 	}
 	return src.Sync(ctx, a, ch, token)
 }

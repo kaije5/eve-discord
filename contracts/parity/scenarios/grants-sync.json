@@ -1,0 +1,403 @@
+{
+ "name": "grants-sync",
+ "notes": "Grants sync (G06.7A): eight characters consent through the real endpoints, so each backend seals its own refresh token, and the first runs go against recorded ESI answers: assets with a cache expiry, a refused token (403), a rejected request (400), contracts, a wallet whose cache is longer than its interval (the schedule moves to the expiry), colonies, industry and skills. The grant list shows each source's recorded state and Today its attention items; the durable sync state, schedules, job outcomes and every ESI request are compared with the reference. Every grant but the wallet is then disconnected one by one (each purges what it synced) so that the last step has one schedule due, never two at once. Each consent is 30 seconds after the last: grants differ in creation time and one job runs per step.",
+ "covers": [],
+ "seed": {
+  "clock_unix_ms": 1765000000000,
+  "fragments": [
+   "grants-sync.sql"
+  ],
+  "workspaces": [
+   {
+    "alias": "pilot-a",
+    "characters": [
+     2112000001
+    ]
+   },
+   {
+    "alias": "pilot-b",
+    "characters": [
+     2112000002
+    ]
+   }
+  ],
+  "esi": [
+   {
+    "path": "/characters/2112000011/assets",
+    "status": 200,
+    "body": [
+     {
+      "is_singleton": false,
+      "item_id": 9001,
+      "location_flag": "Hangar",
+      "location_id": 60003760,
+      "location_type": "station",
+      "quantity": 10,
+      "type_id": 34
+     }
+    ],
+    "headers": {
+     "Expires": "Sat, 06 Dec 2025 06:46:40 GMT",
+     "Last-Modified": "Sat, 06 Dec 2025 05:45:00 GMT"
+    }
+   },
+   {
+    "path": "/characters/2112000014/assets",
+    "status": 403,
+    "body": {
+     "error": "token is not valid"
+    }
+   },
+   {
+    "path": "/characters/2112000015/assets",
+    "status": 400,
+    "body": {
+     "error": "bad request"
+    }
+   },
+   {
+    "path": "/characters/2112000016/contracts",
+    "status": 200,
+    "body": [],
+    "headers": {
+     "Expires": "Sat, 06 Dec 2025 05:56:40 GMT",
+     "Last-Modified": "Sat, 06 Dec 2025 05:45:00 GMT"
+    }
+   },
+   {
+    "path": "/characters/2112000017/wallet/journal",
+    "status": 200,
+    "body": [],
+    "headers": {
+     "Expires": "Sat, 06 Dec 2025 06:46:40 GMT",
+     "Last-Modified": "Sat, 06 Dec 2025 05:45:00 GMT"
+    }
+   },
+   {
+    "path": "/characters/2112000017/wallet/transactions",
+    "status": 200,
+    "body": [],
+    "headers": {
+     "Expires": "Sat, 06 Dec 2025 06:06:40 GMT",
+     "Last-Modified": "Sat, 06 Dec 2025 05:45:00 GMT"
+    }
+   },
+   {
+    "path": "/characters/2112000018/planets/",
+    "status": 200,
+    "body": [],
+    "headers": {
+     "Expires": "Sat, 06 Dec 2025 05:56:40 GMT",
+     "Last-Modified": "Sat, 06 Dec 2025 05:45:00 GMT"
+    }
+   },
+   {
+    "path": "/characters/2112000019/blueprints",
+    "status": 200,
+    "body": [],
+    "headers": {
+     "Expires": "Sat, 06 Dec 2025 06:46:40 GMT",
+     "Last-Modified": "Sat, 06 Dec 2025 05:45:00 GMT"
+    }
+   },
+   {
+    "path": "/characters/2112000019/industry/jobs",
+    "status": 200,
+    "body": [],
+    "headers": {
+     "Expires": "Sat, 06 Dec 2025 05:56:40 GMT",
+     "Last-Modified": "Sat, 06 Dec 2025 05:45:00 GMT"
+    }
+   },
+   {
+    "path": "/characters/2112000020/skills",
+    "status": 200,
+    "body": {
+     "skills": [],
+     "total_sp": 0
+    },
+    "headers": {
+     "Expires": "Sat, 06 Dec 2025 06:06:40 GMT",
+     "Last-Modified": "Sat, 06 Dec 2025 05:45:00 GMT"
+    }
+   },
+   {
+    "path": "/characters/2112000020/standings",
+    "status": 200,
+    "body": [],
+    "headers": {
+     "Expires": "Sat, 06 Dec 2025 05:56:40 GMT",
+     "Last-Modified": "Sat, 06 Dec 2025 05:45:00 GMT"
+    }
+   }
+  ],
+  "config": {
+   "INDUSTRY__ESI_SYNC_ENABLED": "true",
+   "INDUSTRY__SKILLS_ENABLED": "true"
+  }
+ },
+ "steps": [
+  {
+   "name": "consent: assets, ESI answers",
+   "expect_status": 303,
+   "request": {
+    "method": "CONSENT",
+    "path": "/api/v1/grants",
+    "as": "pilot-a",
+    "body": {
+     "character_id": "2112000011",
+     "features": [
+      "assets"
+     ]
+    }
+   }
+  },
+  {
+   "name": "consent: assets, ESI refuses the token",
+   "expect_status": 303,
+   "request": {
+    "method": "CONSENT",
+    "path": "/api/v1/grants",
+    "as": "pilot-a",
+    "body": {
+     "character_id": "2112000014",
+     "features": [
+      "assets"
+     ]
+    }
+   },
+   "advance_ms": 30000
+  },
+  {
+   "name": "consent: assets, ESI rejects the request",
+   "expect_status": 303,
+   "request": {
+    "method": "CONSENT",
+    "path": "/api/v1/grants",
+    "as": "pilot-a",
+    "body": {
+     "character_id": "2112000015",
+     "features": [
+      "assets"
+     ]
+    }
+   },
+   "advance_ms": 30000
+  },
+  {
+   "name": "consent: contracts",
+   "expect_status": 303,
+   "request": {
+    "method": "CONSENT",
+    "path": "/api/v1/grants",
+    "as": "pilot-a",
+    "body": {
+     "character_id": "2112000016",
+     "features": [
+      "contracts"
+     ]
+    }
+   },
+   "advance_ms": 30000
+  },
+  {
+   "name": "consent: wallet",
+   "expect_status": 303,
+   "request": {
+    "method": "CONSENT",
+    "path": "/api/v1/grants",
+    "as": "pilot-a",
+    "body": {
+     "character_id": "2112000017",
+     "features": [
+      "finance"
+     ]
+    }
+   },
+   "advance_ms": 30000
+  },
+  {
+   "name": "consent: colonies",
+   "expect_status": 303,
+   "request": {
+    "method": "CONSENT",
+    "path": "/api/v1/grants",
+    "as": "pilot-a",
+    "body": {
+     "character_id": "2112000018",
+     "features": [
+      "colonies"
+     ]
+    }
+   },
+   "advance_ms": 30000
+  },
+  {
+   "name": "consent: industry",
+   "expect_status": 303,
+   "request": {
+    "method": "CONSENT",
+    "path": "/api/v1/grants",
+    "as": "pilot-a",
+    "body": {
+     "character_id": "2112000019",
+     "features": [
+      "industry"
+     ]
+    }
+   },
+   "advance_ms": 30000
+  },
+  {
+   "name": "consent: skills",
+   "expect_status": 303,
+   "request": {
+    "method": "CONSENT",
+    "path": "/api/v1/grants",
+    "as": "pilot-a",
+    "body": {
+     "character_id": "2112000020",
+     "features": [
+      "industry_skills"
+     ]
+    }
+   },
+   "advance_ms": 30000
+  },
+  {
+   "name": "grants after the syncs",
+   "expect_status": 200,
+   "request": {
+    "method": "GET",
+    "path": "/api/v1/grants",
+    "as": "pilot-a"
+   },
+   "save": {
+    "g11": "/grants/1/id",
+    "g14": "/grants/2/id",
+    "g15": "/grants/3/id",
+    "g16": "/grants/4/id",
+    "g17": "/grants/5/id",
+    "g18": "/grants/6/id",
+    "g19": "/grants/7/id",
+    "g20": "/grants/8/id"
+   }
+  },
+  {
+   "name": "stock after the asset sync",
+   "expect_status": 200,
+   "request": {
+    "method": "GET",
+    "path": "/api/v1/stock",
+    "as": "pilot-a"
+   }
+  },
+  {
+   "name": "today after the syncs",
+   "expect_status": 200,
+   "request": {
+    "method": "GET",
+    "path": "/api/v1/today",
+    "as": "pilot-a"
+   }
+  },
+  {
+   "name": "disconnect 11",
+   "expect_status": 204,
+   "advance_ms": 30000,
+   "request": {
+    "method": "DELETE",
+    "path": "/api/v1/grants/{$g11}",
+    "as": "pilot-a"
+   }
+  },
+  {
+   "name": "disconnect 14",
+   "expect_status": 204,
+   "advance_ms": 30000,
+   "request": {
+    "method": "DELETE",
+    "path": "/api/v1/grants/{$g14}",
+    "as": "pilot-a"
+   }
+  },
+  {
+   "name": "disconnect 15",
+   "expect_status": 204,
+   "advance_ms": 30000,
+   "request": {
+    "method": "DELETE",
+    "path": "/api/v1/grants/{$g15}",
+    "as": "pilot-a"
+   }
+  },
+  {
+   "name": "disconnect 16",
+   "expect_status": 204,
+   "advance_ms": 30000,
+   "request": {
+    "method": "DELETE",
+    "path": "/api/v1/grants/{$g16}",
+    "as": "pilot-a"
+   }
+  },
+  {
+   "name": "disconnect 18",
+   "expect_status": 204,
+   "advance_ms": 30000,
+   "request": {
+    "method": "DELETE",
+    "path": "/api/v1/grants/{$g18}",
+    "as": "pilot-a"
+   }
+  },
+  {
+   "name": "disconnect 19",
+   "expect_status": 204,
+   "advance_ms": 30000,
+   "request": {
+    "method": "DELETE",
+    "path": "/api/v1/grants/{$g19}",
+    "as": "pilot-a"
+   }
+  },
+  {
+   "name": "disconnect 20",
+   "expect_status": 204,
+   "advance_ms": 30000,
+   "request": {
+    "method": "DELETE",
+    "path": "/api/v1/grants/{$g20}",
+    "as": "pilot-a"
+   }
+  },
+  {
+   "name": "grants with only the wallet left",
+   "expect_status": 200,
+   "request": {
+    "method": "GET",
+    "path": "/api/v1/grants",
+    "as": "pilot-a"
+   }
+  },
+  {
+   "name": "the wallet syncs again after its cache",
+   "expect_status": 200,
+   "request": {
+    "method": "GET",
+    "path": "/api/v1/grants",
+    "as": "pilot-a"
+   },
+   "advance_ms": 3700000
+  },
+  {
+   "name": "today at the end",
+   "expect_status": 200,
+   "request": {
+    "method": "GET",
+    "path": "/api/v1/today",
+    "as": "pilot-a"
+   }
+  }
+ ]
+}

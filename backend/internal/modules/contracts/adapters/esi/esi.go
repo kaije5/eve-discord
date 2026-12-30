@@ -171,6 +171,10 @@ func (a *API) Contracts(ctx context.Context, ch id.Character, token secret.Secre
 		at := paged.ObservedAt
 		out.ObservedAt = &at
 	}
+	if paged.Expires != 0 {
+		at := paged.Expires
+		out.Expires = &at
+	}
 	return out, nil
 }
 

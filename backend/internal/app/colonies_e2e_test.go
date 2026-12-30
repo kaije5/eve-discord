@@ -444,10 +444,21 @@ func TestAConsentedColonyIsReadAndExpiryRemindsOnceAndARestartedExtractorNeverSe
 	// expiry close unsent, and a new pair exists.
 	w.esi.set(colA, colPlanet, layoutWithExpiry(w.at(0), w.at(48*time.Hour)))
 	w.syncAndWait(t, grant, gen)
-	// An earlier periodic sync can still be finishing, and it read the old layout; the sync that
-	// follows the change is the one awaited here.
+	// An earlier periodic sync can still be finishing, and it read the old layout. When it
+	// finishes after the clock moved, it records a cool-down of half the interval from that later
+	// instant and the run that follows the change is skipped, as in the reference. The clock is
+	// then moved once more, past the cool-down, so the next scheduled run reads the new layout.
+	extra, last := 0, time.Now()
 	w.eventually(t, "the reminders of the new expiry", func() bool {
-		return w.count(t, `SELECT COUNT(*) FROM colonies_reminders WHERE state = 'pending' AND expiry_at <> $1`, expiry.UnixMilli()) == 2
+		if w.count(t, `SELECT COUNT(*) FROM colonies_reminders WHERE state = 'pending' AND expiry_at <> $1`, expiry.UnixMilli()) == 2 {
+			return true
+		}
+		if w.clk != nil && extra < 3 && time.Since(last) > 3*time.Second && w.count(t, `SELECT COUNT(*) FROM job_executions WHERE job_type = 'grants.sync' AND status = 'running'`) == 0 {
+			// Idle and still on the old layout: wait one poll per step, then step again.
+			extra, last = extra+1, time.Now()
+			w.clk.Advance(17 * time.Minute)
+		}
+		return false
 	})
 	if n := w.count(t, `SELECT COUNT(*) FROM colonies_reminders WHERE state = 'pending' AND expiry_at = $1`, expiry.UnixMilli()); n != 0 {
 		t.Fatalf("%d reminders of the old expiry are still pending", n)
