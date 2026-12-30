@@ -5,6 +5,9 @@ name: Go
 on:
   push:
     branches: [main]
+    # A Go image release is a separate tag series from the Rust one (v*, ci.yml). Only the publish
+    # job below acts on it; every other job here runs unchanged on the tagged commit.
+    tags: ["go-v*"]
   pull_request:
     paths:
       - "backend/**"
@@ -13,6 +16,7 @@ on:
       - "sql/**"
       - "compose.go.yaml"
       - "scripts/go-*"
+      - "scripts/test-go-*"
       - "**/*.rs"
       - ".github/workflows/go.yml"
 
@@ -64,6 +68,8 @@ jobs:
       - name: no property-test failure files committed
         run: |
           if git ls-files backend | grep -q 'testdata/rapid/'; then echo "rapid failure files are committed"; exit 1; fi
+      - name: Go release tag check
+        run: bash scripts/test-go-release-tag.sh
 
   # G06 parity: the pinned Rust reference (tag v0.1.0-rc.6 plus the clock seam, built by
   # scripts/parity-rust.sh) and the Go candidate run the same scenarios against separate
@@ -118,5 +124,70 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - if: github.ref_type == 'tag'
+        run: bash scripts/go-release-tag.sh "$GITHUB_REF_NAME"
       - name: Go compose smoke test
         run: bash scripts/go-smoke.sh
+      # The image the smoke test just ran is the image that gets published, never a rebuild.
+      - if: github.ref_type == 'tag'
+        run: docker save eve-companion-go:local -o "$RUNNER_TEMP/companion-go.tar"
+      - uses: actions/upload-artifact@v4
+        if: github.ref_type == 'tag'
+        with:
+          name: companion-go-${{ github.run_id }}
+          path: ${{ runner.temp }}/companion-go.tar
+          retention-days: 1
+          overwrite: true
+
+  # Publishes the smoke-tested Go image to its own package, never to the Rust one, and records the
+  # digest next to the hash of the cutover binary built from the same commit (the G07 runbook
+  # needs both from one source). Only a tag go-vX.Y.Z or go-vX.Y.Z-rc.N reaches this job; creating
+  # one is the owner's decision and deploys nothing.
+  publish:
+    if: github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted
+    needs: [go, parity, compose-smoke]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash scripts/go-release-tag.sh "$GITHUB_REF_NAME"
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - uses: actions/download-artifact@v4
+        with:
+          name: companion-go-${{ github.run_id }}
+          path: ${{ runner.temp }}
+      - name: Build the cutover binary from this commit
+        working-directory: backend
+        env:
+          CGO_ENABLED: "0"
+          GOTOOLCHAIN: local
+          GOFLAGS: -mod=readonly
+        run: go build -trimpath -ldflags='-s -w' -o "$RUNNER_TEMP/cutover" ./cmd/cutover
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cutover-${{ github.ref_name }}
+          path: ${{ runner.temp }}/cutover
+          retention-days: 30
+      - name: Publish the smoke-tested image to GHCR
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          image="ghcr.io/${GITHUB_REPOSITORY,,}-go"
+          ref="$image:$GITHUB_REF_NAME"
+          docker load -i "$RUNNER_TEMP/companion-go.tar"
+          docker tag eve-companion-go:local "$ref"
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$ref" | tee "$RUNNER_TEMP/push.log"
+          digest=$(awk '$2 == "digest:" {print $3}' "$RUNNER_TEMP/push.log")
+          [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+          {
+            printf 'Image `%s@%s` (%s)\n\n' "$image" "$digest" "$GITHUB_REF_NAME"
+            printf 'Commit `%s`\n\n' "$GITHUB_SHA"
+            printf 'Cutover binary sha256 `%s`\n' "$(sha256sum "$RUNNER_TEMP/cutover" | cut -d' ' -f1)"
+          } >> "$GITHUB_STEP_SUMMARY"
