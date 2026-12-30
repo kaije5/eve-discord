@@ -63,6 +63,7 @@ type Backend struct {
 	conn *pgx.Conn
 	sso  *ssotest.Server
 	dc   *discordRecorder
+	sde  *sdeHost
 
 	base    string // http://host:port of the application
 	control string // Rust control interface
@@ -148,6 +149,7 @@ func (b *Backend) Start(ctx context.Context, env *compare.Env, sc compare.Scenar
 	}
 	b.sso = ssotest.New(b.tb, env.Clock)
 	b.dc = newDiscordRecorder(b.tb)
+	b.sde = newSDEHost(b.tb, sc.Seed.SDE)
 
 	dist := filepath.Join(b.tb.TempDir(), "dist")
 	if err := os.MkdirAll(dist, 0o755); err != nil {
@@ -218,7 +220,7 @@ func (b *Backend) startGo(ctx context.Context, env *compare.Env, pairs map[strin
 	b.logs = &lockedBuffer{}
 	run, stop := context.WithCancel(context.WithoutCancel(ctx))
 	r, err := app.StartWith(run, cfg, slog.New(slog.NewJSONHandler(b.logs, &slog.HandlerOptions{Level: slog.LevelInfo})),
-		app.Options{Clock: env.Clock, SDEBaseURL: "http://127.0.0.1:1", SSOBaseURL: b.sso.URL, DiscordBaseURL: b.dc.srv.URL, ESIBaseURL: env.ESI.URL()})
+		app.Options{Clock: env.Clock, SDEBaseURL: b.sde.srv.URL, SSOBaseURL: b.sso.URL, DiscordBaseURL: b.dc.srv.URL, ESIBaseURL: env.ESI.URL()})
 	if err != nil {
 		stop()
 		return fmt.Errorf("go backend: %w", err)
@@ -238,7 +240,7 @@ func (b *Backend) startRust(ctx context.Context, env *compare.Env, sc compare.Sc
 	}
 	cmd := exec.Command(b.rustBin, "--ignored", "--exact", "--nocapture", "serve_the_reference_for_the_parity_runner")
 	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME"), "PARITY_CONTROL_ADDR=" + control,
-		fmt.Sprintf("PARITY_CLOCK_MS=%d", sc.Seed.ClockUnixMs), "PARITY_SSO_BASE_URL=" + b.sso.URL, "PARITY_SDE_BASE_URL=http://127.0.0.1:1", "RUST_BACKTRACE=1"}
+		fmt.Sprintf("PARITY_CLOCK_MS=%d", sc.Seed.ClockUnixMs), "PARITY_SSO_BASE_URL=" + b.sso.URL, "PARITY_SDE_BASE_URL=" + b.sde.srv.URL, "RUST_BACKTRACE=1"}
 	for k, v := range pairs {
 		cmd.Env = append(cmd.Env, envPrefix+k+"="+v)
 	}
@@ -505,7 +507,7 @@ func (b *Backend) quiesced(ctx context.Context) error {
 	}
 	var due, open int
 	if err := b.conn.QueryRow(ctx, `SELECT count(*) FROM scheduled_jobs WHERE enabled = 1 AND next_run_at <= $1 AND schedule_key !~ $2`,
-		int64(b.env.Clock.Now()), "^(grants-rotate-keys|monitoring-sample|retention|sde-sync)$").Scan(&due); err != nil {
+		int64(b.env.Clock.Now()), "^(grants-rotate-keys|monitoring-sample|retention)$").Scan(&due); err != nil {
 		return err
 	}
 	if due > 0 {
@@ -542,7 +544,7 @@ func (b *Backend) Facts(ctx context.Context, _ *compare.Env) (map[string]any, er
 	// The order of two messages to different people is the order two concurrent send workers
 	// finished in; the order of one person's messages is kept.
 	sort.SliceStable(dms, func(i, j int) bool { return dmUser(dms[i]) < dmUser(dms[j]) })
-	return map[string]any{"direct_messages": dms}, nil
+	return map[string]any{"direct_messages": dms, "sde_requests": b.sde.requests()}, nil
 }
 
 func dmUser(m any) string {

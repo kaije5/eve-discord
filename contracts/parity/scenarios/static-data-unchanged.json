@@ -1,0 +1,36 @@
+{
+ "name": "static-data-unchanged",
+ "notes": "The stored fingerprint already matches the release: the refresh reads the index and downloads no table, in both backends, and leaves the catalog as it was.",
+ "covers": [],
+ "seed": {
+  "clock_unix_ms": 1765000000000,
+  "workspaces": [
+   {
+    "alias": "ghost",
+    "characters": []
+   }
+  ],
+  "esi": [],
+  "fragments": [
+   "sde-release.sql"
+  ]
+ },
+ "steps": [
+  {
+   "name": "healthz after the catalog refresh",
+   "request": {
+    "method": "GET",
+    "path": "/healthz",
+    "as": "ghost"
+   }
+  },
+  {
+   "name": "readyz",
+   "request": {
+    "method": "GET",
+    "path": "/readyz",
+    "as": "ghost"
+   }
+  }
+ ]
+}

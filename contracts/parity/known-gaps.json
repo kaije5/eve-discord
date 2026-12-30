@@ -1,10 +1,10 @@
 {
- "notes": "Known differences between the Rust reference and the Go candidate that the parity harness tolerates until the owner decides. A gap is behaviour the candidate lacks, not an incidental field. Each names the scenario that shows it and the text its difference contains; TestKnownGapsStillDiffer runs that scenario with PARITY_STRICT_GAPS=1 and fails when the text is gone, so a closed gap must be removed from this list. G01 (alert Discord commands and DM buttons) was closed by G06.2 (#63): the strict run showed no difference and it was removed.",
+ "notes": "Known differences between the Rust reference and the Go candidate that the parity harness tolerates until the owner decides. A gap is behaviour the candidate lacks, not an incidental field. Each names the scenario that shows it and the text its difference contains; TestKnownGapsStillDiffer runs that scenario with PARITY_STRICT_GAPS=1 and fails when the text is gone, so a closed gap must be removed from this list. G01 (alert Discord commands and DM buttons) was closed by G06.2 (#63): the strict run showed no difference and it was removed. The SyncStaticData part of G02 was closed by G06.7D: its filters left normalise.json and three static-data scenarios compare the catalog refresh.",
  "gaps": [
   {
    "id": "G02-unregistered-jobs",
-   "summary": "Go registers no handler or schedule for four recurring Rust jobs: grants.rotate_keys (key re-encryption and the purge sweep), SampleMonitoring, RunRetention (retention of executions, outbox, completion guards) and SyncStaticData (SDE refresh).",
-   "effect": "After cutover nothing prunes job and outbox history, re-encrypts credentials after a key change, refreshes static data or samples monitoring.",
+   "summary": "Go registers no handler or schedule for three recurring Rust jobs: grants.rotate_keys (key re-encryption and the purge sweep), SampleMonitoring and RunRetention (retention of executions, outbox, completion guards). SyncStaticData (SDE refresh) was ported by G06.7D and left this gap.",
+   "effect": "After cutover nothing prunes job and outbox history, re-encrypts credentials after a key change or samples monitoring.",
    "scenario": "identity",
    "shows": "scheduled_jobs",
    "disposition": "Owner decision before G07: port each, or document why Go does without it. Retention and key rotation affect long-run operation and the key-change procedure."
