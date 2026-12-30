@@ -65,6 +65,11 @@ func run(t *testing.T, kind Kind, sc compare.Scenario) compare.Result {
 // TestGoIsDeterministic runs every scenario twice against Go: two disposable databases, same
 // snapshot. Any difference is incidental noise the rules do not yet declare.
 func TestGoIsDeterministic(t *testing.T) {
+	// It costs two Go runs per scenario; it runs where the Rust comparison runs (the parity job and
+	// a developer who built the reference), and anywhere with PARITY_DETERMINISM=1.
+	if os.Getenv("PARITY_RUST_SERVER") == "" && os.Getenv("PARITY_DETERMINISM") == "" {
+		t.Skip("set PARITY_RUST_SERVER or PARITY_DETERMINISM=1 to run every scenario twice against Go")
+	}
 	all := scenarios(t)
 	for _, n := range names(all) {
 		sc := all[n]

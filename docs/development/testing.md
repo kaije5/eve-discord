@@ -323,7 +323,7 @@ cd backend
 TEST_POSTGRES_URL=... TEST_REDIS_URL=... go test -count=1 -v ./internal/parity
 ```
 
-Without `PARITY_RUST_SERVER` the Rust comparison skips and the Go-versus-Go determinism run, the guards and the self-tests still run. `PARITY_REQUIRED=1` turns the skip into a failure (the `parity` job of `.github/workflows/go.yml` sets it). `PARITY_DUMP=<dir>` writes every result and each backend's log.
+Without `PARITY_RUST_SERVER` the Rust comparison and the Go-versus-Go determinism run (every scenario twice against Go, which must agree; also `PARITY_DETERMINISM=1`) skip; the route and module guards, the gap list check and the self-tests still run. `PARITY_REQUIRED=1` turns the skip into a failure (the `parity` job of `.github/workflows/go.yml` sets it). `PARITY_DUMP=<dir>` writes every result and each backend's log.
 
 Limits: the Rust reference can be commanded over the Discord gateway only, so the six alert commands and their buttons are not driven (gap G01); a grants sync with a sealed credential is not run (gap G04); the ESI answers are recorded and static per path, so a market that changes price over time is not modelled; monitoring answers 404 in both backends; the browser is not involved (G06.2).
 

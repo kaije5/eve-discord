@@ -27,7 +27,7 @@ export SQLX_OFFLINE=true CARGO_TARGET_DIR="$work/target"
 # No debug information and no incremental data: the target directory is a build cache, kept small.
 export CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0
 # The extract carries the reference's rust-toolchain.toml; make sure that toolchain is installed.
-if command -v rustup >/dev/null; then (cd "$src" && rustup toolchain install >&2); fi
+if command -v rustup >/dev/null; then (cd "$src" && rustup toolchain install --no-self-update >&2); fi
 (cd "$src" && cargo test --locked -p companion --test parity_server --no-run --message-format=json 2>"$work/build.log" \
   | python3 -c '
 import json, sys

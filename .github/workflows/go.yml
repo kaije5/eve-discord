@@ -109,7 +109,7 @@ jobs:
         run: echo "PARITY_RUST_SERVER=$(bash scripts/parity-rust.sh)" >> "$GITHUB_ENV"
       - name: Parity (Rust reference against Go)
         working-directory: backend
-        run: go test -race -count=1 -v ./internal/parity
+        run: go test -race -count=1 -timeout 40m -v ./internal/parity
 
   # The isolated Go deployment (compose.go.yaml) in a project of its own, with fake credentials:
   # build, migrate once, serve, refuse an unmigrated database, back up, restore, stop gracefully.
