@@ -305,6 +305,26 @@
     75
    ],
    "expected": "1059"
+  },
+  {
+   "name": "split_counterexample_one_job_of_two_runs",
+   "base": "72811",
+   "runs": "2",
+   "me_level": 7,
+   "modifiers_bp": [
+    314
+   ],
+   "expected": "131177"
+  },
+  {
+   "name": "split_counterexample_one_run_alone",
+   "base": "72811",
+   "runs": "1",
+   "me_level": 7,
+   "modifiers_bp": [
+    314
+   ],
+   "expected": "65588"
   }
  ],
  "validate_runs": [

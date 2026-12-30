@@ -18,7 +18,7 @@ Manufacturing plans for the personal workspace ([ADR 0034](../adr/0034-industry-
 | --- | --- |
 | Material need | `max(runs, ceil(round2(base × runs × (1 − ME) × Π(1 − reduction))))`, exact integers |
 | Reductions | Multiply (1% and 1% is 1.99%, not 2%) |
-| Splitting | Two one-run jobs can need more than one two-run job (each rounds up) |
+| Splitting | Two one-run jobs can need more than one two-run job (each rounds up), and, because of the two-decimal rounding before the ceiling, by at most one unit less (base 72811, ME 7, one 3.14 % reduction: 131177 for two runs, 65588 for one run, so 131176 split). Rust and Go agree on both; the shared cases `split_counterexample_*` pin it |
 | Original | 1 to 1,000,000 runs per job |
 | Copy | At most its remaining runs; installing subtracts them once |
 | Blueprint | In one live plan at a time; tied to the job until the output is delivered |
