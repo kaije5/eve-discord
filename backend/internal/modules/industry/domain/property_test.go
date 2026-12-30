@@ -33,20 +33,48 @@ func TestNeverBelowRunsAndMoreEfficiencyNeverNeedsMore(t *testing.T) {
 	})
 }
 
-func TestSplittingAJobNeverNeedsLess(t *testing.T) {
+// Splitting a job is NOT always dearer. The rule rounds to two decimals before the ceiling, so the
+// whole job and its parts round at different places: base 72811, ME 7, one 3.14 % modifier needs
+// 131176.006 for two runs (round2 gives 131176.01, ceiling 131177) but 65588.003 for one run
+// (round2 gives 65588.00, ceiling 65588), and two such jobs need 131176, one less. Rust agrees
+// (contracts/cases/industry-rules, split_counterexample_*). What is true: each part's two-decimal
+// rounding moves its value by at most half a hundredth, so the parts together can undercut the
+// whole by at most one unit, and when the floor of one per run decides, never.
+func TestSplittingAJobNeverSavesMoreThanOneUnit(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		base := rapid.Uint64Range(1, 100_000).Draw(t, "base")
 		a := rapid.Uint64Range(1, 2_000).Draw(t, "a")
 		b := rapid.Uint64Range(1, 2_000).Draw(t, "b")
 		me := rapid.Uint8Range(0, 10).Draw(t, "me")
 		m := mods(t, "mods")
-		whole, _ := domain.MaterialNeed(base, a+b, me, m)
-		pa, _ := domain.MaterialNeed(base, a, me, m)
-		pb, _ := domain.MaterialNeed(base, b, me, m)
-		if pa+pb < whole {
-			t.Fatalf("split %d+%d < whole %d", pa, pb, whole)
+		whole, e0 := domain.MaterialNeed(base, a+b, me, m)
+		pa, e1 := domain.MaterialNeed(base, a, me, m)
+		pb, e2 := domain.MaterialNeed(base, b, me, m)
+		if e0 != nil || e1 != nil || e2 != nil {
+			t.Fatal(e0, e1, e2)
+		}
+		if pa+pb+1 < whole {
+			t.Fatalf("split %d+%d undercuts whole %d by more than one", pa, pb, whole)
 		}
 	})
+}
+
+// Fixed-input regression for the counter-example rapid found (seed 11740111968776678516): the
+// split costs one unit less than the whole job. Expected values were computed independently with
+// exact fractions and are the Rust reference's answers (shared cases).
+func TestSplittingCanSaveOneUnitFixedCounterExample(t *testing.T) {
+	mods := []uint32{314}
+	whole, err := domain.MaterialNeed(72811, 2, 7, mods)
+	if err != nil || whole != 131177 {
+		t.Fatalf("whole = %d, %v; want 131177", whole, err)
+	}
+	part, err := domain.MaterialNeed(72811, 1, 7, mods)
+	if err != nil || part != 65588 {
+		t.Fatalf("part = %d, %v; want 65588", part, err)
+	}
+	if 2*part != whole-1 {
+		t.Fatalf("split %d, whole %d: expected the split to be one less", 2*part, whole)
+	}
 }
 
 func TestInstallCostIsMonotoneInValueAndBonus(t *testing.T) {
