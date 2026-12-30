@@ -60,48 +60,116 @@ Drilled on the deployed host on 2026-12-20 with the migrated production data: ba
 
 Not tested: a backup of a database that is under write load, restore time at the target size (the production database is 4.8 MB), the off-host copy, and a drill with real credentials (the fake-credential smoke test stops at the Discord login). Run `DRILL=1 bash scripts/restore.sh <backup> drill_db` against the first real backup and record the elapsed time in [disaster recovery](disaster-recovery.md).
 
-## Cutover to the Go backend (draft, not yet rehearsed)
+## Cutover to the Go backend (rehearsed on synthetic data)
 
-> **Status: DRAFT. Not rehearsed.** The tool behind these steps ([ADR 0044](../adr/0044-cutover-ledger-and-retirement.md)) is tested only on synthetic data in disposable containers. No step below has been run on a restored copy of production data, and none may be run against the live database. G06.6 rehearses them twice (one abort, one switch) and replaces this banner with the measured times and the corrections it finds. G07 is a separate owner decision.
+> **Status: REHEARSED TWICE ON SYNTHETIC DATA (2026-12-30). NOT rehearsed on real data. No switch is authorised.** One run aborted and rolled back, one switched. Every command, output and time below comes from `bash scripts/rehearse-cutover.sh` ([testing](../development/testing.md#cutover-rehearsal-g066)) against disposable PostgreSQL 17 and Redis 7 containers holding an invented L02 (`v0.1.0-rc.6`, migrations 0001 to 0050) database of about 80 rows. The owner has not approved a rehearsal copy of production data, so nothing here was run on one and **no timing is a real-data timing**: [what remains unproved](#not-proved-yet). G07 is a separate owner decision.
 
-The tool is `backend/cmd/cutover`. It runs against a **restored copy**, never the live database, and is a dry run unless told to apply. It is not in the Go image: build it from the same commit as the candidate image, with `cd backend && go build -trimpath -o cutover ./cmd/cutover` (whether to ship it in the image is a G06.6 decision). Connection strings come from the environment (`CUTOVER_DATABASE_URL`, `CUTOVER_REDIS_URL`), never from arguments.
+The tool is `backend/cmd/cutover` ([ADR 0044](../adr/0044-cutover-ledger-and-retirement.md)). It runs against a **restored copy**, never the live database, and is a dry run unless told to apply. It is not in the Go image: build it from the same commit as the candidate image with `cd backend && go build -trimpath -o cutover ./cmd/cutover` (the `companion` binary comes from the same commit; whether to ship `cutover` in the image stays open). Connection strings come from the environment (`CUTOVER_DATABASE_URL`, `CUTOVER_REDIS_URL`), never from arguments, and are never printed.
 
-What it does, in one transaction per phase (prepare, fence, grants, schedules, outbox, notifications, executions, verify, complete): archives and removes Rust-era outbox rows that could still publish, run or recover; cancels unsent notifications; settles a send whose outcome is unknown as failed and quarantines it (never resent); closes attempts left running; marks every grant `needs_reauth` with a new generation and removes grant schedules; restarts overdue schedules at the cutover boundary; proves business tables unchanged; and only then writes the completion marker the Go server waits for. Reservations, holds, pending releases and purges, reminders and every business record are carried forward untouched. Details and the reasons: [ADR 0044](../adr/0044-cutover-ledger-and-retirement.md).
+What it does, in one transaction per phase (prepare, fence, grants, schedules, outbox, notifications, executions, verify, complete): archives and removes Rust-era outbox rows that could still publish, run or recover; cancels unsent notifications; settles a send whose outcome is unknown as failed and quarantines it (never resent); closes attempts left running; marks every grant `needs_reauth` with a new generation and removes grant schedules; restarts overdue schedules at the cutover boundary; proves business tables unchanged; and only then writes the completion marker the Go server waits for. Reservations, holds, pending releases and purges, reminders and every business record are carried forward untouched.
 
 ### Before the window
 
-1. Stop the Rust backend and disable its restart. Wait for it to drain, so that no notification is left in `blocking` (the tool refuses while one is) and nothing is running.
-2. Take the final backup ([above](#take-a-backup-the-app-keeps-running)) and restore it into a **new** database with `scripts/restore.sh`. Keep the original database, the Rust image digest, the configuration and the keys protected and unchanged: they are the rollback.
+1. Stop the Rust backend and disable its restart. Wait for it to drain, so that no notification is left in `blocking` (the tool refuses while one is) and nothing is running. Write down the time: it is the start of the downtime.
+2. Take the final backup and restore it into a **new** database. Keep the original database, the Rust image digest, the configuration and the keys protected and unchanged: they are the rollback.
+   ```
+   COMPANION_ENV_FILE=$HOME/.config/eve-companion/production.env \
+   COMPOSE="docker compose --env-file $COMPANION_ENV_FILE -p eve-companion" bash scripts/backup.sh ./backups
+   COMPOSE="docker compose --env-file $COMPANION_ENV_FILE -p eve-companion" bash scripts/restore.sh ./backups/companion-<stamp>.dump eve_cutover_1
+   ```
+   (The rehearsal ran the same two scripts unchanged, with `COMPOSE` pointing at `scripts/rehearsal/compose-shim.sh`, which maps `ps`, `exec` and `config` onto a throwaway container.) `restore.sh` refuses a backup whose migration checksum is not the shipped file's, and removes the database it created:
+   ```
+   restore: migration 50 in the backup has a different checksum than the shipped file; the application would refuse it at startup
+   ```
 3. Choose a Redis namespace that was never used and is not the legacy one, for example `eve-go-<new UUID>`. The legacy namespace is the value in the Rust environment file.
-4. Run the dry run against the restored copy:
+4. Dry run against the restored copy (writes nothing, not even its ledger). The role must see other sessions (a superuser or a member of `pg_read_all_stats`), or the tool cannot show there is no writer and refuses.
    ```
    CUTOVER_DATABASE_URL=… CUTOVER_REDIS_URL=… ./cutover \
-     -expect-database eve_restore_1 -legacy-namespace <legacy> -new-namespace <fresh> \
-     -migrations-dir migrations/postgres
+     -expect-database eve_cutover_1 -legacy-namespace <legacy> -new-namespace <fresh> \
+     -migrations-dir migrations/postgres            # add -json for a machine-readable report
    ```
-   Add `-json` for a machine-readable report. It writes nothing, not even its ledger. Read the counts by data class and the pending effects with the action it would take for each. Exit status 0 means nothing blocks an apply; 1 lists the blockers (a wrong database name, a migration history that is not exactly the one this build ships, another session on the database, a live consumer in the legacy Redis namespace, a used or identical namespace, an effect with no rule, a pending block repair, uncertain sends). The role must see other sessions (a superuser or a member of `pg_read_all_stats`), or the tool cannot show there is no writer and refuses.
-5. Read the **uncertain sends** line. These are sends that may already have reached a person (a claim that was in flight when Rust stopped, a send attempt that never reported). The tool quarantines them and never resends. Compare them with recent Discord messages if you need to know what was delivered, then pass `-accept-uncertain` to say you accept it.
-6. Compare the counts with the rehearsal. Abort on any class that differs without a reason.
+   Exit 0 means nothing blocks an apply; 1 lists the blockers (a wrong database name, a migration history that is not exactly the shipped one, another session on the database, a live consumer in the legacy Redis namespace, a used or identical namespace, an effect with no rule, a pending block repair, uncertain sends). Observed on the synthetic copy, first without accepting the uncertain sends (exit 1, 55 ms):
+   ```
+   cutover dry-run on database "eve_cutover_a": state not-started
+   pending effects (kind, class, what the cutover does, count)
+     outbox       not_started              retire      3
+     outbox       uncertain_send           quarantine  2
+     outbox       already_finished         retire      1
+     notification uncertain_send           quarantine  1
+     obligation   pending_purge            carry       1
+     obligation   pending_removal          carry       1
+     grant        reset_to_reauthorisation reset       2
+     schedule     grants_sync_removed      retire      1
+     …
+   writers seen: 0 other session(s), 0 active legacy consumer(s), 2 running attempt(s)
+   BLOCKED
+     - uncertain: 4 send(s) may already have left the system; they are quarantined and never resent, and an apply needs --accept-uncertain to say so
+   ```
+5. Read the **uncertain sends** line. These are sends that may already have reached a person (a claim that was in flight when Rust stopped, a send attempt that never reported). The tool quarantines them and never resends. Compare them with recent Discord messages if you need to know what was delivered, then pass `-accept-uncertain`. With it, the dry run exits 0 (49 ms) and ends `nothing blocks an apply with these options. Nothing was changed.`
+6. Compare the counts with the rehearsal. Abort on any class that differs without a reason. (Rehearsal counts: 15 classes, 29 effect lines; the full report is `reports/dryrun-b.json` of the rehearsal output directory.)
 
 ### Apply
 
 ```
 CUTOVER_DATABASE_URL=… CUTOVER_REDIS_URL=… ./cutover \
-  -expect-database eve_restore_1 -legacy-namespace <legacy> -new-namespace <fresh> \
-  -migrations-dir migrations/postgres -apply -confirm-database eve_restore_1 -accept-uncertain
+  -expect-database eve_cutover_1 -legacy-namespace <legacy> -new-namespace <fresh> \
+  -migrations-dir migrations/postgres -apply -confirm-database eve_cutover_1 -accept-uncertain
 ```
+Observed (128 ms on the synthetic copy, exit 0): `cutover apply on database "…": state complete` and `phases done: prepare, fence, grants, schedules, outbox, notifications, executions, verify, complete`. Facts checked on the copy afterwards by SQL, with the values the rehearsal expects: no outbox row pending, no attempt running, no notification `pending` or `sending`, one send quarantined (`failed`, `unconfirmed by cutover`), every grant `needs_reauth`, no grant schedule, the purge and the removal still owed, both completion guards still present, and a digest of every business and obligation table identical to the source.
 
-The run can be interrupted at any point (a lost session, a killed process, a power cut). **Run the same command again**: finished phases are skipped, an unfinished one was rolled back whole, and the result equals an uninterrupted run. The completion marker is the last write. Until it exists the Go server refuses to start. A repeat after completion changes nothing and exits 0.
-
-If a run says `work after the fence`, something wrote to the copy after the fence (a process that should have been stopped). The tool refuses and touches nothing, because that is new work. Stop the writer, decide what to do with its rows, and restore a fresh copy if in doubt.
+An apply without `-accept-uncertain` exits 1 and writes nothing, not even the ledger. The run can be interrupted at any point (a lost session, a killed process, a power cut). **Run the same command again**: finished phases are skipped, an unfinished one was rolled back whole, and the result equals an uninterrupted run. The completion marker is the last write. Until it exists the Go server refuses to start. A repeat after completion changes nothing and exits 0 (38 ms observed). If a run says `work after the fence`, something wrote to the copy after the fence (a process that should have been stopped): stop the writer and restore a fresh copy if in doubt.
 
 ### Start Go
 
-Set, in the Go environment file: `EVE_COMPANION__DATABASE__URL` to the restored copy, `EVE_COMPANION__REDIS__KEY_NAMESPACE` to the fresh namespace, `EVE_COMPANION__DATABASE__REQUIRE_CUTOVER=true` and a Go-era encryption key. With the gate on, the server checks the marker and that it names this namespace before it migrates or opens a pool; a missing marker or a different namespace fails the start. Verify readiness, internal routes, auth rejection and the zero-legacy-publication report from [release](release.md#go-cutover-window-draft-not-yet-rehearsed) before opening ingress. Every user signs in and grants access again: grants keep their rows but cannot sync until fresh consent.
+Set, in the Go environment file: `EVE_COMPANION__DATABASE__URL` to the restored copy, `EVE_COMPANION__REDIS__KEY_NAMESPACE` to the fresh namespace, `EVE_COMPANION__DATABASE__REQUIRE_CUTOVER=true` and a Go-era `EVE_COMPANION__SECURITY__ENCRYPTION_KEY`. Keep external sends, sync and ingress gated until the checks pass.
+
+- With the gate on, the server checks the marker, and that it names this namespace, before it migrates or opens a pool. A missing marker or another namespace fails the start (`cutover: the completion marker names a different Redis namespace …`). This is the rehearsed abort trigger.
+- Without an encryption key the server refuses to start and prints no secret (`EVE_COMPANION__SECURITY__ENCRYPTION_KEY` is named, never its value). A Go-era key seals every new grant; Rust-sealed rows are never opened (they stay `needs_reauth` until fresh consent), and a grant sealed by a key that is no longer configured is left alone, not reset.
+- **At start the server now finishes what the Rust backend left owed**: pending character removals, then pending grant purges (the Rust backend did the first at start and swept purges hourly; the Go build had neither, found by this rehearsal and fixed with a test). A cleanup that fails (the rehearsal made the stock table unavailable) logs a warning, does not stop the start, and stays owed for the next start or disconnect. A periodic purge sweep is still not ported, and with `GRANTS__ENABLED=false` carried purges are not run.
+- Observed on the synthetic copy: `/readyz` 200 138 ms after the process started; `companion work-report` (46 ms) lists no legacy outbox row pending and nothing running; `companion healthcheck` 0.
+
+Then open once, in stages, as in the [release window](release.md#go-cutover-window-rehearsed-on-synthetic-data). Every user signs in and grants access again: grants keep their rows but cannot sync until fresh consent.
+
+### Fresh Redis after the reset
+
+Redis holds no truth. After `FLUSHALL` the Go server started again in 142 ms, `/readyz` was 200, and it republished nothing from the Rust era: the count of Rust-era executions stayed at 7 and no legacy outbox row became pending. The in-process rehearsal also advances the clock and shows recurring market collection continuing from PostgreSQL alone, and no message sent twice.
+
+### A Go-era backup restores without Rust
+
+```
+bash scripts/backup.sh ./backups                               # of the Go-era database, after the window
+env -i HOME=$HOME PATH=/usr/local/bin:/usr/bin:/bin bash scripts/restore.sh ./backups/companion-<stamp>.dump eve_go_restore
+```
+The second command ran with a `PATH` that has no `cargo`, `rustc` or `rustup` (the script checked that first and would have stopped), and no Rust binary or image exists in the rehearsal. Checksums matched, and the restored copy then reported, read-only, `already-complete` with exit 0 when the tool was run with the marker's namespace (`-new-namespace <the one the marker names>`; any other namespace prints `BLOCKED - namespace: the completion marker is bound to a different Redis namespace`, exit 1). Its business and obligation tables were identical to the source. Two behaviours to know: with `REQUIRE_CUTOVER=true` a fresh namespace is refused (the gate is for the window; switch it off, or remove it, once the window has been accepted and before any later restore), and with the gate off Go started on the restored copy with a fresh namespace in 151 ms. The Go-era restore uses the same `restore.sh` and the same checks as for Rust-era backups, so the encryption key must be restored to the host separately as before.
 
 ### Abort and rollback
 
-Before Go accepts a write or sends anything: stop Go, keep the restored copy and its `cutover` schema for diagnosis, switch back to the original database and the Rust image with yet another unused Redis namespace, and follow the [restore steps](#restore) 3–5. After Go has written: do not point Rust at the copy. See the plan's [abort and rollback](../superpowers/plans/2026-12-28-go-migration.md#abort-and-rollback).
+Rehearsed in run A, which applied the cutover on a copy and then aborted before Go accepted anything (trigger: Go refused a namespace the marker does not name). Steps and what was proved:
+
+1. Stop Go. Keep the copy and its `cutover` schema for diagnosis if you want it (the rehearsal dropped it): `DROP DATABASE eve_cutover_1 WITH (FORCE)`.
+2. Delete the keys under the fresh namespace if any (`redis-cli --scan --pattern '<fresh>:*'`). The legacy namespace is never touched.
+3. Prove the original is the original: a plain-format `pg_dump` of it was byte-identical before and after (ignoring pg_dump's random `\restrict` token), the carried tables had the same digest, the legacy Redis canary key was still there, and the backup taken before the window still restored (`DRILL=1 bash scripts/restore.sh <that backup> drill_db`, checks included).
+4. Switch back to the original database and the Rust image with yet another unused Redis namespace and follow the [restore steps](#restore) 3 to 5.
+
+Observed rollback on the synthetic copy: 4.0 s including the drill restore. **Before Go has written or sent anything only.** After Go has written: do not point Rust at the copy. See the plan's [abort and rollback](../superpowers/plans/2026-12-28-go-migration.md#abort-and-rollback).
+
+### Observed times (synthetic copy, about 80 rows, 216 KB dump, one machine)
+
+| Phase | Run | Time |
+|---|---|---|
+| Backup (`backup.sh`) | A, B | 0.57 s, 0.50 s |
+| Restore into a new database (`restore.sh`, checks included) | A, B | 2.1 s, 2.0 s |
+| Dry run (unaccepted, accepted) | A | 55 ms, 49 ms |
+| Apply | A, B | 122 ms, 128 ms |
+| Repeat of the apply | B | 38 ms |
+| Go start to `/readyz` 200 | B | 138 ms |
+| Work report, health check | B | 60 ms, 7 ms |
+| Fresh Redis: flush, then ready again | D | 170 ms, 142 ms |
+| Backup and restore of the Go-era database | E | 0.56 s, 6.3 s (3.1 s and 3.3 s in two earlier runs; the spread is the machine) |
+| Rollback including the drill restore | A | 4.0 s |
+| **Downtime, Rust stopped to Go ready (final backup, restore, dry run, apply, start)** | B | **3.1 s** |
+
+The downtime of a real window is dominated by what is not measured here: draining Rust, copying the backup off the host, checking the counts by a person, and the restore and apply of a database of real size (the production database was 4.8 MB and restored in 4 s on 2026-12-20, without the cutover phases). **Real-data timing is not yet measured.**
 
 ### After the cutover
 
@@ -109,7 +177,15 @@ The `cutover` schema stays in the database. It holds the archive of every retire
 
 ### Not proved yet
 
-- A run on a restored copy of real data, its timing, and the sizes of the retired archives.
-- The behaviour with the Rust backend's real Redis key layout: the active-consumer check reads streams under `<legacy namespace>:` and was tested only against synthetic streams.
+Kept as a list on purpose: none of it is shown, and G07 needs it.
+
+- A run on a restored copy of **real** data: its sizes and timings (dry run, apply, restore, verify, rollback, downtime), the sizes of the retired archives, and the pending-effect classes real data holds.
+- The behaviour with the Rust backend's **real Redis key layout**: the active-consumer check reads streams under `<legacy namespace>:` and was tested only against synthetic streams and a canary key.
 - Outbox event types written by the deployed Rust image that are not in the L02 registry (the dry run reports them as unclassified and an apply refuses).
-- Packaging of the tool in the image, and a Go-era backup restore without Rust (G06.6).
+- The deployed Rust image. The rehearsal never ran it: the source database is a synthetic seed on the shared schema, written by the Go migrator, so a Rust-side `_sqlx_migrations` quirk or a Rust-written row shape that the seed does not imitate is not covered.
+- A real process kill, a lost network and a power cut (only their database effect is simulated in the interruption matrix).
+- Real Discord, EVE SSO and ESI: no message, login or sync was exercised against them. The binary runs pointed ESI at a closed port, set no Discord public key and had nothing pending to send; network egress was not otherwise blocked.
+- The candidate **image**: the rehearsal ran `go build` binaries, not the image digest that will be deployed, and `cutover` is not in the image.
+- Retention and monitoring after the switch: the Go build registers no `RunRetention`, `SampleMonitoring`, `SyncStaticData` or `grants.rotate_keys` job (parity gap G02), so the Rust-era `retention` and `monitoring-sample` schedules stay enabled, never run and the Go build enforces no retention until they are ported.
+- The periodic purge sweep and key rotation of the Rust backend.
+- Live sends after the switch (a private test DM, blocked-recipient behaviour), the first successful sync after fresh consent against real EVE, and a full day of observation.
