@@ -88,18 +88,19 @@ func alertOption() platform.Option {
 
 // Commands are the slash commands to register.
 func (a *Actions) Commands() []platform.Command {
+	// poise bounds every u32 option by 0 and u32::MAX; a #[min] replaces the lower bound.
+	zero, one, u32Max := int64(0), int64(1), int64(1<<32-1)
 	dir, region, side, station, scope, repeat := common("Trigger when the price is at or above (default) or at or below")
 	price := platform.Command{Name: PriceAlert, Description: "Alert when an item's price crosses a fixed ISK amount", Options: []platform.Option{
 		str("item", "Item to watch", true, true), str("price", "Price in ISK, such as 180000 or 4.50", true, false), dir, region, side, station, scope, repeat}}
 	dir, region, side, station, scope, repeat = common("Above (default) or below the average")
 	average := platform.Command{Name: AverageAlert, Description: "Alert when an item's price deviates from its historical average by a percentage", Options: []platform.Option{
 		str("item", "Item to watch", true, true), str("percentage", "Deviation in percent, such as 15 or 2.5", true, false), dir, region, side,
-		{Name: "period", Description: "Averaging period in days (defaults to 7 if supported, otherwise the first configured period)", Type: platform.OptionInteger},
+		{Name: "period", Description: "Averaging period in days (defaults to 7 if supported, otherwise the first configured period)", Type: platform.OptionInteger, MinValue: &zero, MaxValue: &u32Max},
 		station, scope, repeat}}
-	one := int64(1)
 	return []platform.Command{price, average,
 		{Name: ListAlerts, Description: "Show your alerts with current prices", Options: []platform.Option{
-			{Name: "page", Description: "Page number (default: 1)", Type: platform.OptionInteger, MinValue: &one}}},
+			{Name: "page", Description: "Page number (default: 1)", Type: platform.OptionInteger, MinValue: &one, MaxValue: &u32Max}}},
 		{Name: PauseAlert, Description: "Pause one of your alerts", Options: []platform.Option{alertOption()}},
 		{Name: ResumeAlert, Description: "Resume one of your paused alerts", Options: []platform.Option{alertOption()}},
 		{Name: DeleteAlert, Description: "Delete one of your alerts", Options: []platform.Option{alertOption()}},

@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, type APIRequestContext, type Browser, type BrowserContext, type Page, type TestInfo } from "@playwright/test";
+import { expect, test, type APIRequestContext, type Browser, type BrowserContext, type Page, type TestInfo } from "@playwright/test";
 
 // What the Go side of the journeys offers (backend/internal/app/browser_journeys_test.go). The
 // control server does only what an upstream would do (who signs in next, what EVE says) and counts
@@ -41,6 +41,62 @@ export type Me = {
   modules: Record<string, boolean>;
 };
 
+// What each test's browser saw go wrong, kept so a test that fails halfway (before any end-of-test
+// assertion could print it) still names the call: every /api response of 400 or more with its body,
+// every request the browser itself dropped with the reason, every page error, and the status of
+// every change (POST, PUT, DELETE) in order. Synthetic data only. Attached to a failing test as
+// "browser-trace" by the hook below.
+const traces = new WeakMap<TestInfo, string[]>();
+const bad = new WeakMap<TestInfo, string[]>();
+
+/** The calls that failed so far: an /api answer of 400 or more, or a request the browser dropped. */
+export const failedCalls = (info: TestInfo): string[] => bad.get(info) ?? [];
+/** Forgets the failures so far, such as the 401 a signed-out page gets before sign-in. */
+export const forgetFailedCalls = (info: TestInfo) => bad.set(info, []);
+
+function watch(page: Page, info: TestInfo) {
+  const trace = traces.get(info) ?? [];
+  traces.set(info, trace);
+  bad.set(info, bad.get(info) ?? []);
+  const answered = new WeakSet<object>();
+  const at = () => new Date().toISOString();
+  const route = (url: string) => {
+    const u = new URL(url);
+    return u.pathname + u.search;
+  };
+  page.on("response", async (r) => {
+    if (!r.url().includes("/api/")) return;
+    answered.add(r.request());
+    const method = r.request().method();
+    if (r.status() >= 400) {
+      const line = `${r.status()} ${method} ${route(r.url())} ${(await r.text().catch((e) => `<body unreadable: ${e}>`)).slice(0, 500)}`;
+      trace.push(`${at()} ${line}`);
+      bad.get(info)?.push(line);
+    } else if (method !== "GET") trace.push(`${at()} ${r.status()} ${method} ${route(r.url())}`);
+  });
+  page.on("requestfailed", (q) => {
+    if (!q.url().includes("/api/")) return;
+    const line = `FAILED ${q.method()} ${route(q.url())} ${q.failure()?.errorText ?? "unknown"}`;
+    trace.push(`${at()} ${line}`);
+    // An answered change whose unread body Chromium later cancels (the stock form's 200 does this
+    // every time) and a read the page abandons on navigation are not failures; a change that got no
+    // answer is, because that is what the web shows as "Could not save".
+    if (q.method() !== "GET" && !answered.has(q)) bad.get(info)?.push(line);
+  });
+  page.on("pageerror", (e) => trace.push(`${at()} PAGE ERROR ${e.message}`));
+  page.on("console", (m) => {
+    if (m.type() === "error") trace.push(`${at()} CONSOLE ${m.text().slice(0, 300)}`);
+  });
+}
+
+test.afterEach(async ({}, info) => {
+  const trace = traces.get(info);
+  if (info.status !== info.expectedStatus && trace?.length) {
+    await info.attach("browser-trace", { body: trace.join("\n"), contentType: "text/plain" });
+    console.log(`browser-trace for "${info.title}" (${info.project.name}, repeat ${info.repeatEachIndex}):\n${trace.join("\n")}`);
+  }
+});
+
 /** A browser of its own: cookies are per host, not per port, so each world and pilot gets a context. */
 export async function newBrowser(browser: Browser, world: World, info: TestInfo): Promise<{ context: BrowserContext; page: Page }> {
   const context = await browser.newContext({
@@ -48,7 +104,9 @@ export async function newBrowser(browser: Browser, world: World, info: TestInfo)
     viewport: info.project.use.viewport ?? undefined,
     hasTouch: info.project.use.hasTouch,
   });
-  return { context, page: await context.newPage() };
+  const page = await context.newPage();
+  watch(page, info);
+  return { context, page };
 }
 
 /** The whole browser sign-in: the SSO link on the welcome page, the controlled EVE login, the callback. */

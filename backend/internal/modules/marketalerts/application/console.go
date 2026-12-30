@@ -46,9 +46,6 @@ type ActionStore interface {
 	LastTrigger(ctx context.Context, alertID AlertID) (*Trigger, error)
 	// SentAlert is the alert of a notification that was sent to this owner for a live alert.
 	SentAlert(ctx context.Context, owner id.DiscordUser, event int64) (AlertID, bool, error)
-	// PauseAllowed is true when the event is the alert's newest triggered one, was sent and still
-	// offers the pause button.
-	PauseAllowed(ctx context.Context, alertID AlertID, event int64) (bool, error)
 }
 
 // Summary is an alert with the current market data around it.
@@ -268,14 +265,9 @@ func (s *Service) NotificationAction(ctx context.Context, user id.DiscordUser, c
 	}
 	switch verb {
 	case "pause":
-		allowed, err := s.d.Actions.PauseAllowed(ctx, alertID, event)
-		if err != nil {
-			return "", err
-		}
-		if !allowed {
-			return "", invalid("This alert has changed. Run /eve-list-alerts to review it.")
-		}
-		if err := s.Pause(ctx, user, alertID); err != nil {
+		// The newest-trigger check runs inside the pause's own transaction (Rust did the same), so a
+		// crossing that commits while the button is pressed cannot be paused by an older button.
+		if err := s.changeFrom(ctx, user, alertID, []Status{Active}, Paused, event); err != nil {
 			return "", err
 		}
 		return fmt.Sprintf("Paused alert #%d. Use /eve-resume-alert to restart it.", alertID), nil
