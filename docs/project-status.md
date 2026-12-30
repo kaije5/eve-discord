@@ -1,8 +1,19 @@
 # Project status
 
-Last updated 2026-12-30. The last deployment recorded here is `v0.1.0-rc.3` on PostgreSQL. See [PostgreSQL cutover](#postgresql-cutover-2026-12-20). Update this file whenever a phase task finishes or a blocker appears. Record only checks that ran as passing.
+Last updated 2026-12-31. **Production runs the Go backend** (`go-v0.1.0-rc.3`, since 2026-12-31 00:15 CET; see [G08 in progress](#g08-in-progress-2026-12-31)); the last Rust deployment recorded below is `v0.1.0-rc.3` on PostgreSQL, see [PostgreSQL cutover](#postgresql-cutover-2026-12-20). Update this file whenever a phase task finishes or a blocker appears. Record only checks that ran as passing.
 
 Private release testing uses the [tag workflow](operations/release.md#private-candidates-and-container-publication). Candidate publication does not complete the live release checks.
+
+## G08 in progress · 2026-12-31
+
+**G07 was executed by the operator on `HACKTOP` on 2026-12-31 at 00:15 CET; G08 has started and its gate is not open. Rust is not retired and L03 stays closed.** Gate, evidence and the removal change set are in [G08 retirement gate](development/g08-retirement.md).
+
+- **G07, verified independently on the host (not taken from a summary):** `eve-go-companion` runs `ghcr.io/kaije5/eve-discord-go@sha256:38f0a8f4e1d6039bf417c7fa2790ad088fffa5656cb9c0c06a7772d8535cc57a` (tag `go-v0.1.0-rc.3`) on the live database `eve_cutover_1` (14 migrations, newest 50); Rust is stopped; the user unit `eve-companion-boot.service` is enabled. The cold volume copies and both final Rust-era dumps match their checksums, the original `eve_companion` database and the Rust image are untouched, and the 22 ISK-like columns equal the Rust-era sums (0 differences). The G07 worktree holds no committed record of the cutover; its evidence lives only on the host (`~/.local/share/eve-g07-cutover`, contains secrets, not copied here).
+- **Observation (plan G07 step 6) is not complete.** About 30 minutes of operation at the time of writing: 41 job executions, 0 failed, six recurring job types succeeded. A market collection with a new crossing, a private test DM, blocked-recipient behaviour and a first grant sync after fresh consent have not been seen. The full day ends `2027-01-01 00:15 CET` at the earliest.
+- **Fresh Go backup, isolated restore and Redis reconstruction: passed once** (00:30 CET), with no live send and no credential in the copy. New tool `scripts/verify-go-recovery.sh`; details and limits in the [gate document](development/g08-retirement.md#fresh-go-backup-isolated-restore-redis-reconstruction-2026-12-31-0030-to-0045-cet). Repeat it at the end of the window.
+- **Go-only checks prepared (this change, not yet run on GitHub):** recorded Rust results for all 19 parity scenarios in `contracts/parity/golden` and a Go-only replay test (`TestGoMatchesRecordedRustReference`, passed); frozen config keys, dynamic SQL ids and test ids in `contracts/frozen`; SDE fixtures in `contracts/fixtures`; `go.yml` now has `web`, `docs`, `schema`, `vulncheck` and the aggregate `go-required`.
+- **Found, blocks the removal:** `bash scripts/go-coverage.sh retire` fails: **819 of 1,874 Rust tests are still `unported`** in `contracts/coverage.csv` (1,053 `passed`). They need dispositions before the Rust tests are deleted. The earlier statement that every test is `unported` (G00.4 below) is history.
+- **Not done, on purpose:** no Rust file removed, no `ci.yml` change, no tag, no deployment, no deletion or move of any rollback artifact, no merge. The rollback-artifact retention window is the owner's decision (proposal: 7 days after the observation criteria hold). The completion decision, the Go release digest record and the L03 design are written only when the gate holds.
 
 ## L02 feature freeze and Go migration · 2026-12-28
 

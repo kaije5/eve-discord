@@ -20,3 +20,7 @@ Versioned behavioral evidence for the [Go migration](../docs/superpowers/plans/2
 - Fixtures contain no secrets, real characters or database dumps.
 
 Limit: the scanner finds `#[test]`, `#[tokio::test]`, `#[sqlx::test]`, `#[rstest]` and `proptest!` functions. Web tests (`apps/web`) are kept, not ported.
+
+## Retirement inputs (G08)
+
+`frozen/` holds the Rust-derived lists the Go tests compare against (config keys, dynamic SQL ids, test ids), so they run without the Rust sources. `fixtures/sde/` is the static-data fixture the Go tests read. `parity/golden/` holds the recorded result of the pinned Rust reference for each scenario in `parity/scenarios/`. See [G08 retirement gate](../docs/development/g08-retirement.md).

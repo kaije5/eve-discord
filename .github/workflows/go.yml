@@ -1,7 +1,10 @@
 name: Go
 
-# Independent of ci.yml: no Rust toolchain, no cargo. The contract checks read Rust sources as
-# text (routes, job types), so a Rust change that adds a route or job type runs this workflow too.
+# Independent of ci.yml: no Rust toolchain, no cargo (only the parity job builds the pinned Rust
+# reference, until G08 replaces it with the recorded results in contracts/parity/golden). This
+# workflow carries every check a change needs once Rust is retired: Go, web, documentation, the
+# PostgreSQL schema, vulnerability scan, compose smoke test and the aggregate job `go-required`,
+# which is the single required check for the main branch (G08). It runs on every pull request.
 on:
   push:
     branches: [main]
@@ -9,16 +12,6 @@ on:
     # job below acts on it; every other job here runs unchanged on the tagged commit.
     tags: ["go-v*"]
   pull_request:
-    paths:
-      - "backend/**"
-      - "contracts/**"
-      - "migrations/**"
-      - "sql/**"
-      - "compose.go.yaml"
-      - "scripts/go-*"
-      - "scripts/test-go-*"
-      - "**/*.rs"
-      - ".github/workflows/go.yml"
 
 permissions:
   contents: read
@@ -70,6 +63,84 @@ jobs:
           if git ls-files backend | grep -q 'testdata/rapid/'; then echo "rapid failure files are committed"; exit 1; fi
       - name: Go release tag check
         run: bash scripts/test-go-release-tag.sh
+
+  # The web application: the same four steps ci.yml runs, so retiring ci.yml loses none of them.
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: apps/web/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: apps/web/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm build
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm e2e
+
+  # Documentation tree, the migration coverage table and the offline backup script test.
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash scripts/check-docs.sh
+      - run: bash scripts/go-coverage.sh check
+      - run: bash scripts/test-backup-script.sh
+
+  # The shared PostgreSQL baseline (structure totals, constraints, trigger) on an empty database.
+  schema:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start disposable PostgreSQL
+        run: |
+          docker run -d --name ci-postgres -p 127.0.0.1:5432:5432 \
+            -e POSTGRES_PASSWORD=ci-only-disposable postgres:17
+          for _ in $(seq 1 60); do docker exec ci-postgres pg_isready -U postgres && exit 0; sleep 1; done
+          docker logs ci-postgres; exit 1
+      - run: |
+          docker exec ci-postgres createdb -U postgres schema_check
+          bash scripts/check-postgres-schema.sh docker exec -i ci-postgres psql -U postgres -d schema_check
+
+  # Known vulnerabilities in the Go dependencies and the standard library the build uses. This
+  # replaces `cargo audit`. The scanner is pinned; a new advisory fails the job on purpose.
+  vulncheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - name: govulncheck
+        working-directory: backend
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...
+
+  # The one required check. Branch protection names only this job, so adding or renaming a job
+  # above never leaves the main branch with a stale required name. `if: always()` makes a skipped or
+  # cancelled dependency fail it instead of passing silently.
+  go-required:
+    if: always()
+    needs: [go, parity, web, docs, schema, vulncheck, compose-smoke]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every required job succeeded
+        run: |
+          echo '${{ toJSON(needs) }}' | python3 -c '
+          import json, sys
+          bad = {k: v["result"] for k, v in json.load(sys.stdin).items() if v["result"] != "success"}
+          if bad:
+              sys.exit("not successful: %s" % bad)
+          print("all required jobs succeeded")'
 
   # G06 parity: the pinned Rust reference (tag v0.1.0-rc.6 plus the clock seam, built by
   # scripts/parity-rust.sh) and the Go candidate run the same scenarios against separate
@@ -148,7 +219,7 @@ jobs:
   # one is the owner's decision and deploys nothing.
   publish:
     if: github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted
-    needs: [go, parity, compose-smoke]
+    needs: [go-required]
     runs-on: ubuntu-latest
     permissions:
       contents: read

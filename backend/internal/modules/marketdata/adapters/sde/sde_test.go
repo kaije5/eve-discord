@@ -29,7 +29,7 @@ var tables = []string{"types", "groups", "mapRegions", "mapSolarSystems", "npcSt
 // the Rust reader and this one parse the same bytes.
 func fixture(t *testing.T, table string) []byte {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join(cases.Root(t), "..", "crates", "platform-eve", "tests", "fixtures", "sde", table+".jsonl"))
+	b, err := os.ReadFile(filepath.Join(cases.Root(t), "fixtures", "sde", table+".jsonl"))
 	if err != nil {
 		t.Fatal(err)
 	}
