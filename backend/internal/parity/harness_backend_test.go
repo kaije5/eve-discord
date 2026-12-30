@@ -542,14 +542,6 @@ func (b *Backend) Facts(ctx context.Context, _ *compare.Env) (map[string]any, er
 	// The order of two messages to different people is the order two concurrent send workers
 	// finished in; the order of one person's messages is kept.
 	sort.SliceStable(dms, func(i, j int) bool { return dmUser(dms[i]) < dmUser(dms[j]) })
-	if gapOpen("G01-alert-dm-actions") {
-		// Known gap: Go sends no buttons. While it is open the buttons are left out on both sides.
-		for _, m := range dms {
-			if mm, ok := m.(map[string]any); ok {
-				mm["actions"] = []any{}
-			}
-		}
-	}
 	return map[string]any{"direct_messages": dms}, nil
 }
 

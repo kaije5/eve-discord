@@ -131,9 +131,6 @@ func TestKnownGapsAreListedAndUsed(t *testing.T) {
 			t.Errorf("a table rule names the unlisted gap %q", tb.Gap)
 		}
 	}
-	if !seen["G01-alert-dm-actions"] {
-		t.Error("the code tolerates G01-alert-dm-actions but the list does not have it")
-	}
 }
 
 // TestKnownGapsStillDiffer runs each gap's scenario with the gaps not tolerated and requires the
