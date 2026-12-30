@@ -4332,6 +4332,80 @@
     "coalesce:text"
    ]
   },
+  "marketalerts.monitor.coverage_groups": {
+   "sql_sha256": "8561e88ce9ba7e21734165cdff4989719d3ac959a60dea8b9a4f5e9a7271ab69",
+   "params": [],
+   "columns": [
+    "region_id:int8",
+    "type_id:int8",
+    "window_days:int8",
+    "covered_observed_at:int8",
+    "covered_baseline_revision:int8",
+    "covered_inputs_valid:int8",
+    "count:int8",
+    "min:int8",
+    "max:int8"
+   ]
+  },
+  "marketalerts.monitor.crossings": {
+   "sql_sha256": "08daafdaa212b44b1a66076b17d75dccde5e990f78978cdeaed549487a8be3cf",
+   "params": [
+    "int8"
+   ],
+   "columns": [
+    "count:int8"
+   ]
+  },
+  "marketalerts.monitor.finished_deliveries": {
+   "sql_sha256": "eae0f073f10048966b58ccad23393fe0d61009bb47df674dc0e0570ba577bd56",
+   "params": [
+    "int8"
+   ],
+   "columns": [
+    "state:text",
+    "case:text",
+    "count:int8"
+   ]
+  },
+  "marketalerts.monitor.last_sent": {
+   "sql_sha256": "55ba68c81b0803d48523af9e550da3d5e56310419e047a050766732aa24c7bde",
+   "params": [],
+   "columns": [
+    "max:int8"
+   ]
+  },
+  "marketalerts.monitor.missing_deliveries": {
+   "sql_sha256": "1dbe9837409936f214fb6fe62934e8ef3385f01f3245d4cdfc8202ccc4881c9b",
+   "params": [
+    "int8"
+   ],
+   "columns": [
+    "count:int8",
+    "min:int8"
+   ]
+  },
+  "marketalerts.monitor.open_deliveries": {
+   "sql_sha256": "8fc0a34bd5d3726776830835a60c1d82ab552417ac5da2d788dfab5592451e22",
+   "params": [
+    "int8",
+    "int8"
+   ],
+   "columns": [
+    "state:text",
+    "case:bool",
+    "count:int8",
+    "min:int8"
+   ]
+  },
+  "marketalerts.monitor.suppressed_events": {
+   "sql_sha256": "3098cde172fc682fca6d9b61ab21d033c63c824265c8eed0115b0469639170de",
+   "params": [
+    "int8"
+   ],
+   "columns": [
+    "count:int8"
+   ]
+  },
   "marketalerts.notifications.cancel": {
    "sql_sha256": "5a002283dfc7b71eecf71fa7712bbe8bb6074970fc5b8dfa46c2f2e75f6b4eaa",
    "params": [
@@ -4748,6 +4822,38 @@
     "holder:text"
    ]
   },
+  "marketdata.monitor.baselines": {
+   "sql_sha256": "d42a6df00a8cb2325fce38a6c55ffa5ba6958950376bf4b1915aae5cb0eb00b2",
+   "params": [],
+   "columns": [
+    "subscription_id:int8",
+    "window_days:int8",
+    "computed_at:int8"
+   ]
+  },
+  "marketdata.monitor.demanded": {
+   "sql_sha256": "87948845d49902ebbd28db5969049c3db50e248559207abb264910987d6077fd",
+   "params": [],
+   "columns": [
+    "id:int8",
+    "region_id:int8",
+    "type_id:int8",
+    "min:int8",
+    "observed_at:int8",
+    "fetched_at:int8"
+   ]
+  },
+  "marketdata.monitor.holder_counts": {
+   "sql_sha256": "7ee5ad71d5ce1b893911cf78eaf01b1992340f53decb61fd88a22ec930ff3348",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "region_id:int8",
+    "type_id:int8",
+    "count:int8"
+   ]
+  },
   "marketdata.retention.expired_snapshots": {
    "sql_sha256": "f090e2fc8da9577bff827243e03607bb877b02ebf1b4beb487f14caf88b7530a",
    "params": [
@@ -4983,6 +5089,176 @@
    "columns": [
     "demand:int8"
    ]
+  },
+  "monitoring.bucket.save": {
+   "sql_sha256": "af73b1247de1e0ec0ce10d3c5788339732c6c8b555b52062125013b275feedc2",
+   "params": [
+    "int8",
+    "int8",
+    "int8",
+    "int8"
+   ],
+   "columns": []
+  },
+  "monitoring.history.buckets": {
+   "sql_sha256": "4fa52d70ba4a27b3d84a1dfb154805941623eb688600e0898a9a113319204dc4",
+   "params": [
+    "int8",
+    "int8"
+   ],
+   "columns": [
+    "bucket_start:int8",
+    "samples:int8",
+    "unknown_samples:int8",
+    "first_sampled_at:int8",
+    "last_sampled_at:int8",
+    "max_gap_ms:int8"
+   ]
+  },
+  "monitoring.history.series": {
+   "sql_sha256": "bbe373e9e2ad2fac43bf9e01b22a3f53097d0f71571d8b80055fad26cf69f236",
+   "params": [
+    "int8",
+    "int8"
+   ],
+   "columns": [
+    "bucket_start:int8",
+    "series:text",
+    "last_status:text",
+    "worst_status:text",
+    "expected:int8",
+    "current:int8",
+    "outstanding:int8",
+    "oldest_due_age_secs:int8",
+    "outcomes:text"
+   ]
+  },
+  "monitoring.incidents.change": {
+   "sql_sha256": "cd472b62f3ba5f4064d729554761ae2aac0a391498eb241d5ba21105c1d3fb5d",
+   "params": [
+    "text",
+    "int8",
+    "int8",
+    "int8"
+   ],
+   "columns": []
+  },
+  "monitoring.incidents.insert": {
+   "sql_sha256": "fd74e6c2a7911d429f01cec7418494dabf0b0eeebee688ba78daef6975635fec",
+   "params": [
+    "text",
+    "text",
+    "text",
+    "int8",
+    "int8",
+    "int8"
+   ],
+   "columns": []
+  },
+  "monitoring.incidents.open": {
+   "sql_sha256": "1e43bc05dff4c99c2965b7a85d4587bb90d6b4a98030848df7533d3360aeb309",
+   "params": [],
+   "columns": [
+    "id:int8",
+    "component:text",
+    "reason:text",
+    "severity:text",
+    "affected:int8"
+   ]
+  },
+  "monitoring.incidents.open_counts": {
+   "sql_sha256": "120740244834aa36eb6739a198dbc05172facd5c596b0a60c119ba180c68b191",
+   "params": [],
+   "columns": [
+    "severity:text",
+    "count:int8"
+   ]
+  },
+  "monitoring.incidents.page": {
+   "sql_sha256": "e8dd8e464415a0a9132ffab1ea42584476e47a7718a68691d1d76e7223a6ec3c",
+   "params": [
+    "int8",
+    "int8"
+   ],
+   "columns": [
+    "id:int8",
+    "component:text",
+    "reason:text",
+    "severity:text",
+    "affected:int8",
+    "opened_at:int8",
+    "updated_at:int8",
+    "resolved_at:int8"
+   ]
+  },
+  "monitoring.incidents.resolve": {
+   "sql_sha256": "f9d963527a0b6cab5c06a7b0057d86eedc396764323479df296e4dae894ccf1a",
+   "params": [
+    "int8",
+    "int8",
+    "int8"
+   ],
+   "columns": []
+  },
+  "monitoring.platform.oldest_due": {
+   "sql_sha256": "8b510433ad4db347c67fee3fa6e26e3f1357b980bcf37279e2b44acf923d0562",
+   "params": [
+    "int8"
+   ],
+   "columns": [
+    "min:int8"
+   ]
+  },
+  "monitoring.series.save": {
+   "sql_sha256": "479bd319260c96f004124be4fe218d7e43f216dfa78d851cd87381ad0e4770b0",
+   "params": [
+    "int8",
+    "text",
+    "text",
+    "text",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "text"
+   ],
+   "columns": []
+  },
+  "monitoring.series.worst": {
+   "sql_sha256": "6f0377a8d255abd50711944964b50437d898e11342efea5e2a7bbbdc2ed14276",
+   "params": [
+    "int8",
+    "text"
+   ],
+   "columns": [
+    "worst_status:text"
+   ]
+  },
+  "monitoring.state.current": {
+   "sql_sha256": "0e580f1af8055b522ed3c7a98642d995053c522ca924e294c8de598502294e94",
+   "params": [],
+   "columns": [
+    "sampled_at:int8",
+    "assessment:text"
+   ]
+  },
+  "monitoring.state.read": {
+   "sql_sha256": "8b1b116c00edc4c6065fba5ed7f34cf2e6dd32cf4031f884c1ed72a430bfe44d",
+   "params": [],
+   "columns": [
+    "last_slot:int8",
+    "sampled_at:int8"
+   ]
+  },
+  "monitoring.state.save": {
+   "sql_sha256": "4102d909e2969112cee479f12c81600716f95dc9d391880968127e425158f1d6",
+   "params": [
+    "int8",
+    "int8",
+    "text",
+    "text"
+   ],
+   "columns": []
   },
   "pg.advisory_xact_lock": {
    "sql_sha256": "a06e1d9f6f95e4c4c2b98310ebddcc9d963cc033582bf2e945e8bf3a301b4247",

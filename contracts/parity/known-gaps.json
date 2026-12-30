@@ -3,19 +3,11 @@
  "gaps": [
   {
    "id": "G02-unregistered-jobs",
-   "summary": "Go registers no handler or schedule for two recurring Rust jobs: grants.rotate_keys (key re-encryption and the purge sweep) and SampleMonitoring. SyncStaticData (SDE refresh) was ported by G06.7D and RunRetention (retention of executions, outbox, market snapshots and history, alert history and monitoring history; completion guards are kept) was ported by G06.7C and both left this gap.",
-   "effect": "After cutover nothing re-encrypts credentials after a key change or samples monitoring.",
+   "summary": "Go registers no handler or schedule for one recurring Rust job: grants.rotate_keys (key re-encryption and the purge sweep). SyncStaticData (SDE refresh) was ported by G06.7D, RunRetention (retention of executions, outbox, market snapshots and history, alert history and monitoring history; completion guards are kept) by G06.7C and SampleMonitoring by G06.7E, and all three left this gap.",
+   "effect": "After cutover nothing re-encrypts credentials after a key change.",
    "scenario": "identity",
    "shows": "scheduled_jobs",
    "disposition": "Owner decision before G07: port each, or document why Go does without it. Key rotation affects the key-change procedure. Retention is ported (G06.7C), proved by its own tests and by the parity harness, which no longer hides its schedule or its job rows."
-  },
-  {
-   "id": "G03-monitoring-sampler",
-   "summary": "Go writes no monitoring_* rows (state, buckets, series, incidents) because the sampler is not ported; the monitoring routes answer 404 in both backends.",
-   "effect": "No monitoring history or incident record is kept in Go.",
-   "scenario": "identity",
-   "shows": "monitoring_",
-   "disposition": "Owner decision with G02: port the sampler or retire the tables."
   },
   {
    "id": "G04-grants-sync-state-write",

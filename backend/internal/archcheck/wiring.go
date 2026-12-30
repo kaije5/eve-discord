@@ -37,6 +37,7 @@ var BackendWiring = WiringRules{
 		"inventory.go":      {"inventory"},
 		"logistics.go":      {"logistics"},
 		"market.go":         {"marketalerts", "marketdata"},
+		"monitoring.go":     {"marketalerts", "marketdata"},
 		"planning.go":       {"planning"},
 		"retention.go":      {"marketalerts", "marketdata"},
 		"today.go":          {"today"},

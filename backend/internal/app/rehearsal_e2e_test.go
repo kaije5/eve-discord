@@ -325,7 +325,7 @@ func TestRehearsalSwitchRetiresRustEffectsAndGoStartsCleanly(t *testing.T) {
 	s.clk.Advance(20 * time.Minute)
 	s.waitFor(t, "a market collection after the reset", func() bool { return s.samples(t) > collected })
 	t.Logf("schedules after the reset: %s", r.text(t, `SELECT string_agg(schedule_key || ' enabled=' || enabled || ' next=' || (next_run_at - 1790000010000), '; ' ORDER BY schedule_key) FROM scheduled_jobs`))
-	t.Logf("executions of unported schedule types: %s", r.text(t, `SELECT COALESCE(string_agg(job_type || ':' || status || ':' || COALESCE(error_category,''), ', '), 'none') FROM job_executions WHERE job_type IN ('RunRetention','SampleMonitoring') AND idempotency_key NOT LIKE 'k-%'`))
+	t.Logf("executions of unported schedule types: %s", r.text(t, `SELECT COALESCE(string_agg(job_type || ':' || status || ':' || COALESCE(error_category,''), ', '), 'none') FROM job_executions WHERE job_type = 'RunRetention' AND idempotency_key NOT LIKE 'k-%'`))
 	if s.dms() != 1 {
 		t.Fatalf("messages after the reset = %d, want exactly the one fresh crossing", s.dms())
 	}

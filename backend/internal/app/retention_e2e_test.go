@@ -8,6 +8,7 @@ package app_test
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -148,7 +149,8 @@ func TestRetentionRunsOnItsScheduleAndOnlyRemovesFinishedOldWorkAcrossARestart(t
 	if n := w.count(t, `SELECT COUNT(*) FROM market_data_subscriptions WHERE id = 1000`); n != 1 {
 		t.Fatal("the market subscription is configuration and must stay")
 	}
-	if n := w.count(t, `SELECT COUNT(*) FROM monitoring_buckets`); n != 0 {
+	// The monitoring sample (G06.7E) writes a current bucket of its own, which must stay.
+	if n := w.count(t, fmt.Sprintf(`SELECT COUNT(*) FROM monitoring_buckets WHERE bucket_start < %d`, w.now()-7*retDay)); n != 0 {
 		t.Fatalf("%d week-old monitoring buckets left", n)
 	}
 	// Every pruned success left its completion guard (a-ok1, a-ok2 and the orphan), and they stay.

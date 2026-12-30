@@ -111,7 +111,7 @@ func TestMetricsShowTheEngineEvenWithoutAnyJobType(t *testing.T) {
 	e := setup(t)
 	r, _ := start(t, e, e.config(t))
 	_, body := get(t, r, "/metrics")
-	// The retention schedule fires at start (G06.7C), so the values are not fixed; the series exist.
+	// The retention and monitoring schedules fire at start (G06.7C, G06.7E), so the values are not fixed; the series exist.
 	for _, want := range []string{`jobs_completed_total \d+`, `outbox_pending \d+`, `workers_active \d+`} {
 		if !regexp.MustCompile(want).MatchString(body) {
 			t.Fatalf("metrics lack %q:\n%s", want, body)
