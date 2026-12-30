@@ -384,6 +384,7 @@ type Option struct {
 	Autocomplete bool
 	Choices      []OptionChoice
 	MinValue     *int64
+	MaxValue     *int64
 }
 
 // Command is a slash command.
@@ -405,6 +406,7 @@ type wireOption struct {
 	Autocomplete bool         `json:"autocomplete,omitempty"`
 	Choices      []wireChoice `json:"choices,omitempty"`
 	MinValue     *int64       `json:"min_value,omitempty"`
+	MaxValue     *int64       `json:"max_value,omitempty"`
 }
 
 type wireCommand struct {
@@ -424,7 +426,7 @@ func WireCommands(cmds []Command) []wireCommand {
 	for _, c := range cmds {
 		w := wireCommand{Name: c.Name, Description: c.Description, Type: 1, IntegrationTypes: []int{0, 1}, Contexts: []int{0, 1, 2}}
 		for _, o := range c.Options {
-			wo := wireOption{Name: o.Name, Description: o.Description, Type: int(o.Type), Required: o.Required, Autocomplete: o.Autocomplete, MinValue: o.MinValue}
+			wo := wireOption{Name: o.Name, Description: o.Description, Type: int(o.Type), Required: o.Required, Autocomplete: o.Autocomplete, MinValue: o.MinValue, MaxValue: o.MaxValue}
 			for _, ch := range o.Choices {
 				wo.Choices = append(wo.Choices, wireChoice{Name: ch.Name, Value: ch.Value})
 			}

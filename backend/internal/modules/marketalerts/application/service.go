@@ -62,6 +62,9 @@ func NewService(d ServiceDeps, s Settings) *Service { return &Service{d: d, s: s
 // data.
 const firstStructureID = 1_000_000_000_000
 
+// changedAlert is the refusal of a button whose notification is no longer the alert's newest.
+const changedAlert = "This alert has changed. Run /eve-list-alerts to review it."
+
 func invalid(msg string) error { return fault.New(fault.Validation, msg) }
 
 func (s *Service) validate(ctx context.Context, spec Spec) error {
@@ -162,8 +165,13 @@ func (s *Service) ActiveCount(ctx context.Context, owner id.DiscordUser) (uint32
 }
 
 func (s *Service) change(ctx context.Context, owner id.DiscordUser, alertID AlertID, from []Status, to Status) error {
+	return s.changeFrom(ctx, owner, alertID, from, to, 0)
+}
+
+// changeFrom is change for a button of the notification of pauseEvent (zero for a command).
+func (s *Service) changeFrom(ctx context.Context, owner id.DiscordUser, alertID AlertID, from []Status, to Status, pauseEvent int64) error {
 	now := s.d.Clock.Now()
-	res, err := s.d.Store.Change(ctx, Change{Owner: owner, ID: alertID, From: from, To: to, Now: now, Kick: func(m market.Market, version int64) job.Envelope {
+	res, err := s.d.Store.Change(ctx, Change{Owner: owner, ID: alertID, From: from, To: to, Now: now, PauseEvent: pauseEvent, Kick: func(m market.Market, version int64) job.Envelope {
 		return s.evaluationJob(m, fmt.Sprintf("alert-resumed:%d:%d", alertID, version), now)
 	}})
 	if err != nil {
@@ -172,6 +180,8 @@ func (s *Service) change(ctx context.Context, owner id.DiscordUser, alertID Aler
 	switch {
 	case !res.Found:
 		return ErrNotFound
+	case res.Superseded:
+		return invalid(changedAlert)
 	case res.Before == Active && to == Active:
 		// A previous resume may have committed before its hold failed.
 		return s.d.Sync.Sync(ctx, alertID)

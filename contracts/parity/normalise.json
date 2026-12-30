@@ -61,33 +61,33 @@
   {
    "table": "outbox",
    "column": "idempotency_key",
-   "pattern": "^(grants-rotate-keys|monitoring-sample|retention)@[0-9]+$",
-   "reason": "Execution, outbox and guard rows of the three recurring jobs Go does not register yet (known gap G02); the rows are hidden only while the gap is open.",
+   "pattern": "^(grants-rotate-keys|monitoring-sample)@[0-9]+$",
+   "reason": "Execution, outbox and guard rows of the two recurring jobs Go does not register yet (known gap G02); the rows are hidden only while the gap is open.",
    "gap": "G02-unregistered-jobs"
   },
   {
    "table": "job_executions",
    "column": "idempotency_key",
-   "pattern": "^(grants-rotate-keys|monitoring-sample|retention)@[0-9]+$",
-   "reason": "Execution, outbox and guard rows of the three recurring jobs Go does not register yet (known gap G02); the rows are hidden only while the gap is open.",
+   "pattern": "^(grants-rotate-keys|monitoring-sample)@[0-9]+$",
+   "reason": "Execution, outbox and guard rows of the two recurring jobs Go does not register yet (known gap G02); the rows are hidden only while the gap is open.",
    "gap": "G02-unregistered-jobs"
   },
   {
    "table": "job_completion_guards",
    "column": "idempotency_key",
-   "pattern": "^(grants-rotate-keys|monitoring-sample|retention)@[0-9]+$",
-   "reason": "Execution, outbox and guard rows of the three recurring jobs Go does not register yet (known gap G02); the rows are hidden only while the gap is open.",
+   "pattern": "^(grants-rotate-keys|monitoring-sample)@[0-9]+$",
+   "reason": "Execution, outbox and guard rows of the two recurring jobs Go does not register yet (known gap G02); the rows are hidden only while the gap is open.",
    "gap": "G02-unregistered-jobs"
   },
   {
    "table": "scheduled_jobs",
    "column": "schedule_key",
-   "pattern": "^(grants-rotate-keys|monitoring-sample|retention)$",
+   "pattern": "^(grants-rotate-keys|monitoring-sample)$",
    "reason": "schedules the Go backend does not have yet; they are tracked as open gaps in contracts/parity/known-gaps.json and a test fails when the set changes",
    "gap": "G02-unregistered-jobs"
   }
  ],
- "quiesce_ignore": "^(retention|monitoring-sample|grants-rotate-keys)@",
+ "quiesce_ignore": "^(monitoring-sample|grants-rotate-keys)@",
  "json_columns": [
   {
    "table": "outbox",

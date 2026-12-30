@@ -1,6 +1,6 @@
 {
  "name": "logistics",
- "notes": "Stock to trip to receipt: manual stock, a trip with a hold and an outbound and a return line, a line that does not fit, a removed line, exit report, allocation (reserves stock, replayed), collection, delivery in two steps with a stale and replayed step, a lost resolution, suggestions, a second trip cancelled; the other workspace never sees them.",
+ "notes": "Stock to trip to receipt: manual stock, a trip with a hold and an outbound and a return line, a line that does not fit, a removed line, exit report, allocation (reserves stock, replayed), collection, delivery in two steps with a stale and replayed step, a lost resolution, suggestions, a second trip cancelled; the other workspace never sees them. The last read comes 660 s after the trip is cancelled, not 600 s: a recurring 10-minute job (retention) is due 600 to 660 s after its previous run, so a read inside that window would see its second run only some of the time.",
  "covers": ["GET /api/v1/trips", "POST /api/v1/trips", "GET /api/v1/trips/{id}", "PUT /api/v1/trips/{id}", "POST /api/v1/trips/{id}/holds", "DELETE /api/v1/trips/{id}/holds/{hold}", "PUT /api/v1/trips/{id}/exit", "POST /api/v1/trips/{id}/lines", "DELETE /api/v1/trips/{id}/lines/{line}", "POST /api/v1/trips/{id}/allocate", "POST /api/v1/trips/{id}/cancel", "GET /api/v1/trips/{id}/suggestions", "POST /api/v1/trip-lines/{line}/collect", "POST /api/v1/trip-lines/{line}/deliver", "POST /api/v1/trip-lines/{line}/resolve"],
  "seed": {
   "clock_unix_ms": 1765000000000,
@@ -39,6 +39,6 @@
   {"name": "read the trip back", "expect_status": 200, "request": {"method": "GET", "path": "/api/v1/trips/{$t}", "as": "pilot-a"}},
   {"name": "second trip", "expect_status": 200, "advance_ms": 1000, "save": {"t2": "/id", "v": "/version"}, "request": {"method": "POST", "path": "/api/v1/trips", "as": "pilot-a", "body": {"name": "Cancelled", "origin": "A", "destination": "B"}}},
   {"name": "cancel it", "expect_status": 200, "advance_ms": 1000, "save": {"v": "/version"}, "replay": true, "expect_replay_status": 422, "request": {"method": "POST", "path": "/api/v1/trips/{$t2}/cancel", "as": "pilot-a", "body": {"version": "{#v}"}}},
-  {"name": "list at the end", "advance_ms": 600000, "expect_status": 200, "request": {"method": "GET", "path": "/api/v1/trips", "as": "pilot-a"}}
+  {"name": "list at the end", "advance_ms": 660000, "expect_status": 200, "request": {"method": "GET", "path": "/api/v1/trips", "as": "pilot-a"}}
  ]
 }

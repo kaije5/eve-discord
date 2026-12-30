@@ -31,11 +31,9 @@ func (f *fakeActions) SentAlert(_ context.Context, o id.DiscordUser, e int64) (a
 	a, ok := f.sent[e]
 	return a, ok && f.owners[e] == o, nil
 }
-func (f *fakeActions) PauseAllowed(_ context.Context, a application.AlertID, e int64) (bool, error) {
-	return f.sent[e] == a && f.latest[a] == e && !f.disabled[e], nil
-}
 
 func consoleSvc(r *rig, f *fakeActions) *application.Service {
+	r.store.pauseAllowed = func(a application.AlertID, e int64) bool { return f.sent[e] == a && f.latest[a] == e && !f.disabled[e] }
 	return application.NewService(application.ServiceDeps{Store: r.store, Demand: r.demand, Sync: r.sync, Catalog: catalog{}, Clock: r.clk, IDs: &seq{},
 		Prices: r.prices, Policy: r.policy, Actions: f}, application.Settings{Cooldown: time.Hour, MaxPerUser: 3, PeriodsDays: []uint32{7, 30}, DefaultRegion: 10000002})
 }

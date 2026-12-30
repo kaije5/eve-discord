@@ -719,27 +719,111 @@ func TestSentAlertFindsOnlyASentNotificationOfTheCallersLiveAlert(t *testing.T) 
 
 func TestPauseIsAllowedOnlyForTheNewestSentTriggerThatStillOffersIt(t *testing.T) {
 	r := setup(t)
-	ctx := context.Background()
+	status := func(aid application.AlertID) string {
+		return r.text(`SELECT status FROM market_alerts_alerts WHERE alert_id = $1`, int64(aid))
+	}
+	refused := func(name string, aid application.AlertID, ev int64) {
+		t.Helper()
+		if res, err := r.pauseChange(aid, ev); err != nil || res.Applied || !res.Superseded {
+			t.Fatalf("%s: %+v %v, want superseded", name, res, err)
+		}
+		if s := status(aid); s != "active" {
+			t.Fatalf("%s: a refused pause left the alert %s", name, s)
+		}
+	}
 	aid, ev := r.pendingNotification(t, alice)
-	if ok, err := r.store.PauseAllowed(ctx, aid, ev); err != nil || ok {
-		t.Fatalf("not sent yet: ok=%v err=%v", ok, err)
-	}
+	refused("not sent yet", aid, ev)
 	r.sendNotification(t, ev)
-	if ok, err := r.store.PauseAllowed(ctx, aid, ev); err != nil || !ok {
-		t.Fatalf("sent: ok=%v err=%v", ok, err)
-	}
-	if ok, err := r.store.PauseAllowed(ctx, aid+1, ev); err != nil || ok {
-		t.Fatalf("another alert: ok=%v err=%v", ok, err)
-	}
+	other := r.create(t, alice, "other")
+	refused("another alert's event", other, ev)
 	// A newer triggered event supersedes this one.
 	r.exec(`INSERT INTO market_alerts_events (event_key, alert_id, owner_id, outcome, price, observed_at, delivery, created_at)
 VALUES ('newer', $1, $2, 'triggered', 1, 1, 'pending', 1)`, int64(aid), int64(alice.Get()))
-	if ok, err := r.store.PauseAllowed(ctx, aid, ev); err != nil || ok {
-		t.Fatalf("superseded: ok=%v err=%v", ok, err)
-	}
+	refused("superseded", aid, ev)
 	r.exec(`UPDATE market_alerts_events SET outcome = 'cooldown' WHERE event_key = 'newer'`)
 	r.exec(`UPDATE market_alerts_notifications SET pause_enabled = 0 WHERE event_id = $1`, ev)
-	if ok, err := r.store.PauseAllowed(ctx, aid, ev); err != nil || ok {
-		t.Fatalf("pause switched off: ok=%v err=%v", ok, err)
+	refused("pause switched off", aid, ev)
+	r.exec(`UPDATE market_alerts_notifications SET pause_enabled = 1 WHERE event_id = $1`, ev)
+	if res, err := r.pauseChange(aid, ev); err != nil || !res.Applied || res.Superseded || status(aid) != "paused" {
+		t.Fatalf("a valid button = %+v %v, status %s", res, err, status(aid))
+	}
+}
+
+// pauseChange is the pause button's change: the newest-trigger check runs in the same transaction.
+func (r rig) pauseChange(aid application.AlertID, ev int64) (application.ChangeResult, error) {
+	return r.store.Change(context.Background(), application.Change{Owner: alice, ID: aid, From: []application.Status{application.Active},
+		To: application.Paused, Now: t0 + 9000, PauseEvent: ev})
+}
+
+// waitForLockWaiter blocks until a backend is waiting on a row lock of the alerts table.
+func (r rig) waitForLockWaiter(t *testing.T) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		if r.count(`SELECT COUNT(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE '%market_alerts_alerts%'`) > 0 {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatal("the pause never waited for the alert's row")
+}
+
+func TestAPauseRacingANewerCrossingIsRefusedInsideItsOwnTransaction(t *testing.T) {
+	r := setup(t)
+	ctx := context.Background()
+	aid, ev := r.pendingNotification(t, alice)
+	r.sendNotification(t, ev)
+	// An evaluation holds the alert's row and has written a newer sent crossing it has not committed.
+	other, err := pgx.Connect(ctx, r.conn.Config().ConnString())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = other.Close(context.Background()) })
+	tx, err := other.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM market_alerts_alerts WHERE alert_id = $1 FOR UPDATE`, int64(aid)); err != nil {
+		t.Fatal(err)
+	}
+	var newer int64
+	if err := tx.QueryRow(ctx, `INSERT INTO market_alerts_events (event_key, alert_id, owner_id, outcome, price, observed_at, delivery, created_at)
+VALUES ('newer', $1, $2, 'triggered', 1, 1, 'pending', 1) RETURNING event_id`, int64(aid), int64(alice.Get())).Scan(&newer); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO market_alerts_notifications (event_id, state, pause_enabled, updated_at) VALUES ($1, 'sent', 1, 1)`, newer); err != nil {
+		t.Fatal(err)
+	}
+
+	type outcome struct {
+		res application.ChangeResult
+		err error
+	}
+	done := make(chan outcome, 1)
+	go func() {
+		res, err := r.pauseChange(aid, ev)
+		done <- outcome{res, err}
+	}()
+	r.waitForLockWaiter(t)
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	got := <-done
+	if got.err != nil || !got.res.Found || !got.res.Superseded || got.res.Applied {
+		t.Fatalf("a pause on a superseded notification = %+v %v, want found, superseded and not applied", got.res, got.err)
+	}
+	if s := r.text(`SELECT status FROM market_alerts_alerts WHERE alert_id = $1`, int64(aid)); s != "active" {
+		t.Fatalf("the refused pause changed the alert to %s", s)
+	}
+	if n := r.count(`SELECT COUNT(*) FROM market_alerts_notifications WHERE pause_enabled = 0`); n != 0 {
+		t.Fatalf("the refused pause switched %d notification buttons off", n)
+	}
+
+	// The button of the newest notification still works.
+	if res, err := r.pauseChange(aid, newer); err != nil || !res.Applied || res.Superseded {
+		t.Fatalf("the newest notification's pause = %+v %v", res, err)
+	}
+	if s := r.text(`SELECT status FROM market_alerts_alerts WHERE alert_id = $1`, int64(aid)); s != "paused" {
+		t.Fatalf("status = %s", s)
 	}
 }

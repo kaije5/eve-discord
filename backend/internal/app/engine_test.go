@@ -3,6 +3,7 @@ package app_test
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -80,7 +81,8 @@ func TestStartRunsAnOutboxEventThroughTheRegisteredHandlerAndShowsTheWork(t *tes
 	}
 	eventually(t, "the success to be stored and shown", func() bool {
 		_, body := get(t, r, "/metrics")
-		return strings.Contains(body, "jobs_completed_total 1") && strings.Contains(body, "outbox_pending 0")
+		// The retention job (scheduled at once, G06.7C) completes too, so the count is at least one.
+		return regexp.MustCompile(`jobs_completed_total [1-9]`).MatchString(body) && strings.Contains(body, "outbox_pending 0")
 	})
 	var status string
 	if err := pgtest.Connect(t, e.db).QueryRow(context.Background(), `SELECT status FROM job_executions WHERE job_id = $1`, env.JobID).Scan(&status); err != nil || status != "succeeded" {
@@ -109,8 +111,9 @@ func TestMetricsShowTheEngineEvenWithoutAnyJobType(t *testing.T) {
 	e := setup(t)
 	r, _ := start(t, e, e.config(t))
 	_, body := get(t, r, "/metrics")
-	for _, want := range []string{"jobs_completed_total 0", "outbox_pending 0", "workers_active 0"} {
-		if !strings.Contains(body, want) {
+	// The retention schedule fires at start (G06.7C), so the values are not fixed; the series exist.
+	for _, want := range []string{`jobs_completed_total \d+`, `outbox_pending \d+`, `workers_active \d+`} {
+		if !regexp.MustCompile(want).MatchString(body) {
 			t.Fatalf("metrics lack %q:\n%s", want, body)
 		}
 	}
