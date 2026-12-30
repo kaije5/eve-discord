@@ -55,6 +55,16 @@ With owner approval, push an annotated candidate tag such as `v0.1.0-rc.1` on th
 
 The CI workflow runs again on a version tag. It accepts the workspace version prefixed with `v`, optionally followed by `-rc.N` for positive integer N. After all jobs pass, the publish job loads the image saved by the Compose smoke job and pushes only that tag to `ghcr.io/kaije5/eve-discord` using the job's package write permission. Keep the package private and restrict version tag creation to trusted maintainers. Application secrets stay on the host. Check the Actions summary for the immutable digest and follow [registry deployment](deployment.md#registry-deployment) for either candidate or stable tags.
 
+## Go image publication (candidate for the G07 cutover)
+
+The Go backend image ([ADR 0040](../adr/0040-go-backend-migration.md)) has its own tag series and its own package, so it can never be confused with a Rust release. The Rust tags `v*` and the `ci.yml` publish job are unchanged.
+
+- **Tag.** `go-vX.Y.Z` or `go-vX.Y.Z-rc.N` (N positive), checked by `scripts/go-release-tag.sh` and tested by `scripts/test-go-release-tag.sh`. Creating and pushing the tag is the owner's decision. It deploys nothing.
+- **Gates.** On the tagged commit the Go workflow (`.github/workflows/go.yml`) runs the Go suite, the parity run against the pinned Rust reference and the Go compose smoke test. The publish job needs all three.
+- **Image.** The publish job pushes the image the smoke test ran, never a rebuild, to `ghcr.io/kaije5/eve-discord-go:<tag>`. Keep the package private. Read the immutable digest from the Actions summary and deploy by digest, never by tag.
+- **Cutover binary.** The same job builds `cmd/cutover` from the same commit and uploads it as the artifact `cutover-<tag>`. The summary records its sha256 next to the image digest, as the G07 preconditions require.
+- **Not done.** No Go tag exists yet, so no registry digest exists. A local build is not a candidate.
+
 ## Upgrade from `v0.1.0-rc.5` to L02 (`v0.1.0-rc.6`)
 
 Prepared and executed 2026-12-28: tagged `v0.1.0-rc.6`, image digest `sha256:5fed9a9624801cb0141d14907061af58085337006fdd4d1840d8cf6ee796539e`, deployed 17:36 CET. Production runs `v0.1.0-rc.5` (migrations 1, 2, 3, 10, 20). L02 adds migrations `0030`, `0031`, `0040`–`0045` and `0050` (P08 planner, L01 fill-in, L02 Today). The migrations are forward-only: after they run, rc.5 cannot start on that database.
