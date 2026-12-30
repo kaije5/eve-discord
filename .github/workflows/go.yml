@@ -85,6 +85,9 @@ jobs:
       PARITY_RUST_DIR: /home/runner/parity-rust
       # Without the Rust build the parity tests fail here instead of skipping.
       PARITY_REQUIRED: "1"
+      # The comparison never tolerates a known gap (G06.7G: none is open). A difference fails the job;
+      # a test also fails if known-gaps.json lists a gap again.
+      PARITY_STRICT_GAPS: "1"
     steps:
       - uses: actions/checkout@v4
         with:
