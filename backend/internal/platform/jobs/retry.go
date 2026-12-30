@@ -27,6 +27,13 @@ type RetryDecision struct {
 	After      time.Duration
 }
 
+// RateLimitMaxAttempts is how many times a job may be put off by a rate limit, its own or
+// upstream's, before it is dead-lettered. Waiting for a limit is not failing, so it is not held to
+// the ordinary attempt limit (a first collection of a thousand markets waits through ten windows of
+// a limit of a hundred a minute); it still stops, so a source that never answers does not keep a
+// job for ever.
+const RateLimitMaxAttempts = 50
+
 // RetryPolicy is exponential back-off with equal jitter, capped, honouring rate-limit hints.
 type RetryPolicy struct {
 	Base        time.Duration
@@ -35,11 +42,15 @@ type RetryPolicy struct {
 }
 
 // Decide says what happens after a failed attempt. attemptsMade counts the attempts already run
-// (at least 1). A permanent failure and an exhausted budget dead-letter. Otherwise the delay is
+// (at least 1). A permanent failure and an exhausted budget dead-letter (a rate limit has its own, larger budget). Otherwise the delay is
 // Base*2^(attemptsMade-1), capped at Max, scaled to between half and all of it by the jitter,
 // raised to a rate-limit hint when the failure carries one, and kept within [1 ms, Max].
 func (p RetryPolicy) Decide(attemptsMade uint32, r fault.Retry, j Jitter) RetryDecision {
-	if r.Class == fault.ClassPermanent || attemptsMade >= p.MaxAttempts {
+	limit := p.MaxAttempts
+	if r.Class == fault.ClassRateLimit {
+		limit = max(limit, RateLimitMaxAttempts)
+	}
+	if r.Class == fault.ClassPermanent || attemptsMade >= limit {
 		return RetryDecision{DeadLetter: true}
 	}
 	maxMs := float64(p.Max.Milliseconds())
