@@ -23,7 +23,7 @@ It cannot be met until the four things in [what is missing](#what-is-missing-for
 
 - **Fixed (test first):** the Go start did not finish carried character removals and grant purges. The Rust backend did so at start and in an hourly sweep, and the cutover carries those rows forward untouched, so after the switch they would have stayed owed until a user disconnected. The Go start now runs removals, then purges, before its loops start; a failure is logged and the row stays owed.
 - **Open, new to this report:** the restore of a Go-era backup with `REQUIRE_CUTOVER=true` and a fresh namespace is refused (the marker names the old one). The documented answer is to remove the gate once the window is accepted; the runbook says so. A periodic purge sweep is still not ported, and carried purges are not run when `GRANTS__ENABLED=false`.
-- **Open, already recorded as G02:** the Rust-era `retention` and `monitoring-sample` schedules remain enabled after the switch and never run, because Go has no handler (the rehearsal shows no execution of either).
+- **Open, already recorded as G02:** the Rust-era `retention` and `monitoring-sample` schedules remain enabled after the switch and never run, because Go has no handler (the rehearsal shows no execution of either). G06.7C has since ported `RunRetention`: the Go build registers and schedules it, so only `monitoring-sample` remains in this item.
 
 ## What is missing for sign-off
 

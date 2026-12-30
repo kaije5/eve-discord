@@ -38,6 +38,7 @@ var BackendWiring = WiringRules{
 		"logistics.go":      {"logistics"},
 		"market.go":         {"marketalerts", "marketdata"},
 		"planning.go":       {"planning"},
+		"retention.go":      {"marketalerts", "marketdata"},
 		"today.go":          {"today"},
 	},
 	Shared: map[string][]string{

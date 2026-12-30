@@ -3,11 +3,11 @@
  "gaps": [
   {
    "id": "G02-unregistered-jobs",
-   "summary": "Go registers no handler or schedule for four recurring Rust jobs: grants.rotate_keys (key re-encryption and the purge sweep), SampleMonitoring, RunRetention (retention of executions, outbox, completion guards) and SyncStaticData (SDE refresh).",
-   "effect": "After cutover nothing prunes job and outbox history, re-encrypts credentials after a key change, refreshes static data or samples monitoring.",
+   "summary": "Go registers no handler or schedule for three recurring Rust jobs: grants.rotate_keys (key re-encryption and the purge sweep), SampleMonitoring and SyncStaticData (SDE refresh). RunRetention (retention of executions, outbox, market snapshots and history, alert history and monitoring history; completion guards are kept) was ported by G06.7C and left this gap.",
+   "effect": "After cutover nothing re-encrypts credentials after a key change, refreshes static data or samples monitoring.",
    "scenario": "identity",
    "shows": "scheduled_jobs",
-   "disposition": "Owner decision before G07: port each, or document why Go does without it. Retention and key rotation affect long-run operation and the key-change procedure."
+   "disposition": "Owner decision before G07: port each, or document why Go does without it. Key rotation affects the key-change procedure. Retention is ported (G06.7C), proved by its own tests and by the parity harness, which no longer hides its schedule or its job rows."
   },
   {
    "id": "G03-monitoring-sampler",

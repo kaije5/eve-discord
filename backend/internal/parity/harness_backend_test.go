@@ -505,7 +505,7 @@ func (b *Backend) quiesced(ctx context.Context) error {
 	}
 	var due, open int
 	if err := b.conn.QueryRow(ctx, `SELECT count(*) FROM scheduled_jobs WHERE enabled = 1 AND next_run_at <= $1 AND schedule_key !~ $2`,
-		int64(b.env.Clock.Now()), "^(grants-rotate-keys|monitoring-sample|retention|sde-sync)$").Scan(&due); err != nil {
+		int64(b.env.Clock.Now()), "^(grants-rotate-keys|monitoring-sample|sde-sync)$").Scan(&due); err != nil {
 		return err
 	}
 	if due > 0 {

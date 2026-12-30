@@ -4436,6 +4436,22 @@
    ],
    "columns": []
   },
+  "marketalerts.retention.remove_deleted_alerts": {
+   "sql_sha256": "47b13f3c0b3b7a0b7b6263892657bf6944927a47e89de9b64cf15b0dbf92103d",
+   "params": [
+    "int8",
+    "int8"
+   ],
+   "columns": []
+  },
+  "marketalerts.retention.remove_events": {
+   "sql_sha256": "247dc7f96d043e73e3cf948857bf4e6464d662bbf3875c53c1bb7f8ee2da69f9",
+   "params": [
+    "int8",
+    "int8"
+   ],
+   "columns": []
+  },
   "marketdata.baselines.clear": {
    "sql_sha256": "e94a18aae4b33a6d4c0feb407f4d425eebdcd983fd7ce7f42bc8832eb89d5272",
    "params": [
@@ -4668,6 +4684,38 @@
    "columns": [
     "holder:text"
    ]
+  },
+  "marketdata.retention.expired_snapshots": {
+   "sql_sha256": "f090e2fc8da9577bff827243e03607bb877b02ebf1b4beb487f14caf88b7530a",
+   "params": [
+    "int8",
+    "int8"
+   ],
+   "columns": [
+    "id:int8"
+   ]
+  },
+  "marketdata.retention.remove_history": {
+   "sql_sha256": "6cf5aca92a1f10cfe0258840951d34eeeb66763d3c8636edf4ee0d79079cab44",
+   "params": [
+    "int8",
+    "int8"
+   ],
+   "columns": []
+  },
+  "marketdata.retention.remove_snapshot": {
+   "sql_sha256": "9cf154c6b0a5889a1f8cba75621f189d0353a6d340fb8f0ed860d69d4c3192ac",
+   "params": [
+    "int8"
+   ],
+   "columns": []
+  },
+  "marketdata.retention.remove_snapshot_locations": {
+   "sql_sha256": "507c8ccc9f55cb8738e8c39d965cc6a7e74742b1a496b336e157403140fe690b",
+   "params": [
+    "int8"
+   ],
+   "columns": []
   },
   "marketdata.snapshots.clear_levels": {
    "sql_sha256": "e05fd38a0855293941257417340b9eb273b48edb122510c9fe5f40846cc0d4f1",
@@ -5294,6 +5342,54 @@
    "columns": [
     "int8:int8"
    ]
+  },
+  "retention.jobs.eligible_outbox": {
+   "sql_sha256": "f428f567ac0eb2401c0da0b7e46ec2b374b64786bc3e9660b7fab26bc70cfecf",
+   "params": [
+    "int8",
+    "int8"
+   ],
+   "columns": [
+    "id:int8"
+   ]
+  },
+  "retention.jobs.remove_executions_of_outbox": {
+   "sql_sha256": "b68e13a26b6a2a18b5e4f3b8121d92368a13bc696d0412bf48bed3fcb943710c",
+   "params": [
+    "_int8"
+   ],
+   "columns": []
+  },
+  "retention.jobs.remove_orphan_executions": {
+   "sql_sha256": "20887cf151e66c1220bce059cecbc892bb31dfb7b8ba25e04675a88859205b5e",
+   "params": [
+    "int8",
+    "int8"
+   ],
+   "columns": []
+  },
+  "retention.jobs.remove_outbox": {
+   "sql_sha256": "fee92f1ee7c5e7b5066121b5c36029c0881ac16cd9c57883ae70ccef1d11ad71",
+   "params": [
+    "_int8"
+   ],
+   "columns": []
+  },
+  "retention.monitoring.remove_buckets": {
+   "sql_sha256": "2f5e95362846ebbd8bcb0111114256e6702d9805f4820be370465f55140e417b",
+   "params": [
+    "int8",
+    "int8"
+   ],
+   "columns": []
+  },
+  "retention.monitoring.remove_resolved_incidents": {
+   "sql_sha256": "d5e48a81de767f6d893e4dc9ff5091baadeedecee8012d3ff01f2c485ada5c3c",
+   "params": [
+    "int8",
+    "int8"
+   ],
+   "columns": []
   },
   "today.snoozes.count": {
    "sql_sha256": "1595037736a2a815b3d0414f66a7728435a778becbb0246b9e644eabcb9e44d3",
