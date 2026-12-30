@@ -63,7 +63,8 @@ The Go backend image ([ADR 0040](../adr/0040-go-backend-migration.md)) has its o
 - **Gates.** On the tagged commit the Go workflow (`.github/workflows/go.yml`) runs the Go suite, the parity run against the pinned Rust reference and the Go compose smoke test. The publish job needs all three.
 - **Image.** The publish job pushes the image the smoke test ran, never a rebuild, to `ghcr.io/kaije5/eve-discord-go:<tag>`. Keep the package private. Read the immutable digest from the Actions summary and deploy by digest, never by tag.
 - **Cutover binary.** The same job builds `cmd/cutover` from the same commit and uploads it as the artifact `cutover-<tag>`. The summary records its sha256 next to the image digest, as the G07 preconditions require.
-- **Not done.** No Go tag exists yet, so no registry digest exists. A local build is not a candidate.
+- **First publish.** The first push of `go-v0.1.0-rc.1` failed with `error from registry: denied` after the layers uploaded: a new package that is not linked to the repository cannot be created with the workflow token. The image now carries the label `org.opencontainers.image.source`, which links the package on first push. `go-v0.1.0-rc.1` published nothing and is never reused; the next tag is `rc.2`.
+- **Not done.** No Go image is published, so no registry digest exists. A local build is not a candidate.
 
 ## Upgrade from `v0.1.0-rc.5` to L02 (`v0.1.0-rc.6`)
 
