@@ -41,6 +41,10 @@ VALUES ($1, $2, $3, $4, $5, $6, 'active', $7, $8, $9, $9)`)
 	grantByID           = pg.Static("grants.grants.by_id", `SELECT grant_id, workspace_id, character_id, owner_hash, scopes, generation, status, refresh_ciphertext, key_id, created_at, updated_at FROM grants_grants WHERE grant_id = $1`)
 	featuresOfWorkspace = pg.Static("grants.features.of_workspace",
 		`SELECT f.grant_id, f.feature FROM grants_features f JOIN grants_grants g USING (grant_id) WHERE g.workspace_id = $1 ORDER BY f.feature`)
+	syncRowsOf = pg.Static("grants.sync_state.of_workspace",
+		`SELECT s.grant_id, s.source, s.last_complete_at, s.next_eligible_at, s.error_state
+FROM grants_sync_state s JOIN grants_grants g ON g.grant_id = s.grant_id
+WHERE g.workspace_id = $1 ORDER BY s.grant_id, s.source COLLATE "C"`)
 	featuresOfGrant = pg.Static("grants.features.of_grant", `SELECT feature FROM grants_features WHERE grant_id = $1 ORDER BY feature`)
 	saveRefresh     = pg.Static("grants.grants.save_refresh",
 		`UPDATE grants_grants SET refresh_ciphertext = $1, key_id = $2, updated_at = $3 WHERE grant_id = $4 AND generation = $5 AND status = 'active'`)
@@ -520,4 +524,36 @@ func (s *Store) SettlePurge(ctx context.Context, p application.Purge) error {
 	}
 	_, err = s.db.Exec(ctx, settlePurge, p.Workspace.String(), c, p.Seq)
 	return wrap("settle purge", err)
+}
+
+// SyncRows implements application.Store: the sync state of every grant of the workspace, by grant.
+func (s *Store) SyncRows(ctx context.Context, ws id.Workspace) (map[string][]application.SyncRow, error) {
+	rows, err := s.db.Query(ctx, syncRowsOf, ws.String())
+	if err != nil {
+		return nil, wrap("sync rows", err)
+	}
+	defer rows.Close()
+	out := map[string][]application.SyncRow{}
+	for rows.Next() {
+		var gid string
+		var r application.SyncRow
+		var last, next *int64
+		if err := rows.Scan(&gid, &r.Source, &last, &next, &r.State); err != nil {
+			return nil, wrap("sync rows", err)
+		}
+		r.LastCompleteAt, r.NextEligibleAt = millisPtr(last), millisPtr(next)
+		out[gid] = append(out[gid], r)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, wrap("sync rows", err)
+	}
+	return out, nil
+}
+
+func millisPtr(v *int64) *clock.Millis {
+	if v == nil {
+		return nil
+	}
+	m := clock.Millis(*v)
+	return &m
 }

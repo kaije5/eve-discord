@@ -95,9 +95,11 @@ func (s *Server) NextLogin(c Claims) {
 }
 
 func (s *Server) metadata(w http.ResponseWriter, _ *http.Request) {
-	_ = json.NewEncoder(w).Encode(map[string]string{
+	_ = json.NewEncoder(w).Encode(map[string]any{
 		"issuer": s.URL, "authorization_endpoint": s.URL + "/v2/oauth/authorize", "token_endpoint": s.URL + "/v2/oauth/token",
-		"jwks_uri": s.URL + "/oauth/jwks", "revocation_endpoint": s.URL + "/v2/oauth/revoke"})
+		"jwks_uri": s.URL + "/oauth/jwks", "revocation_endpoint": s.URL + "/v2/oauth/revoke",
+		// EVE publishes the supported PKCE methods; the Rust client refuses an issuer without S256.
+		"code_challenge_methods_supported": []string{"S256"}})
 }
 
 // authorize plays the user's consent: it redirects to the registered redirect URI with a fresh code

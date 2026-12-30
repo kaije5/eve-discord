@@ -1,0 +1,138 @@
+{
+ "notes": "The only differences the parity harness may ignore, each with the reason. Everything else is compared exactly: ISK, ordering, time boundaries, quantities, ownership, evidence and the count of effects. A rule names one table and one column, or one JSON key; a test refuses a rule that names a column of a business quantity. Generated 32-hex identifiers are not listed: they are mapped to aliases by order of first appearance, in responses and in durable state alike, so a row that points at another row still points at it after mapping (identity relationships are preserved).",
+ "response_keys": [
+  {
+   "key": "csrf_token",
+   "reason": "random per session; only its presence matters and the scenario's next mutation proves it works"
+  }
+ ],
+ "columns": [
+  {
+   "table": "job_executions",
+   "column": "error_message",
+   "reason": "diagnostic wording of a failed job (the Rust text adds a prefix such as \"upstream failure: \"); the error_category, attempt, retry and final status columns are compared"
+  },
+  {
+   "table": "outbox",
+   "column": "id",
+   "reason": "surrogate counter shared with the schedule-tick rows filtered out above; the Rust and Go start-up tick sets differ in size, so the numbers differ while the order of the remaining rows is compared by their content"
+  },
+  {
+   "table": "job_executions",
+   "column": "correlation_id",
+   "reason": "A trace id: which of two concurrent triggers of one market (the order snapshot and the history baseline) performs the evaluation that sends a message is a race (Go differs from Go between runs), so the grouping of work under one correlation id is not stable. What the work did (rows, quantities, messages) is compared."
+  }
+ ],
+ "tables": [
+  {
+   "table": "_sqlx_migrations",
+   "reason": "installed_on and execution_time are the migrator's own bookkeeping; the history rows are compared by a separate contract (contracts/sql/sqlx-migrations.json)"
+  },
+  {
+   "table": "monitoring_state",
+   "reason": "written by the monitoring sampler, an open gap (contracts/parity/known-gaps.json)",
+   "gap": "G03-monitoring-sampler"
+  },
+  {
+   "table": "monitoring_buckets",
+   "reason": "same: monitoring sampler",
+   "gap": "G03-monitoring-sampler"
+  },
+  {
+   "table": "monitoring_bucket_series",
+   "reason": "same: monitoring sampler",
+   "gap": "G03-monitoring-sampler"
+  },
+  {
+   "table": "monitoring_incidents",
+   "reason": "same: monitoring sampler",
+   "gap": "G03-monitoring-sampler"
+  }
+ ],
+ "jitter": [
+  {
+   "table": "scheduled_jobs",
+   "column": "next_run_at",
+   "interval_column": "interval_ms",
+   "reason": "the scheduler adds random jitter to the first run of a schedule so schedules do not fire together; only the bound [start + interval, now + 1.1 * interval] is compared"
+  }
+ ],
+ "row_filters": [
+  {
+   "table": "outbox",
+   "column": "idempotency_key",
+   "pattern": "^(grants-rotate-keys|monitoring-sample|retention|sde-sync)@[0-9]+$",
+   "reason": "Execution, outbox and guard rows of the four recurring jobs Go does not register yet (known gap G02); the rows are hidden only while the gap is open.",
+   "gap": "G02-unregistered-jobs"
+  },
+  {
+   "table": "job_executions",
+   "column": "idempotency_key",
+   "pattern": "^(grants-rotate-keys|monitoring-sample|retention|sde-sync)@[0-9]+$",
+   "reason": "Execution, outbox and guard rows of the four recurring jobs Go does not register yet (known gap G02); the rows are hidden only while the gap is open.",
+   "gap": "G02-unregistered-jobs"
+  },
+  {
+   "table": "job_completion_guards",
+   "column": "idempotency_key",
+   "pattern": "^(grants-rotate-keys|monitoring-sample|retention|sde-sync)@[0-9]+$",
+   "reason": "Execution, outbox and guard rows of the four recurring jobs Go does not register yet (known gap G02); the rows are hidden only while the gap is open.",
+   "gap": "G02-unregistered-jobs"
+  },
+  {
+   "table": "scheduled_jobs",
+   "column": "schedule_key",
+   "pattern": "^(grants-rotate-keys|monitoring-sample|retention|sde-sync)$",
+   "reason": "schedules the Go backend does not have yet; they are tracked as open gaps in contracts/parity/known-gaps.json and a test fails when the set changes",
+   "gap": "G02-unregistered-jobs"
+  }
+ ],
+ "quiesce_ignore": "^(sde-sync|retention|monitoring-sample|grants-rotate-keys)@",
+ "json_columns": [
+  {
+   "table": "outbox",
+   "column": "envelope",
+   "reason": "JSON text: the encoders order object members differently; content is compared in full after decoding"
+  },
+  {
+   "table": "scheduled_jobs",
+   "column": "payload",
+   "reason": "JSON text, same"
+  }
+ ],
+ "url_keys": [
+  {
+   "key": "authorize_url",
+   "random_params": [
+    "state",
+    "code_challenge"
+   ],
+   "reason": "Each backend talks to its own fake SSO (port differs) and the state and the PKCE challenge are random per request; the scheme, path, the other parameters (client, scope, redirect, method) and the parameter set are compared. Parameter order is query-encoding order only."
+  }
+ ],
+ "ignored_bodies": [
+  {
+   "path": "/metrics",
+   "reason": "Prometheus text of the process: metric names, labels and values are each backend's own and change with uptime. Only the status is compared."
+  }
+ ],
+ "json_keys": [
+  {
+   "table": "outbox",
+   "column": "envelope",
+   "key": "correlation_id",
+   "reason": "A trace id: which of two concurrent triggers of one market (the order snapshot and the history baseline) performs the evaluation that sends a message is a race (Go differs from Go between runs), so the grouping of work under one correlation id is not stable. What the work did (rows, quantities, messages) is compared."
+  }
+ ],
+ "tick_keys": [
+  {
+   "tables": [
+    "outbox",
+    "job_executions",
+    "job_completion_guards"
+   ],
+   "pattern": "^[a-z][a-z0-9.:-]*@([0-9]+)$",
+   "reason": "The key of a scheduled run (<schedule key>@<instant it was due>) ends with an instant the scheduler spreads by up to a tenth of the interval at random, so it differs between runs of the same backend. A run due at the scenario's first instant keeps its exact value; the schedule, the job type, the payload and the count of runs are compared."
+  }
+ ]
+}

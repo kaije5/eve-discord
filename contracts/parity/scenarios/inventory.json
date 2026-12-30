@@ -1,0 +1,25 @@
+{
+ "name": "inventory",
+ "notes": "Stock: read the overview, add a manual entry (replayed), update it with a stale and the right version, set and clear an alias and a floor, delete the entry; the other workspace cannot touch it.",
+ "covers": ["GET /api/v1/stock", "POST /api/v1/stock/manual", "PUT /api/v1/stock/manual/{id}", "DELETE /api/v1/stock/manual/{id}", "PUT /api/v1/stock/aliases/{location_id}", "DELETE /api/v1/stock/aliases/{location_id}", "PUT /api/v1/stock/floors/{type_id}", "DELETE /api/v1/stock/floors/{type_id}"],
+ "seed": {
+  "clock_unix_ms": 1765000000000,
+  "workspaces": [{"alias": "pilot-a", "characters": [2112000001]}, {"alias": "pilot-b", "characters": [2112000002]}],
+  "esi": []
+ },
+ "steps": [
+  {"name": "overview", "expect_status": 200, "request": {"method": "GET", "path": "/api/v1/stock", "as": "pilot-a"}},
+  {"name": "other overview", "expect_status": 200, "request": {"method": "GET", "path": "/api/v1/stock", "as": "pilot-b"}},
+  {"name": "add manual", "expect_status": 200, "save": {"m": "/id"}, "advance_ms": 1000, "request": {"method": "POST", "path": "/api/v1/stock/manual", "as": "pilot-a", "body": {"location_id": "60003760", "type_id": 34, "quantity": 250}}},
+  {"name": "add the same entry again", "expect_status": 409, "request": {"method": "POST", "path": "/api/v1/stock/manual", "as": "pilot-a", "body": {"location_id": "60003760", "type_id": 34, "quantity": 250}}},
+  {"name": "other pilot cannot update it", "expect_status": 404, "request": {"method": "PUT", "path": "/api/v1/stock/manual/{$m}", "as": "pilot-b", "body": {"quantity": 1, "version": 1}}},
+  {"name": "update with a stale version", "expect_status": 409, "request": {"method": "PUT", "path": "/api/v1/stock/manual/{$m}", "as": "pilot-a", "body": {"quantity": 300, "version": 7}}},
+  {"name": "update", "expect_status": 200, "expect_replay_status": 409, "advance_ms": 1000, "replay": true, "request": {"method": "PUT", "path": "/api/v1/stock/manual/{$m}", "as": "pilot-a", "body": {"quantity": 300, "version": 1}}},
+  {"name": "set alias", "expect_status": 204, "replay": true, "request": {"method": "PUT", "path": "/api/v1/stock/aliases/60003760", "as": "pilot-a", "body": {"alias": "Home"}}},
+  {"name": "set floor", "expect_status": 204, "replay": true, "request": {"method": "PUT", "path": "/api/v1/stock/floors/34", "as": "pilot-a", "body": {"quantity": 50}}},
+  {"name": "overview after writes", "expect_status": 200, "request": {"method": "GET", "path": "/api/v1/stock", "as": "pilot-a"}},
+  {"name": "clear floor", "expect_status": 204, "replay": true, "request": {"method": "DELETE", "path": "/api/v1/stock/floors/34", "as": "pilot-a"}},
+  {"name": "clear alias", "expect_status": 204, "replay": true, "request": {"method": "DELETE", "path": "/api/v1/stock/aliases/60003760", "as": "pilot-a"}},
+  {"name": "delete manual", "expect_status": 204, "expect_replay_status": 404, "replay": true, "request": {"method": "DELETE", "path": "/api/v1/stock/manual/{$m}?version=2", "as": "pilot-a"}}
+ ]
+}

@@ -1,0 +1,28 @@
+{
+ "notes": "Known differences between the Rust reference and the Go candidate that the parity harness tolerates until the owner decides. A gap is behaviour the candidate lacks, not an incidental field. Each names the scenario that shows it and the text its difference contains; TestKnownGapsStillDiffer runs that scenario with PARITY_STRICT_GAPS=1 and fails when the text is gone, so a closed gap must be removed from this list. G01 (alert Discord commands and DM buttons) was closed by G06.2 (#63): the strict run showed no difference and it was removed.",
+ "gaps": [
+  {
+   "id": "G02-unregistered-jobs",
+   "summary": "Go registers no handler or schedule for four recurring Rust jobs: grants.rotate_keys (key re-encryption and the purge sweep), SampleMonitoring, RunRetention (retention of executions, outbox, completion guards) and SyncStaticData (SDE refresh).",
+   "effect": "After cutover nothing prunes job and outbox history, re-encrypts credentials after a key change, refreshes static data or samples monitoring.",
+   "scenario": "identity",
+   "shows": "scheduled_jobs",
+   "disposition": "Owner decision before G07: port each, or document why Go does without it. Retention and key rotation affect long-run operation and the key-change procedure."
+  },
+  {
+   "id": "G03-monitoring-sampler",
+   "summary": "Go writes no monitoring_* rows (state, buckets, series, incidents) because the sampler is not ported; the monitoring routes answer 404 in both backends.",
+   "effect": "No monitoring history or incident record is kept in Go.",
+   "scenario": "identity",
+   "shows": "monitoring_",
+   "disposition": "Owner decision with G02: port the sampler or retire the tables."
+  },
+  {
+   "id": "G04-grants-sync-state-write",
+   "summary": "Go reads per-source sync state (the grants list shows source, last_complete_at, next_eligible_at and state) but nothing writes grants_sync_state: a sync does not record its outcome, a rate-limit cool-down is not kept, a source that fails does not turn stale or upstream_error, a 401 from a source does not mark the grant needs_reauth, and the next eligible time is not set.",
+   "effect": "After cutover every source shows as never synced; a rate-limited or failing source is retried without the recorded cool-down; the Today attention items for stale, rate-limited and failing sources never appear (modules/grants/src/attention.rs).",
+   "not_demonstrated": "A sync needs a credential sealed with the Rust key format and ESI answers per source; the harness seeds grants with a placeholder ciphertext and no sync is due, so no scenario runs one. The read side is proved against Rust by the grants scenario.",
+   "disposition": "Owner decision before G07: port the Rust runner policy (modules/grants/src/runner.rs: cool-down skip, record_sync, failure classification, half-interval floor) and add a sync scenario with a sealed credential."
+  }
+ ]
+}

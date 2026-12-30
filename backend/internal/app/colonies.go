@@ -213,6 +213,10 @@ func wireColonies(parts *coloniesParts, db *pg.Pool, cfg *config.Config, opts Op
 		out.mounts = append(out.mounts, colweb.New(ident.auth, svc).Mounts()...)
 	}
 	out.ensure = func(ctx context.Context) error {
+		// Reminders off: no tick schedule is created, as in the reference. A row that exists is kept.
+		if !cfg.Colonies.RemindersEnabled {
+			return nil
+		}
 		if err := coljobs.EnsureSchedule(ctx, db, clk.Now()); err != nil {
 			return fmt.Errorf("colonies: %w", err)
 		}

@@ -1,0 +1,25 @@
+{
+ "name": "contracts",
+ "notes": "Obligations: read the imported contract, add a manual item exchange and a manual courier, change status, acknowledge the imported one with a stale and the right version, delete the manual entry; the other workspace sees and touches nothing.",
+ "covers": ["GET /api/v1/obligations", "POST /api/v1/obligations/manual", "PUT /api/v1/obligations/{id}", "DELETE /api/v1/obligations/{id}", "POST /api/v1/obligations/{id}/acknowledge"],
+ "seed": {
+  "clock_unix_ms": 1765000000000,
+  "workspaces": [{"alias": "pilot-a", "characters": [2112000001]}, {"alias": "pilot-b", "characters": [2112000002]}],
+  "esi": []
+ },
+ "steps": [
+  {"name": "overview", "expect_status": 200, "request": {"method": "GET", "path": "/api/v1/obligations", "as": "pilot-a"}},
+  {"name": "other overview", "expect_status": 200, "request": {"method": "GET", "path": "/api/v1/obligations", "as": "pilot-b"}},
+  {"name": "add manual exchange", "expect_status": 200, "save": {"x": "/id"}, "advance_ms": 1000, "request": {"method": "POST", "path": "/api/v1/obligations/manual", "as": "pilot-a", "body": {"kind": "item_exchange", "title": "By hand", "start_location_id": "60003760", "isk_in": "1250000.50", "items": [{"type_id": 34, "quantity": 5, "give": true}, {"type_id": 35, "quantity": 7, "give": false}]}}},
+  {"name": "add manual courier", "expect_status": 200, "save": {"c": "/id"}, "advance_ms": 1000, "request": {"method": "POST", "path": "/api/v1/obligations/manual", "as": "pilot-a", "body": {"kind": "courier", "title": "Haul", "volume_m3": "10", "isk_out": "2000000", "collateral": "5000000", "start_location_id": "60003760", "end_location_id": "60003761"}}},
+  {"name": "invalid manual", "expect_status": 400, "request": {"method": "POST", "path": "/api/v1/obligations/manual", "as": "pilot-a", "body": {"kind": "courier", "title": ""}}},
+  {"name": "other pilot cannot change it", "expect_status": 404, "request": {"method": "PUT", "path": "/api/v1/obligations/{$x}", "as": "pilot-b", "body": {"status": "done", "version": 1}}},
+  {"name": "stale version", "expect_status": 409, "request": {"method": "PUT", "path": "/api/v1/obligations/{$x}", "as": "pilot-a", "body": {"status": "done", "version": 9}}},
+  {"name": "mark done", "expect_status": 204, "expect_replay_status": 409, "replay": true, "advance_ms": 1000, "request": {"method": "PUT", "path": "/api/v1/obligations/{$x}", "as": "pilot-a", "body": {"status": "done", "version": 1}}},
+  {"name": "acknowledge stale", "expect_status": 409, "request": {"method": "POST", "path": "/api/v1/obligations/b0000000000000000000000000000001/acknowledge", "as": "pilot-a", "body": {"version": 9}}},
+  {"name": "acknowledge imported", "expect_status": 204, "replay": true, "advance_ms": 1000, "request": {"method": "POST", "path": "/api/v1/obligations/b0000000000000000000000000000001/acknowledge", "as": "pilot-a", "body": {"version": 2}}},
+  {"name": "the imported one cannot be deleted", "expect_status": 404, "request": {"method": "DELETE", "path": "/api/v1/obligations/b0000000000000000000000000000001?version=2", "as": "pilot-a"}},
+  {"name": "delete the courier", "expect_status": 204, "expect_replay_status": 404, "replay": true, "request": {"method": "DELETE", "path": "/api/v1/obligations/{$c}?version=1", "as": "pilot-a"}},
+  {"name": "overview at the end", "advance_ms": 200000000, "expect_status": 200, "request": {"method": "GET", "path": "/api/v1/obligations", "as": "pilot-a"}}
+ ]
+}

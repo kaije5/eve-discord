@@ -129,6 +129,12 @@ type colWorld struct {
 // Discord side is the interaction-signing world of the account tests.
 func newColWorld(t *testing.T, manual bool) *colWorld {
 	t.Helper()
+	return newColWorldWith(t, manual)
+}
+
+// newColWorldWith starts the world with extra configuration pairs (key, value, ...).
+func newColWorldWith(t *testing.T, manual bool, extra ...string) *colWorld {
+	t.Helper()
 	e := setup(t)
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -152,6 +158,7 @@ func newColWorld(t *testing.T, manual bool) *colWorld {
 	kv := []string{"WEB__ENABLED", "true", "WEB__ASSETS_DIR", dist, "GRANTS__ENABLED", "true", "COLONIES__ENABLED", "true",
 		"EVE__CLIENT_ID", sso.ClientID, "EVE__CLIENT_SECRET", sso.Secret,
 		"WORKERS__SCHEDULER_INTERVAL_SECS", "1", "WORKERS__OUTBOX_POLL_INTERVAL_MS", "50"}
+	kv = append(kv, extra...)
 	discordURL := fd.srv.URL
 	if manual {
 		discordURL = w.dm.srv.URL
@@ -347,6 +354,15 @@ func (w *colWorld) overview(t *testing.T, c *http.Cookie) overviewBody {
 		t.Fatalf("colonies overview: %d %s", resp.StatusCode, raw)
 	}
 	return o
+}
+
+// Found by the parity harness: with reminders off the reference creates no tick schedule, and
+// Go created one whenever the module was on.
+func TestWithRemindersOffNoReminderScheduleIsCreated(t *testing.T) {
+	w := newColWorldWith(t, true, "COLONIES__REMINDERS_ENABLED", "false")
+	if got := w.count(t, `SELECT COUNT(*) FROM scheduled_jobs WHERE schedule_key = 'colonies-reminders'`); got != 0 {
+		t.Fatalf("the reminder schedule exists %d times with reminders off, want 0", got)
+	}
 }
 
 func TestAConsentedColonyIsReadAndExpiryRemindsOnceAndARestartedExtractorNeverSendsTheOldReminder(t *testing.T) {

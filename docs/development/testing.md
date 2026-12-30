@@ -214,7 +214,7 @@ Live checks (`internal/app/live_test.go`) talk to the real EVE SSO metadata and 
 - Erasing a user removes their alerts and releases the market only when nobody else holds it. A restart keeps demand, schedules and alerts and repairs a missing hold.
 - `TestEveryEnvelopeTheRealFlowWritesMatchesItsContract` validates every outbox envelope the flow wrote against `contracts/messages`. It found a real defect (a timestamp written as a string), which unit tests that decoded with the same Go type had hidden.
 
-Seed data only after the first start: the schema is applied by `StartWith`, so a test database is empty before it. A recreated schedule at an identical clock instant reuses its run-slot key and is skipped as a duplicate, so a test that restarts advances the clock first. Not covered: a real process kill, live ESI or Discord, and the Rust-versus-Go comparison runner (it is oriented to HTTP routes and shared cases; the alert flow has no comparison case yet).
+Seed data only after the first start: the schema is applied by `StartWith`, so a test database is empty before it. A recreated schedule at an identical clock instant reuses its run-slot key and is skipped as a duplicate, so a test that restarts advances the clock first. Not covered: a real process kill and live ESI or Discord. The Rust-versus-Go comparison, including the alert flow, is the [parity harness](#parity-harness-g06).
 
 ### Inventory (Go)
 
@@ -303,6 +303,29 @@ Shared cases come first. `contracts/cases/http/today.json` (13 frozen examples) 
 - `marketalerts/adapters/discord`: the six commands' registration is pinned against the Rust names, descriptions, option order, types, required flags, autocomplete flags and choices; the option defaults of Rust; every refusal sentence of the Rust input rules; fixed sentences for use-case failures that expose no cause.
 - `app/market_discord_e2e_test.go`: signed interactions through the real application with the controlled ESI and Discord and a manual clock: registration body, autocompletes for item, region, station and the caller's own alerts, a refused input, an alert created through the command, the private message with its three buttons, the list, a stranger's press, info, manage, pause, a second pause, resume, delete, and an average alert with its one-time and scope wording. The signature timestamp comes from the manual clock.
 - Compared against the Rust source by reading, not by running both side by side: command names, descriptions, option names and order, choices, embeds and the DM buttons. `eve-trips` had a different description; it now matches. Command registration against real Discord was not run.
+
+### Parity harness (G06)
+
+`backend/internal/parity` runs the pinned Rust reference (tag `v0.1.0-rc.6`, plus a test seam) and the Go candidate through the same scenarios and compares what they return and what they leave in PostgreSQL after every step. It reuses the comparison engine in `internal/compare`; there is no second runner.
+
+- **Isolation.** Each backend gets its own disposable PostgreSQL database (migrated from the one shared history, then loaded with `contracts/parity/snapshot.sql`, the same synthetic snapshot for both), its own Redis key namespace, its own fake EVE SSO and recording Discord, a fixed clock and no production data or credentials. Scenario ESI answers come from `contracts/parity/scenarios/*.json` (`seed.esi`); the SDE base URL points at a closed port so neither backend can make a live call. Nothing is mirrored from production.
+- **Rust seam.** `contracts/parity/rust/clock-seam.patch` adds three test hooks to `apps/companion/src` of the extracted tag: a clock override and two base URLs (SSO, SDE) read from environment variables that do nothing when unset. `contracts/parity/rust/parity_server.rs` is an `#[ignore]` test that starts the reference with a manual clock and a recording Discord gateway and serves a small control API. `scripts/parity-rust.sh` extracts the tag with `git archive` (the working tree is never touched), applies the patch, builds, and prints the executable's path.
+- **What is compared.** Per step: status and body of the answer, the durable state (every table of the public schema except the declared ones) after the backends have finished the background work the step caused, and the same again after a replay of the request. At the end: every ESI request (as a sorted list, so a different count or request differs) and every direct message. Reads are compared too, because a read of Today can refresh planning and prune snoozes. Generated identifiers are mapped to aliases by order of first appearance in answers and state alike, so a row that points at another row still points at it.
+- **What may be ignored.** Only what `contracts/parity/normalise.json` declares, each with a reason: the CSRF token; error-message wording; the outbox surrogate counter; the scheduler's random spread of a run's due time and of the key that ends with it; trace correlation ids (which of two concurrent triggers of one market sends a message is a race, and Go differs from Go on it); the query of the authorise URL (random state and PKCE challenge, per-backend host); the Prometheus text of `/metrics`; migration bookkeeping. A test refuses a rule on a column or key that names a business value (ISK, quantity, time, ownership, status). `TestTheComparisonSeesEveryKindOfDifference` changes ISK, a quantity, a time boundary, an owner, evidence, a reservation state, a sync time, a goal line and a row count in one copy of the snapshot and requires each to show.
+- **Known gaps.** Behaviour Go lacks is not an incidental field. `contracts/parity/known-gaps.json` lists each gap with its effect and the decision the owner owes; the rules that hide it name its id, and `PARITY_STRICT_GAPS=1` switches them off. `TestKnownGapsStillDiffer` runs the strict comparison and fails when a gap's difference is gone, so a closed gap has to leave the list.
+- **Coverage.** 13 scenarios, 235 steps (21 with an immediate replay): identity, inventory, colonies and Today, contracts, logistics, finance, industry, planning, grants, platform probes with monitoring and web, market data with market alerts (three alerts on one market, seeded by SQL, because the reference creates alerts only through the Discord gateway), and the two disabled-module scenarios (every module off; every optional feature off). `TestEveryRouteIsCovered` fails when a row of `contracts/http/routes.csv` is not named by a scenario's `covers`, and `TestEveryModuleIsExercised` when a module has no scenario.
+
+Commands (from the repository root; throwaway PostgreSQL and Redis only):
+
+```
+export PARITY_RUST_SERVER="$(bash scripts/parity-rust.sh)"   # first build is long; later ones are incremental
+cd backend
+TEST_POSTGRES_URL=... TEST_REDIS_URL=... go test -count=1 -v ./internal/parity
+```
+
+Without `PARITY_RUST_SERVER` the Rust comparison and the Go-versus-Go determinism run (every scenario twice against Go, which must agree; also `PARITY_DETERMINISM=1`) skip; the route and module guards, the gap list check and the self-tests still run. `PARITY_REQUIRED=1` turns the skip into a failure (the `parity` job of `.github/workflows/go.yml` sets it). `PARITY_DUMP=<dir>` writes every result and each backend's log.
+
+Limits: the Rust reference can be commanded over the Discord gateway only, so the six alert commands are not driven (the alert messages, with their buttons, are compared); a grants sync with a sealed credential is not run (gap G04); the ESI answers are recorded and static per path, so a market that changes price over time is not modelled; monitoring answers 404 in both backends; the browser is not involved (G06.2).
 
 ### Build timing (Go and Rust)
 

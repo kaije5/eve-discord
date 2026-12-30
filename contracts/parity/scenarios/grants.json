@@ -1,0 +1,23 @@
+{
+ "name": "grants",
+ "notes": "Grants: list, start a consent for another character and for an unknown feature, disconnect the grant (replayed): the purge removes the character's synced stock and contracts in both backends; another workspace cannot disconnect it.",
+ "covers": ["GET /api/v1/grants", "POST /api/v1/grants", "DELETE /api/v1/grants/{grant_id}"],
+ "seed": {
+  "clock_unix_ms": 1765000000000,
+  "workspaces": [{"alias": "pilot-a", "characters": [2112000001]}, {"alias": "pilot-b", "characters": [2112000002]}],
+  "esi": []
+ },
+ "steps": [
+  {"name": "list", "expect_status": 200, "request": {"method": "GET", "path": "/api/v1/grants", "as": "pilot-a"}},
+  {"name": "other list", "expect_status": 200, "request": {"method": "GET", "path": "/api/v1/grants", "as": "pilot-b"}},
+  {"name": "start a consent", "expect_status": 200, "request": {"method": "POST", "path": "/api/v1/grants", "as": "pilot-b", "body": {"character_id": "2112000002", "features": ["assets"]}}},
+  {"name": "unknown feature", "expect_status": 400, "request": {"method": "POST", "path": "/api/v1/grants", "as": "pilot-b", "body": {"character_id": "2112000002", "features": ["teleport"]}}},
+  {"name": "someone else's character", "expect_status": 404, "request": {"method": "POST", "path": "/api/v1/grants", "as": "pilot-b", "body": {"character_id": "2112000001", "features": ["assets"]}}},
+  {"name": "other pilot cannot disconnect", "expect_status": 404, "request": {"method": "DELETE", "path": "/api/v1/grants/f0000000000000000000000000000001", "as": "pilot-b"}},
+  {"name": "stock before", "expect_status": 200, "request": {"method": "GET", "path": "/api/v1/stock", "as": "pilot-a"}},
+  {"name": "disconnect", "expect_status": 204, "expect_replay_status": 404, "replay": true, "advance_ms": 1000, "request": {"method": "DELETE", "path": "/api/v1/grants/f0000000000000000000000000000001", "as": "pilot-a"}},
+  {"name": "stock after", "expect_status": 200, "request": {"method": "GET", "path": "/api/v1/stock", "as": "pilot-a"}},
+  {"name": "obligations after", "expect_status": 200, "request": {"method": "GET", "path": "/api/v1/obligations", "as": "pilot-a"}},
+  {"name": "list at the end", "expect_status": 200, "request": {"method": "GET", "path": "/api/v1/grants", "as": "pilot-a"}}
+ ]
+}

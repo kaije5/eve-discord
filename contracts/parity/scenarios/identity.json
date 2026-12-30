@@ -1,0 +1,19 @@
+{
+ "name": "identity",
+ "notes": "Sign-in, who am I, dashboard, grants list, isolation of two workspaces, logout and replay of logout.",
+ "covers": ["GET /api/v1/session/login", "GET /auth/callback", "GET /api/v1/me", "GET /api/v1/dashboard", "GET /api/v1/grants", "POST /api/v1/session/logout"],
+ "seed": {
+  "clock_unix_ms": 1765000000000,
+  "workspaces": [
+   {"alias": "pilot-a", "characters": [2112000001]},
+   {"alias": "pilot-b", "characters": [2112000002]}
+  ],
+  "esi": []
+ },
+ "steps": [
+  {"name": "who am i", "binds": {"/workspace/id": "pilot-a"}, "expect_status": 200, "request": {"method": "GET", "path": "/api/v1/me", "as": "pilot-a"}},
+  {"name": "other pilot", "binds": {"/workspace/id": "pilot-b"}, "expect_status": 200, "request": {"method": "GET", "path": "/api/v1/me", "as": "pilot-b"}},
+  {"name": "dashboard", "expect_status": 200, "request": {"method": "GET", "path": "/api/v1/dashboard", "as": "pilot-a"}},
+  {"name": "grants", "expect_status": 200, "request": {"method": "GET", "path": "/api/v1/grants", "as": "pilot-a"}}
+ ]
+}

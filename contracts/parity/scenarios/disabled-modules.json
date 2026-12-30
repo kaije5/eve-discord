@@ -1,0 +1,439 @@
+{
+ "name": "disabled-modules",
+ "notes": "Every feature module switched off: each route answers as the reference does, and nothing is written.",
+ "covers": [],
+ "seed": {
+  "clock_unix_ms": 1765000000000,
+  "config": {
+   "GRANTS__ENABLED": "false",
+   "INVENTORY__ENABLED": "false",
+   "CONTRACTS__ENABLED": "false",
+   "LOGISTICS__ENABLED": "false",
+   "INDUSTRY__ENABLED": "false",
+   "COLONIES__ENABLED": "false",
+   "FINANCE__ENABLED": "false",
+   "PLANNING__ENABLED": "false"
+  },
+  "workspaces": [
+   {
+    "alias": "pilot-a",
+    "characters": [
+     2112000001
+    ]
+   }
+  ],
+  "esi": []
+ },
+ "steps": [
+  {
+   "name": "GET /api/v1/grants",
+   "request": {
+    "method": "GET",
+    "path": "/api/v1/grants",
+    "as": "pilot-a"
+   }
+  },
+  {
+   "name": "POST /api/v1/grants",
+   "request": {
+    "method": "POST",
+    "path": "/api/v1/grants",
+    "as": "pilot-a",
+    "body": {}
+   }
+  },
+  {
+   "name": "DELETE /api/v1/grants/dddddddddddddddddddddddddddddddd",
+   "request": {
+    "method": "DELETE",
+    "path": "/api/v1/grants/dddddddddddddddddddddddddddddddd",
+    "as": "pilot-a"
+   }
+  },
+  {
+   "name": "GET /api/v1/stock",
+   "request": {
+    "method": "GET",
+    "path": "/api/v1/stock",
+    "as": "pilot-a"
+   }
+  },
+  {
+   "name": "POST /api/v1/stock/manual",
+   "request": {
+    "method": "POST",
+    "path": "/api/v1/stock/manual",
+    "as": "pilot-a",
+    "body": {}
+   }
+  },
+  {
+   "name": "PUT /api/v1/stock/manual/dddddddddddddddddddddddddddddddd",
+   "request": {
+    "method": "PUT",
+    "path": "/api/v1/stock/manual/dddddddddddddddddddddddddddddddd",
+    "as": "pilot-a",
+    "body": {}
+   }
+  },
+  {
+   "name": "DELETE /api/v1/stock/manual/dddddddddddddddddddddddddddddddd",
+   "request": {
+    "method": "DELETE",
+    "path": "/api/v1/stock/manual/dddddddddddddddddddddddddddddddd",
+    "as": "pilot-a"
+   }
+  },
+  {
+   "name": "PUT /api/v1/stock/aliases/60003760",
+   "request": {
+    "method": "PUT",
+    "path": "/api/v1/stock/aliases/60003760",
+    "as": "pilot-a",
+    "body": {}
+   }
+  },
+  {
+   "name": "DELETE /api/v1/stock/aliases/60003760",
+   "request": {
+    "method": "DELETE",
+    "path": "/api/v1/stock/aliases/60003760",
+    "as": "pilot-a"
+   }
+  },
+  {
+   "name": "PUT /api/v1/stock/floors/34",
+   "request": {
+    "method": "PUT",
+    "path": "/api/v1/stock/floors/34",
+    "as": "pilot-a",
+    "body": {}
+   }
+  },
+  {
+   "name": "DELETE /api/v1/stock/floors/34",
+   "request": {
+    "method": "DELETE",
+    "path": "/api/v1/stock/floors/34",
+    "as": "pilot-a"
+   }
+  },
+  {
+   "name": "GET /api/v1/today",
+   "request": {
+    "method": "GET",
+    "path": "/api/v1/today",
+    "as": "pilot-a"
+   }
+  },
+  {
+   "name": "PUT /api/v1/today/snoozes/x",
+   "request": {
+    "method": "PUT",
+    "path": "/api/v1/today/snoozes/x",
+    "as": "pilot-a",
+    "body": {}
+   }
+  },
+  {
+   "name": "DELETE /api/v1/today/snoozes/x",
+   "request": {
+    "method": "DELETE",
+    "path": "/api/v1/today/snoozes/x",
+    "as": "pilot-a"
+   }
+  },
+  {
+   "name": "GET /api/v1/obligations",
+   "request": {
+    "method": "GET",
+    "path": "/api/v1/obligations",
+    "as": "pilot-a"
+   }
+  },
+  {
+   "name": "POST /api/v1/obligations/manual",
+   "request": {
+    "method": "POST",
+    "path": "/api/v1/obligations/manual",
+    "as": "pilot-a",
+    "body": {}
+   }
+  },
+  {
+   "name": "PUT /api/v1/obligations/dddddddddddddddddddddddddddddddd",
+   "request": {
+    "method": "PUT",
+    "path": "/api/v1/obligations/dddddddddddddddddddddddddddddddd",
+    "as": "pilot-a",
+    "body": {}
+   }
+  },
+  {
+   "name": "DELETE /api/v1/obligations/dddddddddddddddddddddddddddddddd",
+   "request": {
+    "method": "DELETE",
+    "path": "/api/v1/obligations/dddddddddddddddddddddddddddddddd",
+    "as": "pilot-a"
+   }
+  },
+  {
+   "name": "POST /api/v1/obligations/dddddddddddddddddddddddddddddddd/acknowledge",
+   "request": {
+    "method": "POST",
+    "path": "/api/v1/obligations/dddddddddddddddddddddddddddddddd/acknowledge",
+    "as": "pilot-a",
+    "body": {}
+   }
+  },
+  {
+   "name": "GET /api/v1/trips",
+   "request": {
+    "method": "GET",
+    "path": "/api/v1/trips",
+    "as": "pilot-a"
+   }
+  },
+  {
+   "name": "POST /api/v1/trips",
+   "request": {
+    "method": "POST",
+    "path": "/api/v1/trips",
+    "as": "pilot-a",
+    "body": {}
+   }
+  },
+  {
+   "name": "GET /api/v1/trips/dddddddddddddddddddddddddddddddd",
+   "request": {
+    "method": "GET",
+    "path": "/api/v1/trips/dddddddddddddddddddddddddddddddd",
+    "as": "pilot-a"
+   }
+  },
+  {
+   "name": "PUT /api/v1/trips/dddddddddddddddddddddddddddddddd",
+   "request": {
+    "method": "PUT",
+    "path": "/api/v1/trips/dddddddddddddddddddddddddddddddd",
+    "as": "pilot-a",
+    "body": {}
+   }
+  },
+  {
+   "name": "POST /api/v1/trips/dddddddddddddddddddddddddddddddd/holds",
+   "request": {
+    "method": "POST",
+    "path": "/api/v1/trips/dddddddddddddddddddddddddddddddd/holds",
+    "as": "pilot-a",
+    "body": {}
+   }
+  },
+  {
+   "name": "DELETE /api/v1/trips/dddddddddddddddddddddddddddddddd/holds/1",
+   "request": {
+    "method": "DELETE",
+    "path": "/api/v1/trips/dddddddddddddddddddddddddddddddd/holds/1",
+    "as": "pilot-a"
+   }
+  },
+  {
+   "name": "PUT /api/v1/trips/dddddddddddddddddddddddddddddddd/exit",
+   "request": {
+    "method": "PUT",
+    "path": "/api/v1/trips/dddddddddddddddddddddddddddddddd/exit",
+    "as": "pilot-a",
+    "body": {}
+   }
+  },
+  {
+   "name": "POST /api/v1/trips/dddddddddddddddddddddddddddddddd/lines",
+   "request": {
+    "method": "POST",
+    "path": "/api/v1/trips/dddddddddddddddddddddddddddddddd/lines",
+    "as": "pilot-a",
+    "body": {}
+   }
+  },
+  {
+   "name": "DELETE /api/v1/trips/dddddddddddddddddddddddddddddddd/lines/1",
+   "request": {
+    "method": "DELETE",
+    "path": "/api/v1/trips/dddddddddddddddddddddddddddddddd/lines/1",
+    "as": "pilot-a"
+   }
+  },
+  {
+   "name": "POST /api/v1/trips/dddddddddddddddddddddddddddddddd/allocate",
+   "request": {
+    "method": "POST",
+    "path": "/api/v1/trips/dddddddddddddddddddddddddddddddd/allocate",
+    "as": "pilot-a",
+    "body": {}
+   }
+  },
+  {
+   "name": "POST /api/v1/trips/dddddddddddddddddddddddddddddddd/cancel",
+   "request": {
+    "method": "POST",
+    "path": "/api/v1/trips/dddddddddddddddddddddddddddddddd/cancel",
+    "as": "pilot-a",
+    "body": {}
+   }
+  },
+  {
+   "name": "GET /api/v1/trips/dddddddddddddddddddddddddddddddd/suggestions",
+   "request": {
+    "method": "GET",
+    "path": "/api/v1/trips/dddddddddddddddddddddddddddddddd/suggestions",
+    "as": "pilot-a"
+   }
+  },
+  {
+   "name": "POST /api/v1/trip-lines/1/collect",
+   "request": {
+    "method": "POST",
+    "path": "/api/v1/trip-lines/1/collect",
+    "as": "pilot-a",
+    "body": {}
+   }
+  },
+  {
+   "name": "POST /api/v1/trip-lines/1/deliver",
+   "request": {
+    "method": "POST",
+    "path": "/api/v1/trip-lines/1/deliver",
+    "as": "pilot-a",
+    "body": {}
+   }
+  },
+  {
+   "name": "POST /api/v1/trip-lines/1/resolve",
+   "request": {
+    "method": "POST",
+    "path": "/api/v1/trip-lines/1/resolve",
+    "as": "pilot-a",
+    "body": {}
+   }
+  },
+  {
+   "name": "GET /api/v1/finance",
+   "request": {
+    "method": "GET",
+    "path": "/api/v1/finance",
+    "as": "pilot-a"
+   }
+  },
+  {
+   "name": "POST /api/v1/finance/lots",
+   "request": {
+    "method": "POST",
+    "path": "/api/v1/finance/lots",
+    "as": "pilot-a",
+    "body": {}
+   }
+  },
+  {
+   "name": "POST /api/v1/finance/sales",
+   "request": {
+    "method": "POST",
+    "path": "/api/v1/finance/sales",
+    "as": "pilot-a",
+    "body": {}
+   }
+  },
+  {
+   "name": "POST /api/v1/finance/transfers",
+   "request": {
+    "method": "POST",
+    "path": "/api/v1/finance/transfers",
+    "as": "pilot-a",
+    "body": {}
+   }
+  },
+  {
+   "name": "PUT /api/v1/finance/sales/dddddddddddddddddddddddddddddddd/fees",
+   "request": {
+    "method": "PUT",
+    "path": "/api/v1/finance/sales/dddddddddddddddddddddddddddddddd/fees",
+    "as": "pilot-a",
+    "body": {}
+   }
+  },
+  {
+   "name": "DELETE /api/v1/finance/lots/dddddddddddddddddddddddddddddddd",
+   "request": {
+    "method": "DELETE",
+    "path": "/api/v1/finance/lots/dddddddddddddddddddddddddddddddd",
+    "as": "pilot-a"
+   }
+  },
+  {
+   "name": "PUT /api/v1/finance/lots/dddddddddddddddddddddddddddddddd/category",
+   "request": {
+    "method": "PUT",
+    "path": "/api/v1/finance/lots/dddddddddddddddddddddddddddddddd/category",
+    "as": "pilot-a",
+    "body": {}
+   }
+  },
+  {
+   "name": "GET /api/v1/industry",
+   "request": {
+    "method": "GET",
+    "path": "/api/v1/industry",
+    "as": "pilot-a"
+   }
+  },
+  {
+   "name": "POST /api/v1/industry/plans/dddddddddddddddddddddddddddddddd/deliver",
+   "request": {
+    "method": "POST",
+    "path": "/api/v1/industry/plans/dddddddddddddddddddddddddddddddd/deliver",
+    "as": "pilot-a",
+    "body": {}
+   }
+  },
+  {
+   "name": "GET /api/v1/colonies",
+   "request": {
+    "method": "GET",
+    "path": "/api/v1/colonies",
+    "as": "pilot-a"
+   }
+  },
+  {
+   "name": "GET /api/v1/planning",
+   "request": {
+    "method": "GET",
+    "path": "/api/v1/planning",
+    "as": "pilot-a"
+   }
+  },
+  {
+   "name": "POST /api/v1/planning/goals/dddddddddddddddddddddddddddddddd/lines/1/replan",
+   "request": {
+    "method": "POST",
+    "path": "/api/v1/planning/goals/dddddddddddddddddddddddddddddddd/lines/1/replan",
+    "as": "pilot-a",
+    "body": {}
+   }
+  },
+  {
+   "name": "me",
+   "request": {
+    "method": "GET",
+    "path": "/api/v1/me",
+    "as": "pilot-a"
+   }
+  },
+  {
+   "name": "dashboard",
+   "request": {
+    "method": "GET",
+    "path": "/api/v1/dashboard",
+    "as": "pilot-a"
+   }
+  }
+ ]
+}

@@ -19,6 +19,7 @@ import (
 	"reflect"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -28,16 +29,26 @@ import (
 
 // Scenario is the shared input of both runs.
 type Scenario struct {
-	Name  string `json:"name"`
-	Seed  Seed   `json:"seed"`
-	Steps []Step `json:"steps"`
+	Name string `json:"name"`
+	// Covers lists the routes the scenario exercises, as "METHOD /path/{param}" in the form of
+	// contracts/http/routes.csv; a test fails when a route is covered by no scenario.
+	Covers []string `json:"covers,omitempty"`
+	Notes  string   `json:"notes,omitempty"`
+	Seed   Seed     `json:"seed"`
+	Steps  []Step   `json:"steps"`
 }
 
 // Seed describes the world before the first step.
 type Seed struct {
-	ClockUnixMs int64           `json:"clock_unix_ms"`
-	Workspaces  []SeedWorkspace `json:"workspaces"`
-	ESI         []ESIRoute      `json:"esi"`
+	ClockUnixMs int64 `json:"clock_unix_ms"`
+	// Config overrides the settings both backends are started with (EVE_COMPANION__ keys without
+	// the prefix), for the disabled-module and flag scenarios.
+	Config map[string]string `json:"config,omitempty"`
+	// Fragments are extra synthetic SQL files (contracts/parity/fragments) loaded after the shared
+	// snapshot, for state only some scenarios start from.
+	Fragments  []string        `json:"fragments,omitempty"`
+	Workspaces []SeedWorkspace `json:"workspaces"`
+	ESI        []ESIRoute      `json:"esi"`
 }
 
 // SeedWorkspace is a workspace with a stable alias; the environment gives it a fixed id.
@@ -51,6 +62,8 @@ type ESIRoute struct {
 	Path   string          `json:"path"`
 	Status int             `json:"status"`
 	Body   json.RawMessage `json:"body"`
+	// Headers are sent with the answer (ETag, Expires, X-Pages of a market feed).
+	Headers map[string]string `json:"headers,omitempty"`
 }
 
 // Step is one request, optionally after the clock moved.
@@ -58,6 +71,20 @@ type Step struct {
 	Name      string  `json:"name"`
 	AdvanceMs int64   `json:"advance_ms"`
 	Request   Request `json:"request"`
+	// Replay sends the same request a second time right after the first and records both. A
+	// correct backend answers a replay the same way, or refuses it the same way, and leaves the
+	// same durable state; the second result is named "<name> (replay)".
+	Replay bool `json:"replay,omitempty"`
+	// ExpectStatus, when not zero, is the status both backends must answer. A scenario that
+	// asks for the wrong thing would otherwise pass by failing identically in both.
+	ExpectStatus int `json:"expect_status,omitempty"`
+	// ExpectReplayStatus is the same for the replay; zero means the replay must answer
+	// ExpectStatus.
+	ExpectReplayStatus int `json:"expect_replay_status,omitempty"`
+	// Save keeps a value of the response under a name, by JSON pointer (array indexes are
+	// numbers). Later steps write it as {$name} in a path or body, so a step can use an
+	// identifier the backend generated.
+	Save map[string]string `json:"save,omitempty"`
 	// Binds names, by JSON pointer into the response, where a target reports the identifier it
 	// generated for a seeded workspace. That identifier maps to the workspace's alias from then
 	// on, in this and every later step.
@@ -84,6 +111,20 @@ type Target interface {
 	Do(ctx context.Context, env *Env, req Request) (Response, error)
 	// Facts reports business state worth comparing, keyed by a stable name.
 	Facts(ctx context.Context, env *Env) (map[string]any, error)
+}
+
+// Starter is implemented by a target that must be started inside the environment (it needs the
+// ESI stand-in's address, or the fixed clock) before the first step, and stopped after the last.
+type Starter interface {
+	Start(ctx context.Context, env *Env, sc Scenario) error
+	Stop(ctx context.Context) error
+}
+
+// Observer is implemented by a target that can report its durable state. Run asks for it after
+// every step, because even a read can write (a Today read refreshes planning and prunes
+// snoozes).
+type Observer interface {
+	State(ctx context.Context, env *Env) (map[string]any, error)
 }
 
 // Env is the isolated world a run happens in.
@@ -176,6 +217,9 @@ func (r *ESIRecorder) serve(w http.ResponseWriter, req *http.Request) {
 		_, _ = w.Write([]byte(`{"error":"not recorded"}`))
 		return
 	}
+	for k, v := range rt.Headers {
+		w.Header().Set(k, v)
+	}
 	w.WriteHeader(rt.Status)
 	_, _ = w.Write(rt.Body)
 }
@@ -212,6 +256,8 @@ type StepResult struct {
 	Name   string
 	Status int
 	Body   any // normalized
+	// State is the durable state after the step, normalized; nil when the target reports none.
+	State map[string]any
 }
 
 // Result is a whole run as compared.
@@ -221,13 +267,17 @@ type Result struct {
 	Effects []Effect
 }
 
-var idRE = regexp.MustCompile(`\b[0-9a-f]{32}\b`)
+// idRE matches the identifiers a backend generates: 32 lowercase hex digits (workspace, record
+// ids) and hyphenated UUIDs (job and correlation ids).
+var idRE = regexp.MustCompile(`\b(?:[0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\b`)
 
 // mapper rewrites identifiers into aliases: seeded ones by their alias, any other 32-hex id by
 // order of first appearance.
 type mapper struct {
 	byID  map[string]string
 	count int
+	// vars are the values steps saved, per run.
+	vars map[string]string
 }
 
 func newMapper(env *Env) *mapper {
@@ -283,7 +333,14 @@ func Run(ctx context.Context, sc Scenario, t Target) (Result, error) {
 		return Result{}, err
 	}
 	defer env.Close()
+	if st, ok := t.(Starter); ok {
+		if err := st.Start(ctx, env, sc); err != nil {
+			return Result{}, fmt.Errorf("start: %w", err)
+		}
+		defer func() { _ = st.Stop(context.WithoutCancel(ctx)) }()
+	}
 	m := newMapper(env)
+	m.vars = map[string]string{}
 	var res Result
 	for _, st := range sc.Steps {
 		if _, ok := env.Workspaces[st.Request.As]; !ok {
@@ -292,36 +349,28 @@ func Run(ctx context.Context, sc Scenario, t Target) (Result, error) {
 		if st.AdvanceMs > 0 {
 			env.Clock.Advance(msDuration(st.AdvanceMs))
 		}
-		resp, err := t.Do(ctx, env, st.Request)
-		if err != nil {
-			return Result{}, fmt.Errorf("step %q: %w", st.Name, err)
+		sends := []string{st.Name}
+		if st.Replay {
+			sends = append(sends, st.Name+" (replay)")
 		}
-		sr := StepResult{Name: st.Name, Status: resp.Status}
-		if len(resp.Body) > 0 {
-			var v any
-			if err := json.Unmarshal(resp.Body, &v); err != nil {
-				return Result{}, fmt.Errorf("step %q: the body is not JSON: %w", st.Name, err)
+		for i, name := range sends {
+			sr, err := runOne(ctx, env, m, t, st, name, i == 0)
+			if err != nil {
+				return Result{}, err
 			}
-			for ptr, alias := range st.Binds {
-				if _, ok := env.Workspaces[alias]; !ok {
-					return Result{}, fmt.Errorf("step %q binds unknown workspace %q", st.Name, alias)
-				}
-				got, ok := pointer(v, ptr).(string)
-				if !ok {
-					return Result{}, fmt.Errorf("step %q: %s is not a string in the response", st.Name, ptr)
-				}
-				m.byID[got] = "<ws:" + alias + ">"
-			}
-			sr.Body = m.value(v)
+			res.Steps = append(res.Steps, sr)
 		}
-		res.Steps = append(res.Steps, sr)
 	}
 	facts, err := t.Facts(ctx, env)
 	if err != nil {
 		return Result{}, fmt.Errorf("facts: %w", err)
 	}
 	res.Facts = m.value(facts).(map[string]any)
-	res.Effects = append(env.ESI.Requests(), env.Discord.Messages()...)
+	// Requests of concurrent workers have no defined arrival order: they are compared as a sorted
+	// list, so a different count or a different request still differs. Messages keep their order.
+	esi := env.ESI.Requests()
+	sort.SliceStable(esi, func(i, j int) bool { return esi[i].Detail < esi[j].Detail })
+	res.Effects = append(esi, env.Discord.Messages()...)
 	for i := range res.Effects {
 		res.Effects[i].Detail = m.text(res.Effects[i].Detail)
 	}
@@ -341,6 +390,9 @@ func Diff(a, b Result) []string {
 		}
 		if !reflect.DeepEqual(x.Body, y.Body) {
 			out = append(out, fmt.Sprintf("step %q: body differs\n  a: %s\n  b: %s", x.Name, jsonOf(x.Body), jsonOf(y.Body)))
+		}
+		if !reflect.DeepEqual(x.State, y.State) {
+			out = append(out, fmt.Sprintf("step %q: durable state differs\n%s", x.Name, stateDiff(x.State, y.State)))
 		}
 	}
 	if !reflect.DeepEqual(a.Facts, b.Facts) {
@@ -371,11 +423,146 @@ func msDuration(ms int64) time.Duration { return time.Duration(ms) * time.Millis
 // pointer follows a JSON pointer (RFC 6901, without escapes) through decoded JSON.
 func pointer(v any, ptr string) any {
 	for _, part := range strings.Split(strings.TrimPrefix(ptr, "/"), "/") {
-		m, ok := v.(map[string]any)
-		if !ok {
+		switch x := v.(type) {
+		case map[string]any:
+			v = x[part]
+		case []any:
+			i, err := strconv.Atoi(part)
+			if err != nil || i < 0 || i >= len(x) {
+				return nil
+			}
+			v = x[i]
+		default:
 			return nil
 		}
-		v = m[part]
 	}
 	return v
+}
+
+var numRE = regexp.MustCompile(`"\{#([a-z0-9_]+)\}"`)
+
+var varRE = regexp.MustCompile(`\{\$([a-z0-9_]+)\}`)
+
+// substitute writes the saved values into a path or body.
+func (m *mapper) substitute(s string) string {
+	// "{#name}" in a body stands for the number itself, so a JSON number can be written.
+	s = numRE.ReplaceAllStringFunc(s, func(x string) string {
+		if v, ok := m.vars[numRE.FindStringSubmatch(x)[1]]; ok {
+			return v
+		}
+		return x
+	})
+	return varRE.ReplaceAllStringFunc(s, func(x string) string {
+		if v, ok := m.vars[varRE.FindStringSubmatch(x)[1]]; ok {
+			return v
+		}
+		return x
+	})
+}
+
+// runOne sends one request, normalizes its answer and, when the target can, its durable state.
+func runOne(ctx context.Context, env *Env, m *mapper, t Target, st Step, name string, first bool) (StepResult, error) {
+	rq := st.Request
+	rq.Path = m.substitute(rq.Path)
+	if len(rq.Body) > 0 {
+		rq.Body = json.RawMessage(m.substitute(string(rq.Body)))
+	}
+	resp, err := t.Do(ctx, env, rq)
+	if err != nil {
+		return StepResult{}, fmt.Errorf("step %q: %w", name, err)
+	}
+	want := st.ExpectStatus
+	if !first && st.ExpectReplayStatus != 0 {
+		want = st.ExpectReplayStatus
+	}
+	if want != 0 && resp.Status != want {
+		return StepResult{}, fmt.Errorf("step %q: status %d, the scenario expects %d: %s", name, resp.Status, want, resp.Body)
+	}
+	sr := StepResult{Name: name, Status: resp.Status}
+	if len(resp.Body) > 0 {
+		var v any
+		if err := json.Unmarshal(resp.Body, &v); err != nil {
+			return StepResult{}, fmt.Errorf("step %q: the body is not JSON: %w", name, err)
+		}
+		if first {
+			for name, ptr := range st.Save {
+				got := pointer(v, ptr)
+				var text string
+				switch x := got.(type) {
+				case string:
+					text = x
+				case float64:
+					text = strconv.FormatFloat(x, 'f', -1, 64)
+				default:
+					return StepResult{}, fmt.Errorf("step %q: %s is not a string or number in the response", st.Name, ptr)
+				}
+				m.vars[name] = text
+			}
+			for ptr, alias := range st.Binds {
+				if _, ok := env.Workspaces[alias]; !ok {
+					return StepResult{}, fmt.Errorf("step %q binds unknown workspace %q", name, alias)
+				}
+				got, ok := pointer(v, ptr).(string)
+				if !ok {
+					return StepResult{}, fmt.Errorf("step %q: %s is not a string in the response", name, ptr)
+				}
+				m.byID[got] = "<ws:" + alias + ">"
+			}
+		}
+		sr.Body = m.value(v)
+	}
+	if ob, ok := t.(Observer); ok {
+		state, err := ob.State(ctx, env)
+		if err != nil {
+			return StepResult{}, fmt.Errorf("step %q: state: %w", name, err)
+		}
+		sr.State = m.value(state).(map[string]any)
+	}
+	return sr, nil
+}
+
+// stateDiff names the tables and rows that differ, so a report points at the difference instead
+// of dumping both states.
+func stateDiff(a, b map[string]any) string {
+	names := map[string]bool{}
+	for k := range a {
+		names[k] = true
+	}
+	for k := range b {
+		names[k] = true
+	}
+	var sorted []string
+	for k := range names {
+		sorted = append(sorted, k)
+	}
+	sort.Strings(sorted)
+	var out []string
+	for _, k := range sorted {
+		if reflect.DeepEqual(a[k], b[k]) {
+			continue
+		}
+		ra, _ := a[k].([]any)
+		rb, _ := b[k].([]any)
+		out = append(out, fmt.Sprintf("  table %s: %d rows vs %d rows", k, len(ra), len(rb)))
+		seen := map[string]int{}
+		for _, r := range ra {
+			seen[jsonOf(r)]++
+		}
+		for _, r := range rb {
+			j := jsonOf(r)
+			if seen[j] > 0 {
+				seen[j]--
+				continue
+			}
+			out = append(out, "    only in b: "+j)
+		}
+		for _, r := range ra {
+			j := jsonOf(r)
+			if _, ok := seen[j]; ok && seen[j] > 0 {
+				seen[j]--
+				out = append(out, "    only in a: "+j)
+			}
+		}
+	}
+	return strings.Join(out, "\n")
 }

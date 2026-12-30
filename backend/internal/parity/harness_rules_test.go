@@ -1,0 +1,371 @@
+package parity
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strconv"
+	"strings"
+)
+
+// Rules is contracts/parity/normalise.json: the one reviewed list of what the comparison ignores.
+type Rules struct {
+	ResponseKeys []KeyRule    `json:"response_keys"`
+	Columns      []ColumnRule `json:"columns"`
+	Tables       []TableRule  `json:"tables"`
+	Jitter       []JitterRule `json:"jitter"`
+	RowFilters   []RowFilter  `json:"row_filters"`
+	JSONColumns  []ColumnRule `json:"json_columns"`
+	// TickKeys masks the jittered instant a recurring job's idempotency key ends with.
+	TickKeys []TickRule `json:"tick_keys"`
+	// JSONKeys drops one top-level member of a JSON column.
+	JSONKeys []JSONKeyRule `json:"json_keys"`
+	// IgnoredBodies lists request paths whose answer body is not compared, only the status.
+	IgnoredBodies []BodyRule `json:"ignored_bodies"`
+	// URLKeys names response members holding a URL that points at the fake SSO of one backend.
+	URLKeys []URLRule `json:"url_keys"`
+	// QuiesceIgnore is a pattern on outbox idempotency keys of work the other backend does not
+	// have and that never settles here (an open gap); the wait for background work skips it.
+	QuiesceIgnore string `json:"quiesce_ignore"`
+}
+
+// JSONKeyRule drops one top-level member of a JSON column (it is a ColumnRule that names a member).
+type JSONKeyRule struct {
+	Table  string `json:"table"`
+	Column string `json:"column"`
+	Key    string `json:"key"`
+	Reason string `json:"reason"`
+}
+
+// TickRule names the tables whose rows carry the key of a scheduled run, "<job>@<instant>". The
+// scheduler spreads the instant by up to a tenth of the interval, so it differs between backends
+// and between runs. Pattern has one group: the instant. An instant equal to the scenario's start
+// is a run that was due at start-up and stays; a later one up to now is masked, in the key column
+// and in the envelope's key and scheduled_for.
+type TickRule struct {
+	Tables  []string `json:"tables"`
+	Pattern string   `json:"pattern"`
+	Reason  string   `json:"reason"`
+}
+
+func (r *Rules) maskTicks(table string, row map[string]any, start, now int64) {
+	for _, t := range r.TickKeys {
+		listed := false
+		for _, name := range t.Tables {
+			listed = listed || name == table
+		}
+		if !listed {
+			continue
+		}
+		re := regexp.MustCompile(t.Pattern)
+		mask := func(key string) (string, bool) {
+			m := re.FindStringSubmatchIndex(key)
+			if m == nil || len(m) < 4 {
+				return key, false
+			}
+			n, err := strconv.ParseInt(key[m[2]:m[3]], 10, 64)
+			if err != nil || n <= start || n > now {
+				return key, false
+			}
+			return key[:m[2]] + "<tick>" + key[m[3]:], true
+		}
+		masked := false
+		if k, ok := row["idempotency_key"].(string); ok {
+			row["idempotency_key"], masked = mask(k)
+		}
+		if env, ok := row["envelope"].(map[string]any); ok {
+			if k, ok := env["idempotency_key"].(string); ok {
+				var m2 bool
+				env["idempotency_key"], m2 = mask(k)
+				masked = masked || m2
+			}
+			if masked {
+				env["scheduled_for"] = "<tick>"
+			}
+		}
+	}
+}
+
+// BodyRule leaves out the body of the answers to one path.
+type BodyRule struct {
+	Path   string `json:"path"`
+	Reason string `json:"reason"`
+}
+
+func (r *Rules) ignoresBody(path string) bool {
+	for _, b := range r.IgnoredBodies {
+		if b.Path == path {
+			return true
+		}
+	}
+	return false
+}
+
+// URLRule compares a URL member by scheme, path and the sorted query, with the host left out
+// (each backend talks to its own fake) and the listed query parameters (random per request)
+// replaced by a marker. A parameter that is absent stays absent.
+type URLRule struct {
+	Key    string   `json:"key"`
+	Random []string `json:"random_params"`
+	Reason string   `json:"reason"`
+}
+
+func (r *Rules) urlRule(key string) *URLRule {
+	for i := range r.URLKeys {
+		if r.URLKeys[i].Key == key {
+			return &r.URLKeys[i]
+		}
+	}
+	return nil
+}
+
+func (u *URLRule) apply(raw string) string {
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		return raw
+	}
+	q := parsed.Query()
+	for _, name := range u.Random {
+		if q.Has(name) {
+			q.Set(name, "<random>")
+		}
+	}
+	return parsed.Scheme + "://<host>" + parsed.Path + "?" + q.Encode()
+}
+
+// RowFilter leaves out the rows of one table whose column matches a pattern.
+type RowFilter struct {
+	// Gap, when set, names a known gap (known-gaps.json): the filter hides what that gap leaves
+	// out, and is off in the strict run.
+	Gap     string `json:"gap,omitempty"`
+	Table   string `json:"table"`
+	Column  string `json:"column"`
+	Pattern string `json:"pattern"`
+	Reason  string `json:"reason"`
+}
+
+func (r *Rules) filtered(table string, row map[string]any) bool {
+	for _, f := range r.RowFilters {
+		if f.Table != table || (f.Gap != "" && !gapOpen(f.Gap)) {
+			continue
+		}
+		if v, ok := row[f.Column].(string); ok && regexp.MustCompile(f.Pattern).MatchString(v) {
+			return true
+		}
+	}
+	return false
+}
+
+// JitterRule replaces a column the scheduler spreads at random by a marker, but only while the
+// value lies within [start + interval, now + 1.1 * interval] (start is the scenario's first instant) (the scheduler spreads runs by up to a
+// tenth of the interval); a value outside stays and is compared as it is.
+type JitterRule struct {
+	Table          string `json:"table"`
+	Column         string `json:"column"`
+	IntervalColumn string `json:"interval_column"`
+	Reason         string `json:"reason"`
+}
+
+func (r *Rules) applyJitter(table string, row map[string]any, start, now int64) {
+	for _, j := range r.Jitter {
+		if j.Table != table {
+			continue
+		}
+		v, ok1 := row[j.Column].(int64)
+		iv, ok2 := row[j.IntervalColumn].(int64)
+		if ok1 && ok2 && v >= start+iv && v <= now+iv+iv/10 {
+			row[j.Column] = "<within one interval>"
+		}
+	}
+}
+
+// KeyRule drops one JSON key, at any depth, from a response body.
+type KeyRule struct {
+	Key    string `json:"key"`
+	Reason string `json:"reason"`
+}
+
+// ColumnRule drops one column of one table from the durable state.
+type ColumnRule struct {
+	Table  string `json:"table"`
+	Column string `json:"column"`
+	Reason string `json:"reason"`
+}
+
+// TableRule leaves one table out of the durable state.
+type TableRule struct {
+	// Gap names a known gap this rule hides (see RowFilter).
+	Gap    string `json:"gap,omitempty"`
+	Table  string `json:"table"`
+	Reason string `json:"reason"`
+}
+
+// repoRoot is the repository root, found from this file's place.
+func repoRoot() string {
+	_, file, _, _ := runtime.Caller(0)
+	return filepath.Join(filepath.Dir(file), "..", "..", "..")
+}
+
+// LoadRules reads and checks the rules file.
+func LoadRules() (*Rules, error) {
+	raw, err := os.ReadFile(filepath.Join(repoRoot(), "contracts", "parity", "normalise.json"))
+	if err != nil {
+		return nil, err
+	}
+	var probe map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &probe); err != nil {
+		return nil, err
+	}
+	var r Rules
+	dec := json.NewDecoder(strings.NewReader(string(raw)))
+	dec.DisallowUnknownFields()
+	var withNotes struct {
+		Notes string `json:"notes"`
+		Rules
+	}
+	if err := dec.Decode(&withNotes); err != nil {
+		return nil, err
+	}
+	r = withNotes.Rules
+	return &r, r.Check()
+}
+
+// business matches column and key names that carry a value the comparison must never ignore:
+// money, quantities, time, ordering, ownership and evidence.
+var business = regexp.MustCompile(`(?i)(isk|price|cost|amount|fee|quantity|qty|units|volume|balance|_at$|_ms$|_secs$|expir|due|deadline|start|end|time|date|ordinal|position|rank|seq|order|count|version|workspace|owner|character|user|state|status|evidence|source|kind)`)
+
+// Check refuses a rule that would hide a business difference, and a rule without a reason.
+func (r *Rules) Check() error {
+	for _, k := range r.ResponseKeys {
+		if k.Reason == "" || business.MatchString(k.Key) {
+			return fmt.Errorf("response key rule %q needs a reason and may not name a business value", k.Key)
+		}
+	}
+	for _, c := range r.Columns {
+		if c.Reason == "" || business.MatchString(c.Column) {
+			return fmt.Errorf("column rule %s.%s needs a reason and may not name a business value", c.Table, c.Column)
+		}
+	}
+	for _, j := range r.Jitter {
+		if j.Reason == "" || j.Table != "scheduled_jobs" {
+			return fmt.Errorf("jitter rule %s.%s needs a reason and is allowed on scheduler tables only", j.Table, j.Column)
+		}
+	}
+	for _, f := range r.RowFilters {
+		if f.Reason == "" {
+			return fmt.Errorf("row filter on %s needs a reason", f.Table)
+		}
+		if _, err := regexp.Compile(f.Pattern); err != nil {
+			return err
+		}
+	}
+	for _, t := range r.Tables {
+		if t.Reason == "" {
+			return fmt.Errorf("table rule %s needs a reason", t.Table)
+		}
+	}
+	for _, t := range r.TickKeys {
+		if t.Reason == "" {
+			return fmt.Errorf("tick rule %q needs a reason", t.Pattern)
+		}
+		if _, err := regexp.Compile(t.Pattern); err != nil {
+			return err
+		}
+	}
+	for _, k := range r.JSONKeys {
+		if k.Reason == "" || business.MatchString(k.Key) {
+			return fmt.Errorf("json key rule %s.%s.%s needs a reason and may not name a business value", k.Table, k.Column, k.Key)
+		}
+	}
+	for _, u := range r.URLKeys {
+		if u.Reason == "" || business.MatchString(u.Key) {
+			return fmt.Errorf("url rule %q needs a reason", u.Key)
+		}
+	}
+	for _, b := range r.IgnoredBodies {
+		if b.Reason == "" {
+			return fmt.Errorf("ignored body %q needs a reason", b.Path)
+		}
+	}
+	return nil
+}
+
+func (r *Rules) dropsColumn(table, column string) bool {
+	for _, c := range r.Columns {
+		if c.Table == table && c.Column == column {
+			return true
+		}
+	}
+	return false
+}
+
+// canonical turns a JSON text column into its decoded value, so two encoders that order the
+// members of an object differently compare equal; the content is still compared in full.
+func (r *Rules) canonical(table string, row map[string]any) {
+	for _, c := range r.JSONColumns {
+		if c.Table != table {
+			continue
+		}
+		if text, ok := row[c.Column].(string); ok {
+			var v any
+			if json.Unmarshal([]byte(text), &v) == nil {
+				row[c.Column] = v
+			}
+		}
+	}
+	for _, k := range r.JSONKeys {
+		if k.Table != table {
+			continue
+		}
+		if m, ok := row[k.Column].(map[string]any); ok {
+			delete(m, k.Key)
+		}
+	}
+}
+
+func (r *Rules) dropsTable(table string) bool {
+	for _, t := range r.Tables {
+		if t.Table == table && (t.Gap == "" || gapOpen(t.Gap)) {
+			return true
+		}
+	}
+	return false
+}
+
+func (r *Rules) dropsKey(key string) bool {
+	for _, k := range r.ResponseKeys {
+		if k.Key == key {
+			return true
+		}
+	}
+	return false
+}
+
+// strip removes the declared keys from decoded JSON, at any depth.
+func (r *Rules) strip(v any) any {
+	switch x := v.(type) {
+	case []any:
+		for i := range x {
+			x[i] = r.strip(x[i])
+		}
+	case map[string]any:
+		for k := range x {
+			if r.dropsKey(k) {
+				delete(x, k)
+				continue
+			}
+			if u := r.urlRule(k); u != nil {
+				if text, ok := x[k].(string); ok {
+					x[k] = u.apply(text)
+					continue
+				}
+			}
+			x[k] = r.strip(x[k])
+		}
+	}
+	return v
+}

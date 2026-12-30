@@ -1,0 +1,20 @@
+{
+ "name": "industry",
+ "notes": "Industry: read blueprints and an installed plan, deliver too early (refused), advance past its end, deliver the output (replayed), bad bodies, another workspace's plan.",
+ "covers": ["GET /api/v1/industry", "POST /api/v1/industry/plans/{id}/deliver"],
+ "seed": {
+  "clock_unix_ms": 1765000000000,
+  "workspaces": [{"alias": "pilot-a", "characters": [2112000001]}, {"alias": "pilot-b", "characters": [2112000002]}],
+  "esi": []
+ },
+ "steps": [
+  {"name": "overview", "expect_status": 200, "request": {"method": "GET", "path": "/api/v1/industry", "as": "pilot-a"}},
+  {"name": "other overview", "expect_status": 200, "request": {"method": "GET", "path": "/api/v1/industry", "as": "pilot-b"}},
+  {"name": "deliver too early", "expect_status": 400, "request": {"method": "POST", "path": "/api/v1/industry/plans/c1000000000000000000000000000001/deliver", "as": "pilot-a", "body": {"quantity": 90}}},
+  {"name": "bad body", "expect_status": 400, "request": {"method": "POST", "path": "/api/v1/industry/plans/c1000000000000000000000000000001/deliver", "as": "pilot-a", "body": {"quantity": 90, "extra": 1}}},
+  {"name": "other pilot cannot deliver", "advance_ms": 3700000, "expect_status": 404, "request": {"method": "POST", "path": "/api/v1/industry/plans/c1000000000000000000000000000001/deliver", "as": "pilot-b", "body": {"quantity": 90}}},
+  {"name": "overview after the end", "expect_status": 200, "request": {"method": "GET", "path": "/api/v1/industry", "as": "pilot-a"}},
+  {"name": "deliver", "expect_status": 200, "expect_replay_status": 409, "replay": true, "advance_ms": 1000, "request": {"method": "POST", "path": "/api/v1/industry/plans/c1000000000000000000000000000001/deliver", "as": "pilot-a", "body": {"quantity": 88}}},
+  {"name": "overview at the end", "expect_status": 200, "request": {"method": "GET", "path": "/api/v1/industry", "as": "pilot-a"}}
+ ]
+}

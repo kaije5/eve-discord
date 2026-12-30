@@ -1,0 +1,30 @@
+{
+ "name": "platform",
+ "notes": "Probes, the monitoring inventory, the web shell and the API fallbacks, signed out and signed in.",
+ "covers": ["GET /healthz", "GET /readyz", "GET /metrics", "GET /api/v1/monitoring/overview", "GET /api/v1/monitoring/markets", "GET /api/v1/monitoring/alerts", "GET /api/v1/monitoring/notifications", "GET /api/v1/monitoring/history", "GET /api/v1/monitoring/incidents", "GET /app", "GET /app/", "GET /app/{*path}", "ANY /api/{*rest}", "ANY /api/v1/monitoring"],
+ "seed": {
+  "clock_unix_ms": 1765000000000,
+  "workspaces": [{"alias": "pilot-a", "characters": [2112000001]}, {"alias": "ghost", "characters": []}],
+  "esi": []
+ },
+ "steps": [
+  {"name": "healthz", "request": {"method": "GET", "path": "/healthz", "as": "ghost"}},
+  {"name": "readyz", "request": {"method": "GET", "path": "/readyz", "as": "ghost"}},
+  {"name": "metrics", "request": {"method": "GET", "path": "/metrics", "as": "ghost"}},
+  {"name": "overview signed out", "request": {"method": "GET", "path": "/api/v1/monitoring/overview", "as": "ghost"}},
+  {"name": "overview", "request": {"method": "GET", "path": "/api/v1/monitoring/overview", "as": "pilot-a"}},
+  {"name": "markets", "request": {"method": "GET", "path": "/api/v1/monitoring/markets", "as": "pilot-a"}},
+  {"name": "alerts", "request": {"method": "GET", "path": "/api/v1/monitoring/alerts", "as": "pilot-a"}},
+  {"name": "notifications", "request": {"method": "GET", "path": "/api/v1/monitoring/notifications", "as": "pilot-a"}},
+  {"name": "history", "request": {"method": "GET", "path": "/api/v1/monitoring/history", "as": "pilot-a"}},
+  {"name": "incidents", "request": {"method": "GET", "path": "/api/v1/monitoring/incidents", "as": "pilot-a"}},
+  {"name": "monitoring root", "request": {"method": "POST", "path": "/api/v1/monitoring", "as": "pilot-a", "body": {}}},
+  {"name": "app", "request": {"method": "GET", "path": "/app", "as": "ghost"}},
+  {"name": "app slash", "request": {"method": "GET", "path": "/app/", "as": "ghost"}},
+  {"name": "app path", "request": {"method": "GET", "path": "/app/colonies", "as": "ghost"}},
+  {"name": "app missing asset", "request": {"method": "GET", "path": "/app/assets/nope.js", "as": "ghost"}},
+  {"name": "unknown api", "request": {"method": "GET", "path": "/api/nope", "as": "pilot-a"}},
+  {"name": "unknown api post", "request": {"method": "POST", "path": "/api/v1/nope", "as": "pilot-a", "body": {}}},
+  {"name": "unknown api signed out", "request": {"method": "DELETE", "path": "/api/v1/nope", "as": "ghost"}}
+ ]
+}

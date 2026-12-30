@@ -1847,6 +1847,19 @@
    ],
    "columns": []
   },
+  "grants.sync_state.of_workspace": {
+   "sql_sha256": "91b85db71854df8f1652c4466a38bf8031ab34f8bc33f59baa0bb6ce16b9dfd8",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "grant_id:text",
+    "source:text",
+    "last_complete_at:int8",
+    "next_eligible_at:int8",
+    "error_state:text"
+   ]
+  },
   "industry.adopt.clear_materials": {
    "sql_sha256": "7d24f7fcd55590cc02668d9627600a0e9fca645d98a6bf74f54f7f80b7db1407",
    "params": [
