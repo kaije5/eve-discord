@@ -1,13 +1,4 @@
 {
- "notes": "Known differences between the Rust reference and the Go candidate that the parity harness tolerates until the owner decides. A gap is behaviour the candidate lacks, not an incidental field. Each names the scenario that shows it and the text its difference contains; TestKnownGapsStillDiffer runs that scenario with PARITY_STRICT_GAPS=1 and fails when the text is gone, so a closed gap must be removed from this list. G01 (alert Discord commands and DM buttons) was closed by G06.2 (#63): the strict run showed no difference and it was removed. The SyncStaticData part of G02 was closed by G06.7D: its filters left normalise.json and three static-data scenarios compare the catalog refresh. G04 (grants sync state write) was closed by G06.7A: the grants-sync scenarios run a real sealed grant against mocked ESI on both backends and match, so the gap was removed.",
- "gaps": [
-  {
-   "id": "G02-unregistered-jobs",
-   "summary": "Go registers no handler or schedule for one recurring Rust job: grants.rotate_keys (key re-encryption and the purge sweep). SyncStaticData (SDE refresh) was ported by G06.7D, RunRetention (retention of executions, outbox, market snapshots and history, alert history and monitoring history; completion guards are kept) by G06.7C and SampleMonitoring by G06.7E, and all three left this gap.",
-   "effect": "After cutover nothing re-encrypts credentials after a key change.",
-   "scenario": "identity",
-   "shows": "scheduled_jobs",
-   "disposition": "Owner decision before G07: port each, or document why Go does without it. Key rotation affects the key-change procedure. Retention is ported (G06.7C), proved by its own tests and by the parity harness, which no longer hides its schedule or its job rows."
-  }
- ]
+ "notes": "Known differences between the Rust reference and the Go candidate that the parity harness tolerates until the owner decides. A gap is behaviour the candidate lacks, not an incidental field. Each names the scenario that shows it and the text its difference contains; TestKnownGapsStillDiffer runs that scenario with PARITY_STRICT_GAPS=1 and fails when the text is gone, so a closed gap must be removed from this list. G01 (alert Discord commands and DM buttons) was closed by G06.2 (#63): the strict run showed no difference and it was removed. The SyncStaticData part of G02 was closed by G06.7D: its filters left normalise.json and three static-data scenarios compare the catalog refresh. G04 (grants sync state write) was closed by G06.7A: the grants-sync scenarios run a real sealed grant against mocked ESI on both backends and match, so the gap was removed. G02 (the unregistered recurring jobs) closed with G06.7B (grants.rotate_keys), the last job; no gap is open.",
+ "gaps": []
 }

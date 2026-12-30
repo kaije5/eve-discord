@@ -186,10 +186,15 @@ type purger struct {
 	mu    sync.Mutex
 	calls []string
 	fail  bool
+	// onPurge runs at the start of every purge, outside the purger's own lock.
+	onPurge func()
 }
 
 func (p *purger) Name() string { return "test-purger" }
 func (p *purger) Purge(_ context.Context, ws id.Workspace, ch id.Character, features []string) error {
+	if p.onPurge != nil {
+		p.onPurge()
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.fail {

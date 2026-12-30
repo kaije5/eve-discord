@@ -41,33 +41,25 @@
   {
    "table": "outbox",
    "column": "idempotency_key",
-   "pattern": "^grants-rotate-keys@[0-9]+$",
-   "reason": "Execution, outbox and guard rows of the recurring job Go does not register yet (known gap G02); the rows are hidden only while the gap is open.",
-   "gap": "G02-unregistered-jobs"
+   "pattern": "^grants-rotate-keys@([0-9]+)$",
+   "later_runs": true,
+   "reason": "Later runs of the hourly key-rotation and purge-sweep job (G06.7B): the scheduler spreads each run by up to a tenth of the interval at random, so whether a run falls in one step or the next differs between two runs of one backend. The run due at the scenario's first instant is compared in full, and the job's work is covered by the Go tests of rotation and the sweep."
   },
   {
    "table": "job_executions",
    "column": "idempotency_key",
-   "pattern": "^grants-rotate-keys@[0-9]+$",
-   "reason": "Execution, outbox and guard rows of the recurring job Go does not register yet (known gap G02); the rows are hidden only while the gap is open.",
-   "gap": "G02-unregistered-jobs"
+   "pattern": "^grants-rotate-keys@([0-9]+)$",
+   "later_runs": true,
+   "reason": "Later runs of the hourly key-rotation and purge-sweep job (G06.7B): the scheduler spreads each run by up to a tenth of the interval at random, so whether a run falls in one step or the next differs between two runs of one backend. The run due at the scenario's first instant is compared in full, and the job's work is covered by the Go tests of rotation and the sweep."
   },
   {
    "table": "job_completion_guards",
    "column": "idempotency_key",
-   "pattern": "^grants-rotate-keys@[0-9]+$",
-   "reason": "Execution, outbox and guard rows of the recurring job Go does not register yet (known gap G02); the rows are hidden only while the gap is open.",
-   "gap": "G02-unregistered-jobs"
-  },
-  {
-   "table": "scheduled_jobs",
-   "column": "schedule_key",
-   "pattern": "^grants-rotate-keys$",
-   "reason": "schedules the Go backend does not have yet; they are tracked as open gaps in contracts/parity/known-gaps.json and a test fails when the set changes",
-   "gap": "G02-unregistered-jobs"
+   "pattern": "^grants-rotate-keys@([0-9]+)$",
+   "later_runs": true,
+   "reason": "Later runs of the hourly key-rotation and purge-sweep job (G06.7B): the scheduler spreads each run by up to a tenth of the interval at random, so whether a run falls in one step or the next differs between two runs of one backend. The run due at the scenario's first instant is compared in full, and the job's work is covered by the Go tests of rotation and the sweep."
   }
  ],
- "quiesce_ignore": "^grants-rotate-keys@",
  "retry_jitter": [
   {
    "table": "job_executions",
@@ -84,7 +76,11 @@
    "table": "grants_grants",
    "ciphertext": "refresh_ciphertext",
    "key": "key_id",
-   "bound": ["grant_id", "workspace_id", "character_id"],
+   "bound": [
+    "grant_id",
+    "workspace_id",
+    "character_id"
+   ],
    "reason": "Each backend seals the refresh token with its own format and a random nonce, so the stored bytes are never equal. The harness opens each with that backend's own key and compares the refresh token it holds and whether the key is the current one. A value that does not open (the placeholder of the snapshot) is compared as such."
   }
  ],

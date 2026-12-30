@@ -232,16 +232,33 @@ type RowFilter struct {
 	Column  string `json:"column"`
 	Pattern string `json:"pattern"`
 	Reason  string `json:"reason"`
+	// LaterRuns narrows the filter to runs of a schedule due after the scenario's first instant:
+	// the pattern's first group is the instant the run was due, and a run due at the first instant
+	// stays compared. The scheduler spreads every later run by up to a tenth of the interval at
+	// random, so which step a run falls in differs between two runs of one backend.
+	LaterRuns bool `json:"later_runs,omitempty"`
 }
 
-func (r *Rules) filtered(table string, row map[string]any) bool {
+func (r *Rules) filtered(table string, row map[string]any, start int64) bool {
 	for _, f := range r.RowFilters {
 		if f.Table != table || (f.Gap != "" && !gapOpen(f.Gap)) {
 			continue
 		}
-		if v, ok := row[f.Column].(string); ok && regexp.MustCompile(f.Pattern).MatchString(v) {
-			return true
+		v, ok := row[f.Column].(string)
+		if !ok {
+			continue
 		}
+		m := regexp.MustCompile(f.Pattern).FindStringSubmatch(v)
+		if m == nil {
+			continue
+		}
+		if f.LaterRuns {
+			due, err := strconv.ParseInt(m[1], 10, 64)
+			if err != nil || due <= start {
+				continue
+			}
+		}
+		return true
 	}
 	return false
 }
@@ -345,8 +362,12 @@ func (r *Rules) Check() error {
 		if f.Reason == "" {
 			return fmt.Errorf("row filter on %s needs a reason", f.Table)
 		}
-		if _, err := regexp.Compile(f.Pattern); err != nil {
+		re, err := regexp.Compile(f.Pattern)
+		if err != nil {
 			return err
+		}
+		if f.LaterRuns && re.NumSubexp() < 1 {
+			return fmt.Errorf("row filter on %s: later_runs needs a pattern with a group for the instant", f.Table)
 		}
 	}
 	for _, t := range r.Tables {

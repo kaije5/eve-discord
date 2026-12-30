@@ -1663,6 +1663,16 @@
    ],
    "columns": []
   },
+  "grants.features.live_of_character": {
+   "sql_sha256": "8113aef8bfd3052b37b9cd0cc86ca131e516cbce1ef5bb3c3c921ae009c8f113",
+   "params": [
+    "text",
+    "int8"
+   ],
+   "columns": [
+    "feature:text"
+   ]
+  },
   "grants.features.of_grant": {
    "sql_sha256": "a12c4506c041dacda544b1c4ddba2b1aedadb31d6d28c549d213923b72891dc8",
    "params": [
@@ -1790,6 +1800,19 @@
     "updated_at:int8"
    ]
   },
+  "grants.grants.replace_ciphertext": {
+   "sql_sha256": "12a89cd917b95742b697bd097b53e1eda1489827b0d2500667c7cf3b8d05a75c",
+   "params": [
+    "bytea",
+    "text",
+    "int8",
+    "text",
+    "int8",
+    "bytea",
+    "text"
+   ],
+   "columns": []
+  },
   "grants.grants.save_refresh": {
    "sql_sha256": "289df1c83a7fe15e733b0895fc07844e50eee443a62d1b113ed6f7cb83e5ef6a",
    "params": [
@@ -1810,6 +1833,43 @@
    "columns": [
     "int8:int8"
    ]
+  },
+  "grants.grants.with_other_key": {
+   "sql_sha256": "6b10496aea010e7e0324f036542893ca839a6706c45b51a1c9a87bba5501e4e0",
+   "params": [
+    "text",
+    "int8",
+    "text",
+    "int8"
+   ],
+   "columns": [
+    "grant_id:text",
+    "workspace_id:text",
+    "character_id:int8",
+    "owner_hash:text",
+    "scopes:text",
+    "generation:int8",
+    "status:text",
+    "refresh_ciphertext:bytea",
+    "key_id:text",
+    "created_at:int8",
+    "updated_at:int8"
+   ]
+  },
+  "grants.purges.any_owed": {
+   "sql_sha256": "6124a7e8be1035754e157b0d1b3a4c0a6b58e7439e2bd5532c07ada62da3afba",
+   "params": [],
+   "columns": [
+    "exists:bool"
+   ]
+  },
+  "grants.purges.clear_row": {
+   "sql_sha256": "5a9e618fb7ed19c07d72d752782087ae6ea3be1b426fba73fb56184120f45a00",
+   "params": [
+    "text",
+    "int8"
+   ],
+   "columns": []
   },
   "grants.purges.for_update": {
    "sql_sha256": "07ead74837b857959e2b8454f8c405a3455b0757ab46345fd83711a4bb21150c",
@@ -1836,6 +1896,17 @@
    "params": [],
    "columns": [
     "next:int8"
+   ]
+  },
+  "grants.purges.owed_row": {
+   "sql_sha256": "af60ffcffc2027d4968249364d7ceedc7f12b86eb5f1abc462156c12cdb3ffed",
+   "params": [
+    "text",
+    "int8"
+   ],
+   "columns": [
+    "features:text",
+    "seq:int8"
    ]
   },
   "grants.purges.settle": {

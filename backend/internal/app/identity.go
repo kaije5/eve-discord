@@ -71,6 +71,9 @@ type identity struct {
 	// purges). It runs at start, before the loops, and never stops the start: a row that cannot be
 	// finished stays owed for the next start or the next disconnect.
 	recover func(ctx context.Context, log *slog.Logger)
+	// ensure creates the schedule of the grants maintenance (key rotation and the purge sweep). It
+	// runs at start and is safe to repeat.
+	ensure func(ctx context.Context) error
 }
 
 // wireIdentity builds accounts, grants and the Discord side from the configuration. It touches no
@@ -125,16 +128,35 @@ func wireIdentity(db *pg.Pool, rds *redisx.Client, cfg *config.Config, opts Opti
 	accListeners = append(accListeners, invCleanup)
 
 	grantStore := grantspg.New(db)
-	if cfg.Grants.Enabled {
-		ring, err := grantsvault.FromSecrets(cfg.Security.EncryptionKey, cfg.Security.PreviousEncryptionKey)
-		if err != nil {
-			return nil, fmt.Errorf("grants: %w", err)
+	ring, err := grantsvault.FromSecrets(cfg.Security.EncryptionKey, cfg.Security.PreviousEncryptionKey)
+	if err != nil {
+		return nil, fmt.Errorf("grants: %w", err)
+	}
+	// A purger is always registered, so a disabled module still clears its data on a disconnect.
+	purgers := []grantsapp.Purger{fin.wallet, col.eraser, ind.eraser, invCleanup, con.eraser}
+	// The maintenance (re-sealing credentials after a key change, retrying owed purges) needs no
+	// grants service, so it is there whatever the grants and import switches say: a credential or an
+	// owed purge that exists must still be looked after.
+	maint := grantsapp.NewMaintenance(grantsapp.MaintenanceDeps{Store: grantStore, Vault: ring, Purgers: purgers, Clock: clk})
+	out.jobs = append(out.jobs, grantsjobs.RotateRegistration(maint))
+	out.ensure = func(ctx context.Context) error {
+		// With grants off the reference has no such schedule; here one is kept while there is a
+		// credential or an owed purge, and not created for an empty installation.
+		if !cfg.Grants.Enabled {
+			work, err := maint.NeedsSchedule(ctx)
+			if err != nil || !work {
+				return err
+			}
 		}
-		// Feature modules add their offers, sources and purgers here as they are ported. A purger is
-		// always registered, so a disabled module still clears its data on a disconnect.
+		if err := grantsjobs.EnsureSchedule(ctx, db, clk.Now()); err != nil {
+			return fmt.Errorf("grants: %w", err)
+		}
+		return nil
+	}
+	if cfg.Grants.Enabled {
+		// Feature modules add their offers and sources here as they are ported.
 		var offers []grantsdomain.Feature
 		var sources []grantsapp.Source
-		purgers := []grantsapp.Purger{fin.wallet, col.eraser, ind.eraser, invCleanup, con.eraser}
 		if cfg.Inventory.Enabled {
 			offers = append(offers, grantsdomain.Feature{Name: invapp.AssetsFeature, Scopes: []string{invapp.AssetsScope}})
 			sources = append(sources, out.assets)
@@ -192,10 +214,9 @@ func wireIdentity(db *pg.Pool, rds *redisx.Client, cfg *config.Config, opts Opti
 		if err := acc.RunPendingRemovals(ctx); err != nil {
 			log.Warn("pending character-removal cleanup did not finish; it stays owed")
 		}
-		if grants != nil {
-			if err := grants.RunPurges(ctx); err != nil {
-				log.Warn("pending grant purges did not finish; they stay owed")
-			}
+		// With grants off there is no service, but the owed purges are the maintenance's to finish.
+		if err := maint.SweepPurges(ctx); err != nil {
+			log.Warn("pending grant purges did not finish; they stay owed")
 		}
 	}
 

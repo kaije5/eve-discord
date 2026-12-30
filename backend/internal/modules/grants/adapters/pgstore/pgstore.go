@@ -72,6 +72,24 @@ ON CONFLICT (grant_id, source) DO UPDATE SET
 ON CONFLICT (workspace_id, character_id) DO UPDATE SET features = excluded.features, seq = excluded.seq`)
 	listPurges  = pg.Static("grants.purges.list", `SELECT workspace_id, character_id, features, seq FROM grants_pending_purges ORDER BY seq`)
 	settlePurge = pg.Static("grants.purges.settle", `DELETE FROM grants_pending_purges WHERE workspace_id = $1 AND character_id = $2 AND seq = $3`)
+	// owedRow is the purge a character owes, with its number; the lock keeps a second sweep and a
+	// consent from changing it while this one decides.
+	owedRow       = pg.Static("grants.purges.owed_row", `SELECT features, seq FROM grants_pending_purges WHERE workspace_id = $1 AND character_id = $2 FOR UPDATE`)
+	clearPurgeRow = pg.Static("grants.purges.clear_row", `DELETE FROM grants_pending_purges WHERE workspace_id = $1 AND character_id = $2`)
+	liveFeatures  = pg.Static("grants.features.live_of_character",
+		`SELECT f.feature FROM grants_features f JOIN grants_grants g USING (grant_id) WHERE g.workspace_id = $1 AND g.character_id = $2`)
+	// The rows of other keys in the order of the grants list, after a cursor, so a row that cannot be
+	// re-sealed does not stand in front of the others.
+	otherKeyRows = pg.Static("grants.grants.with_other_key",
+		`SELECT grant_id, workspace_id, character_id, owner_hash, scopes, generation, status, refresh_ciphertext, key_id, created_at, updated_at FROM grants_grants
+WHERE key_id <> $1 AND (created_at > $2 OR (created_at = $2 AND grant_id COLLATE "C" > $3 COLLATE "C"))
+ORDER BY created_at, grant_id COLLATE "C" LIMIT $4`)
+	// Compared with the ciphertext the row was read with: a refresh stores a new token without
+	// changing the generation, and the older one must never replace it.
+	replaceCiphertext = pg.Static("grants.grants.replace_ciphertext",
+		`UPDATE grants_grants SET refresh_ciphertext = $1, key_id = $2, updated_at = $3
+WHERE grant_id = $4 AND generation = $5 AND refresh_ciphertext = $6 AND key_id = $7`)
+	hasOwedPurges = pg.Static("grants.purges.any_owed", `SELECT EXISTS (SELECT 1 FROM grants_pending_purges)`)
 )
 
 // workspaceKey serialises everything that adds or removes grants of one workspace: a row that does
@@ -253,6 +271,7 @@ func (s *Store) Connect(ctx context.Context, g application.NewGrant) (domain.Gra
 	var previous *application.Credential
 	err = s.db.InTx(ctx, pg.TxOptions{}, func(ctx context.Context, tx *pg.Tx) error {
 		granted, previous = domain.Grant{}, nil
+		var dropped []string // the features of the grant this one replaces
 		if err := tx.LockAll(ctx, workspaceKey(g.Workspace)); err != nil {
 			return err
 		}
@@ -269,6 +288,9 @@ func (s *Store) Connect(ctx context.Context, g application.NewGrant) (domain.Gra
 		case err == nil:
 			gen = old.grant.Generation + 1
 			previous = &application.Credential{Grant: old.grant, Sealed: old.seal}
+			if dropped, err = featuresInTx(ctx, tx, old.grant.ID); err != nil {
+				return err
+			}
 			if _, err := tx.Exec(ctx, deleteGrant, old.grant.ID.String()); err != nil {
 				return err
 			}
@@ -288,6 +310,9 @@ func (s *Store) Connect(ctx context.Context, g application.NewGrant) (domain.Gra
 			if _, err := tx.Exec(ctx, insertFeature, g.ID.String(), f, int64(g.Now)); err != nil {
 				return err
 			}
+		}
+		if err := reconcilePurge(ctx, tx, g.Workspace, ch, dropped, features); err != nil {
+			return err
 		}
 		granted = domain.Grant{ID: g.ID, Workspace: g.Workspace, Character: g.Character, OwnerHash: g.OwnerHash,
 			Scopes: append([]string(nil), g.Scopes...), Generation: gen, Status: domain.Active, Features: features, CreatedAt: g.Now, UpdatedAt: g.Now}

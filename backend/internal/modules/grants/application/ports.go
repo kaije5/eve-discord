@@ -75,6 +75,9 @@ type Store interface {
 	// Connect stores the consent for (workspace, character) as a grant with the id and credential
 	// in g. An existing grant of that character is replaced in the same transaction and the new one
 	// continues its generation (old + 1), so work scheduled for the old row sees a different id.
+	// A purge the character owes is settled in the same transaction for the features the new grant
+	// enables (its first sync replaces that data); a feature the replaced grant had and the new one
+	// does not is owed a purge, because no sync will replace its data.
 	// Previous is the replaced credential, so the caller can revoke it upstream. It fails with
 	// domain.ErrNotFound unless the character is still linked to the workspace when the row is
 	// written.
@@ -91,8 +94,13 @@ type Store interface {
 	Disconnect(ctx context.Context, ws id.Workspace, ch id.Character) (*Credential, error)
 	// DisconnectWorkspace does so for every grant of a workspace.
 	DisconnectWorkspace(ctx context.Context, ws id.Workspace) ([]Credential, error)
-	PendingPurges(ctx context.Context) ([]Purge, error)
+	// SettlePurge clears an owed purge unless it was recorded again since it was read.
 	SettlePurge(ctx context.Context, p Purge) error
+	// OwePurge records that the sources of features still have to purge the character, merged with
+	// what is already owed. It is how a purge that failed after a late sync write is not forgotten.
+	OwePurge(ctx context.Context, ws id.Workspace, ch id.Character, features []string) error
+	// MaintenanceStore is the rotation of credentials and the purge sweep.
+	MaintenanceStore
 	// SyncRows reads the per-source sync state of the grants of a workspace, keyed by grant id.
 	SyncRows(ctx context.Context, ws id.Workspace) (map[string][]SyncRow, error)
 	// SyncRow reads the recorded state of one source of one grant; nil when it never ran.

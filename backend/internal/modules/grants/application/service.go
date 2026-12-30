@@ -338,34 +338,10 @@ func (s *Service) forget(g id.Grant) {
 }
 
 // RunPurges removes feature data of characters that left, then settles each row. It works with
-// imports disabled. A failing purger leaves its row for the next run.
+// imports disabled. A failing purger leaves its row for the next run. Only features no grant covers
+// are purged: data a reconnect owns is never removed (see MaintenanceStore.PurgeOwed).
 func (s *Service) RunPurges(ctx context.Context) error {
-	pending, err := s.d.Store.PendingPurges(ctx)
-	if err != nil {
-		return unavailable("pending purges", err)
-	}
-	failed := false
-	for _, p := range pending {
-		ok := true
-		for _, pu := range s.d.Purgers {
-			if err := pu.Purge(ctx, p.Workspace, p.Character, p.Features); err != nil {
-				slog.Warn("feature purge failed", "purger", pu.Name())
-				ok = false
-				break
-			}
-		}
-		if !ok {
-			failed = true
-			continue
-		}
-		if err := s.d.Store.SettlePurge(ctx, p); err != nil {
-			return unavailable("settle purge", err)
-		}
-	}
-	if failed {
-		return unavailable("purge", nil)
-	}
-	return nil
+	return runPurges(ctx, s.d.Store, s.d.Purgers)
 }
 
 // CharacterRemoved implements accounts' removal listener: a character that left a workspace loses
@@ -691,6 +667,11 @@ func (s *Service) settleAfterSync(ctx context.Context, a actor.Actor, g domain.G
 	for _, pu := range s.d.Purgers {
 		if err := pu.Purge(ctx, a.Workspace(), g.Character, []string{feature}); err != nil {
 			slog.Warn("feature purge after a sync failed", "purger", pu.Name())
+			// The disconnect that settled its own purge is long gone: without a row the data this
+			// sync wrote would stay for good. The sweep retries it.
+			if oerr := s.d.Store.OwePurge(ctx, a.Workspace(), g.Character, []string{feature}); oerr != nil {
+				slog.Warn("a purge owed after a sync could not be recorded")
+			}
 			return unavailable("purge after sync", err)
 		}
 	}

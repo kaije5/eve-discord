@@ -33,3 +33,11 @@ The key is used only when `EVE_COMPANION__GRANTS__ENABLED` is true. A process th
 5. Remove `SECURITY__ENCRYPTION_KEY_PREVIOUS` and restart.
 
 Removing the previous key before step 4 finishes makes the next start fail with an unknown key id. Put the previous key back to recover. A row that cannot be opened is counted and skipped by the job; it does not stop the other rows.
+
+#### Go backend (G06.7B)
+- The job is `grants.rotate_keys` on the Maintenance queue, schedule `grants-rotate-keys`, hourly, 50 rows per run, one at a time. Each run re-seals rows of another key and then sweeps owed purges; one failing does not skip the other.
+- A row is re-sealed only while it still has the generation and the exact ciphertext it was read with. A refresh, a disconnect or a reconnect that lands in between wins and the row is skipped; the next run picks up what is left. Generation, status and features never change.
+- A row that cannot be opened (a Go key this process lacks, a damaged value) is counted and passed over for the rest of the run, so it cannot hold up the rows behind it. A row sealed by the Rust backend (key id without the `g1-` prefix) is neither opened nor counted: the cutover leaves it for the player to connect again.
+- Go does not refuse to start when a stored credential was sealed with a key it lacks (the Rust backend does). The row is left alone, every refresh for it fails closed, and the rotation counts it as `unreadable` without touching it. G06.6's rehearsal test `TestRehearsalGrantKeys` pins this behaviour. Whether Go should refuse the start as Rust does is an owner decision.
+- Go has no `grants_key_rows` metric yet. To know when step 4 is done, look at the log line `credential key rotation ran` (counts only: `rewritten`, `skipped`, `unreadable`; it never carries a credential, a key or an id) until a run reports nothing, or count rows with `SELECT key_id, COUNT(*) FROM grants_grants GROUP BY key_id`.
+- With grants off no schedule exists on an empty installation. A purge owed from an earlier configuration is finished at start and keeps the schedule, so a failing purge is retried hourly. Credentials are not re-sealed while grants are off unless that schedule exists; switch grants on, or keep the previous key, before removing it.
