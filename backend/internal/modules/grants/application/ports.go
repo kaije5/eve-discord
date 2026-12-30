@@ -92,6 +92,16 @@ type Store interface {
 	DisconnectWorkspace(ctx context.Context, ws id.Workspace) ([]Credential, error)
 	PendingPurges(ctx context.Context) ([]Purge, error)
 	SettlePurge(ctx context.Context, p Purge) error
+	// SyncRows reads the per-source sync state of the grants of a workspace, keyed by grant id.
+	SyncRows(ctx context.Context, ws id.Workspace) (map[string][]SyncRow, error)
+}
+
+// SyncRow is one source's recorded sync state for a grant. Times are nil until they happen.
+type SyncRow struct {
+	Source         string
+	LastCompleteAt *clock.Millis
+	NextEligibleAt *clock.Millis
+	State          string
 }
 
 // Characters answers what accounts knows about a workspace's characters.

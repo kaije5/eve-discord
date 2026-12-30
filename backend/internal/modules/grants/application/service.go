@@ -74,10 +74,31 @@ type View struct {
 	Status    domain.Status
 	CreatedAt clock.Millis
 	UpdatedAt clock.Millis
+	// Sources is one entry per registered source of the grant's features, in registration order.
+	Sources []SyncRow
 }
 
 func viewOf(g domain.Grant) View {
 	return View{ID: g.ID, Character: g.Character, Features: g.Features, Scopes: g.Scopes, Status: g.Status, CreatedAt: g.CreatedAt, UpdatedAt: g.UpdatedAt}
+}
+
+// sourcesOf lists the registered sources that belong to the grant's features. A source that has
+// not run yet shows as ok with no times, as in the reference.
+func (s *Service) sourcesOf(g domain.Grant, rows []SyncRow) []SyncRow {
+	out := []SyncRow{}
+	for _, src := range s.d.Sources {
+		if !hasFeature(g.Features, src.Feature()) {
+			continue
+		}
+		row := SyncRow{Source: src.Name(), State: "ok"}
+		for _, r := range rows {
+			if r.Source == src.Name() {
+				row = r
+			}
+		}
+		out = append(out, row)
+	}
+	return out
 }
 
 type pendingConsent struct {
@@ -108,9 +129,15 @@ func (s *Service) List(ctx context.Context, a actor.Actor) ([]View, error) {
 	if err != nil {
 		return nil, unavailable("list", err)
 	}
+	rows, err := s.d.Store.SyncRows(ctx, a.Workspace())
+	if err != nil {
+		return nil, unavailable("list", err)
+	}
 	out := make([]View, 0, len(gs))
 	for _, g := range gs {
-		out = append(out, viewOf(g))
+		v := viewOf(g)
+		v.Sources = s.sourcesOf(g, rows[g.ID.String()])
+		out = append(out, v)
 	}
 	return out, nil
 }

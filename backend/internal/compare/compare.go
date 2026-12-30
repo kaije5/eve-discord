@@ -427,10 +427,19 @@ func pointer(v any, ptr string) any {
 	return v
 }
 
+var numRE = regexp.MustCompile(`"\{#([a-z0-9_]+)\}"`)
+
 var varRE = regexp.MustCompile(`\{\$([a-z0-9_]+)\}`)
 
 // substitute writes the saved values into a path or body.
 func (m *mapper) substitute(s string) string {
+	// "{#name}" in a body stands for the number itself, so a JSON number can be written.
+	s = numRE.ReplaceAllStringFunc(s, func(x string) string {
+		if v, ok := m.vars[numRE.FindStringSubmatch(x)[1]]; ok {
+			return v
+		}
+		return x
+	})
 	return varRE.ReplaceAllStringFunc(s, func(x string) string {
 		if v, ok := m.vars[varRE.FindStringSubmatch(x)[1]]; ok {
 			return v

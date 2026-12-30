@@ -3,6 +3,7 @@ package parity
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -18,9 +19,60 @@ type Rules struct {
 	Jitter       []JitterRule `json:"jitter"`
 	RowFilters   []RowFilter  `json:"row_filters"`
 	JSONColumns  []ColumnRule `json:"json_columns"`
+	// IgnoredBodies lists request paths whose answer body is not compared, only the status.
+	IgnoredBodies []BodyRule `json:"ignored_bodies"`
+	// URLKeys names response members holding a URL that points at the fake SSO of one backend.
+	URLKeys []URLRule `json:"url_keys"`
 	// QuiesceIgnore is a pattern on outbox idempotency keys of work the other backend does not
 	// have and that never settles here (an open gap); the wait for background work skips it.
 	QuiesceIgnore string `json:"quiesce_ignore"`
+}
+
+// BodyRule leaves out the body of the answers to one path.
+type BodyRule struct {
+	Path   string `json:"path"`
+	Reason string `json:"reason"`
+}
+
+func (r *Rules) ignoresBody(path string) bool {
+	for _, b := range r.IgnoredBodies {
+		if b.Path == path {
+			return true
+		}
+	}
+	return false
+}
+
+// URLRule compares a URL member by scheme, path and the sorted query, with the host left out
+// (each backend talks to its own fake) and the listed query parameters (random per request)
+// replaced by a marker. A parameter that is absent stays absent.
+type URLRule struct {
+	Key    string   `json:"key"`
+	Random []string `json:"random_params"`
+	Reason string   `json:"reason"`
+}
+
+func (r *Rules) urlRule(key string) *URLRule {
+	for i := range r.URLKeys {
+		if r.URLKeys[i].Key == key {
+			return &r.URLKeys[i]
+		}
+	}
+	return nil
+}
+
+func (u *URLRule) apply(raw string) string {
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		return raw
+	}
+	q := parsed.Query()
+	for _, name := range u.Random {
+		if q.Has(name) {
+			q.Set(name, "<random>")
+		}
+	}
+	return parsed.Scheme + "://<host>" + parsed.Path + "?" + q.Encode()
 }
 
 // RowFilter leaves out the rows of one table whose column matches a pattern.
@@ -207,6 +259,12 @@ func (r *Rules) strip(v any) any {
 			if r.dropsKey(k) {
 				delete(x, k)
 				continue
+			}
+			if u := r.urlRule(k); u != nil {
+				if text, ok := x[k].(string); ok {
+					x[k] = u.apply(text)
+					continue
+				}
 			}
 			x[k] = r.strip(x[k])
 		}

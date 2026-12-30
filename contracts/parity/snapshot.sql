@@ -66,3 +66,43 @@ INSERT INTO contracts_evidence (obligation_id, kind, actor_id, at, first_seen_at
  ('b0000000000000000000000000000001', 'completed', 2112000009, 1764998000000, 1764998500000);
 INSERT INTO contracts_sources (workspace_id, character_id, committed_at) VALUES
  ('00000000000000000000000000000001', 2112000001, 1764999000000);
+
+-- Industry: an original blueprint with a two-material recipe, and a plan installed that ends one
+-- hour after the scenario clock start, with its input reservations already consumed.
+INSERT INTO industry_blueprints (blueprint_id, workspace_id, blueprint_type_id, product_type_id, product_per_run, kind, runs_remaining,
+  me_level, te_level, owner_character_id, recipe_version, created_at, updated_at) VALUES
+ ('c0000000000000000000000000000001', '00000000000000000000000000000001', 9999002, 9999001, 10, 'original', NULL, 5, 10, 2112000001, 'parity-1', 1764990000000, 1764990000000);
+INSERT INTO industry_recipe_materials (blueprint_id, workspace_id, type_id, base_quantity) VALUES
+ ('c0000000000000000000000000000001', '00000000000000000000000000000001', 34, 100),
+ ('c0000000000000000000000000000001', '00000000000000000000000000000001', 35, 40);
+INSERT INTO inventory_reservations (reservation_id, workspace_id, idempotency_key, request_digest, owner_ref, source_character_id, location_id, type_id, quantity, state, created_at, updated_at) VALUES
+ ('d0000000000000000000000000000001', '00000000000000000000000000000001', 'industry:plan:c1:34', 'digest-1', 'industry:c1', 2112000001, 60003760, 34, 450, 'consumed', 1764990000000, 1764990000000),
+ ('d0000000000000000000000000000002', '00000000000000000000000000000001', 'industry:plan:c1:35', 'digest-2', 'industry:c1', 2112000001, 60003760, 35, 180, 'consumed', 1764990000000, 1764990000000);
+INSERT INTO industry_plans (plan_id, workspace_id, blueprint_id, name, runs, modifiers_bp, install_fee_hundredths, source_kind, source_character_id,
+  location_id, state, ends_at, delivered_quantity, version, created_at, updated_at) VALUES
+ ('c1000000000000000000000000000001', '00000000000000000000000000000001', 'c0000000000000000000000000000001', 'Parity batch', 9, '100,250', 1250075,
+  'character', 2112000001, 60003760, 'installed', 1765003600000, NULL, 3, 1764990000000, 1764995000000);
+INSERT INTO industry_plan_inputs (plan_id, workspace_id, type_id, quantity, reservation_id, settled) VALUES
+ ('c1000000000000000000000000000001', '00000000000000000000000000000001', 34, 450, 'd0000000000000000000000000000001', 1),
+ ('c1000000000000000000000000000001', '00000000000000000000000000000001', 35, 180, 'd0000000000000000000000000000002', 1);
+
+-- Planning: one active goal of three units of the parity product at the station, with two lines.
+INSERT INTO planning_goals (goal_id, workspace_id, name, product_type_id, units, source_kind, source_character_id, location_id, state,
+  plan_id, consumed_at, delivered_output, next_line_no, version, created_at, updated_at) VALUES
+ ('e0000000000000000000000000000001', '00000000000000000000000000000001', 'Parity goal', 9999001, 3, 'manual', NULL, 60003760, 'active',
+  NULL, NULL, NULL, 3, 1, 1764990000000, 1764990000000);
+INSERT INTO planning_lines (goal_id, workspace_id, line_no, type_id, quantity, policy, revision, active) VALUES
+ ('e0000000000000000000000000000001', '00000000000000000000000000000001', 1, 35, 100, 'buy', 1, 1),
+ ('e0000000000000000000000000000001', '00000000000000000000000000000001', 2, 34, 50, 'wait', 1, 1);
+
+-- Grants: one active grant for the first character with three features. The ciphertext is a
+-- placeholder: no scenario refreshes the token, and the sync schedule is not due.
+INSERT INTO grants_grants (grant_id, workspace_id, character_id, owner_hash, scopes, generation, status, refresh_ciphertext, key_id, created_at, updated_at) VALUES
+ ('f0000000000000000000000000000001', '00000000000000000000000000000001', 2112000001, 'owner-pilot-a',
+  'esi-assets.read_assets.v1 esi-contracts.read_character_contracts.v1', 1, 'active', '\x70617269747920706c616365686f6c646572', '3eb1bd43', 1764000000000, 1764000000000);
+INSERT INTO grants_features (grant_id, feature, enabled_at) VALUES
+ ('f0000000000000000000000000000001', 'assets', 1764000000000),
+ ('f0000000000000000000000000000001', 'contracts', 1764000000000);
+INSERT INTO grants_sync_state (grant_id, source, last_complete_at, last_attempt_at, next_eligible_at, error_state, failures, etag) VALUES
+ ('f0000000000000000000000000000001', 'assets', 1764999000000, 1764999000000, 1765500000000, 'ok', 0, NULL),
+ ('f0000000000000000000000000000001', 'contracts', 1764999000000, 1764999000000, 1765500000000, 'ok', 0, NULL);

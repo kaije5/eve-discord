@@ -1,0 +1,27 @@
+{
+ "name": "finance",
+ "notes": "Finance: a purchase lot, a sale that settles against it, a sale with no matching lot (unresolved), an ISK transfer, a fee change with a stale and the right version, a classification, deletes and replays. Exact ISK is compared as returned and as stored.",
+ "covers": ["GET /api/v1/finance", "POST /api/v1/finance/lots", "POST /api/v1/finance/sales", "POST /api/v1/finance/transfers", "PUT /api/v1/finance/sales/{id}/fees", "DELETE /api/v1/finance/{kind}/{id}", "PUT /api/v1/finance/{kind}/{id}/category"],
+ "seed": {
+  "clock_unix_ms": 1765000000000,
+  "workspaces": [{"alias": "pilot-a", "characters": [2112000001]}, {"alias": "pilot-b", "characters": [2112000002]}],
+  "esi": []
+ },
+ "steps": [
+  {"name": "overview", "expect_status": 200, "request": {"method": "GET", "path": "/api/v1/finance", "as": "pilot-a"}},
+  {"name": "add lot", "expect_status": 200, "advance_ms": 1000, "save": {"l": "/id"}, "request": {"method": "POST", "path": "/api/v1/finance/lots", "as": "pilot-a", "body": {"type_id": 34, "quantity": 1000, "unit_cost": "4.50", "fees": "10.00", "category": "trading"}}},
+  {"name": "lot with a bad price", "expect_status": 400, "request": {"method": "POST", "path": "/api/v1/finance/lots", "as": "pilot-a", "body": {"type_id": 34, "quantity": 5, "unit_cost": "1.234"}}},
+  {"name": "add sale against the lot", "expect_status": 200, "advance_ms": 1000, "save": {"s": "/id"}, "request": {"method": "POST", "path": "/api/v1/finance/sales", "as": "pilot-a", "body": {"type_id": 34, "quantity": 300, "unit_price": "6.25", "fees": "5.00"}}},
+  {"name": "add sale with no lot", "expect_status": 200, "advance_ms": 1000, "save": {"u": "/id"}, "request": {"method": "POST", "path": "/api/v1/finance/sales", "as": "pilot-a", "body": {"type_id": 35, "quantity": 10, "unit_price": "100.00"}}},
+  {"name": "add isk transfer", "expect_status": 200, "advance_ms": 1000, "save": {"x": "/id"}, "request": {"method": "POST", "path": "/api/v1/finance/transfers", "as": "pilot-a", "body": {"kind": "isk", "from_character": "2112000001", "to_character": "2112000101", "amount": "5000000.25"}}},
+  {"name": "overview after writes", "expect_status": 200, "request": {"method": "GET", "path": "/api/v1/finance", "as": "pilot-a"}},
+  {"name": "other pilot cannot change fees", "expect_status": 404, "request": {"method": "PUT", "path": "/api/v1/finance/sales/{$s}/fees", "as": "pilot-b", "body": {"fees": "1.00", "version": 1}}},
+  {"name": "stale fee version", "expect_status": 409, "request": {"method": "PUT", "path": "/api/v1/finance/sales/{$s}/fees", "as": "pilot-a", "body": {"fees": "7.00", "version": 9}}},
+  {"name": "set fees", "expect_status": 204, "advance_ms": 1000, "expect_replay_status": 409, "replay": true, "request": {"method": "PUT", "path": "/api/v1/finance/sales/{$s}/fees", "as": "pilot-a", "body": {"fees": "7.00", "version": 1}}},
+  {"name": "classify the lot", "expect_status": 204, "advance_ms": 1000, "expect_replay_status": 409, "replay": true, "request": {"method": "PUT", "path": "/api/v1/finance/lots/{$l}/category", "as": "pilot-a", "body": {"category": "gas", "version": 1}}},
+  {"name": "unknown kind", "expect_status": 404, "request": {"method": "DELETE", "path": "/api/v1/finance/widgets/{$l}", "as": "pilot-a"}},
+  {"name": "delete the transfer", "expect_status": 204, "expect_replay_status": 404, "replay": true, "request": {"method": "DELETE", "path": "/api/v1/finance/transfers/{$x}", "as": "pilot-a"}},
+  {"name": "delete the sale", "expect_status": 204, "expect_replay_status": 404, "replay": true, "advance_ms": 1000, "request": {"method": "DELETE", "path": "/api/v1/finance/sales/{$s}", "as": "pilot-a"}},
+  {"name": "overview at the end", "expect_status": 200, "request": {"method": "GET", "path": "/api/v1/finance", "as": "pilot-a"}}
+ ]
+}

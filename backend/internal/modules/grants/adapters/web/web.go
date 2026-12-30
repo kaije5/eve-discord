@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/kaije5/eve-discord/backend/internal/kernel/clock"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -80,9 +81,22 @@ func failure(w http.ResponseWriter, err error) {
 	}
 }
 
-// sourceView is a placeholder for per-source sync state, which the feature modules add; the list is
-// always present so the browser can rely on its shape.
-type sourceView struct{}
+// sourceView is the sync state of one source of a grant; the times are decimal strings of Unix
+// milliseconds, null until the source has run.
+type sourceView struct {
+	Source         string  `json:"source"`
+	LastCompleteAt *string `json:"last_complete_at_unix_ms"`
+	NextEligibleAt *string `json:"next_eligible_at_unix_ms"`
+	State          string  `json:"state"`
+}
+
+func millisText(m *clock.Millis) *string {
+	if m == nil {
+		return nil
+	}
+	t := strconv.FormatInt(int64(*m), 10)
+	return &t
+}
 
 type grantView struct {
 	ID          string       `json:"id"`
@@ -114,8 +128,13 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
 	}
 	grants := []grantView{}
 	for _, g := range gs {
+		sources := []sourceView{}
+		for _, src := range g.Sources {
+			sources = append(sources, sourceView{Source: src.Source, LastCompleteAt: millisText(src.LastCompleteAt),
+				NextEligibleAt: millisText(src.NextEligibleAt), State: src.State})
+		}
 		grants = append(grants, grantView{ID: g.ID.String(), CharacterID: strconv.FormatUint(g.Character.Get(), 10),
-			Scopes: nonNil(g.Scopes), Features: nonNil(g.Features), Status: string(g.Status), Sources: []sourceView{}})
+			Scopes: nonNil(g.Scopes), Features: nonNil(g.Features), Status: string(g.Status), Sources: sources})
 	}
 	write(w, http.StatusOK, map[string]any{"offers": offers, "grants": grants})
 }

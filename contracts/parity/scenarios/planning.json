@@ -1,0 +1,23 @@
+{
+ "name": "planning",
+ "notes": "Planning: reading refreshes the goal (shopping suggestions appear), a replan with a stale and the right version and an invalid policy, a stock change that moves what is still to buy, another workspace's goal. Today shows the planning item and a read changes durable state.",
+ "covers": ["GET /api/v1/planning", "POST /api/v1/planning/goals/{goal}/lines/{line}/replan"],
+ "seed": {
+  "clock_unix_ms": 1765000000000,
+  "workspaces": [{"alias": "pilot-a", "characters": [2112000001]}, {"alias": "pilot-b", "characters": [2112000002]}],
+  "esi": []
+ },
+ "steps": [
+  {"name": "overview", "expect_status": 200, "request": {"method": "GET", "path": "/api/v1/planning", "as": "pilot-a"}},
+  {"name": "other overview", "expect_status": 200, "request": {"method": "GET", "path": "/api/v1/planning", "as": "pilot-b"}},
+  {"name": "today after planning", "expect_status": 200, "request": {"method": "GET", "path": "/api/v1/today", "as": "pilot-a"}},
+  {"name": "stock arrives", "expect_status": 200, "advance_ms": 60000, "request": {"method": "POST", "path": "/api/v1/stock/manual", "as": "pilot-a", "body": {"location_id": "60003760", "type_id": 35, "quantity": 30}}},
+  {"name": "overview after stock", "expect_status": 200, "save": {"gv": "/goals/0/version"}, "request": {"method": "GET", "path": "/api/v1/planning", "as": "pilot-a"}},
+  {"name": "replan with a stale version", "expect_status": 409, "request": {"method": "POST", "path": "/api/v1/planning/goals/e0000000000000000000000000000001/lines/1/replan", "as": "pilot-a", "body": {"version": 9, "policy": "wait"}}},
+  {"name": "replan with a bad policy", "expect_status": 400, "request": {"method": "POST", "path": "/api/v1/planning/goals/e0000000000000000000000000000001/lines/1/replan", "as": "pilot-a", "body": {"version": 1, "policy": "sell"}}},
+  {"name": "other pilot cannot replan", "expect_status": 404, "request": {"method": "POST", "path": "/api/v1/planning/goals/e0000000000000000000000000000001/lines/1/replan", "as": "pilot-b", "body": {"version": 1, "policy": "wait"}}},
+  {"name": "replan", "expect_status": 200, "advance_ms": 60000, "replay": true, "expect_replay_status": 409, "request": {"method": "POST", "path": "/api/v1/planning/goals/e0000000000000000000000000000001/lines/1/replan", "as": "pilot-a", "body": {"version": "{#gv}", "policy": "wait"}}},
+  {"name": "overview after replan", "advance_ms": 3600000, "expect_status": 200, "request": {"method": "GET", "path": "/api/v1/planning", "as": "pilot-a"}},
+  {"name": "today at the end", "expect_status": 200, "request": {"method": "GET", "path": "/api/v1/today", "as": "pilot-a"}}
+ ]
+}

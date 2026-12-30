@@ -86,5 +86,21 @@
    "column": "payload",
    "reason": "JSON text, same"
   }
+ ],
+ "url_keys": [
+  {
+   "key": "authorize_url",
+   "random_params": [
+    "state",
+    "code_challenge"
+   ],
+   "reason": "Each backend talks to its own fake SSO (port differs) and the state and the PKCE challenge are random per request; the scheme, path, the other parameters (client, scope, redirect, method) and the parameter set are compared. Parameter order is query-encoding order only."
+  }
+ ],
+ "ignored_bodies": [
+  {
+   "path": "/metrics",
+   "reason": "Prometheus text of the process: metric names, labels and values are each backend's own and change with uptime. Only the status is compared."
+  }
  ]
 }

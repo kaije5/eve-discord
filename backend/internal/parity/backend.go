@@ -273,8 +273,8 @@ func (b *Backend) startRust(ctx context.Context, env *compare.Env, sc compare.Sc
 }
 
 func tail(s string) string {
-	if len(s) > 1200 {
-		return "..." + s[len(s)-1200:]
+	if len(s) > 2400 {
+		return s[:1200] + "\n...\n" + s[len(s)-1200:]
 	}
 	return s
 }
@@ -438,8 +438,14 @@ func (b *Backend) Do(_ context.Context, env *compare.Env, req compare.Request) (
 	}
 	if len(resp.Body) > 0 {
 		var v any
-		if json.Unmarshal(resp.Body, &v) == nil {
+		switch {
+		case b.rules.ignoresBody(path):
+			resp.Body = []byte(`{"body":"<not compared>"}`)
+		case json.Unmarshal(resp.Body, &v) == nil:
 			resp.Body, _ = json.Marshal(b.rules.strip(v))
+		default:
+			// A text answer (a probe, a page) is compared byte for byte.
+			resp.Body, _ = json.Marshal(map[string]string{"text": string(resp.Body)})
 		}
 	}
 	return resp, nil
