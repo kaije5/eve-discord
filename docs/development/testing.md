@@ -349,7 +349,7 @@ Limits: the Rust reference can be commanded over the Discord gateway only, so th
 
 ### Cutover tool (G06.5)
 
-`backend/internal/platform/cutover` and `backend/cmd/cutover` ([ADR 0044](../adr/0044-cutover-ledger-and-retirement.md); operator steps in [backup and restore](../operations/backup-restore.md#cutover-to-the-go-backend-draft-not-yet-rehearsed)). The tests need `TEST_POSTGRES_URL` and `TEST_REDIS_URL` (throwaway containers only) and fail under `CI` without them. Every row is synthetic (counters and placeholder names; `seed_test.go`); nothing is read from a deployment, and no test connects to anything but the disposable databases it creates and drops.
+`backend/internal/platform/cutover` and `backend/cmd/cutover` ([ADR 0044](../adr/0044-cutover-ledger-and-retirement.md); operator steps in [backup and restore](../operations/backup-restore.md#cutover-to-the-go-backend-rehearsed-on-synthetic-data)). The tests need `TEST_POSTGRES_URL` and `TEST_REDIS_URL` (throwaway containers only) and fail under `CI` without them. Every row is synthetic (counters and placeholder names; `seed_test.go`); nothing is read from a deployment, and no test connects to anything but the disposable databases it creates and drops.
 
 | Behaviour | Test |
 |---|---|
@@ -371,3 +371,20 @@ Limits: the Rust reference can be commanded over the Discord gateway only, so th
 | Command: usage errors exit 2 and never print a URL, dry run is the default, a blocked run exits 1, an apply needs the confirmation and a repeat exits 0 | `backend/cmd/cutover/main_test.go` |
 
 Phases are interrupted with `Hooks.BeforeCommit` and `Hooks.AfterCommit`, which stand in for a process dying; the clock is injected, so nothing sleeps. A real kill of the process, a lost connection and a power cut are not simulated, only their effect on the database (a transaction that did or did not commit). Not tested: any production-shaped data, the real Rust Redis key layout, the size and timing of a real copy.
+
+### Cutover rehearsal (G06.6)
+
+`bash scripts/rehearse-cutover.sh` rehearses the G07 switch on **synthetic data** in disposable containers (PostgreSQL 17, Redis 7, unique names, random loopback ports, removed on exit), and prints every phase with its time. It loads `scripts/rehearsal/seed-rust-era.sql` (invented rows, fixed timestamps) into a database with the L02 schema (migrations 0001 to 0050, applied by the Go migrator into the shared `_sqlx_migrations` table; no Rust image runs), builds `cutover` and `companion` from the checkout, and uses the real `scripts/backup.sh` and `scripts/restore.sh` through `scripts/rehearsal/compose-shim.sh`. It never reads an env file, the backups directory or a real database, sets no live credential, points ESI at a closed port and sets no Discord public key. Output goes to `$REHEARSAL_OUT` (default `~/.cache/eve-rehearsal/<time>`; a RAM-backed directory is refused). It needs `podman` or `docker`, `curl` and the Go toolchain, and exits 0 only when every check passed. A run is about a minute.
+
+| Run | What it shows |
+|---|---|
+| 0 | An altered migration checksum: `restore.sh` refuses the backup and leaves no database; the `cutover` tool refuses the copy and writes no ledger |
+| A (abort) | Backup, restore, dry run blocked by uncertain sends, an apply without acceptance writes nothing, apply, facts, Go refuses a namespace the marker does not name, rollback: the original dumps byte-identical, legacy Redis untouched, the backup still restores |
+| B (switch) | Final backup, restore, dry run, apply, business records identical to the source, repeat apply changes nothing, Go ready with the gate, work report shows no legacy publication, Go refuses to start without an encryption key |
+| D | `FLUSHALL`, then Go is ready again and republishes nothing from the Rust era |
+| C | The stock table made unavailable: Go still starts, the carried purge and removal stay owed, the next start finishes them |
+| E | A Go-era backup restores with a `PATH` that has no Rust tool, the restored copy reports the cutover complete, a fresh namespace is refused with the gate on and accepted without it |
+
+The same claims run in CI, in process, with fakes, in `backend/internal/app/rehearsal_e2e_test.go` (needs `TEST_POSTGRES_URL` and `TEST_REDIS_URL`): `TestRehearsalRefusesAnAlteredMigrationChecksum`, `TestRehearsalAbortBeforeTheApplyChangesNothing`, `TestRehearsalSwitchRetiresRustEffectsAndGoStartsCleanly` (apply, gate, an uncertain send that stays `failed` and is never sent, a job committed before acknowledgment that never runs again, no legacy publication, an old session refused, exactly one message for the first Go-era crossing and none for the seven Rust-era notifications, carried purge and removal finished by the start, fresh consent sealing with a Go key, a wiped Redis, a repeat of the tool), `TestRehearsalAFailedCarriedPurgeStaysOwedAndIsFinishedOnTheNextStart` (failed first, which found that the Go start finished no carried removal or purge) and `TestRehearsalGrantKeys` (no key, a Rust-sealed row, a missing key). The manual clock is injected; the waits poll for background loops as the other end-to-end tests do.
+
+Not covered, by design: any real data, the Rust image, real Discord, EVE or ESI, and a real kill of a process. The Go build registers no retention or monitoring job, so the rehearsal cannot show them running (parity gap G02).

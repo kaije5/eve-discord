@@ -313,6 +313,9 @@ func StartWith(ctx context.Context, cfg *config.Config, log *slog.Logger, opts O
 		closeAll()
 		return nil, err
 	}
+	if ident.recover != nil {
+		ident.recover(ctx, log)
+	}
 	engCtx, stopEngine := context.WithCancel(ctx)
 	if err := eng.start(engCtx, cfg.App.ShutdownTimeout); err != nil {
 		stopEngine()

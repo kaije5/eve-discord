@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/url"
 	"strings"
 	"time"
@@ -68,6 +69,10 @@ type identity struct {
 	alerts *lateAlerts
 	// grants is the grants service, nil with the module off; Today reads it for its source.
 	grants *grantsapp.Service
+	// recover finishes the cleanup an earlier process left owed (character removals, then grant
+	// purges). It runs at start, before the loops, and never stops the start: a row that cannot be
+	// finished stays owed for the next start or the next disconnect.
+	recover func(ctx context.Context, log *slog.Logger)
 }
 
 // wireIdentity builds accounts, grants and the Discord side from the configuration. It touches no
@@ -183,6 +188,18 @@ func wireIdentity(db *pg.Pool, rds *redisx.Client, cfg *config.Config, opts Opti
 		StateTTL: cfg.Security.OAuthStateTTL, SessionTTL: cfg.Web.SessionTTL, CommandsPerMinute: int(cfg.Security.CommandRateLimitPerMinute),
 		SignInPerMinute: int(cfg.Web.SignInPerAddressPerMinute), Scopes: cfg.Eve.Scopes})
 	out.acc, out.link.acc = acc, acc
+	// The Rust backend finished removals at start and swept purges hourly. A cutover carries those
+	// rows forward (ADR 0044), so this process finishes them at its own start.
+	out.recover = func(ctx context.Context, log *slog.Logger) {
+		if err := acc.RunPendingRemovals(ctx); err != nil {
+			log.Warn("pending character-removal cleanup did not finish; it stays owed")
+		}
+		if grants != nil {
+			if err := grants.RunPurges(ctx); err != nil {
+				log.Warn("pending grant purges did not finish; they stay owed")
+			}
+		}
+	}
 
 	if cfg.Web.Enabled {
 		if grants != nil {
