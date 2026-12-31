@@ -18,12 +18,13 @@ import (
 
 // Compile-time proof that the modules the build tree reads fit the ports planning declared.
 var (
-	_ planapp.Recipes     = treeRecipes{}
-	_ planapp.Materials   = treeMaterials{}
-	_ planapp.StockGroups = treeStock{}
-	_ planapp.HubPrices   = treeHubs{}
-	_ planapp.Installs    = treeInstalls{}
-	_ planapp.HubCatalog  = treeCatalog{}
+	_ planapp.Recipes          = treeRecipes{}
+	_ planapp.Materials        = treeMaterials{}
+	_ planapp.StockGroups      = treeStock{}
+	_ planapp.HubPrices        = treeHubs{}
+	_ planapp.Installs         = treeInstalls{}
+	_ planapp.FacilityProfiles = treeProfiles{}
+	_ planapp.HubCatalog       = treeCatalog{}
 )
 
 // treeRecipes gives the tree industry's recipes by product in planning's own shape, so planning
@@ -108,8 +109,8 @@ type installEstimator interface {
 	Estimate(ctx context.Context, ws id.Workspace, req indapp.InstallRequest) (indapp.InstallEstimate, error)
 }
 
-// treeInstalls gives the tree industry's install cost of a job under the workspace's facility
-// profile, without a plan. Job time is not given: it needs a character's skills, and the tree has
+// treeInstalls gives the tree industry's install cost of a job under the facility profile the
+// workspace chose for its trees (or, with no choice, its only profile), without a plan. Job time is not given: it needs a character's skills, and the tree has
 // no character, so the build figure shows no time rather than a guessed one.
 type treeInstalls struct{ e installEstimator }
 
@@ -119,7 +120,7 @@ func (t treeInstalls) Install(ctx context.Context, a actor.Actor, j planapp.Inst
 	if a.IsZero() {
 		return planapp.InstallQuote{}, errNoWorkspace
 	}
-	est, err := t.e.Estimate(ctx, a.Workspace(), indapp.InstallRequest{Blueprint: j.Blueprint, Runs: j.Runs})
+	est, err := t.e.Estimate(ctx, a.Workspace(), indapp.InstallRequest{Blueprint: j.Blueprint, Runs: j.Runs, Profile: j.Profile})
 	if err != nil {
 		return planapp.InstallQuote{}, err
 	}
@@ -146,4 +147,28 @@ func installReason(k kindustry.UnknownKind) domain.Reason {
 		return domain.ReasonTooLarge
 	}
 	return domain.ReasonNoPrice
+}
+
+// profileLister is the part of industry's profile store the adapter needs.
+type profileLister interface {
+	Profiles(ctx context.Context, ws id.Workspace) ([]kindustry.FacilityProfile, error)
+}
+
+// treeProfiles gives planning the names of the workspace's facility profiles, nothing else of
+// them: the tree only needs to know which name a pilot may choose.
+type treeProfiles struct{ p profileLister }
+
+func (t treeProfiles) Names(ctx context.Context, a actor.Actor) ([]string, error) {
+	if a.IsZero() {
+		return nil, errNoWorkspace
+	}
+	got, err := t.p.Profiles(ctx, a.Workspace())
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, len(got))
+	for i, p := range got {
+		names[i] = p.Name
+	}
+	return names, nil
 }

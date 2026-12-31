@@ -38529,6 +38529,7 @@
         "received": "0",
         "revision": 1,
         "still_to_buy": "100",
+        "to_build": "0",
         "type_id": 35
        },
        {
@@ -38541,6 +38542,7 @@
         "received": "0",
         "revision": 1,
         "still_to_buy": "50",
+        "to_build": "0",
         "type_id": 34
        }
       ],

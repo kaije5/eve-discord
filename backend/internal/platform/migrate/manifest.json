@@ -56,6 +56,11 @@
    "checksum_sha384": "85b818677744fc91995036797b16b96bac2b02ce9e2b71f0a7cdb4424710be8eed18bcd206bca410dfb865cb3a9e0c5e"
   },
   {
+   "version": 36,
+   "description": "planning tree facility profile",
+   "checksum_sha384": "13b9a19333cee6baab88e6da61fd3fd488d71380fa0e3bee947cc23c71b61c84ea0b78d8b687974bb1e7fe1a7a8434ae"
+  },
+  {
    "version": 40,
    "description": "industry reference",
    "checksum_sha384": "d0008b6ca6c0fb3939cddec851dc74490c7100df31699ce5d86f9d427d0520e6f7f110fd2949172e9cd44066dbaadea5"

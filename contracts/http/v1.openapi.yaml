@@ -685,6 +685,170 @@ paths:
         '200': {description: Success, body frozen with its module}
         '401': {$ref: '#/components/responses/Unauthenticated'}
         default: {$ref: '#/components/responses/ModuleError'}
+  /api/v1/planning/trees/preview:
+    post:
+      operationId: post_api_v1_planning_trees_preview
+      summary: Show a build tree without saving it
+      tags: [planning]
+      x-contract: inventoried
+      security: [{session: [], csrf: []}]
+      responses:
+        '200': {$ref: '#/components/responses/PlanningTree'}
+        '400': {$ref: '#/components/responses/PlanningBadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/planning/trees:
+    post:
+      operationId: post_api_v1_planning_trees
+      summary: Create a build tree and the goals of its built parts
+      tags: [planning]
+      x-contract: inventoried
+      security: [{session: [], csrf: []}]
+      responses:
+        '201': {$ref: '#/components/responses/PlanningTree'}
+        '400': {$ref: '#/components/responses/PlanningBadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/PlanningConflict'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/planning/trees/{tree}:
+    get:
+      operationId: get_api_v1_planning_trees_tree
+      summary: Read a build tree, refreshed
+      tags: [planning]
+      x-contract: inventoried
+      parameters:
+        - {name: tree, in: path, required: true, schema: {type: string, pattern: '^[0-9a-f]{32}$'}}
+      security: [{session: []}]
+      responses:
+        '200': {$ref: '#/components/responses/PlanningTree'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/planning/trees/{tree}/nodes/{node}/mode:
+    put:
+      operationId: put_api_v1_planning_trees_tree_nodes_node_mode
+      summary: Set a part to build or buy
+      tags: [planning]
+      x-contract: inventoried
+      parameters:
+        - {name: tree, in: path, required: true, schema: {type: string, pattern: '^[0-9a-f]{32}$'}}
+        - {name: node, in: path, required: true, schema: {type: string, pattern: '^[0-9]+$'}}
+      security: [{session: [], csrf: []}]
+      responses:
+        '200': {$ref: '#/components/responses/PlanningTree'}
+        '400': {$ref: '#/components/responses/PlanningBadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/PlanningConflict'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/planning/trees/{tree}/nodes/{node}/pick:
+    put:
+      operationId: put_api_v1_planning_trees_tree_nodes_node_pick
+      summary: Choose the stock group a part is taken from
+      tags: [planning]
+      x-contract: inventoried
+      parameters:
+        - {name: tree, in: path, required: true, schema: {type: string, pattern: '^[0-9a-f]{32}$'}}
+        - {name: node, in: path, required: true, schema: {type: string, pattern: '^[0-9]+$'}}
+      security: [{session: [], csrf: []}]
+      responses:
+        '200': {$ref: '#/components/responses/PlanningTree'}
+        '400': {$ref: '#/components/responses/PlanningBadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/PlanningConflict'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+    delete:
+      operationId: delete_api_v1_planning_trees_tree_nodes_node_pick
+      summary: Clear the chosen stock group of a part
+      tags: [planning]
+      x-contract: inventoried
+      parameters:
+        - {name: tree, in: path, required: true, schema: {type: string, pattern: '^[0-9a-f]{32}$'}}
+        - {name: node, in: path, required: true, schema: {type: string, pattern: '^[0-9]+$'}}
+        - {name: version, in: query, required: true, schema: {type: string, pattern: '^[0-9]+$'}}
+      security: [{session: [], csrf: []}]
+      responses:
+        '200': {$ref: '#/components/responses/PlanningTree'}
+        '400': {$ref: '#/components/responses/PlanningBadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/PlanningConflict'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/planning/trees/{tree}/nodes/{node}/accept:
+    post:
+      operationId: post_api_v1_planning_trees_tree_nodes_node_accept
+      summary: Accept the purchase of a bought part onto a trip
+      tags: [planning]
+      x-contract: inventoried
+      parameters:
+        - {name: tree, in: path, required: true, schema: {type: string, pattern: '^[0-9a-f]{32}$'}}
+        - {name: node, in: path, required: true, schema: {type: string, pattern: '^[0-9]+$'}}
+      security: [{session: [], csrf: []}]
+      responses:
+        '200': {$ref: '#/components/responses/PlanningTree'}
+        '400': {$ref: '#/components/responses/PlanningBadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/PlanningConflict'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/planning/trees/{tree}/cancel:
+    post:
+      operationId: post_api_v1_planning_trees_tree_cancel
+      summary: Cancel a build tree
+      tags: [planning]
+      x-contract: inventoried
+      parameters:
+        - {name: tree, in: path, required: true, schema: {type: string, pattern: '^[0-9a-f]{32}$'}}
+      security: [{session: [], csrf: []}]
+      responses:
+        '200': {$ref: '#/components/responses/PlanningTree'}
+        '400': {$ref: '#/components/responses/PlanningBadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/PlanningConflict'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/planning/open-trips:
+    get:
+      operationId: get_api_v1_planning_open_trips
+      summary: Trips that take a return line
+      tags: [planning]
+      x-contract: inventoried
+      security: [{session: []}]
+      responses:
+        '200': {$ref: '#/components/responses/PlanningOpenTrips'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/planning/settings:
+    get:
+      operationId: get_api_v1_planning_settings
+      summary: Hubs, hauling rate and facility profile of the build planner
+      tags: [planning]
+      x-contract: inventoried
+      security: [{session: []}]
+      responses:
+        '200': {$ref: '#/components/responses/PlanningSettings'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+    put:
+      operationId: put_api_v1_planning_settings
+      summary: Save the settings of the build planner
+      tags: [planning]
+      x-contract: inventoried
+      security: [{session: [], csrf: []}]
+      responses:
+        '200': {$ref: '#/components/responses/PlanningSettings'}
+        '400': {$ref: '#/components/responses/PlanningBadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '503': {$ref: '#/components/responses/Unavailable'}
   /api/v1/monitoring/overview:
     get:
       operationId: get_api_v1_monitoring_overview
@@ -799,6 +963,21 @@ components:
     ModuleError:
       description: A module error, frozen with its module
       content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}
+    PlanningTree:
+      description: A build tree, priced again on every read
+      content: {application/json: {schema: {$ref: '#/components/schemas/PlanningTree'}}}
+    PlanningOpenTrips:
+      description: The trips that still take a return line, newest change first
+      content: {application/json: {schema: {$ref: '#/components/schemas/PlanningOpenTrips'}}}
+    PlanningSettings:
+      description: The build planner settings and the facility profiles that can be chosen
+      content: {application/json: {schema: {$ref: '#/components/schemas/PlanningSettings'}}}
+    PlanningBadRequest:
+      description: The request is malformed, the module refuses it with one of its fixed sentences, or the tree is over a limit
+      content: {application/json: {schema: {oneOf: [{$ref: '#/components/schemas/ErrorBadRequest'}, {$ref: '#/components/schemas/ErrorRejected'}, {$ref: '#/components/schemas/PlanningTreeError'}]}}}
+    PlanningConflict:
+      description: The tree or trip changed, a part's plan is under way, suggestions are off, or dispatch is paused
+      content: {application/json: {schema: {$ref: '#/components/schemas/PlanningConflictError'}}}
     MonitoringError:
       description: Monitoring error
       content: {application/json: {schema: {$ref: '#/components/schemas/MonitoringError'}}}
@@ -874,6 +1053,184 @@ components:
             industry: {type: boolean}
             colonies: {type: boolean}
             planning: {type: boolean}
+    PlanningConflictError:
+      type: object
+      required: [error]
+      additionalProperties: false
+      properties:
+        error: {enum: [conflict, plan_started, suggestions_off, dispatch_paused]}
+    PlanningTreeError:
+      type: object
+      required: [error]
+      additionalProperties: false
+      properties:
+        error: {enum: [tree_limit, tree_cycle, too_large, invalid_tree]}
+        limit: {enum: [depth, nodes, build_nodes, inputs]}
+    PlanningFigure:
+      description: A cost in hundredths of ISK. Only a complete figure has a total; an unknown one has no amount, never 0.
+      type: object
+      additionalProperties: false
+      required: [state, total, priced, unpriced, fresh, reasons]
+      properties:
+        state: {enum: [unknown, partial, complete]}
+        total: {type: [string, 'null'], pattern: '^[0-9]+$'}
+        priced: {type: [string, 'null'], pattern: '^[0-9]+$'}
+        unpriced: {type: string, pattern: '^[0-9]+$'}
+        fresh: {type: boolean}
+        reasons:
+          type: array
+          items: {enum: [no_price, price_stale, ladder_too_short, no_hub, too_large, no_facility_profile, no_cost_index, no_recipe, no_blueprint]}
+    PlanningOffer:
+      type: object
+      additionalProperties: false
+      required: [hub_id, buy, units_offered, hauling_counted, observed_at_unix_ms, freshness, age_seconds]
+      properties:
+        hub_id: {$ref: '#/components/schemas/PlaceId'}
+        buy: {$ref: '#/components/schemas/PlanningFigure'}
+        units_offered: {type: string, pattern: '^[0-9]+$'}
+        hauling_counted: {type: boolean}
+        observed_at_unix_ms: {oneOf: [{$ref: '#/components/schemas/Millis'}, {type: 'null'}]}
+        freshness: {enum: [fresh, stale, unavailable]}
+        age_seconds: {type: [integer, 'null'], minimum: 0}
+    PlanningNode:
+      type: object
+      additionalProperties: false
+      required: [type_id, depth, quantity, mode, buildable, reason, runs, surplus, inputs, goal_id, position, stock, committed_not_on_trip, build, offers, verdict, seconds]
+      properties:
+        type_id: {type: integer, minimum: 0}
+        depth: {type: integer, minimum: 0}
+        quantity: {type: string, pattern: '^[0-9]+$'}
+        mode: {enum: [build, buy]}
+        buildable: {type: boolean}
+        reason: {oneOf: [{enum: [no_recipe, no_blueprint]}, {type: 'null'}]}
+        runs: {type: string, pattern: '^[0-9]+$'}
+        surplus: {type: string, pattern: '^[0-9]+$'}
+        inputs:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [type_id, need]
+            properties:
+              type_id: {type: integer, minimum: 0}
+              need: {type: string, pattern: '^[0-9]+$'}
+        goal_id: {type: [string, 'null'], pattern: '^[0-9a-f]{32}$'}
+        position:
+          oneOf:
+            - type: object
+              additionalProperties: false
+              required: [received, needed_now, expected_locally, still_to_buy, to_build]
+              properties:
+                received: {type: string, pattern: '^[0-9]+$'}
+                needed_now: {type: string, pattern: '^[0-9]+$'}
+                expected_locally: {type: string, pattern: '^[0-9]+$'}
+                still_to_buy: {type: string, pattern: '^[0-9]+$'}
+                to_build: {type: string, pattern: '^[0-9]+$'}
+            - type: 'null'
+        stock:
+          type: object
+          additionalProperties: false
+          required: [picks]
+          properties:
+            picks:
+              type: array
+              items:
+                type: object
+                additionalProperties: false
+                required: [source, location_id, free, units, counts, override]
+                properties:
+                  source: {type: string, pattern: '^(manual|character:[0-9]+)$'}
+                  location_id: {$ref: '#/components/schemas/PlaceId'}
+                  free: {type: string, pattern: '^[0-9]+$'}
+                  units: {type: string, pattern: '^[0-9]+$'}
+                  counts: {type: boolean}
+                  override: {type: boolean}
+        committed_not_on_trip: {type: boolean}
+        build: {$ref: '#/components/schemas/PlanningFigure'}
+        offers:
+          type: array
+          items: {$ref: '#/components/schemas/PlanningOffer'}
+        verdict:
+          type: object
+          additionalProperties: false
+          required: [mark, hub_id, blocks]
+          properties:
+            mark: {oneOf: [{enum: [build, buy]}, {type: 'null'}]}
+            hub_id: {oneOf: [{$ref: '#/components/schemas/PlaceId'}, {type: 'null'}]}
+            blocks:
+              type: array
+              items:
+                type: object
+                additionalProperties: false
+                required: [side, hub_id, why]
+                properties:
+                  side: {enum: [build, buy]}
+                  hub_id: {oneOf: [{$ref: '#/components/schemas/PlaceId'}, {type: 'null'}]}
+                  why: {enum: [unknown, partial, stale, no_hub]}
+        seconds: {type: [string, 'null'], pattern: '^[0-9]+$'}
+    PlanningTree:
+      description: A preview has no id and no version.
+      type: object
+      additionalProperties: false
+      required: [id, version, root_type_id, units, source, location_id, nodes]
+      properties:
+        id: {type: [string, 'null'], pattern: '^[0-9a-f]{32}$'}
+        version: {type: [integer, 'null'], minimum: 1}
+        root_type_id: {type: integer, minimum: 0}
+        units: {type: string, pattern: '^[0-9]+$'}
+        source: {type: string, pattern: '^(manual|character:[0-9]+)$'}
+        location_id: {$ref: '#/components/schemas/PlaceId'}
+        nodes:
+          type: array
+          items: {$ref: '#/components/schemas/PlanningNode'}
+    PlanningOpenTrips:
+      type: object
+      additionalProperties: false
+      required: [trips]
+      properties:
+        trips:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, name, version, origin, destination, updated_at_unix_ms, holds]
+            properties:
+              id: {type: string, minLength: 1}
+              name: {type: string}
+              version: {type: integer, minimum: 0}
+              origin: {type: string}
+              destination: {type: string}
+              updated_at_unix_ms: {$ref: '#/components/schemas/Millis'}
+              holds:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: false
+                  required: [id, name, capacity_micro_m3, specialised, accepted]
+                  properties:
+                    id: {type: string, minLength: 1}
+                    name: {type: string}
+                    capacity_micro_m3: {type: string, pattern: '^[0-9]+$'}
+                    specialised: {type: boolean}
+                    accepted:
+                      type: array
+                      items: {type: integer, minimum: 0}
+    PlanningSettings:
+      description: A workspace with no saved settings has no hubs and no facility profile.
+      type: object
+      additionalProperties: false
+      required: [hubs, valuation_hub, hauling_rate, facility_profile, facility_profiles]
+      properties:
+        hubs:
+          type: array
+          maxItems: 8
+          items: {$ref: '#/components/schemas/PlaceId'}
+        valuation_hub: {oneOf: [{$ref: '#/components/schemas/PlaceId'}, {type: 'null'}]}
+        hauling_rate: {type: [string, 'null'], pattern: '^[0-9]+$', description: Hundredths of ISK per cubic metre}
+        facility_profile: {type: [string, 'null'], minLength: 1, maxLength: 80}
+        facility_profiles:
+          type: array
+          items: {type: string, minLength: 1, maxLength: 80}
     TodayItem:
       type: object
       additionalProperties: false

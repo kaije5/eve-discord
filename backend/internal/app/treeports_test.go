@@ -166,3 +166,44 @@ func TestTheCatalogSearchReachesPlanningAsStationHits(t *testing.T) {
 		t.Fatalf("%v", err)
 	}
 }
+
+func TestTheChosenFacilityProfileReachesIndustry(t *testing.T) {
+	a := actors.For(t, "0123456789abcdef0123456789abcdef")
+	src := &estimates{}
+	if _, err := (treeInstalls{src}).Install(context.Background(), a, planapp.InstallJob{Blueprint: 9000, Runs: 1, Profile: "Home"}); err != nil {
+		t.Fatal(err)
+	}
+	if src.got.Profile != "Home" {
+		t.Fatalf("industry was asked for profile %q", src.got.Profile)
+	}
+	if _, err := (treeInstalls{src}).Install(context.Background(), a, planapp.InstallJob{Blueprint: 9000, Runs: 1}); err != nil || src.got.Profile != "" {
+		t.Fatalf("no profile chosen must reach industry as none: %q %v", src.got.Profile, err)
+	}
+}
+
+type profileList struct {
+	got  id.Workspace
+	list []kindustry.FacilityProfile
+	err  error
+}
+
+func (p *profileList) Profiles(_ context.Context, ws id.Workspace) ([]kindustry.FacilityProfile, error) {
+	p.got = ws
+	return p.list, p.err
+}
+
+func TestFacilityProfileNamesComeFromIndustryForTheActorsWorkspace(t *testing.T) {
+	a := actors.For(t, "0123456789abcdef0123456789abcdef")
+	src := &profileList{list: []kindustry.FacilityProfile{{Name: "Home", SystemID: 1, FacilityTaxBP: 5}, {Name: "Outpost"}}}
+	names, err := treeProfiles{src}.Names(context.Background(), a)
+	if err != nil || len(names) != 2 || names[0] != "Home" || names[1] != "Outpost" || src.got != a.Workspace() {
+		t.Fatalf("%v %v (asked for %v)", names, err, src.got)
+	}
+	down := errors.New("down")
+	if _, err := (treeProfiles{&profileList{err: down}}).Names(context.Background(), a); !errors.Is(err, down) {
+		t.Fatalf("%v", err)
+	}
+	if _, err := (treeProfiles{src}).Names(context.Background(), actor.Actor{}); err == nil {
+		t.Fatal("no workspace, no names")
+	}
+}

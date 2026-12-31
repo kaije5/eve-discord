@@ -5930,34 +5930,37 @@
    "columns": []
   },
   "planning.tree_settings.get": {
-   "sql_sha256": "c6e8bb79d07aa4dda096b3497e41b844af201c5bd964814a987be98b26e5876f",
+   "sql_sha256": "3abda1651dc9aab69a8aec64f5fd7b0074b255a2a9836037c07b9a168340393d",
    "params": [
     "text"
    ],
    "columns": [
     "hub_station_ids:_int8",
     "valuation_hub:int8",
-    "hauling_rate_hundredths:int8"
+    "hauling_rate_hundredths:int8",
+    "facility_profile:text"
    ]
   },
   "planning.tree_settings.put": {
-   "sql_sha256": "00db81ad5ba2e2f64cb5e1b535ed085ace03f4ddf0588507bec18a84b1b63157",
+   "sql_sha256": "4e4a11d5f3d57f5f81a060e4a856a49bb08161bb3a544ef492df3fa022aacd85",
    "params": [
     "text",
     "_int8",
     "int8",
     "int8",
+    "text",
     "int8"
    ],
    "columns": []
   },
   "planning.tree_settings.put_default": {
-   "sql_sha256": "0f637bc3925acd6d4a4bded0a2cf23db5d0fd9bb0425b76e77497373bca8a3e4",
+   "sql_sha256": "c4fc446e020ccf2555851c0128d769450b6ce7f5b6e8d5a0c3d81011e1351875",
    "params": [
     "text",
     "_int8",
     "int8",
     "int8",
+    "text",
     "int8"
    ],
    "columns": []

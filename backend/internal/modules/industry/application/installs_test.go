@@ -110,6 +110,55 @@ func estimate(t *testing.T, s *installStore, runs uint64) (application.InstallEs
 	return i.Estimate(context.Background(), testWS, application.InstallRequest{Blueprint: hullBP, Runs: runs})
 }
 
+func estimateFor(t *testing.T, s *installStore, profile string) (application.InstallEstimate, error) {
+	t.Helper()
+	i := application.NewInstalls(s, clock.NewManual(now))
+	return i.Estimate(context.Background(), testWS, application.InstallRequest{Blueprint: hullBP, Runs: 3, Profile: profile})
+}
+
+func TestANamedProfileWinsAndNoProfileKeepsTheSingleProfileRule(t *testing.T) {
+	// Two profiles: without a name the cost is unknown; with a name it is that profile's own.
+	// "other" has a 20% tax: 750,000 * (3.57% + 20%) = 176,775.
+	s := goodStore()
+	s.profiles = append(s.profiles, industry.FacilityProfile{Name: "other", SystemID: sys, FacilityTaxBP: 2_000})
+	if e, err := estimateFor(t, s, ""); err != nil || e.Cost.IsKnown() {
+		t.Fatalf("two profiles and no name must stay unknown: %+v %v", e.Cost, err)
+	}
+	for name, want := range map[string]int64{"home": 101_775, "other": 176_775} {
+		e, err := estimateFor(t, s, name)
+		if err != nil || !e.Cost.IsKnown() || e.Cost.Value.Hundredths() != want {
+			t.Fatalf("%s: %+v %v, want %d", name, e.Cost, err, want)
+		}
+	}
+	// One profile and no name: the old rule.
+	if e, err := estimateFor(t, goodStore(), ""); err != nil || !e.Cost.IsKnown() || e.Cost.Value.Hundredths() != 101_775 {
+		t.Fatalf("%+v %v", e.Cost, err)
+	}
+}
+
+func TestANamedProfileThatIsGoneIsUnknownAndNeverAnotherProfile(t *testing.T) {
+	// The workspace has exactly one profile, "home". A setting that names "old" must not quietly
+	// fall back to it: the pilot chose a facility, and a figure for a different one would mislead.
+	for _, name := range []string{"old", "HOME", "home "} {
+		e, err := estimateFor(t, goodStore(), name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := false
+		for _, r := range e.Cost.Reasons {
+			found = found || r.Kind == industry.NoFacilityProfile
+		}
+		if e.Cost.IsKnown() || !found {
+			t.Fatalf("%q: %+v", name, e.Cost)
+		}
+	}
+	none := goodStore()
+	none.profiles = nil
+	if e, err := estimateFor(t, none, "home"); err != nil || e.Cost.IsKnown() {
+		t.Fatalf("%+v %v", e.Cost, err)
+	}
+}
+
 func TestTheInstallCostWithoutAPlanIsTheFormulaOnTheFacilityProfile(t *testing.T) {
 	// EIV = (100*2000 + 50*1000) * 3 runs = 750,000 hundredths. Rate = 3.57% index + 10% tax =
 	// 13.57%. 750,000 * 0.1357 = 101,775 exactly.

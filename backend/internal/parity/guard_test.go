@@ -15,6 +15,32 @@ import (
 	"github.com/kaije5/eve-discord/backend/internal/platform/pgtest"
 )
 
+// goOnlyRoutes are routes added after the Rust reference was retired (L03, ADR 0046). No recorded
+// Rust result exists for them and none can be made, so they have no parity scenario. Each names the
+// Go test that proves it over the real application; the guard checks that the test exists and that
+// the route has no scenario (a scenario would need a recorded result, and this list would be stale).
+// Add a route here only for a change made after G08.
+var goOnlyRoutes = func() map[string]string {
+	const test = "internal/app/planning_trees_e2e_test.go: TestTheBuildTreeRoutesNeedASessionAndTheTokenAndNeverShowAnotherWorkspace"
+	m := map[string]string{}
+	for _, r := range []string{
+		"POST /api/v1/planning/trees/preview",
+		"POST /api/v1/planning/trees",
+		"GET /api/v1/planning/trees/{tree}",
+		"PUT /api/v1/planning/trees/{tree}/nodes/{node}/mode",
+		"PUT /api/v1/planning/trees/{tree}/nodes/{node}/pick",
+		"DELETE /api/v1/planning/trees/{tree}/nodes/{node}/pick",
+		"POST /api/v1/planning/trees/{tree}/nodes/{node}/accept",
+		"POST /api/v1/planning/trees/{tree}/cancel",
+		"GET /api/v1/planning/open-trips",
+		"GET /api/v1/planning/settings",
+		"PUT /api/v1/planning/settings",
+	} {
+		m[r] = test
+	}
+	return m
+}()
+
 // TestEveryRouteIsCovered fails when a route of contracts/http/routes.csv has no scenario that
 // names it, or a scenario names a route the inventory does not have.
 func TestEveryRouteIsCovered(t *testing.T) {
@@ -42,8 +68,21 @@ func TestEveryRouteIsCovered(t *testing.T) {
 	}
 	var missing []string
 	for route := range inventory {
-		if !covered[route] {
+		if !covered[route] && goOnlyRoutes[route] == "" {
 			missing = append(missing, route)
+		}
+	}
+	for route, proof := range goOnlyRoutes {
+		file, name, _ := strings.Cut(proof, ": ")
+		src, err := os.ReadFile(filepath.Join(repoRoot(), "backend", file))
+		switch {
+		case err != nil || !strings.Contains(string(src), "func "+name+"("):
+			t.Errorf("the Go-only route %q names a test that does not exist: %s", route, proof)
+		case covered[route]:
+			t.Errorf("the Go-only route %q has a parity scenario now: take it off the list", route)
+		}
+		if _, ok := inventory[route]; !ok {
+			t.Errorf("the Go-only route %q is not in routes.csv", route)
 		}
 	}
 	sort.Strings(missing)

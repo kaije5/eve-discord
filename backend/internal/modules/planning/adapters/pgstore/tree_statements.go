@@ -32,16 +32,17 @@ location_id = EXCLUDED.location_id, free_units = EXCLUDED.free_units, created_at
 		`DELETE FROM planning_tree_goals WHERE tree_id = $1 AND goal_id = $2 AND workspace_id = $3`)
 
 	getSettings = pg.Static("planning.tree_settings.get",
-		`SELECT hub_station_ids, valuation_hub, hauling_rate_hundredths FROM planning_tree_settings WHERE workspace_id = $1`)
+		`SELECT hub_station_ids, valuation_hub, hauling_rate_hundredths, facility_profile FROM planning_tree_settings WHERE workspace_id = $1`)
 	putSettings = pg.Static("planning.tree_settings.put",
-		`INSERT INTO planning_tree_settings (workspace_id, hub_station_ids, valuation_hub, hauling_rate_hundredths, updated_at)
-VALUES ($1, $2, $3, $4, $5)
+		`INSERT INTO planning_tree_settings (workspace_id, hub_station_ids, valuation_hub, hauling_rate_hundredths, facility_profile, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6)
 ON CONFLICT (workspace_id) DO UPDATE
 SET hub_station_ids = EXCLUDED.hub_station_ids, valuation_hub = EXCLUDED.valuation_hub,
-hauling_rate_hundredths = EXCLUDED.hauling_rate_hundredths, updated_at = EXCLUDED.updated_at`)
+hauling_rate_hundredths = EXCLUDED.hauling_rate_hundredths, facility_profile = EXCLUDED.facility_profile,
+updated_at = EXCLUDED.updated_at`)
 	putDefaultSettings = pg.Static("planning.tree_settings.put_default",
-		`INSERT INTO planning_tree_settings (workspace_id, hub_station_ids, valuation_hub, hauling_rate_hundredths, updated_at)
-VALUES ($1, $2, $3, $4, $5)
+		`INSERT INTO planning_tree_settings (workspace_id, hub_station_ids, valuation_hub, hauling_rate_hundredths, facility_profile, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6)
 ON CONFLICT (workspace_id) DO NOTHING`)
 	activeTreesAll = pg.Static("planning.trees.active_all",
 		`SELECT workspace_id, tree_id FROM planning_trees WHERE state = 'active'

@@ -35,6 +35,7 @@ var (
 	_ planapp.Trips          = noTrips{}
 	_ planapp.Lister         = (*planapp.Service)(nil)
 	_ planweb.Console        = (*planapp.Service)(nil)
+	_ planweb.TreeConsole    = (*planapp.Trees)(nil)
 )
 
 // planningParts is what planning gives accounts, which is built first: its eraser. It exists
@@ -80,7 +81,7 @@ type planning struct {
 	today *planapp.Attention
 	// service is the goal use cases; nil with the module off. Only tests reach it.
 	service *planapp.Service
-	// trees is the build tree use cases; nil with the module off. No route reaches it until T8.
+	// trees is the build tree use cases; nil with the module off. The tree routes reach it.
 	trees *planapp.Trees
 	// restore holds again the markets of every active tree; run it at every start.
 	restore func(context.Context) error
@@ -112,8 +113,8 @@ func wirePlanning(parts *planningParts, cfg *config.Config, ident *identity, inv
 	}
 	out.service = svc
 	deps := planapp.TreeDeps{Service: svc, Store: parts.store, Recipes: treeRecipes{indapp.NewRecipes(indParts.store)}, Materials: treeMaterials{},
-		Installs: treeInstalls{indapp.NewInstalls(indParts.store, clk)},
-		Stock:    treeStock{inv.stock.Inventory}, Hubs: treeHubs{mk.hubs}, Plans: ind.service, Volumes: mk.catalog, Catalog: treeCatalog{mk.catalog}, Clock: clk, IDs: id.Random{}}
+		Installs: treeInstalls{indapp.NewInstalls(indParts.store, clk)}, Profiles: treeProfiles{indParts.store},
+		Stock: treeStock{inv.stock.Inventory}, Hubs: treeHubs{mk.hubs}, Plans: ind.service, Volumes: mk.catalog, Catalog: treeCatalog{mk.catalog}, Clock: clk, IDs: id.Random{}}
 	if trips.service != nil {
 		deps.TripLines = NewTripLines(trips.service)
 	}
@@ -133,7 +134,7 @@ func wirePlanning(parts *planningParts, cfg *config.Config, ident *identity, inv
 	}
 	out.today = planapp.NewAttention(svc)
 	if ident.auth != nil {
-		out.mounts = append(out.mounts, planweb.New(ident.auth, svc).Mounts()...)
+		out.mounts = append(out.mounts, planweb.New(ident.auth, svc, trees).Mounts()...)
 	}
 	return out, nil
 }

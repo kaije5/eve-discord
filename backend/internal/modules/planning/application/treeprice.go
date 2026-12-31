@@ -15,6 +15,8 @@ type InstallJob struct {
 	Blueprint, Product id.Type
 	Runs               uint64
 	ME, TE             uint8
+	// Profile names the facility profile to build in; empty means the workspace's only profile.
+	Profile string
 }
 
 // InstallQuote is the install cost and time of a job. Cost is absent, with Reasons, when industry
@@ -184,7 +186,7 @@ func (p *pricer) install(n domain.Node) (domain.Figure, *uint64, error) {
 		return domain.UnknownFigure(domain.ReasonNoFacilityProfile), nil, nil
 	}
 	q, err := p.t.d.Installs.Install(p.ctx, p.a, InstallJob{Blueprint: n.Recipe.Blueprint, Product: n.Type, Runs: n.Runs,
-		ME: n.Recipe.Owned.ME, TE: n.Recipe.Owned.TE})
+		ME: n.Recipe.Owned.ME, TE: n.Recipe.Owned.TE, Profile: p.set.FacilityProfile})
 	if err != nil {
 		return domain.Figure{}, nil, treeFailure(err)
 	}

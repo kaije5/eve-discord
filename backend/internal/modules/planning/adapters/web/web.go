@@ -14,6 +14,9 @@ import (
 
 	"github.com/kaije5/eve-discord/backend/internal/kernel/actor"
 	"github.com/kaije5/eve-discord/backend/internal/kernel/clock"
+	"github.com/kaije5/eve-discord/backend/internal/kernel/id"
+	"github.com/kaije5/eve-discord/backend/internal/kernel/inventory"
+	"github.com/kaije5/eve-discord/backend/internal/kernel/trips"
 	"github.com/kaije5/eve-discord/backend/internal/kernel/webauth"
 	"github.com/kaije5/eve-discord/backend/internal/modules/planning/application"
 	"github.com/kaije5/eve-discord/backend/internal/modules/planning/domain"
@@ -28,21 +31,44 @@ type Console interface {
 	Replan(ctx context.Context, a actor.Actor, goal string, version uint64, line uint32, p domain.Policy) (application.GoalView, error)
 }
 
-// Handler serves the planning routes.
-type Handler struct {
-	auth webauth.Authenticator
-	svc  Console
+// TreeConsole is what the build tree routes need from the planning use cases.
+type TreeConsole interface {
+	Preview(ctx context.Context, a actor.Actor, spec application.TreeSpec) (application.TreeView, error)
+	Create(ctx context.Context, a actor.Actor, spec application.TreeSpec) (application.TreeView, error)
+	Get(ctx context.Context, a actor.Actor, tree string) (application.TreeView, error)
+	Flip(ctx context.Context, a actor.Actor, tree string, version uint64, node id.Type, mode domain.Mode) (application.TreeView, error)
+	SetPick(ctx context.Context, a actor.Actor, tree string, version uint64, node id.Type, key inventory.GroupKey) (application.TreeView, error)
+	ClearPick(ctx context.Context, a actor.Actor, tree string, version uint64, node id.Type) (application.TreeView, error)
+	AcceptBuy(ctx context.Context, a actor.Actor, tree string, node id.Type, trip string, tripVersion uint64, hold string) (application.TreeView, error)
+	Cancel(ctx context.Context, a actor.Actor, tree string, version uint64) (application.TreeView, error)
+	OpenTrips(ctx context.Context, a actor.Actor) ([]trips.OpenTrip, error)
+	Settings(ctx context.Context, a actor.Actor) (application.HubSettings, error)
+	SetSettings(ctx context.Context, a actor.Actor, s application.HubSettings) (application.HubSettings, error)
+	FacilityProfiles(ctx context.Context, a actor.Actor) ([]string, error)
 }
 
-// New builds the handler.
-func New(auth webauth.Authenticator, svc Console) *Handler { return &Handler{auth: auth, svc: svc} }
+// Handler serves the planning routes.
+type Handler struct {
+	auth  webauth.Authenticator
+	svc   Console
+	trees TreeConsole
+}
+
+// New builds the handler. With no tree console only the goal routes are mounted.
+func New(auth webauth.Authenticator, svc Console, trees TreeConsole) *Handler {
+	return &Handler{auth: auth, svc: svc, trees: trees}
+}
 
 // Mounts are the routes to register.
 func (h *Handler) Mounts() []httpserver.Mount {
-	return []httpserver.Mount{
+	mounts := []httpserver.Mount{
 		{Pattern: "GET /api/v1/planning", Handler: http.HandlerFunc(h.overview)},
 		{Pattern: "POST /api/v1/planning/goals/{goal}/lines/{line}/replan", Handler: http.HandlerFunc(h.replan)},
 	}
+	if h.trees != nil {
+		mounts = append(mounts, h.treeMounts()...)
+	}
+	return mounts
 }
 
 func write(w http.ResponseWriter, status int, body any) {
@@ -64,6 +90,7 @@ func failure(w http.ResponseWriter, err error) {
 	var (
 		invalid  application.Invalid
 		exceeded *application.Exceeds
+		te       *domain.TreeError
 	)
 	switch {
 	case errors.Is(err, application.ErrNotFound):
@@ -74,6 +101,18 @@ func failure(w http.ResponseWriter, err error) {
 		fail(w, http.StatusConflict, "exceeds")
 	case errors.Is(err, application.ErrSuggestionsOff):
 		fail(w, http.StatusConflict, "suggestions_off")
+	case errors.Is(err, application.ErrPlanStarted):
+		fail(w, http.StatusConflict, "plan_started")
+	case errors.Is(err, trips.ErrPaused):
+		fail(w, http.StatusConflict, "dispatch_paused")
+	case errors.As(err, &te) && errors.Is(err, domain.ErrTreeLimit):
+		write(w, http.StatusBadRequest, map[string]string{"error": "tree_limit", "limit": string(te.Limit)})
+	case errors.Is(err, domain.ErrTreeCycle):
+		fail(w, http.StatusBadRequest, "tree_cycle")
+	case errors.Is(err, domain.ErrTooLarge):
+		fail(w, http.StatusBadRequest, "too_large")
+	case errors.Is(err, domain.ErrInvalidTree):
+		fail(w, http.StatusBadRequest, "invalid_tree")
 	case errors.As(err, &invalid):
 		write(w, http.StatusBadRequest, map[string]string{"error": "rejected", "message": string(invalid)})
 	default:
@@ -94,6 +133,7 @@ type lineJSON struct {
 	NeededNow       string `json:"needed_now"`
 	ExpectedLocally string `json:"expected_locally"`
 	StillToBuy      string `json:"still_to_buy"`
+	ToBuild         string `json:"to_build"`
 	Blocked         bool   `json:"blocked"`
 }
 
@@ -157,7 +197,7 @@ func goal(g application.GoalView) goalJSON {
 	for _, l := range g.Lines {
 		out.Lines = append(out.Lines, lineJSON{LineNo: l.LineNo, Revision: l.Revision, TypeID: uint32(l.TypeID), Quantity: num(l.Quantity),
 			Policy: string(l.Policy), Received: num(l.Received), NeededNow: num(l.NeededNow), ExpectedLocally: num(l.ExpectedLocally),
-			StillToBuy: num(l.StillToBuy), Blocked: l.Blocked})
+			StillToBuy: num(l.StillToBuy), ToBuild: num(l.ToBuild), Blocked: l.Blocked})
 	}
 	for _, s := range g.Suggestions {
 		out.Suggestions = append(out.Suggestions, suggestionJSON{ID: s.ID, LineNo: s.LineNo, TypeID: uint32(s.TypeID), Kind: string(s.Kind),

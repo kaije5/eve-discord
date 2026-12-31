@@ -313,7 +313,8 @@ func (s *Store) Settings(ctx context.Context, ws id.Workspace) (application.HubS
 			var hubs []int64
 			var valuation int64
 			var rate *int64
-			err := tx.QueryRow(ctx, getSettings, ws.String()).Scan(&hubs, &valuation, &rate)
+			var profile *string
+			err := tx.QueryRow(ctx, getSettings, ws.String()).Scan(&hubs, &valuation, &rate, &profile)
 			if errors.Is(err, pg.ErrNoRows) {
 				return nil
 			}
@@ -332,6 +333,9 @@ func (s *Store) Settings(ctx context.Context, ws id.Workspace) (application.HubS
 				return err
 			}
 			out.HaulingRate = rate
+			if profile != nil {
+				out.FacilityProfile = *profile
+			}
 			return nil
 		}))
 	return out, found, err
@@ -362,12 +366,16 @@ func (s *Store) putSettings(ctx context.Context, ws id.Workspace, set applicatio
 	if err != nil {
 		return false, answer(err)
 	}
+	var profile *string
+	if set.FacilityProfile != "" {
+		profile = &set.FacilityProfile
+	}
 	var saved bool
 	err = s.update(ctx, func(ctx context.Context, tx *pg.Tx) error {
 		if err := lockWs(ctx, tx, ws); err != nil {
 			return err
 		}
-		n, err := tx.Exec(ctx, st, ws.String(), hubs, valuation, set.HaulingRate, int64(now))
+		n, err := tx.Exec(ctx, st, ws.String(), hubs, valuation, set.HaulingRate, profile, int64(now))
 		saved = n > 0
 		return err
 	})
