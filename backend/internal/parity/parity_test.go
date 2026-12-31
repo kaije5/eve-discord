@@ -82,7 +82,34 @@ func TestGoIsDeterministic(t *testing.T) {
 	}
 }
 
-// TestParityWithRust compares Go with the Rust reference on every scenario.
+// goldenDir holds the recorded results of the pinned Rust reference (G08): one file per scenario,
+// the normalised Result of the Rust run. They are the independent expected cases that outlive the
+// Rust build: TestGoMatchesRecordedRustReference needs no Rust.
+func goldenDir() string { return filepath.Join(repoRoot(), "contracts", "parity", "golden") }
+
+func goldenBytes(t *testing.T, res compare.Result) []byte {
+	t.Helper()
+	raw, err := json.MarshalIndent(res, "", " ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return append(raw, '\n')
+}
+
+// roundTrip puts a Result through JSON, the form the golden files hold, so numbers and maps compare
+// the same on both sides.
+func roundTrip(t *testing.T, res compare.Result) compare.Result {
+	t.Helper()
+	var out compare.Result
+	if err := json.Unmarshal(goldenBytes(t, res), &out); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// TestParityWithRust compares Go with the Rust reference on every scenario. With PARITY_RECORD=1 it
+// rewrites the golden files from the Rust run; otherwise it also fails when a golden file no longer
+// equals the Rust run, so the recorded results cannot drift from the reference while it exists.
 func TestParityWithRust(t *testing.T) {
 	if os.Getenv("PARITY_RUST_SERVER") == "" {
 		if os.Getenv("PARITY_REQUIRED") != "" {
@@ -97,6 +124,51 @@ func TestParityWithRust(t *testing.T) {
 			rust, goRes := run(t, Rust, sc), run(t, Go, sc)
 			if d := compare.Diff(rust, goRes); len(d) > 0 {
 				t.Fatalf("Rust (a) differs from Go (b):\n%s", strings.Join(d, "\n"))
+			}
+			path := filepath.Join(goldenDir(), sc.Name+".json")
+			if os.Getenv("PARITY_RECORD") == "1" {
+				if err := os.MkdirAll(goldenDir(), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, goldenBytes(t, rust), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			want, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatalf("no recorded result for %q: %v (PARITY_RECORD=1 records it)", sc.Name, err)
+			}
+			if string(want) != string(goldenBytes(t, rust)) {
+				t.Fatalf("contracts/parity/golden/%s.json differs from the Rust run (PARITY_RECORD=1 rewrites it)", sc.Name)
+			}
+		})
+	}
+}
+
+// TestGoMatchesRecordedRustReference needs no Rust: it runs every scenario on Go and compares with
+// the result recorded from the pinned Rust reference. This is the check that continues after the
+// Rust build is retired (G08).
+func TestGoMatchesRecordedRustReference(t *testing.T) {
+	all := scenarios(t)
+	files, _ := filepath.Glob(filepath.Join(goldenDir(), "*.json"))
+	if len(files) != len(all) {
+		t.Fatalf("%d scenarios but %d recorded results in contracts/parity/golden", len(all), len(files))
+	}
+	for _, n := range names(all) {
+		sc := all[n]
+		t.Run(n, func(t *testing.T) {
+			raw, err := os.ReadFile(filepath.Join(goldenDir(), sc.Name+".json"))
+			if err != nil {
+				t.Fatalf("no recorded result for %q: %v", sc.Name, err)
+			}
+			var want compare.Result
+			if err := json.Unmarshal(raw, &want); err != nil {
+				t.Fatal(err)
+			}
+			got := roundTrip(t, run(t, Go, sc))
+			if d := compare.Diff(want, got); len(d) > 0 {
+				t.Fatalf("the recorded Rust result (a) differs from Go (b):\n%s", strings.Join(d, "\n"))
 			}
 		})
 	}

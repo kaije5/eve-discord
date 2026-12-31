@@ -57,7 +57,7 @@ func newFakeSDE(t *testing.T) *fakeSDE {
 	t.Helper()
 	f := &fakeSDE{release: "R1", versions: map[string]string{}, bodies: map[string][]byte{}, tableReq: map[string]int{}}
 	for _, name := range sdeTables {
-		b, err := os.ReadFile(filepath.Join(cases.Root(t), "..", "crates", "platform-eve", "tests", "fixtures", "sde", name+".jsonl"))
+		b, err := os.ReadFile(filepath.Join(cases.Root(t), "fixtures", "sde", name+".jsonl"))
 		if err != nil {
 			t.Fatal(err)
 		}

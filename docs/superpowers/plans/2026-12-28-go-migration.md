@@ -164,6 +164,8 @@ The following is a runbook outline for a separately authorised release. Only one
 
 ## G08 · Retire Rust and reopen the production loop
 
+**Status 2026-12-31:** started; the gate is not open and no box below is ticked. Production switched to Go on 2026-12-31 00:15 CET. Gate, evidence and the removal change set: [G08 retirement gate](../../development/g08-retirement.md).
+
 - [ ] Verify G07 observation, a new Go backup and restore, and a fresh Redis reconstruction. Confirm the operator can deploy, recover and diagnose using the Go release alone. Keep the approved rollback artifacts for the documented retention window.
 - [ ] Preserve independent expected cases, contract suites, schema and migration checks. Remove reliance on the Rust reference runner from continuing CI. Require the new checks before retiring old required checks.
 - [ ] Remove the Rust application, crates, modules, patched vendor dependency and Rust-only toolchain, build and CI files in a dedicated reviewed change. Preserve the web app, SQL history, shared tests, Git history and required audit evidence. Check release packaging, documentation links, setup instructions and agent rules from a clean checkout without Rust.

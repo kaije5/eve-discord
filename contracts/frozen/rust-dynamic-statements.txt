@@ -1,0 +1,23 @@
+# Dynamic SQL statement ids of the Rust reference (crates/platform-storage/tests/checked_sql.rs). Frozen at G08.
+dyn:crates/platform-storage/src/retention.rs::prune_jobs
+dyn:modules/accounts/src/pg.rs::delete_user
+dyn:modules/contracts/src/pg.rs::get
+dyn:modules/contracts/src/pg.rs::list
+dyn:modules/inventory/src/manual.rs::list_manual_in
+dyn:modules/inventory/src/manual.rs::update_manual
+dyn:modules/inventory/src/store.rs::erase_workspace
+dyn:modules/logistics/src/eraser.rs::erase_workspace
+dyn:modules/logistics/src/store.rs::all_lines
+dyn:modules/logistics/src/store.rs::fetch_trip
+dyn:modules/logistics/src/store.rs::line_of_workspace
+dyn:modules/logistics/src/store.rs::line_row
+dyn:modules/logistics/src/store.rs::lines
+dyn:modules/logistics/src/store.rs::set_counter
+dyn:modules/logistics/src/store.rs::trip_rows
+dyn:modules/market-alerts/src/erase.rs::delete_owner
+dyn:modules/market-alerts/src/store.rs::active_for_market
+dyn:modules/market-alerts/src/store.rs::all_active
+dyn:modules/market-alerts/src/store.rs::by_owner
+dyn:modules/market-alerts/src/store.rs::get
+dyn:modules/market-data/src/postgres/catalog.rs::replace
+dyn:modules/market-data/src/postgres/subscriptions.rs::lock_creation

@@ -386,17 +386,20 @@ func TestMalformedDotenvNamesTheLineNeverItsContent(t *testing.T) {
 	}
 }
 
-// KnownKeys must contain every key the Rust application accepts, so one environment file starts
-// either backend. The Go build may add keys; they are listed here on purpose.
+// KnownKeys must contain every key the Rust application accepted, so one environment file starts
+// either backend. The list is frozen in contracts/frozen/rust-config-keys.txt (G08), so this check
+// does not need the Rust sources. The Go build may add keys; they are listed here on purpose.
 func TestKnownKeysCoverEveryRustKeyAndAreDocumented(t *testing.T) {
-	src, err := os.ReadFile("../../../../apps/companion/src/config/mod.rs")
+	frozen, err := os.ReadFile("../../../../contracts/frozen/rust-config-keys.txt")
 	if err != nil {
 		t.Fatal(err)
 	}
-	block := string(src)
-	block = block[strings.Index(block, "KNOWN_KEYS"):]
-	block = block[:strings.Index(block, "];")]
-	rust := regexp.MustCompile(`"(EVE_COMPANION__[A-Z_]+)"`).FindAllStringSubmatch(block, -1)
+	var rust [][]string
+	for _, l := range strings.Split(string(frozen), "\n") {
+		if strings.HasPrefix(l, "EVE_COMPANION__") {
+			rust = append(rust, []string{l, l})
+		}
+	}
 	if len(rust) < 80 {
 		t.Fatalf("parsed only %d Rust keys", len(rust))
 	}
@@ -503,5 +506,36 @@ func TestPlanningSwitchesAcceptOnlyTrueOrFalse(t *testing.T) {
 		if !errors.As(err, &ce) || ce.Key != p+k {
 			t.Errorf("%s=yes: %v", k, err)
 		}
+	}
+}
+
+// While the Rust sources are still in the repository, the frozen key list must equal them. The test
+// is deleted with the Rust build (G08 retirement change).
+func TestFrozenRustKeysMatchTheRustSources(t *testing.T) {
+	src, err := os.ReadFile("../../../../apps/companion/src/config/mod.rs")
+	if err != nil {
+		t.Skipf("the Rust sources are not in this checkout: %v", err)
+	}
+	block := string(src)
+	block = block[strings.Index(block, "KNOWN_KEYS"):]
+	block = block[:strings.Index(block, "];")]
+	seen := map[string]bool{}
+	for _, m := range regexp.MustCompile(`"(EVE_COMPANION__[A-Z_]+)"`).FindAllStringSubmatch(block, -1) {
+		seen[m[1]] = true
+	}
+	frozen, err := os.ReadFile("../../../../contracts/frozen/rust-config-keys.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range strings.Split(string(frozen), "\n") {
+		if strings.HasPrefix(l, "EVE_COMPANION__") {
+			if !seen[l] {
+				t.Errorf("frozen key %s is not in the Rust sources", l)
+			}
+			delete(seen, l)
+		}
+	}
+	for k := range seen {
+		t.Errorf("Rust key %s is missing from contracts/frozen/rust-config-keys.txt", k)
 	}
 }

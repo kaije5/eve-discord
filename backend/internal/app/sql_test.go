@@ -26,6 +26,7 @@ const (
 	rustMapFile = "../../../contracts/sql/rust-statements.csv"
 	rustStatic  = "../../../sql/checked-queries.json"
 	rustChecked = "../../../crates/platform-storage/tests/checked_sql.rs"
+	rustDynamic = "../../../contracts/frozen/rust-dynamic-statements.txt"
 )
 
 // Every production statement is prepared on a freshly migrated database and compared with the
@@ -73,13 +74,15 @@ func TestEveryRustStatementHasADisposition(t *testing.T) {
 	for id := range static {
 		staticIDs = append(staticIDs, id)
 	}
-	src, err := os.ReadFile(rustChecked)
+	frozen, err := os.ReadFile(rustDynamic)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var dynamicIDs []string
-	for _, m := range regexp.MustCompile(`file:\s*"([^"]+)",\s*function:\s*"([^"]+)"`).FindAllStringSubmatch(string(src), -1) {
-		dynamicIDs = append(dynamicIDs, "dyn:"+m[1]+"::"+m[2])
+	for _, l := range strings.Split(string(frozen), "\n") {
+		if strings.HasPrefix(l, "dyn:") {
+			dynamicIDs = append(dynamicIDs, l)
+		}
 	}
 	if len(staticIDs) < 500 || len(dynamicIDs) < 20 {
 		t.Fatalf("read %d static and %d dynamic statements; the reference parsers are broken", len(staticIDs), len(dynamicIDs))
@@ -99,5 +102,33 @@ func TestEveryRustStatementHasADisposition(t *testing.T) {
 	sort.Strings(goNames)
 	if problems := sqlcheck.CheckRustMap(rows, staticIDs, dynamicIDs, goNames); len(problems) > 0 {
 		t.Fatalf("%d problems in contracts/sql/rust-statements.csv:\n  %s", len(problems), strings.Join(problems, "\n  "))
+	}
+}
+
+// While the Rust sources are still in the repository, the frozen list of dynamic statements must
+// equal them. The test is deleted with the Rust build (G08 retirement change).
+func TestFrozenRustDynamicStatementsMatchTheRustSources(t *testing.T) {
+	src, err := os.ReadFile(rustChecked)
+	if err != nil {
+		t.Skipf("the Rust sources are not in this checkout: %v", err)
+	}
+	want := map[string]bool{}
+	for _, m := range regexp.MustCompile(`file:\s*"([^"]+)",\s*function:\s*"([^"]+)"`).FindAllStringSubmatch(string(src), -1) {
+		want["dyn:"+m[1]+"::"+m[2]] = true
+	}
+	frozen, err := os.ReadFile(rustDynamic)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range strings.Split(string(frozen), "\n") {
+		if strings.HasPrefix(l, "dyn:") {
+			if !want[l] {
+				t.Errorf("frozen statement %s is not in the Rust sources", l)
+			}
+			delete(want, l)
+		}
+	}
+	for k := range want {
+		t.Errorf("Rust statement %s is missing from the frozen list", k)
 	}
 }

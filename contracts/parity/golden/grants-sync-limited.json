@@ -1,0 +1,6235 @@
+{
+ "Steps": [
+  {
+   "Name": "consent: assets, ESI rate limits",
+   "Status": 303,
+   "Body": {
+    "location": "/app/"
+   },
+   "State": {
+    "accounts_characters": [
+     {
+      "character_id": 2112000001,
+      "character_name": "pilot-a",
+      "is_primary": 1,
+      "linked_at": 1764000000000,
+      "owner_hash": "owner-pilot-a",
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "character_id": 2112000002,
+      "character_name": "pilot-b",
+      "is_primary": 1,
+      "linked_at": 1764000000000,
+      "owner_hash": "owner-pilot-b",
+      "workspace_id": "\u003cws:pilot-b\u003e"
+     },
+     {
+      "character_id": 2112000011,
+      "character_name": "sync-ok",
+      "is_primary": 0,
+      "linked_at": 1764000000000,
+      "owner_hash": "owner-sync-11",
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "character_id": 2112000012,
+      "character_name": "sync-limited",
+      "is_primary": 0,
+      "linked_at": 1764000000000,
+      "owner_hash": "owner-sync-12",
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "character_id": 2112000013,
+      "character_name": "sync-outage",
+      "is_primary": 0,
+      "linked_at": 1764000000000,
+      "owner_hash": "owner-sync-13",
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "character_id": 2112000014,
+      "character_name": "sync-refused",
+      "is_primary": 0,
+      "linked_at": 1764000000000,
+      "owner_hash": "owner-sync-14",
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "character_id": 2112000015,
+      "character_name": "sync-rejected",
+      "is_primary": 0,
+      "linked_at": 1764000000000,
+      "owner_hash": "owner-sync-15",
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "character_id": 2112000016,
+      "character_name": "sync-contracts",
+      "is_primary": 0,
+      "linked_at": 1764000000000,
+      "owner_hash": "owner-sync-16",
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "character_id": 2112000017,
+      "character_name": "sync-wallet",
+      "is_primary": 0,
+      "linked_at": 1764000000000,
+      "owner_hash": "owner-sync-17",
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "character_id": 2112000018,
+      "character_name": "sync-colonies",
+      "is_primary": 0,
+      "linked_at": 1764000000000,
+      "owner_hash": "owner-sync-18",
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "character_id": 2112000019,
+      "character_name": "sync-industry",
+      "is_primary": 0,
+      "linked_at": 1764000000000,
+      "owner_hash": "owner-sync-19",
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "character_id": 2112000020,
+      "character_name": "sync-skills",
+      "is_primary": 0,
+      "linked_at": 1764000000000,
+      "owner_hash": "owner-sync-20",
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "accounts_users": [
+     {
+      "consent_at": 1764000100000,
+      "created_at": 1764000000000,
+      "delivery_checked_at": null,
+      "delivery_code": null,
+      "delivery_state": "ok",
+      "discord_user_id": 700000000000000001,
+      "last_test_at": 1764000100000,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "consent_at": 1764000100000,
+      "created_at": 1764000000000,
+      "delivery_checked_at": null,
+      "delivery_code": null,
+      "delivery_state": "ok",
+      "discord_user_id": 700000000000000002,
+      "last_test_at": 1764000100000,
+      "workspace_id": "\u003cws:pilot-b\u003e"
+     }
+    ],
+    "accounts_workspaces": [
+     {
+      "created_at": 1764000000000,
+      "kind": "personal",
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "created_at": 1764000000000,
+      "kind": "personal",
+      "workspace_id": "\u003cws:pilot-b\u003e"
+     }
+    ],
+    "colonies_layouts": [
+     {
+      "character_id": 2112000001,
+      "last_update": 1764999000000,
+      "observed_at": 1764999000000,
+      "planet_id": 40000001,
+      "planet_type": "barren",
+      "solar_system_id": 30000001,
+      "upgrade_level": 4,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "colonies_observations": [
+     {
+      "character_id": 2112000001,
+      "observed_at": 1764999000000,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "colonies_pin_contents": [
+     {
+      "amount": 300,
+      "character_id": 2112000001,
+      "pin_id": 2,
+      "planet_id": 40000001,
+      "type_id": 2268,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "colonies_pins": [
+     {
+      "character_id": 2112000001,
+      "contents_observed": 1,
+      "cycle_secs": 1800,
+      "expiry_at": 1765010800000,
+      "heads": 4,
+      "install_at": 1764996400000,
+      "pin_id": 1,
+      "planet_id": 40000001,
+      "product_type_id": 2268,
+      "qty_per_cycle": 100,
+      "role": "extractor",
+      "schematic_id": null,
+      "type_id": 2848,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "character_id": 2112000001,
+      "contents_observed": 1,
+      "cycle_secs": null,
+      "expiry_at": null,
+      "heads": null,
+      "install_at": null,
+      "pin_id": 2,
+      "planet_id": 40000001,
+      "product_type_id": null,
+      "qty_per_cycle": null,
+      "role": "other",
+      "schematic_id": null,
+      "type_id": 2473,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "colonies_reminders": [
+     {
+      "character_id": 2112000001,
+      "claimed_until": null,
+      "closed_at": null,
+      "created_at": 1764999000000,
+      "expiry_at": 1765010800000,
+      "lead_secs": 7200,
+      "pin_id": 1,
+      "planet_id": 40000001,
+      "reminder_id": "\u003cid:1\u003e",
+      "state": "pending",
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "colonies_routes": [
+     {
+      "character_id": 2112000001,
+      "content_type": 2268,
+      "destination_pin": 2,
+      "planet_id": 40000001,
+      "quantity": 100,
+      "route_id": 10,
+      "source_pin": 1,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "contracts_evidence": [
+     {
+      "actor_id": 2112000009,
+      "at": 1764995000000,
+      "first_seen_at": 1764996000000,
+      "kind": "accepted",
+      "obligation_id": "\u003cid:2\u003e"
+     },
+     {
+      "actor_id": 2112000009,
+      "at": 1764998000000,
+      "first_seen_at": 1764998500000,
+      "kind": "completed",
+      "obligation_id": "\u003cid:2\u003e"
+     }
+    ],
+    "contracts_items": [
+     {
+      "kind": "stack",
+      "line": 0,
+      "obligation_id": "\u003cid:2\u003e",
+      "quantity": 400,
+      "side": "give",
+      "type_id": 34
+     },
+     {
+      "kind": "stack",
+      "line": 1,
+      "obligation_id": "\u003cid:2\u003e",
+      "quantity": 50,
+      "side": "receive",
+      "type_id": 35
+     }
+    ],
+    "contracts_obligations": [
+     {
+      "accepted_at": 1764995000000,
+      "author": "esi",
+      "character_id": 2112000001,
+      "collateral": 0,
+      "completed_at": 1764998000000,
+      "contract_id": 900000001,
+      "created_at": 1764990000000,
+      "days_to_complete": null,
+      "deadline_at": 1765100000000,
+      "end_location_id": null,
+      "evidence_conflict": 0,
+      "expires_at": 1765200000000,
+      "isk_in": 125000000,
+      "isk_out": 0,
+      "issued_at": 1764990000000,
+      "items_state": "known",
+      "kind": "item_exchange",
+      "last_seen_at": 1764999000000,
+      "obligation_id": "\u003cid:2\u003e",
+      "origin": "esi",
+      "role": "issuer",
+      "start_location_id": 60003760,
+      "status": "finished",
+      "title": "Parity trade",
+      "updated_at": 1764995000000,
+      "vanished": 0,
+      "version": 2,
+      "volume_micro_m3": null,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "contracts_sources": [
+     {
+      "character_id": 2112000001,
+      "committed_at": 1764999000000,
+      "observed_at": null,
+      "skipped_invalid": 0,
+      "skipped_other": 0,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "grants_features": [
+     {
+      "enabled_at": 1764000000000,
+      "feature": "assets",
+      "grant_id": "\u003cid:3\u003e"
+     },
+     {
+      "enabled_at": 1764000000000,
+      "feature": "contracts",
+      "grant_id": "\u003cid:3\u003e"
+     },
+     {
+      "enabled_at": 1765000000000,
+      "feature": "assets",
+      "grant_id": "\u003cid:4\u003e"
+     }
+    ],
+    "grants_grants": [
+     {
+      "character_id": 2112000001,
+      "created_at": 1764000000000,
+      "generation": 1,
+      "grant_id": "\u003cid:3\u003e",
+      "key_id": "unopenable",
+      "owner_hash": "owner-pilot-a",
+      "refresh_ciphertext": "unopenable",
+      "scopes": "esi-assets.read_assets.v1 esi-contracts.read_character_contracts.v1",
+      "status": "active",
+      "updated_at": 1764000000000,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "character_id": 2112000012,
+      "created_at": 1765000000000,
+      "generation": 1,
+      "grant_id": "\u003cid:4\u003e",
+      "key_id": "current key",
+      "owner_hash": "owner-sync-12",
+      "refresh_ciphertext": "sealed(the newest refresh token of the character)",
+      "scopes": "esi-assets.read_assets.v1",
+      "status": "active",
+      "updated_at": 1765000000000,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "grants_purge_seq": [
+     {
+      "id": 1,
+      "next": 0
+     }
+    ],
+    "grants_sync_state": [
+     {
+      "error_state": "ok",
+      "etag": null,
+      "failures": 0,
+      "grant_id": "\u003cid:3\u003e",
+      "last_attempt_at": 1764999000000,
+      "last_complete_at": 1764999000000,
+      "next_eligible_at": 1765500000000,
+      "source": "assets"
+     },
+     {
+      "error_state": "ok",
+      "etag": null,
+      "failures": 0,
+      "grant_id": "\u003cid:3\u003e",
+      "last_attempt_at": 1764999000000,
+      "last_complete_at": 1764999000000,
+      "next_eligible_at": 1765500000000,
+      "source": "contracts"
+     },
+     {
+      "error_state": "rate_limited",
+      "etag": null,
+      "failures": 1,
+      "grant_id": "\u003cid:4\u003e",
+      "last_attempt_at": 1765000000000,
+      "last_complete_at": null,
+      "next_eligible_at": 1765000120000,
+      "source": "assets"
+     }
+    ],
+    "industry_blueprints": [
+     {
+      "blueprint_id": "\u003cid:5\u003e",
+      "blueprint_type_id": 9999002,
+      "created_at": 1764990000000,
+      "kind": "original",
+      "me_level": 5,
+      "owner_character_id": 2112000001,
+      "product_per_run": 10,
+      "product_type_id": 9999001,
+      "recipe_version": "parity-1",
+      "runs_remaining": null,
+      "source_character_id": null,
+      "source_item_id": null,
+      "te_level": 10,
+      "updated_at": 1764990000000,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "industry_plan_inputs": [
+     {
+      "plan_id": "\u003cid:6\u003e",
+      "quantity": 180,
+      "reservation_id": "\u003cid:7\u003e",
+      "settled": 1,
+      "type_id": 35,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "plan_id": "\u003cid:6\u003e",
+      "quantity": 450,
+      "reservation_id": "\u003cid:8\u003e",
+      "settled": 1,
+      "type_id": 34,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "industry_plans": [
+     {
+      "blueprint_id": "\u003cid:5\u003e",
+      "created_at": 1764990000000,
+      "delivered_quantity": null,
+      "ends_at": 1765003600000,
+      "install_fee_hundredths": 1250075,
+      "location_id": 60003760,
+      "modifiers_bp": "100,250",
+      "name": "Parity batch",
+      "plan_id": "\u003cid:6\u003e",
+      "runs": 9,
+      "source_character_id": 2112000001,
+      "source_kind": "character",
+      "state": "installed",
+      "updated_at": 1764995000000,
+      "version": 3,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "industry_recipe_materials": [
+     {
+      "base_quantity": 100,
+      "blueprint_id": "\u003cid:5\u003e",
+      "type_id": 34,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "base_quantity": 40,
+      "blueprint_id": "\u003cid:5\u003e",
+      "type_id": 35,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "inventory_groups": [
+     {
+      "assembled": 0,
+      "eligible": 1000,
+      "fitted": 0,
+      "hold": 0,
+      "non_transferable": 0,
+      "root_kind": "station",
+      "root_location_id": 60003760,
+      "snapshot_id": 1,
+      "type_id": 34,
+      "unresolved": 0
+     },
+     {
+      "assembled": 0,
+      "eligible": 120,
+      "fitted": 0,
+      "hold": 0,
+      "non_transferable": 0,
+      "root_kind": "station",
+      "root_location_id": 60003760,
+      "snapshot_id": 1,
+      "type_id": 2268,
+      "unresolved": 0
+     },
+     {
+      "assembled": 0,
+      "eligible": 500,
+      "fitted": 0,
+      "hold": 0,
+      "non_transferable": 0,
+      "root_kind": "station",
+      "root_location_id": 60003760,
+      "snapshot_id": 1,
+      "type_id": 35,
+      "unresolved": 0
+     },
+     {
+      "assembled": 0,
+      "eligible": 77,
+      "fitted": 0,
+      "hold": 0,
+      "non_transferable": 0,
+      "root_kind": "station",
+      "root_location_id": 60003760,
+      "snapshot_id": 2,
+      "type_id": 34,
+      "unresolved": 0
+     }
+    ],
+    "inventory_reservations": [
+     {
+      "created_at": 1764990000000,
+      "idempotency_key": "industry:plan:c1:34",
+      "location_id": 60003760,
+      "owner_ref": "industry:c1",
+      "quantity": 450,
+      "request_digest": "digest-1",
+      "reservation_id": "\u003cid:8\u003e",
+      "source_character_id": 2112000001,
+      "state": "consumed",
+      "type_id": 34,
+      "updated_at": 1764990000000,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "created_at": 1764990000000,
+      "idempotency_key": "industry:plan:c1:35",
+      "location_id": 60003760,
+      "owner_ref": "industry:c1",
+      "quantity": 180,
+      "request_digest": "digest-2",
+      "reservation_id": "\u003cid:7\u003e",
+      "source_character_id": 2112000001,
+      "state": "consumed",
+      "type_id": 35,
+      "updated_at": 1764990000000,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "inventory_snapshots": [
+     {
+      "character_id": 2112000001,
+      "committed_at": 1764999000000,
+      "is_current": 1,
+      "observed_at": 1764999000000,
+      "skipped_invalid": 0,
+      "snapshot_id": 1,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "character_id": 2112000002,
+      "committed_at": 1764999000000,
+      "is_current": 1,
+      "observed_at": 1764999000000,
+      "skipped_invalid": 0,
+      "snapshot_id": 2,
+      "workspace_id": "\u003cws:pilot-b\u003e"
+     }
+    ],
+    "job_executions": [
+     {
+      "attempt": 0,
+      "error_category": "RateLimited",
+      "finished_at": 1765000000000,
+      "idempotency_key": "grants-sync:\u003cid:4\u003e:assets@1765000000000",
+      "job_id": "\u003cid:9\u003e",
+      "job_type": "grants.sync",
+      "retry_at": 1765000120000,
+      "started_at": 1765000000000,
+      "status": "retry"
+     },
+     {
+      "attempt": 0,
+      "error_category": null,
+      "finished_at": 1765000000000,
+      "idempotency_key": "colonies-reminders@1765000000000",
+      "job_id": "\u003cid:10\u003e",
+      "job_type": "ColoniesReminderTick",
+      "retry_at": null,
+      "started_at": 1765000000000,
+      "status": "succeeded"
+     },
+     {
+      "attempt": 0,
+      "error_category": null,
+      "finished_at": 1765000000000,
+      "idempotency_key": "contracts-reminders@1765000000000",
+      "job_id": "\u003cid:11\u003e",
+      "job_type": "ContractsReminderTick",
+      "retry_at": null,
+      "started_at": 1765000000000,
+      "status": "succeeded"
+     },
+     {
+      "attempt": 0,
+      "error_category": null,
+      "finished_at": 1765000000000,
+      "idempotency_key": "grants-rotate-keys@1765000000000",
+      "job_id": "\u003cid:12\u003e",
+      "job_type": "grants.rotate_keys",
+      "retry_at": null,
+      "started_at": 1765000000000,
+      "status": "succeeded"
+     },
+     {
+      "attempt": 0,
+      "error_category": null,
+      "finished_at": 1765000000000,
+      "idempotency_key": "monitoring-sample@1765000000000",
+      "job_id": "\u003cid:13\u003e",
+      "job_type": "SampleMonitoring",
+      "retry_at": null,
+      "started_at": 1765000000000,
+      "status": "succeeded"
+     },
+     {
+      "attempt": 0,
+      "error_category": null,
+      "finished_at": 1765000000000,
+      "idempotency_key": "retention@1765000000000",
+      "job_id": "\u003cid:14\u003e",
+      "job_type": "RunRetention",
+      "retry_at": null,
+      "started_at": 1765000000000,
+      "status": "succeeded"
+     },
+     {
+      "attempt": 0,
+      "error_category": null,
+      "finished_at": 1765000000000,
+      "idempotency_key": "sde-sync@1765000000000",
+      "job_id": "\u003cid:15\u003e",
+      "job_type": "SyncStaticData",
+      "retry_at": null,
+      "started_at": 1765000000000,
+      "status": "succeeded"
+     }
+    ],
+    "market_data_regions": [
+     {
+      "name": "The Forge",
+      "name_lower": "the forge",
+      "region_id": 10000002
+     }
+    ],
+    "market_data_sde_release": [
+     {
+      "fingerprint": "groups=v1-groups;mapRegions=v1-mapRegions;mapSolarSystems=v1-mapSolarSystems;npcCorporations=v1-npcCorporations;npcStations=v1-npcStations;stationOperations=v1-stationOperations;types=v1-types",
+      "id": 1,
+      "imported_at": 1765000000000,
+      "release_id": "R1"
+     }
+    ],
+    "market_data_stations": [
+     {
+      "name": "Jita IV - Moon 4 - Caldari Navy Assembly Plant",
+      "name_lower": "jita iv - moon 4 - caldari navy assembly plant",
+      "region_id": 10000002,
+      "station_id": 60003760
+     }
+    ],
+    "market_data_types": [
+     {
+      "category_id": null,
+      "market_group_id": 1333,
+      "marketable": 1,
+      "name": "Water",
+      "name_lower": "water",
+      "type_id": 2268,
+      "volume_micro_m3": 400000
+     },
+     {
+      "category_id": null,
+      "market_group_id": 1857,
+      "marketable": 1,
+      "name": "Mexallon",
+      "name_lower": "mexallon",
+      "type_id": 36,
+      "volume_micro_m3": 10000
+     },
+     {
+      "category_id": null,
+      "market_group_id": 1857,
+      "marketable": 1,
+      "name": "Pyerite",
+      "name_lower": "pyerite",
+      "type_id": 35,
+      "volume_micro_m3": 10000
+     },
+     {
+      "category_id": null,
+      "market_group_id": 1857,
+      "marketable": 1,
+      "name": "Tritanium",
+      "name_lower": "tritanium",
+      "type_id": 34,
+      "volume_micro_m3": 10000
+     },
+     {
+      "category_id": null,
+      "market_group_id": 500,
+      "marketable": 1,
+      "name": "Parity Product",
+      "name_lower": "parity product",
+      "type_id": 9999001,
+      "volume_micro_m3": 1000000
+     }
+    ],
+    "monitoring_bucket_series": [
+     {
+      "bucket_start": 1764999900000,
+      "current": 0,
+      "expected": 0,
+      "last_status": "idle",
+      "oldest_due_age_secs": null,
+      "outcomes": "{}",
+      "outstanding": 0,
+      "series": "collection",
+      "worst_status": "idle"
+     },
+     {
+      "bucket_start": 1764999900000,
+      "current": 0,
+      "expected": 0,
+      "last_status": "idle",
+      "oldest_due_age_secs": null,
+      "outcomes": "{}",
+      "outstanding": 0,
+      "series": "delivery",
+      "worst_status": "idle"
+     },
+     {
+      "bucket_start": 1764999900000,
+      "current": 0,
+      "expected": 0,
+      "last_status": "idle",
+      "oldest_due_age_secs": null,
+      "outcomes": "{}",
+      "outstanding": 0,
+      "series": "evaluation",
+      "worst_status": "idle"
+     },
+     {
+      "bucket_start": 1764999900000,
+      "current": null,
+      "expected": null,
+      "last_status": "unknown",
+      "oldest_due_age_secs": null,
+      "outcomes": "{}",
+      "outstanding": null,
+      "series": "overall",
+      "worst_status": "unknown"
+     },
+     {
+      "bucket_start": 1764999900000,
+      "current": null,
+      "expected": null,
+      "last_status": "unknown",
+      "oldest_due_age_secs": null,
+      "outcomes": "{}",
+      "outstanding": null,
+      "series": "platform",
+      "worst_status": "unknown"
+     }
+    ],
+    "monitoring_buckets": [
+     {
+      "bucket_start": 1764999900000,
+      "first_sampled_at": 1765000000000,
+      "last_sampled_at": 1765000000000,
+      "max_gap_ms": 0,
+      "samples": 1,
+      "unknown_samples": 1
+     }
+    ],
+    "monitoring_state": [
+     {
+      "assessment": "{\"checked_at\":1765000000000,\"status\":\"unknown\",\"reasons\":[\"evidence_missing\"],\"stages\":[{\"stage\":\"collection\",\"status\":\"idle\",\"reasons\":[],\"expected\":0,\"current\":0,\"outstanding\":{},\"oldest_due_age_secs\":null,\"last_success\":null,\"outcomes\":{},\"observed_at\":1765000000000},{\"stage\":\"evaluation\",\"status\":\"idle\",\"reasons\":[],\"expected\":0,\"current\":0,\"outstanding\":{},\"oldest_due_age_secs\":null,\"last_success\":null,\"outcomes\":{},\"observed_at\":1765000000000},{\"stage\":\"delivery\",\"status\":\"idle\",\"reasons\":[],\"expected\":0,\"current\":0,\"outstanding\":{},\"oldest_due_age_secs\":null,\"last_success\":null,\"outcomes\":{},\"observed_at\":1765000000000,\"crossings\":0}],\"platform\":{\"status\":\"unknown\",\"reasons\":[\"evidence_missing\"],\"dependencies\":[{\"dependency\":\"sqlite\",\"available\":true,\"required\":true},{\"dependency\":\"redis\",\"available\":true,\"required\":true},{\"dependency\":\"gateway\",\"available\":null,\"required\":false}],\"oldest_due_age_secs\":null,\"last_esi_success\":null,\"observed_at\":1765000000000}}",
+      "id": 1,
+      "last_slot": 1765000000000,
+      "sampled_at": 1765000000000,
+      "status": "unknown"
+     }
+    ],
+    "outbox": [
+     {
+      "attempts": 0,
+      "available_at": 1765000000000,
+      "created_at": 1765000000000,
+      "envelope": {
+       "attempt": 0,
+       "created_at": 1765000000000,
+       "idempotency_key": "colonies-reminders@1765000000000",
+       "job_id": "\u003cid:10\u003e",
+       "job_type": "ColoniesReminderTick",
+       "payload": {},
+       "scheduled_for": 1765000000000,
+       "schema_version": 1
+      },
+      "event_id": "\u003cid:10\u003e",
+      "event_type": "ScheduledJobDue",
+      "idempotency_key": "colonies-reminders@1765000000000",
+      "last_error": null,
+      "published_at": 1765000000000,
+      "queue": "jobs:maintenance",
+      "status": "published"
+     },
+     {
+      "attempts": 0,
+      "available_at": 1765000000000,
+      "created_at": 1765000000000,
+      "envelope": {
+       "attempt": 0,
+       "created_at": 1765000000000,
+       "idempotency_key": "contracts-reminders@1765000000000",
+       "job_id": "\u003cid:11\u003e",
+       "job_type": "ContractsReminderTick",
+       "payload": {},
+       "scheduled_for": 1765000000000,
+       "schema_version": 1
+      },
+      "event_id": "\u003cid:11\u003e",
+      "event_type": "ScheduledJobDue",
+      "idempotency_key": "contracts-reminders@1765000000000",
+      "last_error": null,
+      "published_at": 1765000000000,
+      "queue": "jobs:maintenance",
+      "status": "published"
+     },
+     {
+      "attempts": 0,
+      "available_at": 1765000000000,
+      "created_at": 1765000000000,
+      "envelope": {
+       "attempt": 0,
+       "created_at": 1765000000000,
+       "idempotency_key": "grants-rotate-keys@1765000000000",
+       "job_id": "\u003cid:12\u003e",
+       "job_type": "grants.rotate_keys",
+       "payload": {},
+       "scheduled_for": 1765000000000,
+       "schema_version": 1
+      },
+      "event_id": "\u003cid:12\u003e",
+      "event_type": "ScheduledJobDue",
+      "idempotency_key": "grants-rotate-keys@1765000000000",
+      "last_error": null,
+      "published_at": 1765000000000,
+      "queue": "jobs:maintenance",
+      "status": "published"
+     },
+     {
+      "attempts": 0,
+      "available_at": 1765000000000,
+      "created_at": 1765000000000,
+      "envelope": {
+       "attempt": 0,
+       "created_at": 1765000000000,
+       "idempotency_key": "grants-sync:\u003cid:4\u003e:assets@1765000000000",
+       "job_id": "\u003cid:9\u003e",
+       "job_type": "grants.sync",
+       "payload": {
+        "expected_generation": 1,
+        "grant_id": "\u003cid:4\u003e",
+        "source": "assets"
+       },
+       "scheduled_for": 1765000000000,
+       "schema_version": 1
+      },
+      "event_id": "\u003cid:9\u003e",
+      "event_type": "ScheduledJobDue",
+      "idempotency_key": "grants-sync:\u003cid:4\u003e:assets@1765000000000",
+      "last_error": null,
+      "published_at": 1765000000000,
+      "queue": "jobs:auth:refresh",
+      "status": "published"
+     },
+     {
+      "attempts": 0,
+      "available_at": 1765000000000,
+      "created_at": 1765000000000,
+      "envelope": {
+       "attempt": 0,
+       "created_at": 1765000000000,
+       "idempotency_key": "monitoring-sample@1765000000000",
+       "job_id": "\u003cid:13\u003e",
+       "job_type": "SampleMonitoring",
+       "payload": {},
+       "scheduled_for": 1765000000000,
+       "schema_version": 1
+      },
+      "event_id": "\u003cid:13\u003e",
+      "event_type": "ScheduledJobDue",
+      "idempotency_key": "monitoring-sample@1765000000000",
+      "last_error": null,
+      "published_at": 1765000000000,
+      "queue": "jobs:maintenance",
+      "status": "published"
+     },
+     {
+      "attempts": 0,
+      "available_at": 1765000000000,
+      "created_at": 1765000000000,
+      "envelope": {
+       "attempt": 0,
+       "created_at": 1765000000000,
+       "idempotency_key": "retention@1765000000000",
+       "job_id": "\u003cid:14\u003e",
+       "job_type": "RunRetention",
+       "payload": {},
+       "scheduled_for": 1765000000000,
+       "schema_version": 1
+      },
+      "event_id": "\u003cid:14\u003e",
+      "event_type": "ScheduledJobDue",
+      "idempotency_key": "retention@1765000000000",
+      "last_error": null,
+      "published_at": 1765000000000,
+      "queue": "jobs:maintenance",
+      "status": "published"
+     },
+     {
+      "attempts": 0,
+      "available_at": 1765000000000,
+      "created_at": 1765000000000,
+      "envelope": {
+       "attempt": 0,
+       "created_at": 1765000000000,
+       "idempotency_key": "sde-sync@1765000000000",
+       "job_id": "\u003cid:15\u003e",
+       "job_type": "SyncStaticData",
+       "payload": {},
+       "scheduled_for": 1765000000000,
+       "schema_version": 1
+      },
+      "event_id": "\u003cid:15\u003e",
+      "event_type": "ScheduledJobDue",
+      "idempotency_key": "sde-sync@1765000000000",
+      "last_error": null,
+      "published_at": 1765000000000,
+      "queue": "jobs:static-data",
+      "status": "published"
+     }
+    ],
+    "planning_goals": [
+     {
+      "consumed_at": null,
+      "created_at": 1764990000000,
+      "delivered_output": null,
+      "goal_id": "\u003cid:16\u003e",
+      "location_id": 60003760,
+      "name": "Parity goal",
+      "next_line_no": 3,
+      "plan_id": null,
+      "product_type_id": 9999001,
+      "source_character_id": null,
+      "source_kind": "manual",
+      "state": "active",
+      "units": 3,
+      "updated_at": 1764990000000,
+      "version": 1,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "planning_lines": [
+     {
+      "active": 1,
+      "goal_id": "\u003cid:16\u003e",
+      "line_no": 1,
+      "policy": "buy",
+      "quantity": 100,
+      "revision": 1,
+      "type_id": 35,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "active": 1,
+      "goal_id": "\u003cid:16\u003e",
+      "line_no": 2,
+      "policy": "wait",
+      "quantity": 50,
+      "revision": 1,
+      "type_id": 34,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "scheduled_jobs": [
+     {
+      "enabled": 0,
+      "interval_ms": 60000,
+      "job_type": "SampleMonitoring",
+      "next_run_at": "\u003cwithin one interval\u003e",
+      "payload": {},
+      "queue": "jobs:maintenance",
+      "schedule_key": "monitoring-sample",
+      "schema_version": 1,
+      "updated_at": 1765000000000
+     },
+     {
+      "enabled": 1,
+      "interval_ms": 300000,
+      "job_type": "ColoniesReminderTick",
+      "next_run_at": "\u003cwithin one interval\u003e",
+      "payload": {},
+      "queue": "jobs:maintenance",
+      "schedule_key": "colonies-reminders",
+      "schema_version": 1,
+      "updated_at": 1765000000000
+     },
+     {
+      "enabled": 1,
+      "interval_ms": 300000,
+      "job_type": "ContractsReminderTick",
+      "next_run_at": "\u003cwithin one interval\u003e",
+      "payload": {},
+      "queue": "jobs:maintenance",
+      "schedule_key": "contracts-reminders",
+      "schema_version": 1,
+      "updated_at": 1765000000000
+     },
+     {
+      "enabled": 1,
+      "interval_ms": 3600000,
+      "job_type": "grants.rotate_keys",
+      "next_run_at": "\u003cwithin one interval\u003e",
+      "payload": {},
+      "queue": "jobs:maintenance",
+      "schedule_key": "grants-rotate-keys",
+      "schema_version": 1,
+      "updated_at": 1765000000000
+     },
+     {
+      "enabled": 1,
+      "interval_ms": 3600000,
+      "job_type": "grants.sync",
+      "next_run_at": "\u003cwithin one interval\u003e",
+      "payload": {
+       "expected_generation": 1,
+       "grant_id": "\u003cid:4\u003e",
+       "source": "assets"
+      },
+      "queue": "jobs:auth:refresh",
+      "schedule_key": "grants-sync:\u003cid:4\u003e:assets",
+      "schema_version": 1,
+      "updated_at": 1765000000000
+     },
+     {
+      "enabled": 1,
+      "interval_ms": 600000,
+      "job_type": "RunRetention",
+      "next_run_at": "\u003cwithin one interval\u003e",
+      "payload": {},
+      "queue": "jobs:maintenance",
+      "schedule_key": "retention",
+      "schema_version": 1,
+      "updated_at": 1765000000000
+     },
+     {
+      "enabled": 1,
+      "interval_ms": 86400000,
+      "job_type": "SyncStaticData",
+      "next_run_at": "\u003cwithin one interval\u003e",
+      "payload": {},
+      "queue": "jobs:static-data",
+      "schedule_key": "sde-sync",
+      "schema_version": 1,
+      "updated_at": 1765000000000
+     }
+    ]
+   }
+  },
+  {
+   "Name": "retry 1",
+   "Status": 200,
+   "Body": {
+    "grants": [
+     {
+      "character_id": "2112000001",
+      "features": [
+       "assets",
+       "contracts"
+      ],
+      "id": "\u003cid:3\u003e",
+      "scopes": [
+       "esi-assets.read_assets.v1",
+       "esi-contracts.read_character_contracts.v1"
+      ],
+      "sources": [
+       {
+        "last_complete_at_unix_ms": "1764999000000",
+        "next_eligible_at_unix_ms": "1765500000000",
+        "source": "assets",
+        "state": "ok"
+       },
+       {
+        "last_complete_at_unix_ms": "1764999000000",
+        "next_eligible_at_unix_ms": "1765500000000",
+        "source": "contracts",
+        "state": "ok"
+       }
+      ],
+      "status": "active"
+     },
+     {
+      "character_id": "2112000012",
+      "features": [
+       "assets"
+      ],
+      "id": "\u003cid:4\u003e",
+      "scopes": [
+       "esi-assets.read_assets.v1"
+      ],
+      "sources": [
+       {
+        "last_complete_at_unix_ms": null,
+        "next_eligible_at_unix_ms": "1765000120000",
+        "source": "assets",
+        "state": "rate_limited"
+       }
+      ],
+      "status": "active"
+     }
+    ],
+    "offers": [
+     {
+      "id": "assets",
+      "scopes": [
+       "esi-assets.read_assets.v1"
+      ]
+     },
+     {
+      "id": "colonies",
+      "scopes": [
+       "esi-planets.manage_planets.v1"
+      ]
+     },
+     {
+      "id": "contracts",
+      "scopes": [
+       "esi-contracts.read_character_contracts.v1"
+      ]
+     },
+     {
+      "id": "finance",
+      "scopes": [
+       "esi-wallet.read_character_wallet.v1"
+      ]
+     }
+    ]
+   },
+   "State": {
+    "accounts_characters": [
+     {
+      "character_id": 2112000001,
+      "character_name": "pilot-a",
+      "is_primary": 1,
+      "linked_at": 1764000000000,
+      "owner_hash": "owner-pilot-a",
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "character_id": 2112000002,
+      "character_name": "pilot-b",
+      "is_primary": 1,
+      "linked_at": 1764000000000,
+      "owner_hash": "owner-pilot-b",
+      "workspace_id": "\u003cws:pilot-b\u003e"
+     },
+     {
+      "character_id": 2112000011,
+      "character_name": "sync-ok",
+      "is_primary": 0,
+      "linked_at": 1764000000000,
+      "owner_hash": "owner-sync-11",
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "character_id": 2112000012,
+      "character_name": "sync-limited",
+      "is_primary": 0,
+      "linked_at": 1764000000000,
+      "owner_hash": "owner-sync-12",
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "character_id": 2112000013,
+      "character_name": "sync-outage",
+      "is_primary": 0,
+      "linked_at": 1764000000000,
+      "owner_hash": "owner-sync-13",
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "character_id": 2112000014,
+      "character_name": "sync-refused",
+      "is_primary": 0,
+      "linked_at": 1764000000000,
+      "owner_hash": "owner-sync-14",
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "character_id": 2112000015,
+      "character_name": "sync-rejected",
+      "is_primary": 0,
+      "linked_at": 1764000000000,
+      "owner_hash": "owner-sync-15",
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "character_id": 2112000016,
+      "character_name": "sync-contracts",
+      "is_primary": 0,
+      "linked_at": 1764000000000,
+      "owner_hash": "owner-sync-16",
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "character_id": 2112000017,
+      "character_name": "sync-wallet",
+      "is_primary": 0,
+      "linked_at": 1764000000000,
+      "owner_hash": "owner-sync-17",
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "character_id": 2112000018,
+      "character_name": "sync-colonies",
+      "is_primary": 0,
+      "linked_at": 1764000000000,
+      "owner_hash": "owner-sync-18",
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "character_id": 2112000019,
+      "character_name": "sync-industry",
+      "is_primary": 0,
+      "linked_at": 1764000000000,
+      "owner_hash": "owner-sync-19",
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "character_id": 2112000020,
+      "character_name": "sync-skills",
+      "is_primary": 0,
+      "linked_at": 1764000000000,
+      "owner_hash": "owner-sync-20",
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "accounts_users": [
+     {
+      "consent_at": 1764000100000,
+      "created_at": 1764000000000,
+      "delivery_checked_at": null,
+      "delivery_code": null,
+      "delivery_state": "ok",
+      "discord_user_id": 700000000000000001,
+      "last_test_at": 1764000100000,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "consent_at": 1764000100000,
+      "created_at": 1764000000000,
+      "delivery_checked_at": null,
+      "delivery_code": null,
+      "delivery_state": "ok",
+      "discord_user_id": 700000000000000002,
+      "last_test_at": 1764000100000,
+      "workspace_id": "\u003cws:pilot-b\u003e"
+     }
+    ],
+    "accounts_workspaces": [
+     {
+      "created_at": 1764000000000,
+      "kind": "personal",
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "created_at": 1764000000000,
+      "kind": "personal",
+      "workspace_id": "\u003cws:pilot-b\u003e"
+     }
+    ],
+    "colonies_layouts": [
+     {
+      "character_id": 2112000001,
+      "last_update": 1764999000000,
+      "observed_at": 1764999000000,
+      "planet_id": 40000001,
+      "planet_type": "barren",
+      "solar_system_id": 30000001,
+      "upgrade_level": 4,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "colonies_observations": [
+     {
+      "character_id": 2112000001,
+      "observed_at": 1764999000000,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "colonies_pin_contents": [
+     {
+      "amount": 300,
+      "character_id": 2112000001,
+      "pin_id": 2,
+      "planet_id": 40000001,
+      "type_id": 2268,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "colonies_pins": [
+     {
+      "character_id": 2112000001,
+      "contents_observed": 1,
+      "cycle_secs": 1800,
+      "expiry_at": 1765010800000,
+      "heads": 4,
+      "install_at": 1764996400000,
+      "pin_id": 1,
+      "planet_id": 40000001,
+      "product_type_id": 2268,
+      "qty_per_cycle": 100,
+      "role": "extractor",
+      "schematic_id": null,
+      "type_id": 2848,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "character_id": 2112000001,
+      "contents_observed": 1,
+      "cycle_secs": null,
+      "expiry_at": null,
+      "heads": null,
+      "install_at": null,
+      "pin_id": 2,
+      "planet_id": 40000001,
+      "product_type_id": null,
+      "qty_per_cycle": null,
+      "role": "other",
+      "schematic_id": null,
+      "type_id": 2473,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "colonies_reminders": [
+     {
+      "character_id": 2112000001,
+      "claimed_until": null,
+      "closed_at": null,
+      "created_at": 1764999000000,
+      "expiry_at": 1765010800000,
+      "lead_secs": 7200,
+      "pin_id": 1,
+      "planet_id": 40000001,
+      "reminder_id": "\u003cid:1\u003e",
+      "state": "pending",
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "colonies_routes": [
+     {
+      "character_id": 2112000001,
+      "content_type": 2268,
+      "destination_pin": 2,
+      "planet_id": 40000001,
+      "quantity": 100,
+      "route_id": 10,
+      "source_pin": 1,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "contracts_evidence": [
+     {
+      "actor_id": 2112000009,
+      "at": 1764995000000,
+      "first_seen_at": 1764996000000,
+      "kind": "accepted",
+      "obligation_id": "\u003cid:2\u003e"
+     },
+     {
+      "actor_id": 2112000009,
+      "at": 1764998000000,
+      "first_seen_at": 1764998500000,
+      "kind": "completed",
+      "obligation_id": "\u003cid:2\u003e"
+     }
+    ],
+    "contracts_items": [
+     {
+      "kind": "stack",
+      "line": 0,
+      "obligation_id": "\u003cid:2\u003e",
+      "quantity": 400,
+      "side": "give",
+      "type_id": 34
+     },
+     {
+      "kind": "stack",
+      "line": 1,
+      "obligation_id": "\u003cid:2\u003e",
+      "quantity": 50,
+      "side": "receive",
+      "type_id": 35
+     }
+    ],
+    "contracts_obligations": [
+     {
+      "accepted_at": 1764995000000,
+      "author": "esi",
+      "character_id": 2112000001,
+      "collateral": 0,
+      "completed_at": 1764998000000,
+      "contract_id": 900000001,
+      "created_at": 1764990000000,
+      "days_to_complete": null,
+      "deadline_at": 1765100000000,
+      "end_location_id": null,
+      "evidence_conflict": 0,
+      "expires_at": 1765200000000,
+      "isk_in": 125000000,
+      "isk_out": 0,
+      "issued_at": 1764990000000,
+      "items_state": "known",
+      "kind": "item_exchange",
+      "last_seen_at": 1764999000000,
+      "obligation_id": "\u003cid:2\u003e",
+      "origin": "esi",
+      "role": "issuer",
+      "start_location_id": 60003760,
+      "status": "finished",
+      "title": "Parity trade",
+      "updated_at": 1764995000000,
+      "vanished": 0,
+      "version": 2,
+      "volume_micro_m3": null,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "contracts_sources": [
+     {
+      "character_id": 2112000001,
+      "committed_at": 1764999000000,
+      "observed_at": null,
+      "skipped_invalid": 0,
+      "skipped_other": 0,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "grants_features": [
+     {
+      "enabled_at": 1764000000000,
+      "feature": "assets",
+      "grant_id": "\u003cid:3\u003e"
+     },
+     {
+      "enabled_at": 1764000000000,
+      "feature": "contracts",
+      "grant_id": "\u003cid:3\u003e"
+     },
+     {
+      "enabled_at": 1765000000000,
+      "feature": "assets",
+      "grant_id": "\u003cid:4\u003e"
+     }
+    ],
+    "grants_grants": [
+     {
+      "character_id": 2112000001,
+      "created_at": 1764000000000,
+      "generation": 1,
+      "grant_id": "\u003cid:3\u003e",
+      "key_id": "unopenable",
+      "owner_hash": "owner-pilot-a",
+      "refresh_ciphertext": "unopenable",
+      "scopes": "esi-assets.read_assets.v1 esi-contracts.read_character_contracts.v1",
+      "status": "active",
+      "updated_at": 1764000000000,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "character_id": 2112000012,
+      "created_at": 1765000000000,
+      "generation": 1,
+      "grant_id": "\u003cid:4\u003e",
+      "key_id": "current key",
+      "owner_hash": "owner-sync-12",
+      "refresh_ciphertext": "sealed(the newest refresh token of the character)",
+      "scopes": "esi-assets.read_assets.v1",
+      "status": "active",
+      "updated_at": 1765000000000,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "grants_purge_seq": [
+     {
+      "id": 1,
+      "next": 0
+     }
+    ],
+    "grants_sync_state": [
+     {
+      "error_state": "ok",
+      "etag": null,
+      "failures": 0,
+      "grant_id": "\u003cid:3\u003e",
+      "last_attempt_at": 1764999000000,
+      "last_complete_at": 1764999000000,
+      "next_eligible_at": 1765500000000,
+      "source": "assets"
+     },
+     {
+      "error_state": "ok",
+      "etag": null,
+      "failures": 0,
+      "grant_id": "\u003cid:3\u003e",
+      "last_attempt_at": 1764999000000,
+      "last_complete_at": 1764999000000,
+      "next_eligible_at": 1765500000000,
+      "source": "contracts"
+     },
+     {
+      "error_state": "rate_limited",
+      "etag": null,
+      "failures": 2,
+      "grant_id": "\u003cid:4\u003e",
+      "last_attempt_at": 1765000150000,
+      "last_complete_at": null,
+      "next_eligible_at": 1765000270000,
+      "source": "assets"
+     }
+    ],
+    "industry_blueprints": [
+     {
+      "blueprint_id": "\u003cid:5\u003e",
+      "blueprint_type_id": 9999002,
+      "created_at": 1764990000000,
+      "kind": "original",
+      "me_level": 5,
+      "owner_character_id": 2112000001,
+      "product_per_run": 10,
+      "product_type_id": 9999001,
+      "recipe_version": "parity-1",
+      "runs_remaining": null,
+      "source_character_id": null,
+      "source_item_id": null,
+      "te_level": 10,
+      "updated_at": 1764990000000,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "industry_plan_inputs": [
+     {
+      "plan_id": "\u003cid:6\u003e",
+      "quantity": 180,
+      "reservation_id": "\u003cid:7\u003e",
+      "settled": 1,
+      "type_id": 35,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "plan_id": "\u003cid:6\u003e",
+      "quantity": 450,
+      "reservation_id": "\u003cid:8\u003e",
+      "settled": 1,
+      "type_id": 34,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "industry_plans": [
+     {
+      "blueprint_id": "\u003cid:5\u003e",
+      "created_at": 1764990000000,
+      "delivered_quantity": null,
+      "ends_at": 1765003600000,
+      "install_fee_hundredths": 1250075,
+      "location_id": 60003760,
+      "modifiers_bp": "100,250",
+      "name": "Parity batch",
+      "plan_id": "\u003cid:6\u003e",
+      "runs": 9,
+      "source_character_id": 2112000001,
+      "source_kind": "character",
+      "state": "installed",
+      "updated_at": 1764995000000,
+      "version": 3,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "industry_recipe_materials": [
+     {
+      "base_quantity": 100,
+      "blueprint_id": "\u003cid:5\u003e",
+      "type_id": 34,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "base_quantity": 40,
+      "blueprint_id": "\u003cid:5\u003e",
+      "type_id": 35,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "inventory_groups": [
+     {
+      "assembled": 0,
+      "eligible": 1000,
+      "fitted": 0,
+      "hold": 0,
+      "non_transferable": 0,
+      "root_kind": "station",
+      "root_location_id": 60003760,
+      "snapshot_id": 1,
+      "type_id": 34,
+      "unresolved": 0
+     },
+     {
+      "assembled": 0,
+      "eligible": 120,
+      "fitted": 0,
+      "hold": 0,
+      "non_transferable": 0,
+      "root_kind": "station",
+      "root_location_id": 60003760,
+      "snapshot_id": 1,
+      "type_id": 2268,
+      "unresolved": 0
+     },
+     {
+      "assembled": 0,
+      "eligible": 500,
+      "fitted": 0,
+      "hold": 0,
+      "non_transferable": 0,
+      "root_kind": "station",
+      "root_location_id": 60003760,
+      "snapshot_id": 1,
+      "type_id": 35,
+      "unresolved": 0
+     },
+     {
+      "assembled": 0,
+      "eligible": 77,
+      "fitted": 0,
+      "hold": 0,
+      "non_transferable": 0,
+      "root_kind": "station",
+      "root_location_id": 60003760,
+      "snapshot_id": 2,
+      "type_id": 34,
+      "unresolved": 0
+     }
+    ],
+    "inventory_reservations": [
+     {
+      "created_at": 1764990000000,
+      "idempotency_key": "industry:plan:c1:34",
+      "location_id": 60003760,
+      "owner_ref": "industry:c1",
+      "quantity": 450,
+      "request_digest": "digest-1",
+      "reservation_id": "\u003cid:8\u003e",
+      "source_character_id": 2112000001,
+      "state": "consumed",
+      "type_id": 34,
+      "updated_at": 1764990000000,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "created_at": 1764990000000,
+      "idempotency_key": "industry:plan:c1:35",
+      "location_id": 60003760,
+      "owner_ref": "industry:c1",
+      "quantity": 180,
+      "request_digest": "digest-2",
+      "reservation_id": "\u003cid:7\u003e",
+      "source_character_id": 2112000001,
+      "state": "consumed",
+      "type_id": 35,
+      "updated_at": 1764990000000,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "inventory_snapshots": [
+     {
+      "character_id": 2112000001,
+      "committed_at": 1764999000000,
+      "is_current": 1,
+      "observed_at": 1764999000000,
+      "skipped_invalid": 0,
+      "snapshot_id": 1,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "character_id": 2112000002,
+      "committed_at": 1764999000000,
+      "is_current": 1,
+      "observed_at": 1764999000000,
+      "skipped_invalid": 0,
+      "snapshot_id": 2,
+      "workspace_id": "\u003cws:pilot-b\u003e"
+     }
+    ],
+    "job_executions": [
+     {
+      "attempt": 0,
+      "error_category": "RateLimited",
+      "finished_at": 1765000000000,
+      "idempotency_key": "grants-sync:\u003cid:4\u003e:assets@1765000000000",
+      "job_id": "\u003cid:9\u003e",
+      "job_type": "grants.sync",
+      "retry_at": 1765000120000,
+      "started_at": 1765000000000,
+      "status": "retry"
+     },
+     {
+      "attempt": 0,
+      "error_category": null,
+      "finished_at": 1765000000000,
+      "idempotency_key": "colonies-reminders@1765000000000",
+      "job_id": "\u003cid:10\u003e",
+      "job_type": "ColoniesReminderTick",
+      "retry_at": null,
+      "started_at": 1765000000000,
+      "status": "succeeded"
+     },
+     {
+      "attempt": 0,
+      "error_category": null,
+      "finished_at": 1765000000000,
+      "idempotency_key": "contracts-reminders@1765000000000",
+      "job_id": "\u003cid:11\u003e",
+      "job_type": "ContractsReminderTick",
+      "retry_at": null,
+      "started_at": 1765000000000,
+      "status": "succeeded"
+     },
+     {
+      "attempt": 0,
+      "error_category": null,
+      "finished_at": 1765000000000,
+      "idempotency_key": "grants-rotate-keys@1765000000000",
+      "job_id": "\u003cid:12\u003e",
+      "job_type": "grants.rotate_keys",
+      "retry_at": null,
+      "started_at": 1765000000000,
+      "status": "succeeded"
+     },
+     {
+      "attempt": 0,
+      "error_category": null,
+      "finished_at": 1765000000000,
+      "idempotency_key": "monitoring-sample@1765000000000",
+      "job_id": "\u003cid:13\u003e",
+      "job_type": "SampleMonitoring",
+      "retry_at": null,
+      "started_at": 1765000000000,
+      "status": "succeeded"
+     },
+     {
+      "attempt": 0,
+      "error_category": null,
+      "finished_at": 1765000000000,
+      "idempotency_key": "retention@1765000000000",
+      "job_id": "\u003cid:14\u003e",
+      "job_type": "RunRetention",
+      "retry_at": null,
+      "started_at": 1765000000000,
+      "status": "succeeded"
+     },
+     {
+      "attempt": 0,
+      "error_category": null,
+      "finished_at": 1765000000000,
+      "idempotency_key": "sde-sync@1765000000000",
+      "job_id": "\u003cid:15\u003e",
+      "job_type": "SyncStaticData",
+      "retry_at": null,
+      "started_at": 1765000000000,
+      "status": "succeeded"
+     },
+     {
+      "attempt": 0,
+      "error_category": null,
+      "finished_at": 1765000150000,
+      "idempotency_key": "monitoring-sample@\u003ctick\u003e",
+      "job_id": "\u003cid:17\u003e",
+      "job_type": "SampleMonitoring",
+      "retry_at": null,
+      "started_at": 1765000150000,
+      "status": "succeeded"
+     },
+     {
+      "attempt": 1,
+      "error_category": "RateLimited",
+      "finished_at": 1765000150000,
+      "idempotency_key": "grants-sync:\u003cid:4\u003e:assets@1765000000000",
+      "job_id": "\u003cid:9\u003e",
+      "job_type": "grants.sync",
+      "retry_at": 1765000270000,
+      "started_at": 1765000150000,
+      "status": "retry"
+     }
+    ],
+    "market_data_regions": [
+     {
+      "name": "The Forge",
+      "name_lower": "the forge",
+      "region_id": 10000002
+     }
+    ],
+    "market_data_sde_release": [
+     {
+      "fingerprint": "groups=v1-groups;mapRegions=v1-mapRegions;mapSolarSystems=v1-mapSolarSystems;npcCorporations=v1-npcCorporations;npcStations=v1-npcStations;stationOperations=v1-stationOperations;types=v1-types",
+      "id": 1,
+      "imported_at": 1765000000000,
+      "release_id": "R1"
+     }
+    ],
+    "market_data_stations": [
+     {
+      "name": "Jita IV - Moon 4 - Caldari Navy Assembly Plant",
+      "name_lower": "jita iv - moon 4 - caldari navy assembly plant",
+      "region_id": 10000002,
+      "station_id": 60003760
+     }
+    ],
+    "market_data_types": [
+     {
+      "category_id": null,
+      "market_group_id": 1333,
+      "marketable": 1,
+      "name": "Water",
+      "name_lower": "water",
+      "type_id": 2268,
+      "volume_micro_m3": 400000
+     },
+     {
+      "category_id": null,
+      "market_group_id": 1857,
+      "marketable": 1,
+      "name": "Mexallon",
+      "name_lower": "mexallon",
+      "type_id": 36,
+      "volume_micro_m3": 10000
+     },
+     {
+      "category_id": null,
+      "market_group_id": 1857,
+      "marketable": 1,
+      "name": "Pyerite",
+      "name_lower": "pyerite",
+      "type_id": 35,
+      "volume_micro_m3": 10000
+     },
+     {
+      "category_id": null,
+      "market_group_id": 1857,
+      "marketable": 1,
+      "name": "Tritanium",
+      "name_lower": "tritanium",
+      "type_id": 34,
+      "volume_micro_m3": 10000
+     },
+     {
+      "category_id": null,
+      "market_group_id": 500,
+      "marketable": 1,
+      "name": "Parity Product",
+      "name_lower": "parity product",
+      "type_id": 9999001,
+      "volume_micro_m3": 1000000
+     }
+    ],
+    "monitoring_bucket_series": [
+     {
+      "bucket_start": 1764999900000,
+      "current": 0,
+      "expected": 0,
+      "last_status": "idle",
+      "oldest_due_age_secs": null,
+      "outcomes": "{}",
+      "outstanding": 0,
+      "series": "collection",
+      "worst_status": "idle"
+     },
+     {
+      "bucket_start": 1764999900000,
+      "current": 0,
+      "expected": 0,
+      "last_status": "idle",
+      "oldest_due_age_secs": null,
+      "outcomes": "{}",
+      "outstanding": 0,
+      "series": "delivery",
+      "worst_status": "idle"
+     },
+     {
+      "bucket_start": 1764999900000,
+      "current": 0,
+      "expected": 0,
+      "last_status": "idle",
+      "oldest_due_age_secs": null,
+      "outcomes": "{}",
+      "outstanding": 0,
+      "series": "evaluation",
+      "worst_status": "idle"
+     },
+     {
+      "bucket_start": 1764999900000,
+      "current": null,
+      "expected": null,
+      "last_status": "unknown",
+      "oldest_due_age_secs": null,
+      "outcomes": "{}",
+      "outstanding": null,
+      "series": "overall",
+      "worst_status": "unknown"
+     },
+     {
+      "bucket_start": 1764999900000,
+      "current": null,
+      "expected": null,
+      "last_status": "unknown",
+      "oldest_due_age_secs": null,
+      "outcomes": "{}",
+      "outstanding": null,
+      "series": "platform",
+      "worst_status": "unknown"
+     }
+    ],
+    "monitoring_buckets": [
+     {
+      "bucket_start": 1764999900000,
+      "first_sampled_at": 1765000000000,
+      "last_sampled_at": 1765000150000,
+      "max_gap_ms": 150000,
+      "samples": 2,
+      "unknown_samples": 2
+     }
+    ],
+    "monitoring_state": [
+     {
+      "assessment": "{\"checked_at\":1765000150000,\"status\":\"unknown\",\"reasons\":[\"evidence_missing\"],\"stages\":[{\"stage\":\"collection\",\"status\":\"idle\",\"reasons\":[],\"expected\":0,\"current\":0,\"outstanding\":{},\"oldest_due_age_secs\":null,\"last_success\":null,\"outcomes\":{},\"observed_at\":1765000150000},{\"stage\":\"evaluation\",\"status\":\"idle\",\"reasons\":[],\"expected\":0,\"current\":0,\"outstanding\":{},\"oldest_due_age_secs\":null,\"last_success\":null,\"outcomes\":{},\"observed_at\":1765000150000},{\"stage\":\"delivery\",\"status\":\"idle\",\"reasons\":[],\"expected\":0,\"current\":0,\"outstanding\":{},\"oldest_due_age_secs\":null,\"last_success\":null,\"outcomes\":{},\"observed_at\":1765000150000,\"crossings\":0}],\"platform\":{\"status\":\"unknown\",\"reasons\":[\"evidence_missing\"],\"dependencies\":[{\"dependency\":\"sqlite\",\"available\":true,\"required\":true},{\"dependency\":\"redis\",\"available\":true,\"required\":true},{\"dependency\":\"gateway\",\"available\":null,\"required\":false}],\"oldest_due_age_secs\":null,\"last_esi_success\":null,\"observed_at\":1765000150000}}",
+      "id": 1,
+      "last_slot": 1765000150000,
+      "sampled_at": 1765000150000,
+      "status": "unknown"
+     }
+    ],
+    "outbox": [
+     {
+      "attempts": 0,
+      "available_at": 1765000000000,
+      "created_at": 1765000000000,
+      "envelope": {
+       "attempt": 0,
+       "created_at": 1765000000000,
+       "idempotency_key": "colonies-reminders@1765000000000",
+       "job_id": "\u003cid:10\u003e",
+       "job_type": "ColoniesReminderTick",
+       "payload": {},
+       "scheduled_for": 1765000000000,
+       "schema_version": 1
+      },
+      "event_id": "\u003cid:10\u003e",
+      "event_type": "ScheduledJobDue",
+      "idempotency_key": "colonies-reminders@1765000000000",
+      "last_error": null,
+      "published_at": 1765000000000,
+      "queue": "jobs:maintenance",
+      "status": "published"
+     },
+     {
+      "attempts": 0,
+      "available_at": 1765000000000,
+      "created_at": 1765000000000,
+      "envelope": {
+       "attempt": 0,
+       "created_at": 1765000000000,
+       "idempotency_key": "contracts-reminders@1765000000000",
+       "job_id": "\u003cid:11\u003e",
+       "job_type": "ContractsReminderTick",
+       "payload": {},
+       "scheduled_for": 1765000000000,
+       "schema_version": 1
+      },
+      "event_id": "\u003cid:11\u003e",
+      "event_type": "ScheduledJobDue",
+      "idempotency_key": "contracts-reminders@1765000000000",
+      "last_error": null,
+      "published_at": 1765000000000,
+      "queue": "jobs:maintenance",
+      "status": "published"
+     },
+     {
+      "attempts": 0,
+      "available_at": 1765000000000,
+      "created_at": 1765000000000,
+      "envelope": {
+       "attempt": 0,
+       "created_at": 1765000000000,
+       "idempotency_key": "grants-rotate-keys@1765000000000",
+       "job_id": "\u003cid:12\u003e",
+       "job_type": "grants.rotate_keys",
+       "payload": {},
+       "scheduled_for": 1765000000000,
+       "schema_version": 1
+      },
+      "event_id": "\u003cid:12\u003e",
+      "event_type": "ScheduledJobDue",
+      "idempotency_key": "grants-rotate-keys@1765000000000",
+      "last_error": null,
+      "published_at": 1765000000000,
+      "queue": "jobs:maintenance",
+      "status": "published"
+     },
+     {
+      "attempts": 0,
+      "available_at": 1765000000000,
+      "created_at": 1765000000000,
+      "envelope": {
+       "attempt": 0,
+       "created_at": 1765000000000,
+       "idempotency_key": "grants-sync:\u003cid:4\u003e:assets@1765000000000",
+       "job_id": "\u003cid:9\u003e",
+       "job_type": "grants.sync",
+       "payload": {
+        "expected_generation": 1,
+        "grant_id": "\u003cid:4\u003e",
+        "source": "assets"
+       },
+       "scheduled_for": 1765000000000,
+       "schema_version": 1
+      },
+      "event_id": "\u003cid:9\u003e",
+      "event_type": "ScheduledJobDue",
+      "idempotency_key": "grants-sync:\u003cid:4\u003e:assets@1765000000000",
+      "last_error": null,
+      "published_at": 1765000000000,
+      "queue": "jobs:auth:refresh",
+      "status": "published"
+     },
+     {
+      "attempts": 0,
+      "available_at": 1765000000000,
+      "created_at": 1765000000000,
+      "envelope": {
+       "attempt": 0,
+       "created_at": 1765000000000,
+       "idempotency_key": "monitoring-sample@1765000000000",
+       "job_id": "\u003cid:13\u003e",
+       "job_type": "SampleMonitoring",
+       "payload": {},
+       "scheduled_for": 1765000000000,
+       "schema_version": 1
+      },
+      "event_id": "\u003cid:13\u003e",
+      "event_type": "ScheduledJobDue",
+      "idempotency_key": "monitoring-sample@1765000000000",
+      "last_error": null,
+      "published_at": 1765000000000,
+      "queue": "jobs:maintenance",
+      "status": "published"
+     },
+     {
+      "attempts": 0,
+      "available_at": 1765000000000,
+      "created_at": 1765000000000,
+      "envelope": {
+       "attempt": 0,
+       "created_at": 1765000000000,
+       "idempotency_key": "retention@1765000000000",
+       "job_id": "\u003cid:14\u003e",
+       "job_type": "RunRetention",
+       "payload": {},
+       "scheduled_for": 1765000000000,
+       "schema_version": 1
+      },
+      "event_id": "\u003cid:14\u003e",
+      "event_type": "ScheduledJobDue",
+      "idempotency_key": "retention@1765000000000",
+      "last_error": null,
+      "published_at": 1765000000000,
+      "queue": "jobs:maintenance",
+      "status": "published"
+     },
+     {
+      "attempts": 0,
+      "available_at": 1765000000000,
+      "created_at": 1765000000000,
+      "envelope": {
+       "attempt": 0,
+       "created_at": 1765000000000,
+       "idempotency_key": "sde-sync@1765000000000",
+       "job_id": "\u003cid:15\u003e",
+       "job_type": "SyncStaticData",
+       "payload": {},
+       "scheduled_for": 1765000000000,
+       "schema_version": 1
+      },
+      "event_id": "\u003cid:15\u003e",
+      "event_type": "ScheduledJobDue",
+      "idempotency_key": "sde-sync@1765000000000",
+      "last_error": null,
+      "published_at": 1765000000000,
+      "queue": "jobs:static-data",
+      "status": "published"
+     },
+     {
+      "attempts": 0,
+      "available_at": 1765000150000,
+      "created_at": 1765000150000,
+      "envelope": {
+       "attempt": 0,
+       "created_at": 1765000150000,
+       "idempotency_key": "monitoring-sample@\u003ctick\u003e",
+       "job_id": "\u003cid:17\u003e",
+       "job_type": "SampleMonitoring",
+       "payload": {},
+       "scheduled_for": "\u003ctick\u003e",
+       "schema_version": 1
+      },
+      "event_id": "\u003cid:17\u003e",
+      "event_type": "ScheduledJobDue",
+      "idempotency_key": "monitoring-sample@\u003ctick\u003e",
+      "last_error": null,
+      "published_at": 1765000150000,
+      "queue": "jobs:maintenance",
+      "status": "published"
+     }
+    ],
+    "planning_goals": [
+     {
+      "consumed_at": null,
+      "created_at": 1764990000000,
+      "delivered_output": null,
+      "goal_id": "\u003cid:16\u003e",
+      "location_id": 60003760,
+      "name": "Parity goal",
+      "next_line_no": 3,
+      "plan_id": null,
+      "product_type_id": 9999001,
+      "source_character_id": null,
+      "source_kind": "manual",
+      "state": "active",
+      "units": 3,
+      "updated_at": 1764990000000,
+      "version": 1,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "planning_lines": [
+     {
+      "active": 1,
+      "goal_id": "\u003cid:16\u003e",
+      "line_no": 1,
+      "policy": "buy",
+      "quantity": 100,
+      "revision": 1,
+      "type_id": 35,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "active": 1,
+      "goal_id": "\u003cid:16\u003e",
+      "line_no": 2,
+      "policy": "wait",
+      "quantity": 50,
+      "revision": 1,
+      "type_id": 34,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "scheduled_jobs": [
+     {
+      "enabled": 0,
+      "interval_ms": 60000,
+      "job_type": "SampleMonitoring",
+      "next_run_at": "\u003cwithin one interval\u003e",
+      "payload": {},
+      "queue": "jobs:maintenance",
+      "schedule_key": "monitoring-sample",
+      "schema_version": 1,
+      "updated_at": 1765000000000
+     },
+     {
+      "enabled": 1,
+      "interval_ms": 300000,
+      "job_type": "ColoniesReminderTick",
+      "next_run_at": "\u003cwithin one interval\u003e",
+      "payload": {},
+      "queue": "jobs:maintenance",
+      "schedule_key": "colonies-reminders",
+      "schema_version": 1,
+      "updated_at": 1765000000000
+     },
+     {
+      "enabled": 1,
+      "interval_ms": 300000,
+      "job_type": "ContractsReminderTick",
+      "next_run_at": "\u003cwithin one interval\u003e",
+      "payload": {},
+      "queue": "jobs:maintenance",
+      "schedule_key": "contracts-reminders",
+      "schema_version": 1,
+      "updated_at": 1765000000000
+     },
+     {
+      "enabled": 1,
+      "interval_ms": 3600000,
+      "job_type": "grants.rotate_keys",
+      "next_run_at": "\u003cwithin one interval\u003e",
+      "payload": {},
+      "queue": "jobs:maintenance",
+      "schedule_key": "grants-rotate-keys",
+      "schema_version": 1,
+      "updated_at": 1765000000000
+     },
+     {
+      "enabled": 1,
+      "interval_ms": 3600000,
+      "job_type": "grants.sync",
+      "next_run_at": "\u003cwithin one interval\u003e",
+      "payload": {
+       "expected_generation": 1,
+       "grant_id": "\u003cid:4\u003e",
+       "source": "assets"
+      },
+      "queue": "jobs:auth:refresh",
+      "schedule_key": "grants-sync:\u003cid:4\u003e:assets",
+      "schema_version": 1,
+      "updated_at": 1765000000000
+     },
+     {
+      "enabled": 1,
+      "interval_ms": 600000,
+      "job_type": "RunRetention",
+      "next_run_at": "\u003cwithin one interval\u003e",
+      "payload": {},
+      "queue": "jobs:maintenance",
+      "schedule_key": "retention",
+      "schema_version": 1,
+      "updated_at": 1765000000000
+     },
+     {
+      "enabled": 1,
+      "interval_ms": 86400000,
+      "job_type": "SyncStaticData",
+      "next_run_at": "\u003cwithin one interval\u003e",
+      "payload": {},
+      "queue": "jobs:static-data",
+      "schedule_key": "sde-sync",
+      "schema_version": 1,
+      "updated_at": 1765000000000
+     }
+    ]
+   }
+  },
+  {
+   "Name": "retry 2",
+   "Status": 200,
+   "Body": {
+    "grants": [
+     {
+      "character_id": "2112000001",
+      "features": [
+       "assets",
+       "contracts"
+      ],
+      "id": "\u003cid:3\u003e",
+      "scopes": [
+       "esi-assets.read_assets.v1",
+       "esi-contracts.read_character_contracts.v1"
+      ],
+      "sources": [
+       {
+        "last_complete_at_unix_ms": "1764999000000",
+        "next_eligible_at_unix_ms": "1765500000000",
+        "source": "assets",
+        "state": "ok"
+       },
+       {
+        "last_complete_at_unix_ms": "1764999000000",
+        "next_eligible_at_unix_ms": "1765500000000",
+        "source": "contracts",
+        "state": "ok"
+       }
+      ],
+      "status": "active"
+     },
+     {
+      "character_id": "2112000012",
+      "features": [
+       "assets"
+      ],
+      "id": "\u003cid:4\u003e",
+      "scopes": [
+       "esi-assets.read_assets.v1"
+      ],
+      "sources": [
+       {
+        "last_complete_at_unix_ms": null,
+        "next_eligible_at_unix_ms": "1765000270000",
+        "source": "assets",
+        "state": "rate_limited"
+       }
+      ],
+      "status": "active"
+     }
+    ],
+    "offers": [
+     {
+      "id": "assets",
+      "scopes": [
+       "esi-assets.read_assets.v1"
+      ]
+     },
+     {
+      "id": "colonies",
+      "scopes": [
+       "esi-planets.manage_planets.v1"
+      ]
+     },
+     {
+      "id": "contracts",
+      "scopes": [
+       "esi-contracts.read_character_contracts.v1"
+      ]
+     },
+     {
+      "id": "finance",
+      "scopes": [
+       "esi-wallet.read_character_wallet.v1"
+      ]
+     }
+    ]
+   },
+   "State": {
+    "accounts_characters": [
+     {
+      "character_id": 2112000001,
+      "character_name": "pilot-a",
+      "is_primary": 1,
+      "linked_at": 1764000000000,
+      "owner_hash": "owner-pilot-a",
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "character_id": 2112000002,
+      "character_name": "pilot-b",
+      "is_primary": 1,
+      "linked_at": 1764000000000,
+      "owner_hash": "owner-pilot-b",
+      "workspace_id": "\u003cws:pilot-b\u003e"
+     },
+     {
+      "character_id": 2112000011,
+      "character_name": "sync-ok",
+      "is_primary": 0,
+      "linked_at": 1764000000000,
+      "owner_hash": "owner-sync-11",
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "character_id": 2112000012,
+      "character_name": "sync-limited",
+      "is_primary": 0,
+      "linked_at": 1764000000000,
+      "owner_hash": "owner-sync-12",
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "character_id": 2112000013,
+      "character_name": "sync-outage",
+      "is_primary": 0,
+      "linked_at": 1764000000000,
+      "owner_hash": "owner-sync-13",
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "character_id": 2112000014,
+      "character_name": "sync-refused",
+      "is_primary": 0,
+      "linked_at": 1764000000000,
+      "owner_hash": "owner-sync-14",
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "character_id": 2112000015,
+      "character_name": "sync-rejected",
+      "is_primary": 0,
+      "linked_at": 1764000000000,
+      "owner_hash": "owner-sync-15",
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "character_id": 2112000016,
+      "character_name": "sync-contracts",
+      "is_primary": 0,
+      "linked_at": 1764000000000,
+      "owner_hash": "owner-sync-16",
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "character_id": 2112000017,
+      "character_name": "sync-wallet",
+      "is_primary": 0,
+      "linked_at": 1764000000000,
+      "owner_hash": "owner-sync-17",
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "character_id": 2112000018,
+      "character_name": "sync-colonies",
+      "is_primary": 0,
+      "linked_at": 1764000000000,
+      "owner_hash": "owner-sync-18",
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "character_id": 2112000019,
+      "character_name": "sync-industry",
+      "is_primary": 0,
+      "linked_at": 1764000000000,
+      "owner_hash": "owner-sync-19",
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "character_id": 2112000020,
+      "character_name": "sync-skills",
+      "is_primary": 0,
+      "linked_at": 1764000000000,
+      "owner_hash": "owner-sync-20",
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "accounts_users": [
+     {
+      "consent_at": 1764000100000,
+      "created_at": 1764000000000,
+      "delivery_checked_at": null,
+      "delivery_code": null,
+      "delivery_state": "ok",
+      "discord_user_id": 700000000000000001,
+      "last_test_at": 1764000100000,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "consent_at": 1764000100000,
+      "created_at": 1764000000000,
+      "delivery_checked_at": null,
+      "delivery_code": null,
+      "delivery_state": "ok",
+      "discord_user_id": 700000000000000002,
+      "last_test_at": 1764000100000,
+      "workspace_id": "\u003cws:pilot-b\u003e"
+     }
+    ],
+    "accounts_workspaces": [
+     {
+      "created_at": 1764000000000,
+      "kind": "personal",
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "created_at": 1764000000000,
+      "kind": "personal",
+      "workspace_id": "\u003cws:pilot-b\u003e"
+     }
+    ],
+    "colonies_layouts": [
+     {
+      "character_id": 2112000001,
+      "last_update": 1764999000000,
+      "observed_at": 1764999000000,
+      "planet_id": 40000001,
+      "planet_type": "barren",
+      "solar_system_id": 30000001,
+      "upgrade_level": 4,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "colonies_observations": [
+     {
+      "character_id": 2112000001,
+      "observed_at": 1764999000000,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "colonies_pin_contents": [
+     {
+      "amount": 300,
+      "character_id": 2112000001,
+      "pin_id": 2,
+      "planet_id": 40000001,
+      "type_id": 2268,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "colonies_pins": [
+     {
+      "character_id": 2112000001,
+      "contents_observed": 1,
+      "cycle_secs": 1800,
+      "expiry_at": 1765010800000,
+      "heads": 4,
+      "install_at": 1764996400000,
+      "pin_id": 1,
+      "planet_id": 40000001,
+      "product_type_id": 2268,
+      "qty_per_cycle": 100,
+      "role": "extractor",
+      "schematic_id": null,
+      "type_id": 2848,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "character_id": 2112000001,
+      "contents_observed": 1,
+      "cycle_secs": null,
+      "expiry_at": null,
+      "heads": null,
+      "install_at": null,
+      "pin_id": 2,
+      "planet_id": 40000001,
+      "product_type_id": null,
+      "qty_per_cycle": null,
+      "role": "other",
+      "schematic_id": null,
+      "type_id": 2473,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "colonies_reminders": [
+     {
+      "character_id": 2112000001,
+      "claimed_until": null,
+      "closed_at": null,
+      "created_at": 1764999000000,
+      "expiry_at": 1765010800000,
+      "lead_secs": 7200,
+      "pin_id": 1,
+      "planet_id": 40000001,
+      "reminder_id": "\u003cid:1\u003e",
+      "state": "pending",
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "colonies_routes": [
+     {
+      "character_id": 2112000001,
+      "content_type": 2268,
+      "destination_pin": 2,
+      "planet_id": 40000001,
+      "quantity": 100,
+      "route_id": 10,
+      "source_pin": 1,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "contracts_evidence": [
+     {
+      "actor_id": 2112000009,
+      "at": 1764995000000,
+      "first_seen_at": 1764996000000,
+      "kind": "accepted",
+      "obligation_id": "\u003cid:2\u003e"
+     },
+     {
+      "actor_id": 2112000009,
+      "at": 1764998000000,
+      "first_seen_at": 1764998500000,
+      "kind": "completed",
+      "obligation_id": "\u003cid:2\u003e"
+     }
+    ],
+    "contracts_items": [
+     {
+      "kind": "stack",
+      "line": 0,
+      "obligation_id": "\u003cid:2\u003e",
+      "quantity": 400,
+      "side": "give",
+      "type_id": 34
+     },
+     {
+      "kind": "stack",
+      "line": 1,
+      "obligation_id": "\u003cid:2\u003e",
+      "quantity": 50,
+      "side": "receive",
+      "type_id": 35
+     }
+    ],
+    "contracts_obligations": [
+     {
+      "accepted_at": 1764995000000,
+      "author": "esi",
+      "character_id": 2112000001,
+      "collateral": 0,
+      "completed_at": 1764998000000,
+      "contract_id": 900000001,
+      "created_at": 1764990000000,
+      "days_to_complete": null,
+      "deadline_at": 1765100000000,
+      "end_location_id": null,
+      "evidence_conflict": 0,
+      "expires_at": 1765200000000,
+      "isk_in": 125000000,
+      "isk_out": 0,
+      "issued_at": 1764990000000,
+      "items_state": "known",
+      "kind": "item_exchange",
+      "last_seen_at": 1764999000000,
+      "obligation_id": "\u003cid:2\u003e",
+      "origin": "esi",
+      "role": "issuer",
+      "start_location_id": 60003760,
+      "status": "finished",
+      "title": "Parity trade",
+      "updated_at": 1764995000000,
+      "vanished": 0,
+      "version": 2,
+      "volume_micro_m3": null,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "contracts_sources": [
+     {
+      "character_id": 2112000001,
+      "committed_at": 1764999000000,
+      "observed_at": null,
+      "skipped_invalid": 0,
+      "skipped_other": 0,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "grants_features": [
+     {
+      "enabled_at": 1764000000000,
+      "feature": "assets",
+      "grant_id": "\u003cid:3\u003e"
+     },
+     {
+      "enabled_at": 1764000000000,
+      "feature": "contracts",
+      "grant_id": "\u003cid:3\u003e"
+     },
+     {
+      "enabled_at": 1765000000000,
+      "feature": "assets",
+      "grant_id": "\u003cid:4\u003e"
+     }
+    ],
+    "grants_grants": [
+     {
+      "character_id": 2112000001,
+      "created_at": 1764000000000,
+      "generation": 1,
+      "grant_id": "\u003cid:3\u003e",
+      "key_id": "unopenable",
+      "owner_hash": "owner-pilot-a",
+      "refresh_ciphertext": "unopenable",
+      "scopes": "esi-assets.read_assets.v1 esi-contracts.read_character_contracts.v1",
+      "status": "active",
+      "updated_at": 1764000000000,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "character_id": 2112000012,
+      "created_at": 1765000000000,
+      "generation": 1,
+      "grant_id": "\u003cid:4\u003e",
+      "key_id": "current key",
+      "owner_hash": "owner-sync-12",
+      "refresh_ciphertext": "sealed(the newest refresh token of the character)",
+      "scopes": "esi-assets.read_assets.v1",
+      "status": "active",
+      "updated_at": 1765000000000,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "grants_purge_seq": [
+     {
+      "id": 1,
+      "next": 0
+     }
+    ],
+    "grants_sync_state": [
+     {
+      "error_state": "ok",
+      "etag": null,
+      "failures": 0,
+      "grant_id": "\u003cid:3\u003e",
+      "last_attempt_at": 1764999000000,
+      "last_complete_at": 1764999000000,
+      "next_eligible_at": 1765500000000,
+      "source": "assets"
+     },
+     {
+      "error_state": "ok",
+      "etag": null,
+      "failures": 0,
+      "grant_id": "\u003cid:3\u003e",
+      "last_attempt_at": 1764999000000,
+      "last_complete_at": 1764999000000,
+      "next_eligible_at": 1765500000000,
+      "source": "contracts"
+     },
+     {
+      "error_state": "rate_limited",
+      "etag": null,
+      "failures": 3,
+      "grant_id": "\u003cid:4\u003e",
+      "last_attempt_at": 1765000300000,
+      "last_complete_at": null,
+      "next_eligible_at": 1765000420000,
+      "source": "assets"
+     }
+    ],
+    "industry_blueprints": [
+     {
+      "blueprint_id": "\u003cid:5\u003e",
+      "blueprint_type_id": 9999002,
+      "created_at": 1764990000000,
+      "kind": "original",
+      "me_level": 5,
+      "owner_character_id": 2112000001,
+      "product_per_run": 10,
+      "product_type_id": 9999001,
+      "recipe_version": "parity-1",
+      "runs_remaining": null,
+      "source_character_id": null,
+      "source_item_id": null,
+      "te_level": 10,
+      "updated_at": 1764990000000,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "industry_plan_inputs": [
+     {
+      "plan_id": "\u003cid:6\u003e",
+      "quantity": 180,
+      "reservation_id": "\u003cid:7\u003e",
+      "settled": 1,
+      "type_id": 35,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "plan_id": "\u003cid:6\u003e",
+      "quantity": 450,
+      "reservation_id": "\u003cid:8\u003e",
+      "settled": 1,
+      "type_id": 34,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "industry_plans": [
+     {
+      "blueprint_id": "\u003cid:5\u003e",
+      "created_at": 1764990000000,
+      "delivered_quantity": null,
+      "ends_at": 1765003600000,
+      "install_fee_hundredths": 1250075,
+      "location_id": 60003760,
+      "modifiers_bp": "100,250",
+      "name": "Parity batch",
+      "plan_id": "\u003cid:6\u003e",
+      "runs": 9,
+      "source_character_id": 2112000001,
+      "source_kind": "character",
+      "state": "installed",
+      "updated_at": 1764995000000,
+      "version": 3,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "industry_recipe_materials": [
+     {
+      "base_quantity": 100,
+      "blueprint_id": "\u003cid:5\u003e",
+      "type_id": 34,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "base_quantity": 40,
+      "blueprint_id": "\u003cid:5\u003e",
+      "type_id": 35,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "inventory_groups": [
+     {
+      "assembled": 0,
+      "eligible": 1000,
+      "fitted": 0,
+      "hold": 0,
+      "non_transferable": 0,
+      "root_kind": "station",
+      "root_location_id": 60003760,
+      "snapshot_id": 1,
+      "type_id": 34,
+      "unresolved": 0
+     },
+     {
+      "assembled": 0,
+      "eligible": 120,
+      "fitted": 0,
+      "hold": 0,
+      "non_transferable": 0,
+      "root_kind": "station",
+      "root_location_id": 60003760,
+      "snapshot_id": 1,
+      "type_id": 2268,
+      "unresolved": 0
+     },
+     {
+      "assembled": 0,
+      "eligible": 500,
+      "fitted": 0,
+      "hold": 0,
+      "non_transferable": 0,
+      "root_kind": "station",
+      "root_location_id": 60003760,
+      "snapshot_id": 1,
+      "type_id": 35,
+      "unresolved": 0
+     },
+     {
+      "assembled": 0,
+      "eligible": 77,
+      "fitted": 0,
+      "hold": 0,
+      "non_transferable": 0,
+      "root_kind": "station",
+      "root_location_id": 60003760,
+      "snapshot_id": 2,
+      "type_id": 34,
+      "unresolved": 0
+     }
+    ],
+    "inventory_reservations": [
+     {
+      "created_at": 1764990000000,
+      "idempotency_key": "industry:plan:c1:34",
+      "location_id": 60003760,
+      "owner_ref": "industry:c1",
+      "quantity": 450,
+      "request_digest": "digest-1",
+      "reservation_id": "\u003cid:8\u003e",
+      "source_character_id": 2112000001,
+      "state": "consumed",
+      "type_id": 34,
+      "updated_at": 1764990000000,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "created_at": 1764990000000,
+      "idempotency_key": "industry:plan:c1:35",
+      "location_id": 60003760,
+      "owner_ref": "industry:c1",
+      "quantity": 180,
+      "request_digest": "digest-2",
+      "reservation_id": "\u003cid:7\u003e",
+      "source_character_id": 2112000001,
+      "state": "consumed",
+      "type_id": 35,
+      "updated_at": 1764990000000,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "inventory_snapshots": [
+     {
+      "character_id": 2112000001,
+      "committed_at": 1764999000000,
+      "is_current": 1,
+      "observed_at": 1764999000000,
+      "skipped_invalid": 0,
+      "snapshot_id": 1,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "character_id": 2112000002,
+      "committed_at": 1764999000000,
+      "is_current": 1,
+      "observed_at": 1764999000000,
+      "skipped_invalid": 0,
+      "snapshot_id": 2,
+      "workspace_id": "\u003cws:pilot-b\u003e"
+     }
+    ],
+    "job_executions": [
+     {
+      "attempt": 0,
+      "error_category": "RateLimited",
+      "finished_at": 1765000000000,
+      "idempotency_key": "grants-sync:\u003cid:4\u003e:assets@1765000000000",
+      "job_id": "\u003cid:9\u003e",
+      "job_type": "grants.sync",
+      "retry_at": 1765000120000,
+      "started_at": 1765000000000,
+      "status": "retry"
+     },
+     {
+      "attempt": 0,
+      "error_category": null,
+      "finished_at": 1765000000000,
+      "idempotency_key": "colonies-reminders@1765000000000",
+      "job_id": "\u003cid:10\u003e",
+      "job_type": "ColoniesReminderTick",
+      "retry_at": null,
+      "started_at": 1765000000000,
+      "status": "succeeded"
+     },
+     {
+      "attempt": 0,
+      "error_category": null,
+      "finished_at": 1765000000000,
+      "idempotency_key": "contracts-reminders@1765000000000",
+      "job_id": "\u003cid:11\u003e",
+      "job_type": "ContractsReminderTick",
+      "retry_at": null,
+      "started_at": 1765000000000,
+      "status": "succeeded"
+     },
+     {
+      "attempt": 0,
+      "error_category": null,
+      "finished_at": 1765000000000,
+      "idempotency_key": "grants-rotate-keys@1765000000000",
+      "job_id": "\u003cid:12\u003e",
+      "job_type": "grants.rotate_keys",
+      "retry_at": null,
+      "started_at": 1765000000000,
+      "status": "succeeded"
+     },
+     {
+      "attempt": 0,
+      "error_category": null,
+      "finished_at": 1765000000000,
+      "idempotency_key": "monitoring-sample@1765000000000",
+      "job_id": "\u003cid:13\u003e",
+      "job_type": "SampleMonitoring",
+      "retry_at": null,
+      "started_at": 1765000000000,
+      "status": "succeeded"
+     },
+     {
+      "attempt": 0,
+      "error_category": null,
+      "finished_at": 1765000000000,
+      "idempotency_key": "retention@1765000000000",
+      "job_id": "\u003cid:14\u003e",
+      "job_type": "RunRetention",
+      "retry_at": null,
+      "started_at": 1765000000000,
+      "status": "succeeded"
+     },
+     {
+      "attempt": 0,
+      "error_category": null,
+      "finished_at": 1765000000000,
+      "idempotency_key": "sde-sync@1765000000000",
+      "job_id": "\u003cid:15\u003e",
+      "job_type": "SyncStaticData",
+      "retry_at": null,
+      "started_at": 1765000000000,
+      "status": "succeeded"
+     },
+     {
+      "attempt": 0,
+      "error_category": null,
+      "finished_at": 1765000150000,
+      "idempotency_key": "monitoring-sample@\u003ctick\u003e",
+      "job_id": "\u003cid:17\u003e",
+      "job_type": "SampleMonitoring",
+      "retry_at": null,
+      "started_at": 1765000150000,
+      "status": "succeeded"
+     },
+     {
+      "attempt": 0,
+      "error_category": null,
+      "finished_at": 1765000300000,
+      "idempotency_key": "monitoring-sample@\u003ctick\u003e",
+      "job_id": "\u003cid:18\u003e",
+      "job_type": "SampleMonitoring",
+      "retry_at": null,
+      "started_at": 1765000300000,
+      "status": "succeeded"
+     },
+     {
+      "attempt": 1,
+      "error_category": "RateLimited",
+      "finished_at": 1765000150000,
+      "idempotency_key": "grants-sync:\u003cid:4\u003e:assets@1765000000000",
+      "job_id": "\u003cid:9\u003e",
+      "job_type": "grants.sync",
+      "retry_at": 1765000270000,
+      "started_at": 1765000150000,
+      "status": "retry"
+     },
+     {
+      "attempt": 2,
+      "error_category": "RateLimited",
+      "finished_at": 1765000300000,
+      "idempotency_key": "grants-sync:\u003cid:4\u003e:assets@1765000000000",
+      "job_id": "\u003cid:9\u003e",
+      "job_type": "grants.sync",
+      "retry_at": 1765000420000,
+      "started_at": 1765000300000,
+      "status": "retry"
+     }
+    ],
+    "market_data_regions": [
+     {
+      "name": "The Forge",
+      "name_lower": "the forge",
+      "region_id": 10000002
+     }
+    ],
+    "market_data_sde_release": [
+     {
+      "fingerprint": "groups=v1-groups;mapRegions=v1-mapRegions;mapSolarSystems=v1-mapSolarSystems;npcCorporations=v1-npcCorporations;npcStations=v1-npcStations;stationOperations=v1-stationOperations;types=v1-types",
+      "id": 1,
+      "imported_at": 1765000000000,
+      "release_id": "R1"
+     }
+    ],
+    "market_data_stations": [
+     {
+      "name": "Jita IV - Moon 4 - Caldari Navy Assembly Plant",
+      "name_lower": "jita iv - moon 4 - caldari navy assembly plant",
+      "region_id": 10000002,
+      "station_id": 60003760
+     }
+    ],
+    "market_data_types": [
+     {
+      "category_id": null,
+      "market_group_id": 1333,
+      "marketable": 1,
+      "name": "Water",
+      "name_lower": "water",
+      "type_id": 2268,
+      "volume_micro_m3": 400000
+     },
+     {
+      "category_id": null,
+      "market_group_id": 1857,
+      "marketable": 1,
+      "name": "Mexallon",
+      "name_lower": "mexallon",
+      "type_id": 36,
+      "volume_micro_m3": 10000
+     },
+     {
+      "category_id": null,
+      "market_group_id": 1857,
+      "marketable": 1,
+      "name": "Pyerite",
+      "name_lower": "pyerite",
+      "type_id": 35,
+      "volume_micro_m3": 10000
+     },
+     {
+      "category_id": null,
+      "market_group_id": 1857,
+      "marketable": 1,
+      "name": "Tritanium",
+      "name_lower": "tritanium",
+      "type_id": 34,
+      "volume_micro_m3": 10000
+     },
+     {
+      "category_id": null,
+      "market_group_id": 500,
+      "marketable": 1,
+      "name": "Parity Product",
+      "name_lower": "parity product",
+      "type_id": 9999001,
+      "volume_micro_m3": 1000000
+     }
+    ],
+    "monitoring_bucket_series": [
+     {
+      "bucket_start": 1764999900000,
+      "current": 0,
+      "expected": 0,
+      "last_status": "idle",
+      "oldest_due_age_secs": null,
+      "outcomes": "{}",
+      "outstanding": 0,
+      "series": "collection",
+      "worst_status": "idle"
+     },
+     {
+      "bucket_start": 1764999900000,
+      "current": 0,
+      "expected": 0,
+      "last_status": "idle",
+      "oldest_due_age_secs": null,
+      "outcomes": "{}",
+      "outstanding": 0,
+      "series": "delivery",
+      "worst_status": "idle"
+     },
+     {
+      "bucket_start": 1764999900000,
+      "current": 0,
+      "expected": 0,
+      "last_status": "idle",
+      "oldest_due_age_secs": null,
+      "outcomes": "{}",
+      "outstanding": 0,
+      "series": "evaluation",
+      "worst_status": "idle"
+     },
+     {
+      "bucket_start": 1764999900000,
+      "current": null,
+      "expected": null,
+      "last_status": "unknown",
+      "oldest_due_age_secs": null,
+      "outcomes": "{}",
+      "outstanding": null,
+      "series": "overall",
+      "worst_status": "unknown"
+     },
+     {
+      "bucket_start": 1764999900000,
+      "current": null,
+      "expected": null,
+      "last_status": "unknown",
+      "oldest_due_age_secs": null,
+      "outcomes": "{}",
+      "outstanding": null,
+      "series": "platform",
+      "worst_status": "unknown"
+     }
+    ],
+    "monitoring_buckets": [
+     {
+      "bucket_start": 1764999900000,
+      "first_sampled_at": 1765000000000,
+      "last_sampled_at": 1765000300000,
+      "max_gap_ms": 150000,
+      "samples": 3,
+      "unknown_samples": 3
+     }
+    ],
+    "monitoring_state": [
+     {
+      "assessment": "{\"checked_at\":1765000300000,\"status\":\"unknown\",\"reasons\":[\"evidence_missing\"],\"stages\":[{\"stage\":\"collection\",\"status\":\"idle\",\"reasons\":[],\"expected\":0,\"current\":0,\"outstanding\":{},\"oldest_due_age_secs\":null,\"last_success\":null,\"outcomes\":{},\"observed_at\":1765000300000},{\"stage\":\"evaluation\",\"status\":\"idle\",\"reasons\":[],\"expected\":0,\"current\":0,\"outstanding\":{},\"oldest_due_age_secs\":null,\"last_success\":null,\"outcomes\":{},\"observed_at\":1765000300000},{\"stage\":\"delivery\",\"status\":\"idle\",\"reasons\":[],\"expected\":0,\"current\":0,\"outstanding\":{},\"oldest_due_age_secs\":null,\"last_success\":null,\"outcomes\":{},\"observed_at\":1765000300000,\"crossings\":0}],\"platform\":{\"status\":\"unknown\",\"reasons\":[\"evidence_missing\"],\"dependencies\":[{\"dependency\":\"sqlite\",\"available\":true,\"required\":true},{\"dependency\":\"redis\",\"available\":true,\"required\":true},{\"dependency\":\"gateway\",\"available\":null,\"required\":false}],\"oldest_due_age_secs\":null,\"last_esi_success\":null,\"observed_at\":1765000300000}}",
+      "id": 1,
+      "last_slot": 1765000300000,
+      "sampled_at": 1765000300000,
+      "status": "unknown"
+     }
+    ],
+    "outbox": [
+     {
+      "attempts": 0,
+      "available_at": 1765000000000,
+      "created_at": 1765000000000,
+      "envelope": {
+       "attempt": 0,
+       "created_at": 1765000000000,
+       "idempotency_key": "colonies-reminders@1765000000000",
+       "job_id": "\u003cid:10\u003e",
+       "job_type": "ColoniesReminderTick",
+       "payload": {},
+       "scheduled_for": 1765000000000,
+       "schema_version": 1
+      },
+      "event_id": "\u003cid:10\u003e",
+      "event_type": "ScheduledJobDue",
+      "idempotency_key": "colonies-reminders@1765000000000",
+      "last_error": null,
+      "published_at": 1765000000000,
+      "queue": "jobs:maintenance",
+      "status": "published"
+     },
+     {
+      "attempts": 0,
+      "available_at": 1765000000000,
+      "created_at": 1765000000000,
+      "envelope": {
+       "attempt": 0,
+       "created_at": 1765000000000,
+       "idempotency_key": "contracts-reminders@1765000000000",
+       "job_id": "\u003cid:11\u003e",
+       "job_type": "ContractsReminderTick",
+       "payload": {},
+       "scheduled_for": 1765000000000,
+       "schema_version": 1
+      },
+      "event_id": "\u003cid:11\u003e",
+      "event_type": "ScheduledJobDue",
+      "idempotency_key": "contracts-reminders@1765000000000",
+      "last_error": null,
+      "published_at": 1765000000000,
+      "queue": "jobs:maintenance",
+      "status": "published"
+     },
+     {
+      "attempts": 0,
+      "available_at": 1765000000000,
+      "created_at": 1765000000000,
+      "envelope": {
+       "attempt": 0,
+       "created_at": 1765000000000,
+       "idempotency_key": "grants-rotate-keys@1765000000000",
+       "job_id": "\u003cid:12\u003e",
+       "job_type": "grants.rotate_keys",
+       "payload": {},
+       "scheduled_for": 1765000000000,
+       "schema_version": 1
+      },
+      "event_id": "\u003cid:12\u003e",
+      "event_type": "ScheduledJobDue",
+      "idempotency_key": "grants-rotate-keys@1765000000000",
+      "last_error": null,
+      "published_at": 1765000000000,
+      "queue": "jobs:maintenance",
+      "status": "published"
+     },
+     {
+      "attempts": 0,
+      "available_at": 1765000000000,
+      "created_at": 1765000000000,
+      "envelope": {
+       "attempt": 0,
+       "created_at": 1765000000000,
+       "idempotency_key": "grants-sync:\u003cid:4\u003e:assets@1765000000000",
+       "job_id": "\u003cid:9\u003e",
+       "job_type": "grants.sync",
+       "payload": {
+        "expected_generation": 1,
+        "grant_id": "\u003cid:4\u003e",
+        "source": "assets"
+       },
+       "scheduled_for": 1765000000000,
+       "schema_version": 1
+      },
+      "event_id": "\u003cid:9\u003e",
+      "event_type": "ScheduledJobDue",
+      "idempotency_key": "grants-sync:\u003cid:4\u003e:assets@1765000000000",
+      "last_error": null,
+      "published_at": 1765000000000,
+      "queue": "jobs:auth:refresh",
+      "status": "published"
+     },
+     {
+      "attempts": 0,
+      "available_at": 1765000000000,
+      "created_at": 1765000000000,
+      "envelope": {
+       "attempt": 0,
+       "created_at": 1765000000000,
+       "idempotency_key": "monitoring-sample@1765000000000",
+       "job_id": "\u003cid:13\u003e",
+       "job_type": "SampleMonitoring",
+       "payload": {},
+       "scheduled_for": 1765000000000,
+       "schema_version": 1
+      },
+      "event_id": "\u003cid:13\u003e",
+      "event_type": "ScheduledJobDue",
+      "idempotency_key": "monitoring-sample@1765000000000",
+      "last_error": null,
+      "published_at": 1765000000000,
+      "queue": "jobs:maintenance",
+      "status": "published"
+     },
+     {
+      "attempts": 0,
+      "available_at": 1765000000000,
+      "created_at": 1765000000000,
+      "envelope": {
+       "attempt": 0,
+       "created_at": 1765000000000,
+       "idempotency_key": "retention@1765000000000",
+       "job_id": "\u003cid:14\u003e",
+       "job_type": "RunRetention",
+       "payload": {},
+       "scheduled_for": 1765000000000,
+       "schema_version": 1
+      },
+      "event_id": "\u003cid:14\u003e",
+      "event_type": "ScheduledJobDue",
+      "idempotency_key": "retention@1765000000000",
+      "last_error": null,
+      "published_at": 1765000000000,
+      "queue": "jobs:maintenance",
+      "status": "published"
+     },
+     {
+      "attempts": 0,
+      "available_at": 1765000000000,
+      "created_at": 1765000000000,
+      "envelope": {
+       "attempt": 0,
+       "created_at": 1765000000000,
+       "idempotency_key": "sde-sync@1765000000000",
+       "job_id": "\u003cid:15\u003e",
+       "job_type": "SyncStaticData",
+       "payload": {},
+       "scheduled_for": 1765000000000,
+       "schema_version": 1
+      },
+      "event_id": "\u003cid:15\u003e",
+      "event_type": "ScheduledJobDue",
+      "idempotency_key": "sde-sync@1765000000000",
+      "last_error": null,
+      "published_at": 1765000000000,
+      "queue": "jobs:static-data",
+      "status": "published"
+     },
+     {
+      "attempts": 0,
+      "available_at": 1765000150000,
+      "created_at": 1765000150000,
+      "envelope": {
+       "attempt": 0,
+       "created_at": 1765000150000,
+       "idempotency_key": "monitoring-sample@\u003ctick\u003e",
+       "job_id": "\u003cid:17\u003e",
+       "job_type": "SampleMonitoring",
+       "payload": {},
+       "scheduled_for": "\u003ctick\u003e",
+       "schema_version": 1
+      },
+      "event_id": "\u003cid:17\u003e",
+      "event_type": "ScheduledJobDue",
+      "idempotency_key": "monitoring-sample@\u003ctick\u003e",
+      "last_error": null,
+      "published_at": 1765000150000,
+      "queue": "jobs:maintenance",
+      "status": "published"
+     },
+     {
+      "attempts": 0,
+      "available_at": 1765000300000,
+      "created_at": 1765000300000,
+      "envelope": {
+       "attempt": 0,
+       "created_at": 1765000300000,
+       "idempotency_key": "monitoring-sample@\u003ctick\u003e",
+       "job_id": "\u003cid:18\u003e",
+       "job_type": "SampleMonitoring",
+       "payload": {},
+       "scheduled_for": "\u003ctick\u003e",
+       "schema_version": 1
+      },
+      "event_id": "\u003cid:18\u003e",
+      "event_type": "ScheduledJobDue",
+      "idempotency_key": "monitoring-sample@\u003ctick\u003e",
+      "last_error": null,
+      "published_at": 1765000300000,
+      "queue": "jobs:maintenance",
+      "status": "published"
+     }
+    ],
+    "planning_goals": [
+     {
+      "consumed_at": null,
+      "created_at": 1764990000000,
+      "delivered_output": null,
+      "goal_id": "\u003cid:16\u003e",
+      "location_id": 60003760,
+      "name": "Parity goal",
+      "next_line_no": 3,
+      "plan_id": null,
+      "product_type_id": 9999001,
+      "source_character_id": null,
+      "source_kind": "manual",
+      "state": "active",
+      "units": 3,
+      "updated_at": 1764990000000,
+      "version": 1,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "planning_lines": [
+     {
+      "active": 1,
+      "goal_id": "\u003cid:16\u003e",
+      "line_no": 1,
+      "policy": "buy",
+      "quantity": 100,
+      "revision": 1,
+      "type_id": 35,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "active": 1,
+      "goal_id": "\u003cid:16\u003e",
+      "line_no": 2,
+      "policy": "wait",
+      "quantity": 50,
+      "revision": 1,
+      "type_id": 34,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "scheduled_jobs": [
+     {
+      "enabled": 0,
+      "interval_ms": 60000,
+      "job_type": "SampleMonitoring",
+      "next_run_at": "\u003cwithin one interval\u003e",
+      "payload": {},
+      "queue": "jobs:maintenance",
+      "schedule_key": "monitoring-sample",
+      "schema_version": 1,
+      "updated_at": 1765000000000
+     },
+     {
+      "enabled": 1,
+      "interval_ms": 300000,
+      "job_type": "ColoniesReminderTick",
+      "next_run_at": "\u003cwithin one interval\u003e",
+      "payload": {},
+      "queue": "jobs:maintenance",
+      "schedule_key": "colonies-reminders",
+      "schema_version": 1,
+      "updated_at": 1765000000000
+     },
+     {
+      "enabled": 1,
+      "interval_ms": 300000,
+      "job_type": "ContractsReminderTick",
+      "next_run_at": "\u003cwithin one interval\u003e",
+      "payload": {},
+      "queue": "jobs:maintenance",
+      "schedule_key": "contracts-reminders",
+      "schema_version": 1,
+      "updated_at": 1765000000000
+     },
+     {
+      "enabled": 1,
+      "interval_ms": 3600000,
+      "job_type": "grants.rotate_keys",
+      "next_run_at": "\u003cwithin one interval\u003e",
+      "payload": {},
+      "queue": "jobs:maintenance",
+      "schedule_key": "grants-rotate-keys",
+      "schema_version": 1,
+      "updated_at": 1765000000000
+     },
+     {
+      "enabled": 1,
+      "interval_ms": 3600000,
+      "job_type": "grants.sync",
+      "next_run_at": "\u003cwithin one interval\u003e",
+      "payload": {
+       "expected_generation": 1,
+       "grant_id": "\u003cid:4\u003e",
+       "source": "assets"
+      },
+      "queue": "jobs:auth:refresh",
+      "schedule_key": "grants-sync:\u003cid:4\u003e:assets",
+      "schema_version": 1,
+      "updated_at": 1765000000000
+     },
+     {
+      "enabled": 1,
+      "interval_ms": 600000,
+      "job_type": "RunRetention",
+      "next_run_at": "\u003cwithin one interval\u003e",
+      "payload": {},
+      "queue": "jobs:maintenance",
+      "schedule_key": "retention",
+      "schema_version": 1,
+      "updated_at": 1765000000000
+     },
+     {
+      "enabled": 1,
+      "interval_ms": 86400000,
+      "job_type": "SyncStaticData",
+      "next_run_at": "\u003cwithin one interval\u003e",
+      "payload": {},
+      "queue": "jobs:static-data",
+      "schedule_key": "sde-sync",
+      "schema_version": 1,
+      "updated_at": 1765000000000
+     }
+    ]
+   }
+  },
+  {
+   "Name": "retry 3",
+   "Status": 200,
+   "Body": {
+    "grants": [
+     {
+      "character_id": "2112000001",
+      "features": [
+       "assets",
+       "contracts"
+      ],
+      "id": "\u003cid:3\u003e",
+      "scopes": [
+       "esi-assets.read_assets.v1",
+       "esi-contracts.read_character_contracts.v1"
+      ],
+      "sources": [
+       {
+        "last_complete_at_unix_ms": "1764999000000",
+        "next_eligible_at_unix_ms": "1765500000000",
+        "source": "assets",
+        "state": "ok"
+       },
+       {
+        "last_complete_at_unix_ms": "1764999000000",
+        "next_eligible_at_unix_ms": "1765500000000",
+        "source": "contracts",
+        "state": "ok"
+       }
+      ],
+      "status": "active"
+     },
+     {
+      "character_id": "2112000012",
+      "features": [
+       "assets"
+      ],
+      "id": "\u003cid:4\u003e",
+      "scopes": [
+       "esi-assets.read_assets.v1"
+      ],
+      "sources": [
+       {
+        "last_complete_at_unix_ms": null,
+        "next_eligible_at_unix_ms": "1765000420000",
+        "source": "assets",
+        "state": "rate_limited"
+       }
+      ],
+      "status": "active"
+     }
+    ],
+    "offers": [
+     {
+      "id": "assets",
+      "scopes": [
+       "esi-assets.read_assets.v1"
+      ]
+     },
+     {
+      "id": "colonies",
+      "scopes": [
+       "esi-planets.manage_planets.v1"
+      ]
+     },
+     {
+      "id": "contracts",
+      "scopes": [
+       "esi-contracts.read_character_contracts.v1"
+      ]
+     },
+     {
+      "id": "finance",
+      "scopes": [
+       "esi-wallet.read_character_wallet.v1"
+      ]
+     }
+    ]
+   },
+   "State": {
+    "accounts_characters": [
+     {
+      "character_id": 2112000001,
+      "character_name": "pilot-a",
+      "is_primary": 1,
+      "linked_at": 1764000000000,
+      "owner_hash": "owner-pilot-a",
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "character_id": 2112000002,
+      "character_name": "pilot-b",
+      "is_primary": 1,
+      "linked_at": 1764000000000,
+      "owner_hash": "owner-pilot-b",
+      "workspace_id": "\u003cws:pilot-b\u003e"
+     },
+     {
+      "character_id": 2112000011,
+      "character_name": "sync-ok",
+      "is_primary": 0,
+      "linked_at": 1764000000000,
+      "owner_hash": "owner-sync-11",
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "character_id": 2112000012,
+      "character_name": "sync-limited",
+      "is_primary": 0,
+      "linked_at": 1764000000000,
+      "owner_hash": "owner-sync-12",
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "character_id": 2112000013,
+      "character_name": "sync-outage",
+      "is_primary": 0,
+      "linked_at": 1764000000000,
+      "owner_hash": "owner-sync-13",
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "character_id": 2112000014,
+      "character_name": "sync-refused",
+      "is_primary": 0,
+      "linked_at": 1764000000000,
+      "owner_hash": "owner-sync-14",
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "character_id": 2112000015,
+      "character_name": "sync-rejected",
+      "is_primary": 0,
+      "linked_at": 1764000000000,
+      "owner_hash": "owner-sync-15",
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "character_id": 2112000016,
+      "character_name": "sync-contracts",
+      "is_primary": 0,
+      "linked_at": 1764000000000,
+      "owner_hash": "owner-sync-16",
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "character_id": 2112000017,
+      "character_name": "sync-wallet",
+      "is_primary": 0,
+      "linked_at": 1764000000000,
+      "owner_hash": "owner-sync-17",
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "character_id": 2112000018,
+      "character_name": "sync-colonies",
+      "is_primary": 0,
+      "linked_at": 1764000000000,
+      "owner_hash": "owner-sync-18",
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "character_id": 2112000019,
+      "character_name": "sync-industry",
+      "is_primary": 0,
+      "linked_at": 1764000000000,
+      "owner_hash": "owner-sync-19",
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "character_id": 2112000020,
+      "character_name": "sync-skills",
+      "is_primary": 0,
+      "linked_at": 1764000000000,
+      "owner_hash": "owner-sync-20",
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "accounts_users": [
+     {
+      "consent_at": 1764000100000,
+      "created_at": 1764000000000,
+      "delivery_checked_at": null,
+      "delivery_code": null,
+      "delivery_state": "ok",
+      "discord_user_id": 700000000000000001,
+      "last_test_at": 1764000100000,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "consent_at": 1764000100000,
+      "created_at": 1764000000000,
+      "delivery_checked_at": null,
+      "delivery_code": null,
+      "delivery_state": "ok",
+      "discord_user_id": 700000000000000002,
+      "last_test_at": 1764000100000,
+      "workspace_id": "\u003cws:pilot-b\u003e"
+     }
+    ],
+    "accounts_workspaces": [
+     {
+      "created_at": 1764000000000,
+      "kind": "personal",
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "created_at": 1764000000000,
+      "kind": "personal",
+      "workspace_id": "\u003cws:pilot-b\u003e"
+     }
+    ],
+    "colonies_layouts": [
+     {
+      "character_id": 2112000001,
+      "last_update": 1764999000000,
+      "observed_at": 1764999000000,
+      "planet_id": 40000001,
+      "planet_type": "barren",
+      "solar_system_id": 30000001,
+      "upgrade_level": 4,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "colonies_observations": [
+     {
+      "character_id": 2112000001,
+      "observed_at": 1764999000000,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "colonies_pin_contents": [
+     {
+      "amount": 300,
+      "character_id": 2112000001,
+      "pin_id": 2,
+      "planet_id": 40000001,
+      "type_id": 2268,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "colonies_pins": [
+     {
+      "character_id": 2112000001,
+      "contents_observed": 1,
+      "cycle_secs": 1800,
+      "expiry_at": 1765010800000,
+      "heads": 4,
+      "install_at": 1764996400000,
+      "pin_id": 1,
+      "planet_id": 40000001,
+      "product_type_id": 2268,
+      "qty_per_cycle": 100,
+      "role": "extractor",
+      "schematic_id": null,
+      "type_id": 2848,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "character_id": 2112000001,
+      "contents_observed": 1,
+      "cycle_secs": null,
+      "expiry_at": null,
+      "heads": null,
+      "install_at": null,
+      "pin_id": 2,
+      "planet_id": 40000001,
+      "product_type_id": null,
+      "qty_per_cycle": null,
+      "role": "other",
+      "schematic_id": null,
+      "type_id": 2473,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "colonies_reminders": [
+     {
+      "character_id": 2112000001,
+      "claimed_until": null,
+      "closed_at": null,
+      "created_at": 1764999000000,
+      "expiry_at": 1765010800000,
+      "lead_secs": 7200,
+      "pin_id": 1,
+      "planet_id": 40000001,
+      "reminder_id": "\u003cid:1\u003e",
+      "state": "pending",
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "colonies_routes": [
+     {
+      "character_id": 2112000001,
+      "content_type": 2268,
+      "destination_pin": 2,
+      "planet_id": 40000001,
+      "quantity": 100,
+      "route_id": 10,
+      "source_pin": 1,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "contracts_evidence": [
+     {
+      "actor_id": 2112000009,
+      "at": 1764995000000,
+      "first_seen_at": 1764996000000,
+      "kind": "accepted",
+      "obligation_id": "\u003cid:2\u003e"
+     },
+     {
+      "actor_id": 2112000009,
+      "at": 1764998000000,
+      "first_seen_at": 1764998500000,
+      "kind": "completed",
+      "obligation_id": "\u003cid:2\u003e"
+     }
+    ],
+    "contracts_items": [
+     {
+      "kind": "stack",
+      "line": 0,
+      "obligation_id": "\u003cid:2\u003e",
+      "quantity": 400,
+      "side": "give",
+      "type_id": 34
+     },
+     {
+      "kind": "stack",
+      "line": 1,
+      "obligation_id": "\u003cid:2\u003e",
+      "quantity": 50,
+      "side": "receive",
+      "type_id": 35
+     }
+    ],
+    "contracts_obligations": [
+     {
+      "accepted_at": 1764995000000,
+      "author": "esi",
+      "character_id": 2112000001,
+      "collateral": 0,
+      "completed_at": 1764998000000,
+      "contract_id": 900000001,
+      "created_at": 1764990000000,
+      "days_to_complete": null,
+      "deadline_at": 1765100000000,
+      "end_location_id": null,
+      "evidence_conflict": 0,
+      "expires_at": 1765200000000,
+      "isk_in": 125000000,
+      "isk_out": 0,
+      "issued_at": 1764990000000,
+      "items_state": "known",
+      "kind": "item_exchange",
+      "last_seen_at": 1764999000000,
+      "obligation_id": "\u003cid:2\u003e",
+      "origin": "esi",
+      "role": "issuer",
+      "start_location_id": 60003760,
+      "status": "finished",
+      "title": "Parity trade",
+      "updated_at": 1764995000000,
+      "vanished": 0,
+      "version": 2,
+      "volume_micro_m3": null,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "contracts_sources": [
+     {
+      "character_id": 2112000001,
+      "committed_at": 1764999000000,
+      "observed_at": null,
+      "skipped_invalid": 0,
+      "skipped_other": 0,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "grants_features": [
+     {
+      "enabled_at": 1764000000000,
+      "feature": "assets",
+      "grant_id": "\u003cid:3\u003e"
+     },
+     {
+      "enabled_at": 1764000000000,
+      "feature": "contracts",
+      "grant_id": "\u003cid:3\u003e"
+     },
+     {
+      "enabled_at": 1765000000000,
+      "feature": "assets",
+      "grant_id": "\u003cid:4\u003e"
+     }
+    ],
+    "grants_grants": [
+     {
+      "character_id": 2112000001,
+      "created_at": 1764000000000,
+      "generation": 1,
+      "grant_id": "\u003cid:3\u003e",
+      "key_id": "unopenable",
+      "owner_hash": "owner-pilot-a",
+      "refresh_ciphertext": "unopenable",
+      "scopes": "esi-assets.read_assets.v1 esi-contracts.read_character_contracts.v1",
+      "status": "active",
+      "updated_at": 1764000000000,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "character_id": 2112000012,
+      "created_at": 1765000000000,
+      "generation": 1,
+      "grant_id": "\u003cid:4\u003e",
+      "key_id": "current key",
+      "owner_hash": "owner-sync-12",
+      "refresh_ciphertext": "sealed(the newest refresh token of the character)",
+      "scopes": "esi-assets.read_assets.v1",
+      "status": "active",
+      "updated_at": 1765000000000,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "grants_purge_seq": [
+     {
+      "id": 1,
+      "next": 0
+     }
+    ],
+    "grants_sync_state": [
+     {
+      "error_state": "ok",
+      "etag": null,
+      "failures": 0,
+      "grant_id": "\u003cid:3\u003e",
+      "last_attempt_at": 1764999000000,
+      "last_complete_at": 1764999000000,
+      "next_eligible_at": 1765500000000,
+      "source": "assets"
+     },
+     {
+      "error_state": "ok",
+      "etag": null,
+      "failures": 0,
+      "grant_id": "\u003cid:3\u003e",
+      "last_attempt_at": 1764999000000,
+      "last_complete_at": 1764999000000,
+      "next_eligible_at": 1765500000000,
+      "source": "contracts"
+     },
+     {
+      "error_state": "rate_limited",
+      "etag": null,
+      "failures": 4,
+      "grant_id": "\u003cid:4\u003e",
+      "last_attempt_at": 1765000450000,
+      "last_complete_at": null,
+      "next_eligible_at": 1765000570000,
+      "source": "assets"
+     }
+    ],
+    "industry_blueprints": [
+     {
+      "blueprint_id": "\u003cid:5\u003e",
+      "blueprint_type_id": 9999002,
+      "created_at": 1764990000000,
+      "kind": "original",
+      "me_level": 5,
+      "owner_character_id": 2112000001,
+      "product_per_run": 10,
+      "product_type_id": 9999001,
+      "recipe_version": "parity-1",
+      "runs_remaining": null,
+      "source_character_id": null,
+      "source_item_id": null,
+      "te_level": 10,
+      "updated_at": 1764990000000,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "industry_plan_inputs": [
+     {
+      "plan_id": "\u003cid:6\u003e",
+      "quantity": 180,
+      "reservation_id": "\u003cid:7\u003e",
+      "settled": 1,
+      "type_id": 35,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "plan_id": "\u003cid:6\u003e",
+      "quantity": 450,
+      "reservation_id": "\u003cid:8\u003e",
+      "settled": 1,
+      "type_id": 34,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "industry_plans": [
+     {
+      "blueprint_id": "\u003cid:5\u003e",
+      "created_at": 1764990000000,
+      "delivered_quantity": null,
+      "ends_at": 1765003600000,
+      "install_fee_hundredths": 1250075,
+      "location_id": 60003760,
+      "modifiers_bp": "100,250",
+      "name": "Parity batch",
+      "plan_id": "\u003cid:6\u003e",
+      "runs": 9,
+      "source_character_id": 2112000001,
+      "source_kind": "character",
+      "state": "installed",
+      "updated_at": 1764995000000,
+      "version": 3,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "industry_recipe_materials": [
+     {
+      "base_quantity": 100,
+      "blueprint_id": "\u003cid:5\u003e",
+      "type_id": 34,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "base_quantity": 40,
+      "blueprint_id": "\u003cid:5\u003e",
+      "type_id": 35,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "inventory_groups": [
+     {
+      "assembled": 0,
+      "eligible": 1000,
+      "fitted": 0,
+      "hold": 0,
+      "non_transferable": 0,
+      "root_kind": "station",
+      "root_location_id": 60003760,
+      "snapshot_id": 1,
+      "type_id": 34,
+      "unresolved": 0
+     },
+     {
+      "assembled": 0,
+      "eligible": 120,
+      "fitted": 0,
+      "hold": 0,
+      "non_transferable": 0,
+      "root_kind": "station",
+      "root_location_id": 60003760,
+      "snapshot_id": 1,
+      "type_id": 2268,
+      "unresolved": 0
+     },
+     {
+      "assembled": 0,
+      "eligible": 500,
+      "fitted": 0,
+      "hold": 0,
+      "non_transferable": 0,
+      "root_kind": "station",
+      "root_location_id": 60003760,
+      "snapshot_id": 1,
+      "type_id": 35,
+      "unresolved": 0
+     },
+     {
+      "assembled": 0,
+      "eligible": 77,
+      "fitted": 0,
+      "hold": 0,
+      "non_transferable": 0,
+      "root_kind": "station",
+      "root_location_id": 60003760,
+      "snapshot_id": 2,
+      "type_id": 34,
+      "unresolved": 0
+     }
+    ],
+    "inventory_reservations": [
+     {
+      "created_at": 1764990000000,
+      "idempotency_key": "industry:plan:c1:34",
+      "location_id": 60003760,
+      "owner_ref": "industry:c1",
+      "quantity": 450,
+      "request_digest": "digest-1",
+      "reservation_id": "\u003cid:8\u003e",
+      "source_character_id": 2112000001,
+      "state": "consumed",
+      "type_id": 34,
+      "updated_at": 1764990000000,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "created_at": 1764990000000,
+      "idempotency_key": "industry:plan:c1:35",
+      "location_id": 60003760,
+      "owner_ref": "industry:c1",
+      "quantity": 180,
+      "request_digest": "digest-2",
+      "reservation_id": "\u003cid:7\u003e",
+      "source_character_id": 2112000001,
+      "state": "consumed",
+      "type_id": 35,
+      "updated_at": 1764990000000,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "inventory_snapshots": [
+     {
+      "character_id": 2112000001,
+      "committed_at": 1764999000000,
+      "is_current": 1,
+      "observed_at": 1764999000000,
+      "skipped_invalid": 0,
+      "snapshot_id": 1,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "character_id": 2112000002,
+      "committed_at": 1764999000000,
+      "is_current": 1,
+      "observed_at": 1764999000000,
+      "skipped_invalid": 0,
+      "snapshot_id": 2,
+      "workspace_id": "\u003cws:pilot-b\u003e"
+     }
+    ],
+    "job_executions": [
+     {
+      "attempt": 0,
+      "error_category": "RateLimited",
+      "finished_at": 1765000000000,
+      "idempotency_key": "grants-sync:\u003cid:4\u003e:assets@1765000000000",
+      "job_id": "\u003cid:9\u003e",
+      "job_type": "grants.sync",
+      "retry_at": 1765000120000,
+      "started_at": 1765000000000,
+      "status": "retry"
+     },
+     {
+      "attempt": 0,
+      "error_category": null,
+      "finished_at": 1765000000000,
+      "idempotency_key": "colonies-reminders@1765000000000",
+      "job_id": "\u003cid:10\u003e",
+      "job_type": "ColoniesReminderTick",
+      "retry_at": null,
+      "started_at": 1765000000000,
+      "status": "succeeded"
+     },
+     {
+      "attempt": 0,
+      "error_category": null,
+      "finished_at": 1765000000000,
+      "idempotency_key": "contracts-reminders@1765000000000",
+      "job_id": "\u003cid:11\u003e",
+      "job_type": "ContractsReminderTick",
+      "retry_at": null,
+      "started_at": 1765000000000,
+      "status": "succeeded"
+     },
+     {
+      "attempt": 0,
+      "error_category": null,
+      "finished_at": 1765000000000,
+      "idempotency_key": "grants-rotate-keys@1765000000000",
+      "job_id": "\u003cid:12\u003e",
+      "job_type": "grants.rotate_keys",
+      "retry_at": null,
+      "started_at": 1765000000000,
+      "status": "succeeded"
+     },
+     {
+      "attempt": 0,
+      "error_category": null,
+      "finished_at": 1765000000000,
+      "idempotency_key": "monitoring-sample@1765000000000",
+      "job_id": "\u003cid:13\u003e",
+      "job_type": "SampleMonitoring",
+      "retry_at": null,
+      "started_at": 1765000000000,
+      "status": "succeeded"
+     },
+     {
+      "attempt": 0,
+      "error_category": null,
+      "finished_at": 1765000000000,
+      "idempotency_key": "retention@1765000000000",
+      "job_id": "\u003cid:14\u003e",
+      "job_type": "RunRetention",
+      "retry_at": null,
+      "started_at": 1765000000000,
+      "status": "succeeded"
+     },
+     {
+      "attempt": 0,
+      "error_category": null,
+      "finished_at": 1765000000000,
+      "idempotency_key": "sde-sync@1765000000000",
+      "job_id": "\u003cid:15\u003e",
+      "job_type": "SyncStaticData",
+      "retry_at": null,
+      "started_at": 1765000000000,
+      "status": "succeeded"
+     },
+     {
+      "attempt": 0,
+      "error_category": null,
+      "finished_at": 1765000150000,
+      "idempotency_key": "monitoring-sample@\u003ctick\u003e",
+      "job_id": "\u003cid:17\u003e",
+      "job_type": "SampleMonitoring",
+      "retry_at": null,
+      "started_at": 1765000150000,
+      "status": "succeeded"
+     },
+     {
+      "attempt": 0,
+      "error_category": null,
+      "finished_at": 1765000300000,
+      "idempotency_key": "monitoring-sample@\u003ctick\u003e",
+      "job_id": "\u003cid:18\u003e",
+      "job_type": "SampleMonitoring",
+      "retry_at": null,
+      "started_at": 1765000300000,
+      "status": "succeeded"
+     },
+     {
+      "attempt": 0,
+      "error_category": null,
+      "finished_at": 1765000450000,
+      "idempotency_key": "colonies-reminders@\u003ctick\u003e",
+      "job_id": "\u003cid:19\u003e",
+      "job_type": "ColoniesReminderTick",
+      "retry_at": null,
+      "started_at": 1765000450000,
+      "status": "succeeded"
+     },
+     {
+      "attempt": 0,
+      "error_category": null,
+      "finished_at": 1765000450000,
+      "idempotency_key": "contracts-reminders@\u003ctick\u003e",
+      "job_id": "\u003cid:20\u003e",
+      "job_type": "ContractsReminderTick",
+      "retry_at": null,
+      "started_at": 1765000450000,
+      "status": "succeeded"
+     },
+     {
+      "attempt": 0,
+      "error_category": null,
+      "finished_at": 1765000450000,
+      "idempotency_key": "monitoring-sample@\u003ctick\u003e",
+      "job_id": "\u003cid:21\u003e",
+      "job_type": "SampleMonitoring",
+      "retry_at": null,
+      "started_at": 1765000450000,
+      "status": "succeeded"
+     },
+     {
+      "attempt": 1,
+      "error_category": "RateLimited",
+      "finished_at": 1765000150000,
+      "idempotency_key": "grants-sync:\u003cid:4\u003e:assets@1765000000000",
+      "job_id": "\u003cid:9\u003e",
+      "job_type": "grants.sync",
+      "retry_at": 1765000270000,
+      "started_at": 1765000150000,
+      "status": "retry"
+     },
+     {
+      "attempt": 2,
+      "error_category": "RateLimited",
+      "finished_at": 1765000300000,
+      "idempotency_key": "grants-sync:\u003cid:4\u003e:assets@1765000000000",
+      "job_id": "\u003cid:9\u003e",
+      "job_type": "grants.sync",
+      "retry_at": 1765000420000,
+      "started_at": 1765000300000,
+      "status": "retry"
+     },
+     {
+      "attempt": 3,
+      "error_category": "RateLimited",
+      "finished_at": 1765000450000,
+      "idempotency_key": "grants-sync:\u003cid:4\u003e:assets@1765000000000",
+      "job_id": "\u003cid:9\u003e",
+      "job_type": "grants.sync",
+      "retry_at": 1765000570000,
+      "started_at": 1765000450000,
+      "status": "retry"
+     }
+    ],
+    "market_data_regions": [
+     {
+      "name": "The Forge",
+      "name_lower": "the forge",
+      "region_id": 10000002
+     }
+    ],
+    "market_data_sde_release": [
+     {
+      "fingerprint": "groups=v1-groups;mapRegions=v1-mapRegions;mapSolarSystems=v1-mapSolarSystems;npcCorporations=v1-npcCorporations;npcStations=v1-npcStations;stationOperations=v1-stationOperations;types=v1-types",
+      "id": 1,
+      "imported_at": 1765000000000,
+      "release_id": "R1"
+     }
+    ],
+    "market_data_stations": [
+     {
+      "name": "Jita IV - Moon 4 - Caldari Navy Assembly Plant",
+      "name_lower": "jita iv - moon 4 - caldari navy assembly plant",
+      "region_id": 10000002,
+      "station_id": 60003760
+     }
+    ],
+    "market_data_types": [
+     {
+      "category_id": null,
+      "market_group_id": 1333,
+      "marketable": 1,
+      "name": "Water",
+      "name_lower": "water",
+      "type_id": 2268,
+      "volume_micro_m3": 400000
+     },
+     {
+      "category_id": null,
+      "market_group_id": 1857,
+      "marketable": 1,
+      "name": "Mexallon",
+      "name_lower": "mexallon",
+      "type_id": 36,
+      "volume_micro_m3": 10000
+     },
+     {
+      "category_id": null,
+      "market_group_id": 1857,
+      "marketable": 1,
+      "name": "Pyerite",
+      "name_lower": "pyerite",
+      "type_id": 35,
+      "volume_micro_m3": 10000
+     },
+     {
+      "category_id": null,
+      "market_group_id": 1857,
+      "marketable": 1,
+      "name": "Tritanium",
+      "name_lower": "tritanium",
+      "type_id": 34,
+      "volume_micro_m3": 10000
+     },
+     {
+      "category_id": null,
+      "market_group_id": 500,
+      "marketable": 1,
+      "name": "Parity Product",
+      "name_lower": "parity product",
+      "type_id": 9999001,
+      "volume_micro_m3": 1000000
+     }
+    ],
+    "monitoring_bucket_series": [
+     {
+      "bucket_start": 1764999900000,
+      "current": 0,
+      "expected": 0,
+      "last_status": "idle",
+      "oldest_due_age_secs": null,
+      "outcomes": "{}",
+      "outstanding": 0,
+      "series": "collection",
+      "worst_status": "idle"
+     },
+     {
+      "bucket_start": 1764999900000,
+      "current": 0,
+      "expected": 0,
+      "last_status": "idle",
+      "oldest_due_age_secs": null,
+      "outcomes": "{}",
+      "outstanding": 0,
+      "series": "delivery",
+      "worst_status": "idle"
+     },
+     {
+      "bucket_start": 1764999900000,
+      "current": 0,
+      "expected": 0,
+      "last_status": "idle",
+      "oldest_due_age_secs": null,
+      "outcomes": "{}",
+      "outstanding": 0,
+      "series": "evaluation",
+      "worst_status": "idle"
+     },
+     {
+      "bucket_start": 1764999900000,
+      "current": null,
+      "expected": null,
+      "last_status": "unknown",
+      "oldest_due_age_secs": null,
+      "outcomes": "{}",
+      "outstanding": null,
+      "series": "overall",
+      "worst_status": "unknown"
+     },
+     {
+      "bucket_start": 1764999900000,
+      "current": null,
+      "expected": null,
+      "last_status": "unknown",
+      "oldest_due_age_secs": null,
+      "outcomes": "{}",
+      "outstanding": null,
+      "series": "platform",
+      "worst_status": "unknown"
+     }
+    ],
+    "monitoring_buckets": [
+     {
+      "bucket_start": 1764999900000,
+      "first_sampled_at": 1765000000000,
+      "last_sampled_at": 1765000450000,
+      "max_gap_ms": 150000,
+      "samples": 4,
+      "unknown_samples": 4
+     }
+    ],
+    "monitoring_state": [
+     {
+      "assessment": "{\"checked_at\":1765000450000,\"status\":\"unknown\",\"reasons\":[\"evidence_missing\"],\"stages\":[{\"stage\":\"collection\",\"status\":\"idle\",\"reasons\":[],\"expected\":0,\"current\":0,\"outstanding\":{},\"oldest_due_age_secs\":null,\"last_success\":null,\"outcomes\":{},\"observed_at\":1765000450000},{\"stage\":\"evaluation\",\"status\":\"idle\",\"reasons\":[],\"expected\":0,\"current\":0,\"outstanding\":{},\"oldest_due_age_secs\":null,\"last_success\":null,\"outcomes\":{},\"observed_at\":1765000450000},{\"stage\":\"delivery\",\"status\":\"idle\",\"reasons\":[],\"expected\":0,\"current\":0,\"outstanding\":{},\"oldest_due_age_secs\":null,\"last_success\":null,\"outcomes\":{},\"observed_at\":1765000450000,\"crossings\":0}],\"platform\":{\"status\":\"unknown\",\"reasons\":[\"evidence_missing\"],\"dependencies\":[{\"dependency\":\"sqlite\",\"available\":true,\"required\":true},{\"dependency\":\"redis\",\"available\":true,\"required\":true},{\"dependency\":\"gateway\",\"available\":null,\"required\":false}],\"oldest_due_age_secs\":null,\"last_esi_success\":null,\"observed_at\":1765000450000}}",
+      "id": 1,
+      "last_slot": 1765000450000,
+      "sampled_at": 1765000450000,
+      "status": "unknown"
+     }
+    ],
+    "outbox": [
+     {
+      "attempts": 0,
+      "available_at": 1765000000000,
+      "created_at": 1765000000000,
+      "envelope": {
+       "attempt": 0,
+       "created_at": 1765000000000,
+       "idempotency_key": "colonies-reminders@1765000000000",
+       "job_id": "\u003cid:10\u003e",
+       "job_type": "ColoniesReminderTick",
+       "payload": {},
+       "scheduled_for": 1765000000000,
+       "schema_version": 1
+      },
+      "event_id": "\u003cid:10\u003e",
+      "event_type": "ScheduledJobDue",
+      "idempotency_key": "colonies-reminders@1765000000000",
+      "last_error": null,
+      "published_at": 1765000000000,
+      "queue": "jobs:maintenance",
+      "status": "published"
+     },
+     {
+      "attempts": 0,
+      "available_at": 1765000000000,
+      "created_at": 1765000000000,
+      "envelope": {
+       "attempt": 0,
+       "created_at": 1765000000000,
+       "idempotency_key": "contracts-reminders@1765000000000",
+       "job_id": "\u003cid:11\u003e",
+       "job_type": "ContractsReminderTick",
+       "payload": {},
+       "scheduled_for": 1765000000000,
+       "schema_version": 1
+      },
+      "event_id": "\u003cid:11\u003e",
+      "event_type": "ScheduledJobDue",
+      "idempotency_key": "contracts-reminders@1765000000000",
+      "last_error": null,
+      "published_at": 1765000000000,
+      "queue": "jobs:maintenance",
+      "status": "published"
+     },
+     {
+      "attempts": 0,
+      "available_at": 1765000000000,
+      "created_at": 1765000000000,
+      "envelope": {
+       "attempt": 0,
+       "created_at": 1765000000000,
+       "idempotency_key": "grants-rotate-keys@1765000000000",
+       "job_id": "\u003cid:12\u003e",
+       "job_type": "grants.rotate_keys",
+       "payload": {},
+       "scheduled_for": 1765000000000,
+       "schema_version": 1
+      },
+      "event_id": "\u003cid:12\u003e",
+      "event_type": "ScheduledJobDue",
+      "idempotency_key": "grants-rotate-keys@1765000000000",
+      "last_error": null,
+      "published_at": 1765000000000,
+      "queue": "jobs:maintenance",
+      "status": "published"
+     },
+     {
+      "attempts": 0,
+      "available_at": 1765000000000,
+      "created_at": 1765000000000,
+      "envelope": {
+       "attempt": 0,
+       "created_at": 1765000000000,
+       "idempotency_key": "grants-sync:\u003cid:4\u003e:assets@1765000000000",
+       "job_id": "\u003cid:9\u003e",
+       "job_type": "grants.sync",
+       "payload": {
+        "expected_generation": 1,
+        "grant_id": "\u003cid:4\u003e",
+        "source": "assets"
+       },
+       "scheduled_for": 1765000000000,
+       "schema_version": 1
+      },
+      "event_id": "\u003cid:9\u003e",
+      "event_type": "ScheduledJobDue",
+      "idempotency_key": "grants-sync:\u003cid:4\u003e:assets@1765000000000",
+      "last_error": null,
+      "published_at": 1765000000000,
+      "queue": "jobs:auth:refresh",
+      "status": "published"
+     },
+     {
+      "attempts": 0,
+      "available_at": 1765000000000,
+      "created_at": 1765000000000,
+      "envelope": {
+       "attempt": 0,
+       "created_at": 1765000000000,
+       "idempotency_key": "monitoring-sample@1765000000000",
+       "job_id": "\u003cid:13\u003e",
+       "job_type": "SampleMonitoring",
+       "payload": {},
+       "scheduled_for": 1765000000000,
+       "schema_version": 1
+      },
+      "event_id": "\u003cid:13\u003e",
+      "event_type": "ScheduledJobDue",
+      "idempotency_key": "monitoring-sample@1765000000000",
+      "last_error": null,
+      "published_at": 1765000000000,
+      "queue": "jobs:maintenance",
+      "status": "published"
+     },
+     {
+      "attempts": 0,
+      "available_at": 1765000000000,
+      "created_at": 1765000000000,
+      "envelope": {
+       "attempt": 0,
+       "created_at": 1765000000000,
+       "idempotency_key": "retention@1765000000000",
+       "job_id": "\u003cid:14\u003e",
+       "job_type": "RunRetention",
+       "payload": {},
+       "scheduled_for": 1765000000000,
+       "schema_version": 1
+      },
+      "event_id": "\u003cid:14\u003e",
+      "event_type": "ScheduledJobDue",
+      "idempotency_key": "retention@1765000000000",
+      "last_error": null,
+      "published_at": 1765000000000,
+      "queue": "jobs:maintenance",
+      "status": "published"
+     },
+     {
+      "attempts": 0,
+      "available_at": 1765000000000,
+      "created_at": 1765000000000,
+      "envelope": {
+       "attempt": 0,
+       "created_at": 1765000000000,
+       "idempotency_key": "sde-sync@1765000000000",
+       "job_id": "\u003cid:15\u003e",
+       "job_type": "SyncStaticData",
+       "payload": {},
+       "scheduled_for": 1765000000000,
+       "schema_version": 1
+      },
+      "event_id": "\u003cid:15\u003e",
+      "event_type": "ScheduledJobDue",
+      "idempotency_key": "sde-sync@1765000000000",
+      "last_error": null,
+      "published_at": 1765000000000,
+      "queue": "jobs:static-data",
+      "status": "published"
+     },
+     {
+      "attempts": 0,
+      "available_at": 1765000150000,
+      "created_at": 1765000150000,
+      "envelope": {
+       "attempt": 0,
+       "created_at": 1765000150000,
+       "idempotency_key": "monitoring-sample@\u003ctick\u003e",
+       "job_id": "\u003cid:17\u003e",
+       "job_type": "SampleMonitoring",
+       "payload": {},
+       "scheduled_for": "\u003ctick\u003e",
+       "schema_version": 1
+      },
+      "event_id": "\u003cid:17\u003e",
+      "event_type": "ScheduledJobDue",
+      "idempotency_key": "monitoring-sample@\u003ctick\u003e",
+      "last_error": null,
+      "published_at": 1765000150000,
+      "queue": "jobs:maintenance",
+      "status": "published"
+     },
+     {
+      "attempts": 0,
+      "available_at": 1765000300000,
+      "created_at": 1765000300000,
+      "envelope": {
+       "attempt": 0,
+       "created_at": 1765000300000,
+       "idempotency_key": "monitoring-sample@\u003ctick\u003e",
+       "job_id": "\u003cid:18\u003e",
+       "job_type": "SampleMonitoring",
+       "payload": {},
+       "scheduled_for": "\u003ctick\u003e",
+       "schema_version": 1
+      },
+      "event_id": "\u003cid:18\u003e",
+      "event_type": "ScheduledJobDue",
+      "idempotency_key": "monitoring-sample@\u003ctick\u003e",
+      "last_error": null,
+      "published_at": 1765000300000,
+      "queue": "jobs:maintenance",
+      "status": "published"
+     },
+     {
+      "attempts": 0,
+      "available_at": 1765000450000,
+      "created_at": 1765000450000,
+      "envelope": {
+       "attempt": 0,
+       "created_at": 1765000450000,
+       "idempotency_key": "colonies-reminders@\u003ctick\u003e",
+       "job_id": "\u003cid:19\u003e",
+       "job_type": "ColoniesReminderTick",
+       "payload": {},
+       "scheduled_for": "\u003ctick\u003e",
+       "schema_version": 1
+      },
+      "event_id": "\u003cid:19\u003e",
+      "event_type": "ScheduledJobDue",
+      "idempotency_key": "colonies-reminders@\u003ctick\u003e",
+      "last_error": null,
+      "published_at": 1765000450000,
+      "queue": "jobs:maintenance",
+      "status": "published"
+     },
+     {
+      "attempts": 0,
+      "available_at": 1765000450000,
+      "created_at": 1765000450000,
+      "envelope": {
+       "attempt": 0,
+       "created_at": 1765000450000,
+       "idempotency_key": "contracts-reminders@\u003ctick\u003e",
+       "job_id": "\u003cid:20\u003e",
+       "job_type": "ContractsReminderTick",
+       "payload": {},
+       "scheduled_for": "\u003ctick\u003e",
+       "schema_version": 1
+      },
+      "event_id": "\u003cid:20\u003e",
+      "event_type": "ScheduledJobDue",
+      "idempotency_key": "contracts-reminders@\u003ctick\u003e",
+      "last_error": null,
+      "published_at": 1765000450000,
+      "queue": "jobs:maintenance",
+      "status": "published"
+     },
+     {
+      "attempts": 0,
+      "available_at": 1765000450000,
+      "created_at": 1765000450000,
+      "envelope": {
+       "attempt": 0,
+       "created_at": 1765000450000,
+       "idempotency_key": "monitoring-sample@\u003ctick\u003e",
+       "job_id": "\u003cid:21\u003e",
+       "job_type": "SampleMonitoring",
+       "payload": {},
+       "scheduled_for": "\u003ctick\u003e",
+       "schema_version": 1
+      },
+      "event_id": "\u003cid:21\u003e",
+      "event_type": "ScheduledJobDue",
+      "idempotency_key": "monitoring-sample@\u003ctick\u003e",
+      "last_error": null,
+      "published_at": 1765000450000,
+      "queue": "jobs:maintenance",
+      "status": "published"
+     }
+    ],
+    "planning_goals": [
+     {
+      "consumed_at": null,
+      "created_at": 1764990000000,
+      "delivered_output": null,
+      "goal_id": "\u003cid:16\u003e",
+      "location_id": 60003760,
+      "name": "Parity goal",
+      "next_line_no": 3,
+      "plan_id": null,
+      "product_type_id": 9999001,
+      "source_character_id": null,
+      "source_kind": "manual",
+      "state": "active",
+      "units": 3,
+      "updated_at": 1764990000000,
+      "version": 1,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "planning_lines": [
+     {
+      "active": 1,
+      "goal_id": "\u003cid:16\u003e",
+      "line_no": 1,
+      "policy": "buy",
+      "quantity": 100,
+      "revision": 1,
+      "type_id": 35,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "active": 1,
+      "goal_id": "\u003cid:16\u003e",
+      "line_no": 2,
+      "policy": "wait",
+      "quantity": 50,
+      "revision": 1,
+      "type_id": 34,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "scheduled_jobs": [
+     {
+      "enabled": 0,
+      "interval_ms": 60000,
+      "job_type": "SampleMonitoring",
+      "next_run_at": "\u003cwithin one interval\u003e",
+      "payload": {},
+      "queue": "jobs:maintenance",
+      "schedule_key": "monitoring-sample",
+      "schema_version": 1,
+      "updated_at": 1765000000000
+     },
+     {
+      "enabled": 1,
+      "interval_ms": 300000,
+      "job_type": "ColoniesReminderTick",
+      "next_run_at": "\u003cwithin one interval\u003e",
+      "payload": {},
+      "queue": "jobs:maintenance",
+      "schedule_key": "colonies-reminders",
+      "schema_version": 1,
+      "updated_at": 1765000000000
+     },
+     {
+      "enabled": 1,
+      "interval_ms": 300000,
+      "job_type": "ContractsReminderTick",
+      "next_run_at": "\u003cwithin one interval\u003e",
+      "payload": {},
+      "queue": "jobs:maintenance",
+      "schedule_key": "contracts-reminders",
+      "schema_version": 1,
+      "updated_at": 1765000000000
+     },
+     {
+      "enabled": 1,
+      "interval_ms": 3600000,
+      "job_type": "grants.rotate_keys",
+      "next_run_at": "\u003cwithin one interval\u003e",
+      "payload": {},
+      "queue": "jobs:maintenance",
+      "schedule_key": "grants-rotate-keys",
+      "schema_version": 1,
+      "updated_at": 1765000000000
+     },
+     {
+      "enabled": 1,
+      "interval_ms": 3600000,
+      "job_type": "grants.sync",
+      "next_run_at": "\u003cwithin one interval\u003e",
+      "payload": {
+       "expected_generation": 1,
+       "grant_id": "\u003cid:4\u003e",
+       "source": "assets"
+      },
+      "queue": "jobs:auth:refresh",
+      "schedule_key": "grants-sync:\u003cid:4\u003e:assets",
+      "schema_version": 1,
+      "updated_at": 1765000000000
+     },
+     {
+      "enabled": 1,
+      "interval_ms": 600000,
+      "job_type": "RunRetention",
+      "next_run_at": "\u003cwithin one interval\u003e",
+      "payload": {},
+      "queue": "jobs:maintenance",
+      "schedule_key": "retention",
+      "schema_version": 1,
+      "updated_at": 1765000000000
+     },
+     {
+      "enabled": 1,
+      "interval_ms": 86400000,
+      "job_type": "SyncStaticData",
+      "next_run_at": "\u003cwithin one interval\u003e",
+      "payload": {},
+      "queue": "jobs:static-data",
+      "schedule_key": "sde-sync",
+      "schema_version": 1,
+      "updated_at": 1765000000000
+     }
+    ]
+   }
+  },
+  {
+   "Name": "today",
+   "Status": 200,
+   "Body": {
+    "items": [
+     {
+      "band": "needs_now",
+      "detail": "Restart its program in game. This clears itself after the next colony sync shows it running.",
+      "due_unix_ms": "1765010800000",
+      "key": "colonies:extractor:2112000001:40000001:1",
+      "link": "/app/colonies",
+      "observed_at_unix_ms": "1764999000000",
+      "source": "colonies",
+      "title": "An extractor on a barren planet stops soon"
+     },
+     {
+      "band": "worth_a_look",
+      "detail": "The goods have not been reconciled; review it.",
+      "due_unix_ms": null,
+      "key": "contracts:review:\u003cid:2\u003e",
+      "link": "/app/logistics/obligations",
+      "observed_at_unix_ms": "1764995000000",
+      "source": "contracts",
+      "title": "Parity trade"
+     },
+     {
+      "band": "worth_a_look",
+      "detail": "It is retried automatically. If it stays this way, reconnect the permission in Settings.",
+      "due_unix_ms": null,
+      "key": "grants:sync:\u003cid:4\u003e:assets",
+      "link": "/app/settings",
+      "observed_at_unix_ms": null,
+      "source": "grants",
+      "title": "The assets data is waiting on EVE's rate limit"
+     }
+    ],
+    "snoozed": [],
+    "sources": [
+     {
+      "module": "colonies",
+      "state": "ok"
+     },
+     {
+      "module": "contracts",
+      "state": "ok"
+     },
+     {
+      "module": "logistics",
+      "state": "ok"
+     },
+     {
+      "module": "industry",
+      "state": "ok"
+     },
+     {
+      "module": "planning",
+      "state": "ok"
+     },
+     {
+      "module": "grants",
+      "state": "ok"
+     }
+    ]
+   },
+   "State": {
+    "accounts_characters": [
+     {
+      "character_id": 2112000001,
+      "character_name": "pilot-a",
+      "is_primary": 1,
+      "linked_at": 1764000000000,
+      "owner_hash": "owner-pilot-a",
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "character_id": 2112000002,
+      "character_name": "pilot-b",
+      "is_primary": 1,
+      "linked_at": 1764000000000,
+      "owner_hash": "owner-pilot-b",
+      "workspace_id": "\u003cws:pilot-b\u003e"
+     },
+     {
+      "character_id": 2112000011,
+      "character_name": "sync-ok",
+      "is_primary": 0,
+      "linked_at": 1764000000000,
+      "owner_hash": "owner-sync-11",
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "character_id": 2112000012,
+      "character_name": "sync-limited",
+      "is_primary": 0,
+      "linked_at": 1764000000000,
+      "owner_hash": "owner-sync-12",
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "character_id": 2112000013,
+      "character_name": "sync-outage",
+      "is_primary": 0,
+      "linked_at": 1764000000000,
+      "owner_hash": "owner-sync-13",
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "character_id": 2112000014,
+      "character_name": "sync-refused",
+      "is_primary": 0,
+      "linked_at": 1764000000000,
+      "owner_hash": "owner-sync-14",
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "character_id": 2112000015,
+      "character_name": "sync-rejected",
+      "is_primary": 0,
+      "linked_at": 1764000000000,
+      "owner_hash": "owner-sync-15",
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "character_id": 2112000016,
+      "character_name": "sync-contracts",
+      "is_primary": 0,
+      "linked_at": 1764000000000,
+      "owner_hash": "owner-sync-16",
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "character_id": 2112000017,
+      "character_name": "sync-wallet",
+      "is_primary": 0,
+      "linked_at": 1764000000000,
+      "owner_hash": "owner-sync-17",
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "character_id": 2112000018,
+      "character_name": "sync-colonies",
+      "is_primary": 0,
+      "linked_at": 1764000000000,
+      "owner_hash": "owner-sync-18",
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "character_id": 2112000019,
+      "character_name": "sync-industry",
+      "is_primary": 0,
+      "linked_at": 1764000000000,
+      "owner_hash": "owner-sync-19",
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "character_id": 2112000020,
+      "character_name": "sync-skills",
+      "is_primary": 0,
+      "linked_at": 1764000000000,
+      "owner_hash": "owner-sync-20",
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "accounts_users": [
+     {
+      "consent_at": 1764000100000,
+      "created_at": 1764000000000,
+      "delivery_checked_at": null,
+      "delivery_code": null,
+      "delivery_state": "ok",
+      "discord_user_id": 700000000000000001,
+      "last_test_at": 1764000100000,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "consent_at": 1764000100000,
+      "created_at": 1764000000000,
+      "delivery_checked_at": null,
+      "delivery_code": null,
+      "delivery_state": "ok",
+      "discord_user_id": 700000000000000002,
+      "last_test_at": 1764000100000,
+      "workspace_id": "\u003cws:pilot-b\u003e"
+     }
+    ],
+    "accounts_workspaces": [
+     {
+      "created_at": 1764000000000,
+      "kind": "personal",
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "created_at": 1764000000000,
+      "kind": "personal",
+      "workspace_id": "\u003cws:pilot-b\u003e"
+     }
+    ],
+    "colonies_layouts": [
+     {
+      "character_id": 2112000001,
+      "last_update": 1764999000000,
+      "observed_at": 1764999000000,
+      "planet_id": 40000001,
+      "planet_type": "barren",
+      "solar_system_id": 30000001,
+      "upgrade_level": 4,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "colonies_observations": [
+     {
+      "character_id": 2112000001,
+      "observed_at": 1764999000000,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "colonies_pin_contents": [
+     {
+      "amount": 300,
+      "character_id": 2112000001,
+      "pin_id": 2,
+      "planet_id": 40000001,
+      "type_id": 2268,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "colonies_pins": [
+     {
+      "character_id": 2112000001,
+      "contents_observed": 1,
+      "cycle_secs": 1800,
+      "expiry_at": 1765010800000,
+      "heads": 4,
+      "install_at": 1764996400000,
+      "pin_id": 1,
+      "planet_id": 40000001,
+      "product_type_id": 2268,
+      "qty_per_cycle": 100,
+      "role": "extractor",
+      "schematic_id": null,
+      "type_id": 2848,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "character_id": 2112000001,
+      "contents_observed": 1,
+      "cycle_secs": null,
+      "expiry_at": null,
+      "heads": null,
+      "install_at": null,
+      "pin_id": 2,
+      "planet_id": 40000001,
+      "product_type_id": null,
+      "qty_per_cycle": null,
+      "role": "other",
+      "schematic_id": null,
+      "type_id": 2473,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "colonies_reminders": [
+     {
+      "character_id": 2112000001,
+      "claimed_until": null,
+      "closed_at": null,
+      "created_at": 1764999000000,
+      "expiry_at": 1765010800000,
+      "lead_secs": 7200,
+      "pin_id": 1,
+      "planet_id": 40000001,
+      "reminder_id": "\u003cid:1\u003e",
+      "state": "pending",
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "colonies_routes": [
+     {
+      "character_id": 2112000001,
+      "content_type": 2268,
+      "destination_pin": 2,
+      "planet_id": 40000001,
+      "quantity": 100,
+      "route_id": 10,
+      "source_pin": 1,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "contracts_evidence": [
+     {
+      "actor_id": 2112000009,
+      "at": 1764995000000,
+      "first_seen_at": 1764996000000,
+      "kind": "accepted",
+      "obligation_id": "\u003cid:2\u003e"
+     },
+     {
+      "actor_id": 2112000009,
+      "at": 1764998000000,
+      "first_seen_at": 1764998500000,
+      "kind": "completed",
+      "obligation_id": "\u003cid:2\u003e"
+     }
+    ],
+    "contracts_items": [
+     {
+      "kind": "stack",
+      "line": 0,
+      "obligation_id": "\u003cid:2\u003e",
+      "quantity": 400,
+      "side": "give",
+      "type_id": 34
+     },
+     {
+      "kind": "stack",
+      "line": 1,
+      "obligation_id": "\u003cid:2\u003e",
+      "quantity": 50,
+      "side": "receive",
+      "type_id": 35
+     }
+    ],
+    "contracts_obligations": [
+     {
+      "accepted_at": 1764995000000,
+      "author": "esi",
+      "character_id": 2112000001,
+      "collateral": 0,
+      "completed_at": 1764998000000,
+      "contract_id": 900000001,
+      "created_at": 1764990000000,
+      "days_to_complete": null,
+      "deadline_at": 1765100000000,
+      "end_location_id": null,
+      "evidence_conflict": 0,
+      "expires_at": 1765200000000,
+      "isk_in": 125000000,
+      "isk_out": 0,
+      "issued_at": 1764990000000,
+      "items_state": "known",
+      "kind": "item_exchange",
+      "last_seen_at": 1764999000000,
+      "obligation_id": "\u003cid:2\u003e",
+      "origin": "esi",
+      "role": "issuer",
+      "start_location_id": 60003760,
+      "status": "finished",
+      "title": "Parity trade",
+      "updated_at": 1764995000000,
+      "vanished": 0,
+      "version": 2,
+      "volume_micro_m3": null,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "contracts_sources": [
+     {
+      "character_id": 2112000001,
+      "committed_at": 1764999000000,
+      "observed_at": null,
+      "skipped_invalid": 0,
+      "skipped_other": 0,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "grants_features": [
+     {
+      "enabled_at": 1764000000000,
+      "feature": "assets",
+      "grant_id": "\u003cid:3\u003e"
+     },
+     {
+      "enabled_at": 1764000000000,
+      "feature": "contracts",
+      "grant_id": "\u003cid:3\u003e"
+     },
+     {
+      "enabled_at": 1765000000000,
+      "feature": "assets",
+      "grant_id": "\u003cid:4\u003e"
+     }
+    ],
+    "grants_grants": [
+     {
+      "character_id": 2112000001,
+      "created_at": 1764000000000,
+      "generation": 1,
+      "grant_id": "\u003cid:3\u003e",
+      "key_id": "unopenable",
+      "owner_hash": "owner-pilot-a",
+      "refresh_ciphertext": "unopenable",
+      "scopes": "esi-assets.read_assets.v1 esi-contracts.read_character_contracts.v1",
+      "status": "active",
+      "updated_at": 1764000000000,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "character_id": 2112000012,
+      "created_at": 1765000000000,
+      "generation": 1,
+      "grant_id": "\u003cid:4\u003e",
+      "key_id": "current key",
+      "owner_hash": "owner-sync-12",
+      "refresh_ciphertext": "sealed(the newest refresh token of the character)",
+      "scopes": "esi-assets.read_assets.v1",
+      "status": "active",
+      "updated_at": 1765000000000,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "grants_purge_seq": [
+     {
+      "id": 1,
+      "next": 0
+     }
+    ],
+    "grants_sync_state": [
+     {
+      "error_state": "ok",
+      "etag": null,
+      "failures": 0,
+      "grant_id": "\u003cid:3\u003e",
+      "last_attempt_at": 1764999000000,
+      "last_complete_at": 1764999000000,
+      "next_eligible_at": 1765500000000,
+      "source": "assets"
+     },
+     {
+      "error_state": "ok",
+      "etag": null,
+      "failures": 0,
+      "grant_id": "\u003cid:3\u003e",
+      "last_attempt_at": 1764999000000,
+      "last_complete_at": 1764999000000,
+      "next_eligible_at": 1765500000000,
+      "source": "contracts"
+     },
+     {
+      "error_state": "rate_limited",
+      "etag": null,
+      "failures": 4,
+      "grant_id": "\u003cid:4\u003e",
+      "last_attempt_at": 1765000450000,
+      "last_complete_at": null,
+      "next_eligible_at": 1765000570000,
+      "source": "assets"
+     }
+    ],
+    "industry_blueprints": [
+     {
+      "blueprint_id": "\u003cid:5\u003e",
+      "blueprint_type_id": 9999002,
+      "created_at": 1764990000000,
+      "kind": "original",
+      "me_level": 5,
+      "owner_character_id": 2112000001,
+      "product_per_run": 10,
+      "product_type_id": 9999001,
+      "recipe_version": "parity-1",
+      "runs_remaining": null,
+      "source_character_id": null,
+      "source_item_id": null,
+      "te_level": 10,
+      "updated_at": 1764990000000,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "industry_plan_inputs": [
+     {
+      "plan_id": "\u003cid:6\u003e",
+      "quantity": 180,
+      "reservation_id": "\u003cid:7\u003e",
+      "settled": 1,
+      "type_id": 35,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "plan_id": "\u003cid:6\u003e",
+      "quantity": 450,
+      "reservation_id": "\u003cid:8\u003e",
+      "settled": 1,
+      "type_id": 34,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "industry_plans": [
+     {
+      "blueprint_id": "\u003cid:5\u003e",
+      "created_at": 1764990000000,
+      "delivered_quantity": null,
+      "ends_at": 1765003600000,
+      "install_fee_hundredths": 1250075,
+      "location_id": 60003760,
+      "modifiers_bp": "100,250",
+      "name": "Parity batch",
+      "plan_id": "\u003cid:6\u003e",
+      "runs": 9,
+      "source_character_id": 2112000001,
+      "source_kind": "character",
+      "state": "installed",
+      "updated_at": 1764995000000,
+      "version": 3,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "industry_recipe_materials": [
+     {
+      "base_quantity": 100,
+      "blueprint_id": "\u003cid:5\u003e",
+      "type_id": 34,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "base_quantity": 40,
+      "blueprint_id": "\u003cid:5\u003e",
+      "type_id": 35,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "inventory_groups": [
+     {
+      "assembled": 0,
+      "eligible": 1000,
+      "fitted": 0,
+      "hold": 0,
+      "non_transferable": 0,
+      "root_kind": "station",
+      "root_location_id": 60003760,
+      "snapshot_id": 1,
+      "type_id": 34,
+      "unresolved": 0
+     },
+     {
+      "assembled": 0,
+      "eligible": 120,
+      "fitted": 0,
+      "hold": 0,
+      "non_transferable": 0,
+      "root_kind": "station",
+      "root_location_id": 60003760,
+      "snapshot_id": 1,
+      "type_id": 2268,
+      "unresolved": 0
+     },
+     {
+      "assembled": 0,
+      "eligible": 500,
+      "fitted": 0,
+      "hold": 0,
+      "non_transferable": 0,
+      "root_kind": "station",
+      "root_location_id": 60003760,
+      "snapshot_id": 1,
+      "type_id": 35,
+      "unresolved": 0
+     },
+     {
+      "assembled": 0,
+      "eligible": 77,
+      "fitted": 0,
+      "hold": 0,
+      "non_transferable": 0,
+      "root_kind": "station",
+      "root_location_id": 60003760,
+      "snapshot_id": 2,
+      "type_id": 34,
+      "unresolved": 0
+     }
+    ],
+    "inventory_reservations": [
+     {
+      "created_at": 1764990000000,
+      "idempotency_key": "industry:plan:c1:34",
+      "location_id": 60003760,
+      "owner_ref": "industry:c1",
+      "quantity": 450,
+      "request_digest": "digest-1",
+      "reservation_id": "\u003cid:8\u003e",
+      "source_character_id": 2112000001,
+      "state": "consumed",
+      "type_id": 34,
+      "updated_at": 1764990000000,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "created_at": 1764990000000,
+      "idempotency_key": "industry:plan:c1:35",
+      "location_id": 60003760,
+      "owner_ref": "industry:c1",
+      "quantity": 180,
+      "request_digest": "digest-2",
+      "reservation_id": "\u003cid:7\u003e",
+      "source_character_id": 2112000001,
+      "state": "consumed",
+      "type_id": 35,
+      "updated_at": 1764990000000,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "inventory_snapshots": [
+     {
+      "character_id": 2112000001,
+      "committed_at": 1764999000000,
+      "is_current": 1,
+      "observed_at": 1764999000000,
+      "skipped_invalid": 0,
+      "snapshot_id": 1,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "character_id": 2112000002,
+      "committed_at": 1764999000000,
+      "is_current": 1,
+      "observed_at": 1764999000000,
+      "skipped_invalid": 0,
+      "snapshot_id": 2,
+      "workspace_id": "\u003cws:pilot-b\u003e"
+     }
+    ],
+    "job_executions": [
+     {
+      "attempt": 0,
+      "error_category": "RateLimited",
+      "finished_at": 1765000000000,
+      "idempotency_key": "grants-sync:\u003cid:4\u003e:assets@1765000000000",
+      "job_id": "\u003cid:9\u003e",
+      "job_type": "grants.sync",
+      "retry_at": 1765000120000,
+      "started_at": 1765000000000,
+      "status": "retry"
+     },
+     {
+      "attempt": 0,
+      "error_category": null,
+      "finished_at": 1765000000000,
+      "idempotency_key": "colonies-reminders@1765000000000",
+      "job_id": "\u003cid:10\u003e",
+      "job_type": "ColoniesReminderTick",
+      "retry_at": null,
+      "started_at": 1765000000000,
+      "status": "succeeded"
+     },
+     {
+      "attempt": 0,
+      "error_category": null,
+      "finished_at": 1765000000000,
+      "idempotency_key": "contracts-reminders@1765000000000",
+      "job_id": "\u003cid:11\u003e",
+      "job_type": "ContractsReminderTick",
+      "retry_at": null,
+      "started_at": 1765000000000,
+      "status": "succeeded"
+     },
+     {
+      "attempt": 0,
+      "error_category": null,
+      "finished_at": 1765000000000,
+      "idempotency_key": "grants-rotate-keys@1765000000000",
+      "job_id": "\u003cid:12\u003e",
+      "job_type": "grants.rotate_keys",
+      "retry_at": null,
+      "started_at": 1765000000000,
+      "status": "succeeded"
+     },
+     {
+      "attempt": 0,
+      "error_category": null,
+      "finished_at": 1765000000000,
+      "idempotency_key": "monitoring-sample@1765000000000",
+      "job_id": "\u003cid:13\u003e",
+      "job_type": "SampleMonitoring",
+      "retry_at": null,
+      "started_at": 1765000000000,
+      "status": "succeeded"
+     },
+     {
+      "attempt": 0,
+      "error_category": null,
+      "finished_at": 1765000000000,
+      "idempotency_key": "retention@1765000000000",
+      "job_id": "\u003cid:14\u003e",
+      "job_type": "RunRetention",
+      "retry_at": null,
+      "started_at": 1765000000000,
+      "status": "succeeded"
+     },
+     {
+      "attempt": 0,
+      "error_category": null,
+      "finished_at": 1765000000000,
+      "idempotency_key": "sde-sync@1765000000000",
+      "job_id": "\u003cid:15\u003e",
+      "job_type": "SyncStaticData",
+      "retry_at": null,
+      "started_at": 1765000000000,
+      "status": "succeeded"
+     },
+     {
+      "attempt": 0,
+      "error_category": null,
+      "finished_at": 1765000150000,
+      "idempotency_key": "monitoring-sample@\u003ctick\u003e",
+      "job_id": "\u003cid:17\u003e",
+      "job_type": "SampleMonitoring",
+      "retry_at": null,
+      "started_at": 1765000150000,
+      "status": "succeeded"
+     },
+     {
+      "attempt": 0,
+      "error_category": null,
+      "finished_at": 1765000300000,
+      "idempotency_key": "monitoring-sample@\u003ctick\u003e",
+      "job_id": "\u003cid:18\u003e",
+      "job_type": "SampleMonitoring",
+      "retry_at": null,
+      "started_at": 1765000300000,
+      "status": "succeeded"
+     },
+     {
+      "attempt": 0,
+      "error_category": null,
+      "finished_at": 1765000450000,
+      "idempotency_key": "colonies-reminders@\u003ctick\u003e",
+      "job_id": "\u003cid:19\u003e",
+      "job_type": "ColoniesReminderTick",
+      "retry_at": null,
+      "started_at": 1765000450000,
+      "status": "succeeded"
+     },
+     {
+      "attempt": 0,
+      "error_category": null,
+      "finished_at": 1765000450000,
+      "idempotency_key": "contracts-reminders@\u003ctick\u003e",
+      "job_id": "\u003cid:20\u003e",
+      "job_type": "ContractsReminderTick",
+      "retry_at": null,
+      "started_at": 1765000450000,
+      "status": "succeeded"
+     },
+     {
+      "attempt": 0,
+      "error_category": null,
+      "finished_at": 1765000450000,
+      "idempotency_key": "monitoring-sample@\u003ctick\u003e",
+      "job_id": "\u003cid:21\u003e",
+      "job_type": "SampleMonitoring",
+      "retry_at": null,
+      "started_at": 1765000450000,
+      "status": "succeeded"
+     },
+     {
+      "attempt": 1,
+      "error_category": "RateLimited",
+      "finished_at": 1765000150000,
+      "idempotency_key": "grants-sync:\u003cid:4\u003e:assets@1765000000000",
+      "job_id": "\u003cid:9\u003e",
+      "job_type": "grants.sync",
+      "retry_at": 1765000270000,
+      "started_at": 1765000150000,
+      "status": "retry"
+     },
+     {
+      "attempt": 2,
+      "error_category": "RateLimited",
+      "finished_at": 1765000300000,
+      "idempotency_key": "grants-sync:\u003cid:4\u003e:assets@1765000000000",
+      "job_id": "\u003cid:9\u003e",
+      "job_type": "grants.sync",
+      "retry_at": 1765000420000,
+      "started_at": 1765000300000,
+      "status": "retry"
+     },
+     {
+      "attempt": 3,
+      "error_category": "RateLimited",
+      "finished_at": 1765000450000,
+      "idempotency_key": "grants-sync:\u003cid:4\u003e:assets@1765000000000",
+      "job_id": "\u003cid:9\u003e",
+      "job_type": "grants.sync",
+      "retry_at": 1765000570000,
+      "started_at": 1765000450000,
+      "status": "retry"
+     }
+    ],
+    "market_data_regions": [
+     {
+      "name": "The Forge",
+      "name_lower": "the forge",
+      "region_id": 10000002
+     }
+    ],
+    "market_data_sde_release": [
+     {
+      "fingerprint": "groups=v1-groups;mapRegions=v1-mapRegions;mapSolarSystems=v1-mapSolarSystems;npcCorporations=v1-npcCorporations;npcStations=v1-npcStations;stationOperations=v1-stationOperations;types=v1-types",
+      "id": 1,
+      "imported_at": 1765000000000,
+      "release_id": "R1"
+     }
+    ],
+    "market_data_stations": [
+     {
+      "name": "Jita IV - Moon 4 - Caldari Navy Assembly Plant",
+      "name_lower": "jita iv - moon 4 - caldari navy assembly plant",
+      "region_id": 10000002,
+      "station_id": 60003760
+     }
+    ],
+    "market_data_types": [
+     {
+      "category_id": null,
+      "market_group_id": 1333,
+      "marketable": 1,
+      "name": "Water",
+      "name_lower": "water",
+      "type_id": 2268,
+      "volume_micro_m3": 400000
+     },
+     {
+      "category_id": null,
+      "market_group_id": 1857,
+      "marketable": 1,
+      "name": "Mexallon",
+      "name_lower": "mexallon",
+      "type_id": 36,
+      "volume_micro_m3": 10000
+     },
+     {
+      "category_id": null,
+      "market_group_id": 1857,
+      "marketable": 1,
+      "name": "Pyerite",
+      "name_lower": "pyerite",
+      "type_id": 35,
+      "volume_micro_m3": 10000
+     },
+     {
+      "category_id": null,
+      "market_group_id": 1857,
+      "marketable": 1,
+      "name": "Tritanium",
+      "name_lower": "tritanium",
+      "type_id": 34,
+      "volume_micro_m3": 10000
+     },
+     {
+      "category_id": null,
+      "market_group_id": 500,
+      "marketable": 1,
+      "name": "Parity Product",
+      "name_lower": "parity product",
+      "type_id": 9999001,
+      "volume_micro_m3": 1000000
+     }
+    ],
+    "monitoring_bucket_series": [
+     {
+      "bucket_start": 1764999900000,
+      "current": 0,
+      "expected": 0,
+      "last_status": "idle",
+      "oldest_due_age_secs": null,
+      "outcomes": "{}",
+      "outstanding": 0,
+      "series": "collection",
+      "worst_status": "idle"
+     },
+     {
+      "bucket_start": 1764999900000,
+      "current": 0,
+      "expected": 0,
+      "last_status": "idle",
+      "oldest_due_age_secs": null,
+      "outcomes": "{}",
+      "outstanding": 0,
+      "series": "delivery",
+      "worst_status": "idle"
+     },
+     {
+      "bucket_start": 1764999900000,
+      "current": 0,
+      "expected": 0,
+      "last_status": "idle",
+      "oldest_due_age_secs": null,
+      "outcomes": "{}",
+      "outstanding": 0,
+      "series": "evaluation",
+      "worst_status": "idle"
+     },
+     {
+      "bucket_start": 1764999900000,
+      "current": null,
+      "expected": null,
+      "last_status": "unknown",
+      "oldest_due_age_secs": null,
+      "outcomes": "{}",
+      "outstanding": null,
+      "series": "overall",
+      "worst_status": "unknown"
+     },
+     {
+      "bucket_start": 1764999900000,
+      "current": null,
+      "expected": null,
+      "last_status": "unknown",
+      "oldest_due_age_secs": null,
+      "outcomes": "{}",
+      "outstanding": null,
+      "series": "platform",
+      "worst_status": "unknown"
+     }
+    ],
+    "monitoring_buckets": [
+     {
+      "bucket_start": 1764999900000,
+      "first_sampled_at": 1765000000000,
+      "last_sampled_at": 1765000450000,
+      "max_gap_ms": 150000,
+      "samples": 4,
+      "unknown_samples": 4
+     }
+    ],
+    "monitoring_state": [
+     {
+      "assessment": "{\"checked_at\":1765000450000,\"status\":\"unknown\",\"reasons\":[\"evidence_missing\"],\"stages\":[{\"stage\":\"collection\",\"status\":\"idle\",\"reasons\":[],\"expected\":0,\"current\":0,\"outstanding\":{},\"oldest_due_age_secs\":null,\"last_success\":null,\"outcomes\":{},\"observed_at\":1765000450000},{\"stage\":\"evaluation\",\"status\":\"idle\",\"reasons\":[],\"expected\":0,\"current\":0,\"outstanding\":{},\"oldest_due_age_secs\":null,\"last_success\":null,\"outcomes\":{},\"observed_at\":1765000450000},{\"stage\":\"delivery\",\"status\":\"idle\",\"reasons\":[],\"expected\":0,\"current\":0,\"outstanding\":{},\"oldest_due_age_secs\":null,\"last_success\":null,\"outcomes\":{},\"observed_at\":1765000450000,\"crossings\":0}],\"platform\":{\"status\":\"unknown\",\"reasons\":[\"evidence_missing\"],\"dependencies\":[{\"dependency\":\"sqlite\",\"available\":true,\"required\":true},{\"dependency\":\"redis\",\"available\":true,\"required\":true},{\"dependency\":\"gateway\",\"available\":null,\"required\":false}],\"oldest_due_age_secs\":null,\"last_esi_success\":null,\"observed_at\":1765000450000}}",
+      "id": 1,
+      "last_slot": 1765000450000,
+      "sampled_at": 1765000450000,
+      "status": "unknown"
+     }
+    ],
+    "outbox": [
+     {
+      "attempts": 0,
+      "available_at": 1765000000000,
+      "created_at": 1765000000000,
+      "envelope": {
+       "attempt": 0,
+       "created_at": 1765000000000,
+       "idempotency_key": "colonies-reminders@1765000000000",
+       "job_id": "\u003cid:10\u003e",
+       "job_type": "ColoniesReminderTick",
+       "payload": {},
+       "scheduled_for": 1765000000000,
+       "schema_version": 1
+      },
+      "event_id": "\u003cid:10\u003e",
+      "event_type": "ScheduledJobDue",
+      "idempotency_key": "colonies-reminders@1765000000000",
+      "last_error": null,
+      "published_at": 1765000000000,
+      "queue": "jobs:maintenance",
+      "status": "published"
+     },
+     {
+      "attempts": 0,
+      "available_at": 1765000000000,
+      "created_at": 1765000000000,
+      "envelope": {
+       "attempt": 0,
+       "created_at": 1765000000000,
+       "idempotency_key": "contracts-reminders@1765000000000",
+       "job_id": "\u003cid:11\u003e",
+       "job_type": "ContractsReminderTick",
+       "payload": {},
+       "scheduled_for": 1765000000000,
+       "schema_version": 1
+      },
+      "event_id": "\u003cid:11\u003e",
+      "event_type": "ScheduledJobDue",
+      "idempotency_key": "contracts-reminders@1765000000000",
+      "last_error": null,
+      "published_at": 1765000000000,
+      "queue": "jobs:maintenance",
+      "status": "published"
+     },
+     {
+      "attempts": 0,
+      "available_at": 1765000000000,
+      "created_at": 1765000000000,
+      "envelope": {
+       "attempt": 0,
+       "created_at": 1765000000000,
+       "idempotency_key": "grants-rotate-keys@1765000000000",
+       "job_id": "\u003cid:12\u003e",
+       "job_type": "grants.rotate_keys",
+       "payload": {},
+       "scheduled_for": 1765000000000,
+       "schema_version": 1
+      },
+      "event_id": "\u003cid:12\u003e",
+      "event_type": "ScheduledJobDue",
+      "idempotency_key": "grants-rotate-keys@1765000000000",
+      "last_error": null,
+      "published_at": 1765000000000,
+      "queue": "jobs:maintenance",
+      "status": "published"
+     },
+     {
+      "attempts": 0,
+      "available_at": 1765000000000,
+      "created_at": 1765000000000,
+      "envelope": {
+       "attempt": 0,
+       "created_at": 1765000000000,
+       "idempotency_key": "grants-sync:\u003cid:4\u003e:assets@1765000000000",
+       "job_id": "\u003cid:9\u003e",
+       "job_type": "grants.sync",
+       "payload": {
+        "expected_generation": 1,
+        "grant_id": "\u003cid:4\u003e",
+        "source": "assets"
+       },
+       "scheduled_for": 1765000000000,
+       "schema_version": 1
+      },
+      "event_id": "\u003cid:9\u003e",
+      "event_type": "ScheduledJobDue",
+      "idempotency_key": "grants-sync:\u003cid:4\u003e:assets@1765000000000",
+      "last_error": null,
+      "published_at": 1765000000000,
+      "queue": "jobs:auth:refresh",
+      "status": "published"
+     },
+     {
+      "attempts": 0,
+      "available_at": 1765000000000,
+      "created_at": 1765000000000,
+      "envelope": {
+       "attempt": 0,
+       "created_at": 1765000000000,
+       "idempotency_key": "monitoring-sample@1765000000000",
+       "job_id": "\u003cid:13\u003e",
+       "job_type": "SampleMonitoring",
+       "payload": {},
+       "scheduled_for": 1765000000000,
+       "schema_version": 1
+      },
+      "event_id": "\u003cid:13\u003e",
+      "event_type": "ScheduledJobDue",
+      "idempotency_key": "monitoring-sample@1765000000000",
+      "last_error": null,
+      "published_at": 1765000000000,
+      "queue": "jobs:maintenance",
+      "status": "published"
+     },
+     {
+      "attempts": 0,
+      "available_at": 1765000000000,
+      "created_at": 1765000000000,
+      "envelope": {
+       "attempt": 0,
+       "created_at": 1765000000000,
+       "idempotency_key": "retention@1765000000000",
+       "job_id": "\u003cid:14\u003e",
+       "job_type": "RunRetention",
+       "payload": {},
+       "scheduled_for": 1765000000000,
+       "schema_version": 1
+      },
+      "event_id": "\u003cid:14\u003e",
+      "event_type": "ScheduledJobDue",
+      "idempotency_key": "retention@1765000000000",
+      "last_error": null,
+      "published_at": 1765000000000,
+      "queue": "jobs:maintenance",
+      "status": "published"
+     },
+     {
+      "attempts": 0,
+      "available_at": 1765000000000,
+      "created_at": 1765000000000,
+      "envelope": {
+       "attempt": 0,
+       "created_at": 1765000000000,
+       "idempotency_key": "sde-sync@1765000000000",
+       "job_id": "\u003cid:15\u003e",
+       "job_type": "SyncStaticData",
+       "payload": {},
+       "scheduled_for": 1765000000000,
+       "schema_version": 1
+      },
+      "event_id": "\u003cid:15\u003e",
+      "event_type": "ScheduledJobDue",
+      "idempotency_key": "sde-sync@1765000000000",
+      "last_error": null,
+      "published_at": 1765000000000,
+      "queue": "jobs:static-data",
+      "status": "published"
+     },
+     {
+      "attempts": 0,
+      "available_at": 1765000150000,
+      "created_at": 1765000150000,
+      "envelope": {
+       "attempt": 0,
+       "created_at": 1765000150000,
+       "idempotency_key": "monitoring-sample@\u003ctick\u003e",
+       "job_id": "\u003cid:17\u003e",
+       "job_type": "SampleMonitoring",
+       "payload": {},
+       "scheduled_for": "\u003ctick\u003e",
+       "schema_version": 1
+      },
+      "event_id": "\u003cid:17\u003e",
+      "event_type": "ScheduledJobDue",
+      "idempotency_key": "monitoring-sample@\u003ctick\u003e",
+      "last_error": null,
+      "published_at": 1765000150000,
+      "queue": "jobs:maintenance",
+      "status": "published"
+     },
+     {
+      "attempts": 0,
+      "available_at": 1765000300000,
+      "created_at": 1765000300000,
+      "envelope": {
+       "attempt": 0,
+       "created_at": 1765000300000,
+       "idempotency_key": "monitoring-sample@\u003ctick\u003e",
+       "job_id": "\u003cid:18\u003e",
+       "job_type": "SampleMonitoring",
+       "payload": {},
+       "scheduled_for": "\u003ctick\u003e",
+       "schema_version": 1
+      },
+      "event_id": "\u003cid:18\u003e",
+      "event_type": "ScheduledJobDue",
+      "idempotency_key": "monitoring-sample@\u003ctick\u003e",
+      "last_error": null,
+      "published_at": 1765000300000,
+      "queue": "jobs:maintenance",
+      "status": "published"
+     },
+     {
+      "attempts": 0,
+      "available_at": 1765000450000,
+      "created_at": 1765000450000,
+      "envelope": {
+       "attempt": 0,
+       "created_at": 1765000450000,
+       "idempotency_key": "colonies-reminders@\u003ctick\u003e",
+       "job_id": "\u003cid:19\u003e",
+       "job_type": "ColoniesReminderTick",
+       "payload": {},
+       "scheduled_for": "\u003ctick\u003e",
+       "schema_version": 1
+      },
+      "event_id": "\u003cid:19\u003e",
+      "event_type": "ScheduledJobDue",
+      "idempotency_key": "colonies-reminders@\u003ctick\u003e",
+      "last_error": null,
+      "published_at": 1765000450000,
+      "queue": "jobs:maintenance",
+      "status": "published"
+     },
+     {
+      "attempts": 0,
+      "available_at": 1765000450000,
+      "created_at": 1765000450000,
+      "envelope": {
+       "attempt": 0,
+       "created_at": 1765000450000,
+       "idempotency_key": "contracts-reminders@\u003ctick\u003e",
+       "job_id": "\u003cid:20\u003e",
+       "job_type": "ContractsReminderTick",
+       "payload": {},
+       "scheduled_for": "\u003ctick\u003e",
+       "schema_version": 1
+      },
+      "event_id": "\u003cid:20\u003e",
+      "event_type": "ScheduledJobDue",
+      "idempotency_key": "contracts-reminders@\u003ctick\u003e",
+      "last_error": null,
+      "published_at": 1765000450000,
+      "queue": "jobs:maintenance",
+      "status": "published"
+     },
+     {
+      "attempts": 0,
+      "available_at": 1765000450000,
+      "created_at": 1765000450000,
+      "envelope": {
+       "attempt": 0,
+       "created_at": 1765000450000,
+       "idempotency_key": "monitoring-sample@\u003ctick\u003e",
+       "job_id": "\u003cid:21\u003e",
+       "job_type": "SampleMonitoring",
+       "payload": {},
+       "scheduled_for": "\u003ctick\u003e",
+       "schema_version": 1
+      },
+      "event_id": "\u003cid:21\u003e",
+      "event_type": "ScheduledJobDue",
+      "idempotency_key": "monitoring-sample@\u003ctick\u003e",
+      "last_error": null,
+      "published_at": 1765000450000,
+      "queue": "jobs:maintenance",
+      "status": "published"
+     }
+    ],
+    "planning_goals": [
+     {
+      "consumed_at": null,
+      "created_at": 1764990000000,
+      "delivered_output": null,
+      "goal_id": "\u003cid:16\u003e",
+      "location_id": 60003760,
+      "name": "Parity goal",
+      "next_line_no": 3,
+      "plan_id": null,
+      "product_type_id": 9999001,
+      "source_character_id": null,
+      "source_kind": "manual",
+      "state": "active",
+      "units": 3,
+      "updated_at": 1765000450000,
+      "version": 2,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "planning_lines": [
+     {
+      "active": 1,
+      "goal_id": "\u003cid:16\u003e",
+      "line_no": 1,
+      "policy": "buy",
+      "quantity": 100,
+      "revision": 1,
+      "type_id": 35,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "active": 1,
+      "goal_id": "\u003cid:16\u003e",
+      "line_no": 2,
+      "policy": "wait",
+      "quantity": 50,
+      "revision": 1,
+      "type_id": 34,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "planning_suggestions": [
+     {
+      "committed_at": null,
+      "created_at": 1765000450000,
+      "due_at": null,
+      "goal_id": "\u003cid:16\u003e",
+      "kind": "shopping",
+      "line_no": 1,
+      "line_revision": 1,
+      "quantity": 100,
+      "received_baseline": 0,
+      "status": "open",
+      "suggestion_id": "\u003cid:22\u003e",
+      "type_id": 35,
+      "updated_at": 1765000450000,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     },
+     {
+      "committed_at": null,
+      "created_at": 1765000450000,
+      "due_at": null,
+      "goal_id": "\u003cid:16\u003e",
+      "kind": "shopping",
+      "line_no": 2,
+      "line_revision": 1,
+      "quantity": 50,
+      "received_baseline": 0,
+      "status": "open",
+      "suggestion_id": "\u003cid:23\u003e",
+      "type_id": 34,
+      "updated_at": 1765000450000,
+      "workspace_id": "\u003cws:pilot-a\u003e"
+     }
+    ],
+    "scheduled_jobs": [
+     {
+      "enabled": 0,
+      "interval_ms": 60000,
+      "job_type": "SampleMonitoring",
+      "next_run_at": "\u003cwithin one interval\u003e",
+      "payload": {},
+      "queue": "jobs:maintenance",
+      "schedule_key": "monitoring-sample",
+      "schema_version": 1,
+      "updated_at": 1765000000000
+     },
+     {
+      "enabled": 1,
+      "interval_ms": 300000,
+      "job_type": "ColoniesReminderTick",
+      "next_run_at": "\u003cwithin one interval\u003e",
+      "payload": {},
+      "queue": "jobs:maintenance",
+      "schedule_key": "colonies-reminders",
+      "schema_version": 1,
+      "updated_at": 1765000000000
+     },
+     {
+      "enabled": 1,
+      "interval_ms": 300000,
+      "job_type": "ContractsReminderTick",
+      "next_run_at": "\u003cwithin one interval\u003e",
+      "payload": {},
+      "queue": "jobs:maintenance",
+      "schedule_key": "contracts-reminders",
+      "schema_version": 1,
+      "updated_at": 1765000000000
+     },
+     {
+      "enabled": 1,
+      "interval_ms": 3600000,
+      "job_type": "grants.rotate_keys",
+      "next_run_at": "\u003cwithin one interval\u003e",
+      "payload": {},
+      "queue": "jobs:maintenance",
+      "schedule_key": "grants-rotate-keys",
+      "schema_version": 1,
+      "updated_at": 1765000000000
+     },
+     {
+      "enabled": 1,
+      "interval_ms": 3600000,
+      "job_type": "grants.sync",
+      "next_run_at": "\u003cwithin one interval\u003e",
+      "payload": {
+       "expected_generation": 1,
+       "grant_id": "\u003cid:4\u003e",
+       "source": "assets"
+      },
+      "queue": "jobs:auth:refresh",
+      "schedule_key": "grants-sync:\u003cid:4\u003e:assets",
+      "schema_version": 1,
+      "updated_at": 1765000000000
+     },
+     {
+      "enabled": 1,
+      "interval_ms": 600000,
+      "job_type": "RunRetention",
+      "next_run_at": "\u003cwithin one interval\u003e",
+      "payload": {},
+      "queue": "jobs:maintenance",
+      "schedule_key": "retention",
+      "schema_version": 1,
+      "updated_at": 1765000000000
+     },
+     {
+      "enabled": 1,
+      "interval_ms": 86400000,
+      "job_type": "SyncStaticData",
+      "next_run_at": "\u003cwithin one interval\u003e",
+      "payload": {},
+      "queue": "jobs:static-data",
+      "schedule_key": "sde-sync",
+      "schema_version": 1,
+      "updated_at": 1765000000000
+     }
+    ]
+   }
+  }
+ ],
+ "Facts": {
+  "direct_messages": [],
+  "sde_requests": [
+   "GET /tranquility/R1/groups.jsonl",
+   "GET /tranquility/R1/index",
+   "GET /tranquility/R1/mapRegions.jsonl",
+   "GET /tranquility/R1/mapSolarSystems.jsonl",
+   "GET /tranquility/R1/npcCorporations.jsonl",
+   "GET /tranquility/R1/npcStations.jsonl",
+   "GET /tranquility/R1/stationOperations.jsonl",
+   "GET /tranquility/R1/types.jsonl",
+   "GET /tranquility/latest/"
+  ]
+ },
+ "Effects": [
+  {
+   "Kind": "esi",
+   "Detail": "GET /characters/2112000012/assets?page=1 user_agent=true compat_date=\"2026-12-01\""
+  },
+  {
+   "Kind": "esi",
+   "Detail": "GET /characters/2112000012/assets?page=1 user_agent=true compat_date=\"2026-12-01\""
+  },
+  {
+   "Kind": "esi",
+   "Detail": "GET /characters/2112000012/assets?page=1 user_agent=true compat_date=\"2026-12-01\""
+  },
+  {
+   "Kind": "esi",
+   "Detail": "GET /characters/2112000012/assets?page=1 user_agent=true compat_date=\"2026-12-01\""
+  }
+ ]
+}
