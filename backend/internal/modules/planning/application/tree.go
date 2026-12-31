@@ -57,6 +57,9 @@ type HubSettings struct {
 	Hubs         []uint64
 	ValuationHub uint64
 	HaulingRate  *int64
+	// FacilityProfile is the name of the facility profile the tree builds in; empty means none was
+	// chosen and the install cost uses the workspace's only profile, if it has just one.
+	FacilityProfile string
 }
 
 // TreeDeps are what the tree use cases need. NewTrees refuses a missing required one.
@@ -72,6 +75,9 @@ type TreeDeps struct {
 	// Installs and Volumes may be nil: install costs are then unknown and hauling is not counted.
 	Installs Installs
 	Volumes  Volumes
+	// Profiles lists the workspace's facility profile names, to check the chosen one. May be nil:
+	// no profile can then be chosen.
+	Profiles FacilityProfiles
 	// Catalog may be nil: a workspace that saved no hubs then has none, as before.
 	Catalog HubCatalog
 	// TripLines may be nil: then accepting a buy answers ErrUnavailable.
@@ -845,6 +851,9 @@ func (t *Trees) SetSettings(ctx context.Context, a actor.Actor, s HubSettings) (
 	case s.HaulingRate != nil && *s.HaulingRate < 0:
 		return HubSettings{}, Invalid("The hauling rate cannot be negative.")
 	}
+	if err := t.checkProfile(ctx, a, s.FacilityProfile); err != nil {
+		return HubSettings{}, err
+	}
 	if err := t.d.Store.PutSettings(ctx, ws, s, t.d.Clock.Now()); err != nil {
 		return HubSettings{}, err
 	}
@@ -858,6 +867,25 @@ func (t *Trees) SetSettings(ctx context.Context, a actor.Actor, s HubSettings) (
 		}
 	}
 	return t.Settings(ctx, a)
+}
+
+// checkProfile accepts no profile, or the exact name of one of the workspace's own profiles. A name
+// that cannot be checked (no read wired, or the read failed) is not accepted.
+func (t *Trees) checkProfile(ctx context.Context, a actor.Actor, name string) error {
+	if name == "" {
+		return nil
+	}
+	if t.d.Profiles == nil {
+		return Unavailable(errors.New("facility profiles are not wired"))
+	}
+	names, err := t.d.Profiles.Names(ctx, a)
+	if err != nil {
+		return treeFailure(err)
+	}
+	if slices.Contains(names, name) {
+		return nil
+	}
+	return Invalid("That facility profile is not one of yours. Choose one from the list.")
 }
 
 // Cancel cancels the tree and every active goal of it, releases its market holds and leaves what
@@ -1093,4 +1121,21 @@ func (t *Trees) addLine(ctx context.Context, a actor.Actor, trip string, version
 		}
 	}
 	return last
+}
+
+// FacilityProfiles lists the names of the actor's workspace's facility profiles.
+type FacilityProfiles interface {
+	Names(ctx context.Context, a actor.Actor) ([]string, error)
+}
+
+// FacilityProfiles are the facility profile names a tree can build in.
+func (t *Trees) FacilityProfiles(ctx context.Context, a actor.Actor) ([]string, error) {
+	if _, err := workspaceOf(a); err != nil {
+		return nil, err
+	}
+	if t.d.Profiles == nil {
+		return nil, nil
+	}
+	names, err := t.d.Profiles.Names(ctx, a)
+	return names, treeFailure(err)
 }

@@ -15,9 +15,15 @@ import (
 
 const shippedMigrations = "../../../../../../migrations/postgres"
 
-// The planning migrations 0032 to 0035 are numbered below 0050, which production already holds.
+// firstTree and lastTree are the planning tree migrations, found by version: 0032 to 0036.
+const (
+	firstTree = 32
+	lastTree  = 36
+)
+
+// The planning migrations 0032 to 0036 are numbered below 0050, which production already holds.
 // The runner must still apply them: this proves it on a database whose history ends at 0050.
-func TestMigrations0032To0035ApplyOnADatabaseThatAlreadyHoldsMigration0050(t *testing.T) {
+func TestMigrations0032To0036ApplyOnADatabaseThatAlreadyHoldsMigration0050(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 	all, err := migrate.LoadVerified(shippedMigrations)
@@ -26,12 +32,12 @@ func TestMigrations0032To0035ApplyOnADatabaseThatAlreadyHoldsMigration0050(t *te
 	}
 	var without []migrate.Migration
 	for _, m := range all {
-		if m.Version < 32 || m.Version > 35 {
+		if m.Version < firstTree || m.Version > lastTree {
 			without = append(without, m)
 		}
 	}
-	if len(all)-len(without) != 4 {
-		t.Fatalf("expected migrations 32 to 35 to ship, found %d of them", len(all)-len(without))
+	if len(all)-len(without) != lastTree-firstTree+1 {
+		t.Fatalf("expected migrations %d to %d to ship, found %d of them", firstTree, lastTree, len(all)-len(without))
 	}
 	db := pgtest.NewEmpty(t)
 	if rep, err := migrate.Apply(ctx, secret.New(db.URL), without, nil); err != nil || rep.Applied[len(rep.Applied)-1] != 50 {
@@ -62,7 +68,7 @@ VALUES ($1, $2, $3, $4, 5, $5, 1, 1)`, goalID, wsA, no+1, 100+no, policy); err !
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []int64{32, 33, 34, 35}; !reflect.DeepEqual(rep.Applied, want) {
+	if want := []int64{32, 33, 34, 35, 36}; !reflect.DeepEqual(rep.Applied, want) {
 		t.Fatalf("applied %v, want only %v", rep.Applied, want)
 	}
 	for _, table := range []string{"planning_trees", "planning_tree_goals", "planning_tree_picks", "planning_tree_settings"} {
@@ -201,5 +207,57 @@ VALUES ('` + wsB + `', ARRAY[1], 1, -1, 0)`,
 	}
 	if r.count(`SELECT COUNT(*) FROM planning_goals WHERE workspace_id = $1`, wsA) != 2 {
 		t.Fatal("removing a tree removed a goal")
+	}
+}
+
+// Migration 0036 adds a column to a table that production may already hold rows of. It must apply
+// after 0050 with a settings row in place, keep that row, and leave the profile unset.
+func TestMigration0036AppliesOnADatabaseThatHoldsMigration0050AndASettingsRow(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	all, err := migrate.LoadVerified(shippedMigrations)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var before []migrate.Migration
+	for _, m := range all {
+		if m.Version != 36 {
+			before = append(before, m)
+		}
+	}
+	if len(before) != len(all)-1 {
+		t.Fatal("migration 36 does not ship")
+	}
+	db := pgtest.NewEmpty(t)
+	if rep, err := migrate.Apply(ctx, secret.New(db.URL), before, nil); err != nil || rep.Applied[len(rep.Applied)-1] != 50 {
+		t.Fatalf("history before: %+v %v", rep, err)
+	}
+	conn := pgtest.Connect(t, db)
+	if _, err := conn.Exec(ctx, `INSERT INTO accounts_workspaces (workspace_id, kind, created_at) VALUES ($1, 'personal', 0)`, wsA); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Exec(ctx, `INSERT INTO planning_tree_settings (workspace_id, hub_station_ids, valuation_hub, updated_at)
+VALUES ($1, ARRAY[60003760], 60003760, 0)`, wsA); err != nil {
+		t.Fatal(err)
+	}
+	rep, err := migrate.Apply(ctx, secret.New(db.URL), all, nil)
+	if err != nil || !reflect.DeepEqual(rep.Applied, []int64{36}) {
+		t.Fatalf("applied %+v, want only 36: %v", rep, err)
+	}
+	var hubs int
+	var profile *string
+	if err := conn.QueryRow(ctx, `SELECT cardinality(hub_station_ids), facility_profile FROM planning_tree_settings WHERE workspace_id = $1`, wsA).Scan(&hubs, &profile); err != nil || hubs != 1 || profile != nil {
+		t.Fatalf("the existing row changed: %d hubs, profile %v (%v)", hubs, profile, err)
+	}
+	for name, bad := range map[string]string{"an empty name": "''", "a name over 80 characters": "'" + strings.Repeat("x", 81) + "'"} {
+		if _, err := conn.Exec(ctx, `UPDATE planning_tree_settings SET facility_profile = `+bad); err == nil {
+			t.Fatalf("the database accepted %s", name)
+		}
+	}
+	if _, err := conn.Exec(ctx, `UPDATE planning_tree_settings SET facility_profile = 'Home'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := migrate.Verify(ctx, secret.New(db.URL), all); err != nil {
+		t.Fatalf("history is not whole: %v", err)
 	}
 }

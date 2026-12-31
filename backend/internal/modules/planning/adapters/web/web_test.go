@@ -73,7 +73,7 @@ func (c *console) Replan(_ context.Context, a actor.Actor, goal string, version 
 
 func send(t *testing.T, c *console, method, path, ws, body string) *httptest.ResponseRecorder {
 	t.Helper()
-	h, err := httpserver.Build(httpserver.Ops{}, web.New(auth{}, c).Mounts()...)
+	h, err := httpserver.Build(httpserver.Ops{}, web.New(auth{}, c, nil).Mounts()...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +105,7 @@ func sample() application.GoalView {
 		LocationID: 60_000_004, State: application.GoalActive, Version: 7, PlanID: &plan, InputsConsumed: true, DeliveredOutput: &out,
 		SurplusExportable: 1, Exported: 0,
 		Lines: []application.LinePosition{{LineNo: 1, Revision: 2, TypeID: 2000, Quantity: 3_000_000_000, Policy: domain.Wait, Received: 5,
-			NeededNow: 1, ExpectedLocally: 2, StillToBuy: 3, Blocked: true}},
+			NeededNow: 1, ExpectedLocally: 2, StillToBuy: 3, ToBuild: 7, Blocked: true}},
 		Suggestions: []application.SuggestionView{{ID: strings.Repeat("a", 32), LineNo: 1, LineRevision: 2, TypeID: 2000, Kind: application.Pickup,
 			Quantity: 100, Status: application.Open, DueAt: &due, Received: 4}},
 		Exceptions: []application.ExceptionView{{GoalID: goalID, LineNo: 1, Kind: application.MissedPickup}, {GoalID: goalID, LineNo: 1, Kind: application.CommittedOutdated}}}
@@ -134,7 +134,7 @@ func TestPlanningShowsGoalsWithTextQuantitiesAndTheStableTokens(t *testing.T) {
 	}
 	l := g["lines"].([]any)[0].(map[string]any)
 	for k, want := range map[string]any{"line_no": float64(1), "revision": float64(2), "type_id": float64(2000), "quantity": "3000000000",
-		"policy": "wait", "received": "5", "needed_now": "1", "expected_locally": "2", "still_to_buy": "3", "blocked": true} {
+		"policy": "wait", "received": "5", "needed_now": "1", "expected_locally": "2", "still_to_buy": "3", "to_build": "7", "blocked": true} {
 		if l[k] != want {
 			t.Errorf("line %s = %v, want %v", k, l[k], want)
 		}
@@ -263,7 +263,7 @@ func TestEveryRouteNeedsASessionAndAMutationNeedsTheToken(t *testing.T) {
 			t.Fatalf("%s %s without a session: %d", r.method, r.path, w.Code)
 		}
 	}
-	h, err := httpserver.Build(httpserver.Ops{}, web.New(auth{}, c).Mounts()...)
+	h, err := httpserver.Build(httpserver.Ops{}, web.New(auth{}, c, nil).Mounts()...)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -53,6 +53,17 @@ POST,/api/v1/industry/plans/{id}/deliver,industry,inventoried
 GET,/api/v1/colonies,colonies,frozen
 GET,/api/v1/planning,planning,inventoried
 POST,/api/v1/planning/goals/{goal}/lines/{line}/replan,planning,inventoried
+POST,/api/v1/planning/trees/preview,planning,inventoried
+POST,/api/v1/planning/trees,planning,inventoried
+GET,/api/v1/planning/trees/{tree},planning,inventoried
+PUT,/api/v1/planning/trees/{tree}/nodes/{node}/mode,planning,inventoried
+PUT,/api/v1/planning/trees/{tree}/nodes/{node}/pick,planning,inventoried
+DELETE,/api/v1/planning/trees/{tree}/nodes/{node}/pick,planning,inventoried
+POST,/api/v1/planning/trees/{tree}/nodes/{node}/accept,planning,inventoried
+POST,/api/v1/planning/trees/{tree}/cancel,planning,inventoried
+GET,/api/v1/planning/open-trips,planning,inventoried
+GET,/api/v1/planning/settings,planning,inventoried
+PUT,/api/v1/planning/settings,planning,inventoried
 GET,/api/v1/monitoring/overview,monitoring,inventoried
 GET,/api/v1/monitoring/markets,monitoring,inventoried
 GET,/api/v1/monitoring/alerts,monitoring,inventoried

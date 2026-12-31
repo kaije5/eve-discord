@@ -94,6 +94,8 @@ func readFailure(err error) error {
 type InstallRequest struct {
 	Blueprint id.Type
 	Runs      uint64
+	// Profile names the facility profile the job runs in. Empty means the workspace's only profile.
+	Profile string
 }
 
 // InstallEstimate is the install cost of a job, or every reason it is unknown. Stale says the
@@ -116,9 +118,28 @@ func NewInstalls(store FillStore, clk clock.Clock) *Installs {
 	return &Installs{store: store, clock: clk}
 }
 
-// Estimate is the install cost of runs of a blueprint. The facility is the workspace's only
-// facility profile: with none, or with several and nothing that says which one a build means,
-// the cost is unknown with no_facility_profile rather than a guess. A store that fails fails the
+// chooseProfile is the facility a job runs in. A named profile wins and must match exactly; one
+// that is gone is no facility, never another profile (a figure for a facility the pilot did not
+// choose would mislead). With no name, the workspace's only profile; with none or several, no
+// facility.
+func chooseProfile(profiles []industry.FacilityProfile, name string) *industry.FacilityProfile {
+	if name != "" {
+		for i := range profiles {
+			if profiles[i].Name == name {
+				return &profiles[i]
+			}
+		}
+		return nil
+	}
+	if len(profiles) == 1 {
+		return &profiles[0]
+	}
+	return nil
+}
+
+// Estimate is the install cost of runs of a blueprint. The facility is the profile the request
+// names or, with no name, the workspace's only facility profile: with none, or with several and no
+// name, the cost is unknown with no_facility_profile rather than a guess. A store that fails fails the
 // call; a missing input is an unknown figure, never zero.
 func (i *Installs) Estimate(ctx context.Context, ws id.Workspace, req InstallRequest) (InstallEstimate, error) {
 	if req.Runs == 0 {
@@ -135,10 +156,7 @@ func (i *Installs) Estimate(ctx context.Context, ws id.Workspace, req InstallReq
 	if err != nil {
 		return InstallEstimate{}, readFailure(err)
 	}
-	var profile *industry.FacilityProfile
-	if len(profiles) == 1 {
-		profile = &profiles[0]
-	}
+	profile := chooseProfile(profiles, req.Profile)
 	_, cost, err := installFigures(ctx, i.store, profile, recipe.Materials, req.Runs)
 	if err != nil {
 		return InstallEstimate{}, readFailure(err)
