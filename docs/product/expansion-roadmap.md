@@ -24,7 +24,7 @@ A pilot can answer: **What can I take out, what must I bring back, and what have
 
 ## Production loop and backend migration
 
-**Owner decision, 2026-12-28.** Pause feature delivery after L02. The [Go migration](../superpowers/plans/2026-12-28-go-migration.md) is the next cycle. Continue the [production loop](../superpowers/specs/2026-12-23-production-loop-design.md) on Go after G08. Keep finance consent optional for earlier milestones.
+**Owner decision, 2026-12-28.** Pause feature delivery after L02. The [Go migration](../superpowers/plans/2026-12-28-go-migration.md) is the next cycle. Continue the [production loop](../superpowers/specs/2026-12-23-production-loop-design.md) on Go after G08. **Update 2026-12-31:** the owner marked G08 completed and continued with L03, with open follow-ups ([project status](../project-status.md#g08-completed-by-owner-decision-2026-12-31)); L03 design is the next product task. Keep finance consent optional for earlier milestones.
 
 | Order | Delivery | Completion evidence |
 |---|---|---|

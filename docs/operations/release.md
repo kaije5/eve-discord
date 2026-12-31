@@ -63,7 +63,7 @@ The Go backend image ([ADR 0040](../adr/0040-go-backend-migration.md)) has its o
 - **Image.** The publish job pushes the image the smoke test ran, never a rebuild, to `ghcr.io/kaije5/eve-discord-go:<tag>`. Keep the package private. Read the immutable digest from the Actions summary and deploy by digest, never by tag.
 - **Cutover binary.** The same job builds `cmd/cutover` from the same commit and uploads it as the artifact `cutover-<tag>`. The summary records its sha256 next to the image digest, as the G07 preconditions require.
 - **First publish.** The first push of `go-v0.1.0-rc.1` failed with `error from registry: denied` after the layers uploaded: a new package that is not linked to the repository cannot be created with the workflow token. The image now carries the label `org.opencontainers.image.source`, which links the package on first push. `go-v0.1.0-rc.1` published nothing and is never reused; the next tag is `rc.2`.
-- **Not done.** No Go image is published, so no registry digest exists. A local build is not a candidate.
+- **Published.** `go-v0.1.0-rc.1` published nothing. `go-v0.1.0-rc.3` ran the G07 cutover (digest `sha256:38f0a8f4e1d6039bf417c7fa2790ad088fffa5656cb9c0c06a7772d8535cc57a`, now the rollback target). **`go-v0.1.0-rc.4` is the running version** since 2026-12-31 11:35 UTC: commit `e75efe6`, digest `sha256:8bc8e6cb783d8453103bc85a29bd417761e68d68546e128ffa20147d70211e1b`, tag run `52947250512` (all eight jobs passed). A local build is not a candidate. No stable `go-v0.1.0` exists and the live checklist is not complete ([project status](../project-status.md#g08-completed-by-owner-decision-2026-12-31)).
 
 ## Upgrade from `v0.1.0-rc.5` to L02 (`v0.1.0-rc.6`)
 

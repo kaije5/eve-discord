@@ -1,7 +1,7 @@
 # ADR 0045: Retire the Rust backend
 
 ## Status
-Proposed 2026-12-31 with the G08 removal change. It becomes Accepted when the owner merges that change after the [retirement gate](../development/g08-retirement.md) holds. Until then the Rust tree stays in the repository. Amends [ADR 0001](0001-rust-and-tokio.md), [ADR 0019](0019-vendored-serenity.md) and the Rust parts of [ADR 0003](0003-workspace-boundaries.md); completes [ADR 0040](0040-go-backend-migration.md).
+**Accepted 2026-12-31 by the owner**, who merged the removal change (#77, `8373ae3`) and marked G08 completed. The [retirement gate](../development/g08-retirement.md) had not fully held at that point; the open items are the follow-up list there. This acceptance is the owner's decision, not proof that the gate was met. Amends [ADR 0001](0001-rust-and-tokio.md), [ADR 0019](0019-vendored-serenity.md) and the Rust parts of [ADR 0003](0003-workspace-boundaries.md); completes [ADR 0040](0040-go-backend-migration.md).
 
 ## Context
 Production switched to the Go backend on 2026-12-31 at 00:15 CET (G07). Rust has been stopped since, with its database, image, cold volume copies and final dumps kept as the rollback. Two builds in one repository cost double the CI time, keep a Rust toolchain and a patched vendored dependency alive, and let Go tests read Rust sources. The plan (G08) asks for one backend once the new one has run stably, has a verified backup and restore, and its expected cases no longer depend on the old build.
