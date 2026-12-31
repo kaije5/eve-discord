@@ -56,9 +56,9 @@ for _ in $(seq 1 90); do curl -fsS "http://127.0.0.1:$PORT/healthz" >/dev/null 2
 [ "$ok" = 1 ] && pass "/healthz 200" || { failed "the application did not serve /healthz"; compose logs --tail 20 companion 2>&1 | tail -20; }
 mig_code=$(compose ps -a migrate --format '{{.ExitCode}}' 2>/dev/null | head -1)
 [ "$mig_code" = 0 ] && pass "the migrate service finished with exit 0" || failed "migrate exit code '$mig_code'"
-compose logs migrate 2>&1 | grep -q 'migrate: applied 15 of 15' && pass "migrate applied the whole history" || failed "migrate did not report 15 of 15"
-[ "$(psql_app -c 'SELECT count(*) FILTER (WHERE success) || '"'"'/'"'"' || count(*) FROM _sqlx_migrations')" = 15/15 ] \
-  && pass "history holds 15 successful rows" || failed "unexpected migration history"
+compose logs migrate 2>&1 | grep -q 'migrate: applied 19 of 19' && pass "migrate applied the whole history" || failed "migrate did not report 19 of 19"
+[ "$(psql_app -c 'SELECT count(*) FILTER (WHERE success) || '"'"'/'"'"' || count(*) FROM _sqlx_migrations')" = 19/19 ] \
+  && pass "history holds 19 successful rows" || failed "unexpected migration history"
 compose logs companion 2>&1 | grep -q 'migration applied' && failed "the application migrated although the migrator owns the schema" || pass "the application did not migrate (MIGRATE_ON_START=false)"
 curl -fsS "http://127.0.0.1:$PORT/readyz" 2>/dev/null | grep -qx ready && pass "/readyz 200" || failed "/readyz not ready"
 curl -fsS "http://127.0.0.1:$PORT/metrics" 2>/dev/null | grep -q '^db_pool_connections' && pass "/metrics serves pool metrics" || failed "/metrics missing pool metrics"
@@ -94,7 +94,7 @@ if bash scripts/backup.sh "$WORK/backups" >"$WORK/backup.log" 2>&1; then
   else failed "restore drill"; tail -5 "$WORK/restore.log"; fi
   if bash scripts/restore.sh "$dump" smoke_restored >"$WORK/restore2.log" 2>&1; then
     out=$(COMPANION_DB_NAME=smoke_restored compose run --rm --no-deps -T migrate 2>&1)
-    echo "$out" | grep -q 'migrate: applied 0 of 15' && pass "the Go migrator finds a restored database complete" || { failed "migrate on the restored database"; echo "$out" | tail -3; }
+    echo "$out" | grep -q 'migrate: applied 0 of 19' && pass "the Go migrator finds a restored database complete" || { failed "migrate on the restored database"; echo "$out" | tail -3; }
   else failed "restore into smoke_restored"; tail -5 "$WORK/restore2.log"; fi
 else
   failed "backup (see tail below)"; tail -5 "$WORK/backup.log"

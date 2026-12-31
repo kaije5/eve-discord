@@ -23,6 +23,7 @@ WHERE blueprint_type_id = ANY($1::BIGINT[]) ORDER BY blueprint_type_id, type_id`
 	recipesOwned = pg.Static("industry.recipes.owned",
 		`SELECT DISTINCT ON (blueprint_type_id) blueprint_type_id, me_level, te_level
 FROM industry_blueprints WHERE workspace_id = $1 AND blueprint_type_id = ANY($2::BIGINT[])
+AND (kind = 'original' OR runs_remaining > 0)
 ORDER BY blueprint_type_id, me_level DESC, te_level DESC`)
 )
 

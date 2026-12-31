@@ -16,8 +16,11 @@ var (
 source_kind, source_character_id, location_id, state, next_line_no, version, created_at, updated_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'active', $9, 1, $10, $10)`)
 	insertLine = pg.Static("planning.lines.insert",
-		`INSERT INTO planning_lines (goal_id, workspace_id, line_no, type_id, quantity, policy, revision, active)
-VALUES ($1, $2, $3, $4, $5, $6, 1, 1)`)
+		`INSERT INTO planning_lines (goal_id, workspace_id, line_no, type_id, quantity, policy, build_goal, revision, active)
+VALUES ($1, $2, $3, $4, $5, $6, $7, 1, 1)`)
+	// The child goal of a build line: it must exist in this workspace, be active and make the part.
+	buildChild = pg.Static("planning.lines.build_child",
+		`SELECT product_type_id, state FROM planning_goals WHERE workspace_id = $1 AND goal_id = $2`)
 	cycleEdges = pg.Static("planning.cycle.edges",
 		`SELECT g.product_type_id AS product, l.type_id AS input
 FROM planning_goals g JOIN planning_lines l ON l.goal_id = g.goal_id
@@ -25,10 +28,10 @@ WHERE g.workspace_id = $1 AND g.state = 'active' AND l.active = 1 AND g.goal_id 
 	goalProduct = pg.Static("planning.goals.product",
 		`SELECT product_type_id FROM planning_goals WHERE goal_id = $1`)
 	linesForEdit = pg.Static("planning.lines.for_edit",
-		`SELECT line_no, type_id, quantity, policy, revision, active
+		`SELECT line_no, type_id, quantity, policy, build_goal, revision, active
 FROM planning_lines WHERE goal_id = $1 ORDER BY line_no`)
 	changeLine = pg.Static("planning.lines.change",
-		`UPDATE planning_lines SET quantity = $3, policy = $4, revision = revision + 1
+		`UPDATE planning_lines SET quantity = $3, policy = $4, build_goal = $5, revision = revision + 1
 WHERE goal_id = $1 AND line_no = $2`)
 	nextLineNo = pg.Static("planning.goals.next_line_no",
 		`UPDATE planning_goals SET next_line_no = next_line_no + 1 WHERE goal_id = $1 RETURNING next_line_no - 1`)
@@ -45,7 +48,7 @@ WHERE goal_id = $1 AND status = 'open' AND line_no = ANY($2)`)
 	bumpGoal = pg.Static("planning.goals.bump",
 		`UPDATE planning_goals SET version = version + 1, updated_at = $2 WHERE goal_id = $1`)
 	replanLine = pg.Static("planning.lines.replan",
-		`UPDATE planning_lines SET policy = $3, revision = revision + 1
+		`UPDATE planning_lines SET policy = $3, build_goal = NULL, revision = revision + 1
 WHERE goal_id = $1 AND line_no = $2 AND active = 1`)
 	closeMissed = pg.Static("planning.suggestions.close_missed",
 		`UPDATE planning_suggestions SET status = 'replanned', updated_at = $3
@@ -63,7 +66,7 @@ WHERE workspace_id = $1 AND plan_id = $2 AND goal_id <> $3 AND state IN ('active
 state, plan_id, consumed_at, delivered_output, version
 FROM planning_goals WHERE workspace_id = $1 ORDER BY created_at, goal_id COLLATE "C"`)
 	snapLines = pg.Static("planning.snapshot.lines",
-		`SELECT goal_id, line_no, type_id, quantity, policy, revision, active
+		`SELECT goal_id, line_no, type_id, quantity, policy, build_goal, revision, active
 FROM planning_lines WHERE workspace_id = $1 ORDER BY goal_id COLLATE "C", line_no`)
 	snapSuggestions = pg.Static("planning.snapshot.suggestions",
 		`SELECT suggestion_id, goal_id, line_no, line_revision, kind, type_id, quantity, status,
@@ -131,6 +134,11 @@ RETURNING goal_id`)
 		`INSERT INTO planning_exports (goal_id, workspace_id, idempotency_key, quantity, created_at)
 VALUES ($1, $2, $3, $4, $5)`)
 
+	// Trees take their tree goals and picks with them; the goals themselves go with eraseGoals.
+	eraseTrees = pg.Static("planning.erase.trees",
+		`DELETE FROM planning_trees WHERE workspace_id = $1`)
+	eraseTreeSettings = pg.Static("planning.erase.tree_settings",
+		`DELETE FROM planning_tree_settings WHERE workspace_id = $1`)
 	eraseGoals = pg.Static("planning.erase.goals",
 		`DELETE FROM planning_goals WHERE workspace_id = $1`)
 )

@@ -36,6 +36,26 @@
    "checksum_sha384": "25d167864c57be7d525502e3a035bde76b7e210f95fa47e56a9aa8426f22012995676e1b2fbb45954fc7cb3d537a3c38"
   },
   {
+   "version": 32,
+   "description": "planning trees",
+   "checksum_sha384": "f7dfbef769952f76feda1b6a0d6b91d6da0608339af0860a33e443a377b3d9b09bfc1211b3a2d1461e4208ccc632409f"
+  },
+  {
+   "version": 33,
+   "description": "planning tree picks",
+   "checksum_sha384": "32501a421d2bbd77a70020c7ab178c021f9366dd16c7d7cb06d6f714557578f7633d0a90aa2f4f443ffb88383c630b58"
+  },
+  {
+   "version": 34,
+   "description": "planning tree settings",
+   "checksum_sha384": "e1517e135991f2e4f10be138039cb098e15d1d20ea9dd84f685579c773bfee4fd759fbda39aec34b8576bbe118cf4f05"
+  },
+  {
+   "version": 35,
+   "description": "planning lines build",
+   "checksum_sha384": "85b818677744fc91995036797b16b96bac2b02ce9e2b71f0a7cdb4424710be8eed18bcd206bca410dfb865cb3a9e0c5e"
+  },
+  {
    "version": 40,
    "description": "industry reference",
    "checksum_sha384": "d0008b6ca6c0fb3939cddec851dc74490c7100df31699ce5d86f9d427d0520e6f7f110fd2949172e9cd44066dbaadea5"

@@ -766,6 +766,10 @@ func TestAReceiptRecordBelongsToOneGoalForGood(t *testing.T) {
 }
 
 func TestTheLimitsOfGoalsAndAnUnknownWorkspace(t *testing.T) {
+	// Tree goals count towards the cap (ADR 0046), so it is 200 and not the 100 of P08.
+	if application.MaxActiveGoals != 200 {
+		t.Fatalf("the active goal cap is %d, want 200", application.MaxActiveGoals)
+	}
 	r := setup(t)
 	for i := 0; i < application.MaxActiveGoals; i++ {
 		g := goal()

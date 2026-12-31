@@ -19,15 +19,14 @@ const (
 	// Buy buys everything stock does not cover and ignores forecasts.
 	Buy Policy = "buy"
 	// Build is supplied by a child goal that builds the part (ADR 0046). It has a fourth amount,
-	// ToBuild, and never uses a forecast. ParsePolicy does not accept it yet: the planning
-	// application layer and the web adapter take it in with the schema change (L03 T5).
+	// ToBuild, and never uses a forecast.
 	Build Policy = "build"
 )
 
 // ParsePolicy reads the wire name of a policy.
 func ParsePolicy(s string) (Policy, bool) {
 	switch Policy(s) {
-	case Wait, Buy:
+	case Wait, Buy, Build:
 		return Policy(s), true
 	}
 	return "", false

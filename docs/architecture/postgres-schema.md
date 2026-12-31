@@ -16,6 +16,10 @@ has its own SQLx history (`_sqlx_migrations`) that starts at version 1.
 | 3 | `0003_colonies.sql` | `colonies_*` tables: observations, layouts, pins, pin contents, routes, reminders and pickups ([ADR 0035](../adr/0035-colonies-and-forecasts.md)). |
 | 30 | `0030_planning.sql` | `planning_*` tables: goals, lines, suggestions, receipts and exports ([ADR 0037](../adr/0037-production-planner.md)). |
 | 31 | `0031_planning_receipt_baseline.sql` | `planning_suggestions.received_baseline`: receipts already on the line when a suggestion is committed, so only later receipts fulfil it. |
+| 32 | `0032_planning_trees.sql` | `planning_trees` and `planning_tree_goals`: the build planner's tree row and the goal of each node set to build ([ADR 0046](../adr/0046-build-tree-on-the-planning-module.md)). |
+| 33 | `0033_planning_tree_picks.sql` | `planning_tree_picks`: the pilot's stock-group override per node, with the free units it was made against. |
+| 34 | `0034_planning_tree_settings.sql` | `planning_tree_settings`: per workspace hubs (1 to 8), valuation hub and optional hauling rate. |
+| 35 | `0035_planning_lines_build.sql` | `planning_lines.policy` also allows `build`; `build_goal` names the child goal, and only a build line has one. |
 | 20 | `0020_finance.sql` | `finance_*` tables: purchases, sales, wallet journal rows, transfers and wallet sources ([ADR 0036](../adr/0036-finance.md)). |
 
 ## Type mapping

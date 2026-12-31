@@ -174,12 +174,48 @@ func checkCycle(ctx context.Context, tx *pg.Tx, ws id.Workspace, skip string, pr
 	return nil
 }
 
+// buildGoalArg is the child goal of a line as a nullable column value.
+func buildGoalArg(l application.LineSpec) *string {
+	if l.BuildGoal == "" {
+		return nil
+	}
+	return &l.BuildGoal
+}
+
+// checkBuildChild refuses a build line whose child goal is not an active goal of this workspace
+// that makes the line's part. It runs under the workspace lock, so the child cannot be cancelled
+// between the check and the write. A line of another policy names no child; the service has
+// already refused one that does.
+func checkBuildChild(ctx context.Context, tx *pg.Tx, ws id.Workspace, l application.LineSpec) error {
+	if l.Policy != domain.Build {
+		return nil
+	}
+	var product int64
+	var state string
+	if err := tx.QueryRow(ctx, buildChild, ws.String(), l.BuildGoal).Scan(&product, &state); err != nil {
+		if errors.Is(err, pg.ErrNoRows) {
+			return application.Invalid("A part to build needs its own goal in this workspace.")
+		}
+		return err
+	}
+	if product != int64(l.TypeID) {
+		return application.Invalid("The goal that builds a part must make that part.")
+	}
+	if state != string(application.GoalActive) {
+		return application.Invalid("The goal that builds a part must be active.")
+	}
+	return nil
+}
+
 func insertLineRow(ctx context.Context, tx *pg.Tx, ws id.Workspace, goal string, no int64, l application.LineSpec) error {
 	q, err := i64(l.Quantity)
 	if err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, insertLine, goal, ws.String(), no, int64(l.TypeID), q, string(l.Policy))
+	if err := checkBuildChild(ctx, tx, ws, l); err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, insertLine, goal, ws.String(), no, int64(l.TypeID), q, string(l.Policy), buildGoalArg(l))
 	return err
 }
 
@@ -256,6 +292,7 @@ func (s *Store) EditGoal(ctx context.Context, ws id.Workspace, goal string, vers
 		type existing struct {
 			no, typ, qty int64
 			policy       string
+			buildGoal    *string
 			active       bool
 		}
 		rows, err := tx.Query(ctx, linesForEdit, goal)
@@ -266,7 +303,7 @@ func (s *Store) EditGoal(ctx context.Context, ws id.Workspace, goal string, vers
 		for rows.Next() {
 			var e existing
 			var revision, active int64
-			if err := rows.Scan(&e.no, &e.typ, &e.qty, &e.policy, &revision, &active); err != nil {
+			if err := rows.Scan(&e.no, &e.typ, &e.qty, &e.policy, &e.buildGoal, &revision, &active); err != nil {
 				rows.Close()
 				return err
 			}
@@ -294,8 +331,15 @@ func (s *Store) EditGoal(ctx context.Context, ws id.Workspace, goal string, vers
 			}
 			if live != nil {
 				kept[live.no] = true
-				if live.qty != q || live.policy != string(spec.Policy) {
-					if _, err := tx.Exec(ctx, changeLine, goal, live.no, q, string(spec.Policy)); err != nil {
+				child := ""
+				if live.buildGoal != nil {
+					child = *live.buildGoal
+				}
+				if live.qty != q || live.policy != string(spec.Policy) || child != spec.BuildGoal {
+					if err := checkBuildChild(ctx, tx, ws, spec); err != nil {
+						return err
+					}
+					if _, err := tx.Exec(ctx, changeLine, goal, live.no, q, string(spec.Policy), buildGoalArg(spec)); err != nil {
 						return err
 					}
 					touched = append(touched, live.no)
@@ -560,10 +604,17 @@ func (s *Store) RecordExport(ctx context.Context, ws id.Workspace, goal string, 
 }
 
 // EraseWorkspace removes every planning row of the workspace; it returns the goals removed. The
-// lines, suggestions, receipts and exports go with their goals.
+// lines, suggestions, receipts and exports go with their goals; the tree goals and picks go with
+// their trees.
 func (s *Store) EraseWorkspace(ctx context.Context, ws id.Workspace) (uint64, error) {
 	var removed uint64
 	err := s.update(ctx, func(ctx context.Context, tx *pg.Tx) error {
+		if _, err := tx.Exec(ctx, eraseTrees, ws.String()); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, eraseTreeSettings, ws.String()); err != nil {
+			return err
+		}
 		n, err := tx.Exec(ctx, eraseGoals, ws.String())
 		removed = uint64(n)
 		return err
@@ -661,10 +712,14 @@ func readSnapshot(ctx context.Context, tx *pg.Tx, ws id.Workspace) (application.
 
 	if err := each(ctx, tx, snapLines, ws, func(r pg.Rows) error {
 		var goal, policy string
+		var buildGoal *string
 		var l application.LineRow
 		var no, typ, qty, rev, active int64
-		if err := r.Scan(&goal, &no, &typ, &qty, &policy, &rev, &active); err != nil {
+		if err := r.Scan(&goal, &no, &typ, &qty, &policy, &buildGoal, &rev, &active); err != nil {
 			return err
+		}
+		if buildGoal != nil {
+			l.BuildGoal = *buildGoal
 		}
 		var err error
 		if l.LineNo, err = u32(no); err != nil {

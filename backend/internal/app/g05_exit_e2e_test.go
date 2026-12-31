@@ -121,6 +121,14 @@ func (w *todayWorld) seedEveryModule(t *testing.T, u user, n int, discord string
 	w.sql(t, `INSERT INTO planning_receipts (workspace_id, goal_id, line_no, source_kind, source_id, quantity, created_at) VALUES ($1, $2, 2, 'trip', $3, 5, 1)`,
 		ws, g.ID, "line-"+ws[:8])
 	w.sql(t, `INSERT INTO planning_exports (goal_id, workspace_id, idempotency_key, quantity, created_at) VALUES ($1, $2, 'k', 1, 1)`, g.ID, ws)
+	// The build planner's tree rows (L03 T5): a tree with a goal, a stock pick and the settings.
+	tree := fmt.Sprintf("%032x", 5400+n)
+	w.sql(t, `INSERT INTO planning_trees (tree_id, workspace_id, root_type_id, units, source_kind, location_id, state, version, created_at, updated_at)
+		VALUES ($1, $2, 1230, 2, 'manual', 60000004, 'active', 1, 1, 1)`, tree, ws)
+	w.sql(t, `INSERT INTO planning_tree_goals (tree_id, goal_id, workspace_id, node_type_id, depth, position) VALUES ($1, $2, $3, 1230, 0, 1)`, tree, g.ID, ws)
+	w.sql(t, `INSERT INTO planning_tree_picks (tree_id, workspace_id, node_type_id, source_kind, location_id, free_units, created_at)
+		VALUES ($1, $2, 1230, 'manual', 60000009, 7, 1)`, tree, ws)
+	w.sql(t, `INSERT INTO planning_tree_settings (workspace_id, hub_station_ids, valuation_hub, updated_at) VALUES ($1, ARRAY[60003760], 60003760, 1)`, ws)
 	tv := w.trip(t, u)
 	tv = w.returnLine(t, u, tv, planBought, 50, shop.RequirementRef)
 	if _, err := w.r.Logistics().Collect(ctx, act, tripLineOf(t, tv, planBought).ID, 0, 20, logapp.Web); err != nil {

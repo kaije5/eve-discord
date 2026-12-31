@@ -85,7 +85,11 @@ func checkLines(product id.Type, lines []LineSpec) error {
 			return Invalid("Every input needs a quantity from 1 to 2147483647.")
 		}
 		if _, ok := domain.ParsePolicy(string(l.Policy)); !ok {
-			return Invalid("An input's policy must be wait or buy.")
+			return Invalid("An input's policy must be wait, buy or build.")
+		}
+		// A build line is made by a goal of its own; no other line names one.
+		if (l.Policy == domain.Build) != (l.BuildGoal != "") || (l.BuildGoal != "" && !isGoalID(l.BuildGoal)) {
+			return Invalid("A part to build needs the goal that builds it, and no other input has one.")
 		}
 		if seen[l.TypeID] {
 			return Invalid("An input is listed twice.")
@@ -96,6 +100,19 @@ func checkLines(product id.Type, lines []LineSpec) error {
 		}
 	}
 	return nil
+}
+
+// isGoalID is true for the 32 lower-case hex digits every goal id has.
+func isGoalID(s string) bool {
+	if len(s) != 32 {
+		return false
+	}
+	for _, c := range s {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
 }
 
 func checkUnits(units uint64) error {
@@ -220,11 +237,11 @@ func (s *Service) viewFromRow(row GoalRow, receipts []ReceiptRow, c *computed) G
 		if !l.Active {
 			continue
 		}
-		lp := LinePosition{LineNo: l.LineNo, Revision: l.Revision, TypeID: l.TypeID, Quantity: l.Quantity, Policy: l.Policy,
+		lp := LinePosition{LineNo: l.LineNo, Revision: l.Revision, TypeID: l.TypeID, Quantity: l.Quantity, Policy: l.Policy, BuildGoal: l.BuildGoal,
 			Received: receivedOn(merged, l.LineNo, FromPickup) + receivedOn(merged, l.LineNo, FromTrip), Blocked: blocked(l.LineNo)}
 		if c != nil {
 			if p, ok := c.positions[l.LineNo]; ok {
-				lp.NeededNow, lp.ExpectedLocally, lp.StillToBuy = p.NeededNow, p.ExpectedLocally, p.StillToBuy
+				lp.NeededNow, lp.ExpectedLocally, lp.StillToBuy, lp.ToBuild = p.NeededNow, p.ExpectedLocally, p.StillToBuy, p.ToBuild
 			}
 		}
 		v.Lines = append(v.Lines, lp)
@@ -726,7 +743,9 @@ func (s *Service) Replan(ctx context.Context, a actor.Actor, goal string, versio
 	if err != nil {
 		return GoalView{}, err
 	}
-	if _, ok := domain.ParsePolicy(string(p)); !ok {
+	// A replan chooses between waiting and buying. A build line comes with its child goal (an edit
+	// or a tree), never from a replan alone.
+	if p != domain.Wait && p != domain.Buy {
 		return GoalView{}, Invalid("The policy must be wait or buy.")
 	}
 	if err := s.d.Store.Replan(ctx, ws, goal, version, line, p, s.d.Clock.Now()); err != nil {
