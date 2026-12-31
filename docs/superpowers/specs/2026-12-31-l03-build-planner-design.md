@@ -1,6 +1,6 @@
 # L03 build planner: design
 
-Status: design only, 2026-12-31. No production code in this change. Decisions marked **Open owner decision** are not taken; each gives options and a recommendation. [ADR 0046](../../adr/0046-build-tree-on-the-planning-module.md) is drafted as Proposed and becomes Accepted when the owner answers them.
+Status: design only, 2026-12-31. No production code in this change. The owner decided D1 to D5 on 2026-12-31 (§8); each decision below is marked with the chosen option. [ADR 0046](../../adr/0046-build-tree-on-the-planning-module.md) is Accepted.
 
 Sources: [production loop design, L03](2026-12-23-production-loop-design.md#l03--build-planner-extends-p08), the "Handoff to L03" in the [Go migration plan](../plans/2026-12-28-go-migration.md), [ADR 0037](../../adr/0037-production-planner.md), [ADR 0030](../../adr/0030-inventory-and-reservations.md), [ADR 0032](../../adr/0032-trips-and-custody.md), [ADR 0034](../../adr/0034-industry-plans.md), [ADR 0035](../../adr/0035-colonies-and-forecasts.md), [ADR 0038](../../adr/0038-fill-in-from-eve.md). The code was read on `main` at `e75efe6`.
 
@@ -107,7 +107,7 @@ Only inventory decides availability (ADR 0030). Planning keeps its rule: it read
 - Nodes claim from the shared pool in creation order, so one stack is never counted twice (existing `Partition`).
 - Only picks **at the build location** count as `needed_now`, as in P08. Stock at another location is shown as "available elsewhere" and is not claimed: moving it needs an outbound trip line and a reservation, which planning cannot make.
 
-**Open owner decision D3: stock held away from the build location.** Options: (a) advisory only, shown with its location, the pilot moves it by hand; (b) accepting a pick elsewhere adds an outbound line with a reservation through a second logistics write port; (c) add a fifth amount `to_move` to the partition. Recommendation: (a) for L03 (no new write path, keeps the contract small); (b) as a follow-up if the owner wants it.
+**Decision (owner, 2026-12-31) D3: stock held away from the build location.** **Chosen: Option (a), advisory only. Recommendation adopted.** Options: (a) advisory only, shown with its location, the pilot moves it by hand; (b) accepting a pick elsewhere adds an outbound line with a reservation through a second logistics write port; (c) add a fifth amount `to_move` to the partition. Recommendation: (a) for L03 (no new write path, keeps the contract small); (b) as a follow-up if the owner wants it.
 
 ### 4.4 Hub comparison and market demand
 
@@ -124,7 +124,7 @@ The policy of a line gains a third value, `build`, and a line with that policy c
 - A `build` line is supplied by a child goal (a goal whose product is the line's type). `needed_now = min(qty, max(received, in stock))` as before; `to_build = qty − needed_now`; `expected_locally` and `still_to_buy` are 0. For every line `needed_now + expected_locally + still_to_buy + to_build = quantity`. Existing lines have `to_build = 0`, so recorded results and `contracts/cases/planning-rules` stay valid; new cases are added.
 - When the child goal's linked industry plan is delivered, the output becomes stock as inventory observes it; until then the part shows as "building" with the plan's status.
 
-**Open owner decision D1: how a tree maps onto goals and lines.**
+**Decision (owner, 2026-12-31) D1: how a tree maps onto goals and lines.** **Chosen: Option C, one goal per built node plus a tree row. Recommendation adopted.**
 
 | Option | Shape | For | Against |
 |---|---|---|---|
@@ -173,7 +173,7 @@ Flipping changes the parent line's policy, which raises its revision. The planne
 | build → buy, child has no plan or a `reserved` or `cancelled` plan | The child goal is cancelled (its committed suggestions stay); the parent line becomes `buy` with a new revision and a new open shopping suggestion. |
 | build → buy, child plan `running` or later | Refused with the plan's state. The pilot cancels or finishes the plan in industry first; planning never cancels it. |
 
-**Open owner decision D4: a committed purchase the pilot no longer wants.** Options: (a) leave it and flag it; the pilot removes the trip line by hand; (b) refuse the flip while a committed purchase is undelivered; (c) offer an explicit "remove the trip line too" action that calls logistics `RemoveLine` after confirmation (needs a second logistics write port). Recommendation: (a) now, because it matches ADR 0037's "never cancel what the pilot committed"; (c) later.
+**Decision (owner, 2026-12-31) D4: a committed purchase the pilot no longer wants.** **Chosen: Option (a), leave it and flag it; (c) stays a later task. Recommendation adopted.** Options: (a) leave it and flag it; the pilot removes the trip line by hand; (b) refuse the flip while a committed purchase is undelivered; (c) offer an explicit "remove the trip line too" action that calls logistics `RemoveLine` after confirmation (needs a second logistics write port). Recommendation: (a) now, because it matches ADR 0037's "never cancel what the pilot committed"; (c) later.
 
 ### 4.9 Price freshness
 
@@ -185,9 +185,9 @@ The market module already classifies an observation as `Fresh`, `Stale` or `Unav
 4. A tree is re-priced on every read; no price is stored. The accept dialog re-reads the ladder at confirmation and shows the figure it saw. Accepting a stale buy is allowed because the quantity, not the price, goes on the trip; the dialog says "price older than N minutes".
 5. Only quantities, mode and picks are stored with the tree.
 
-**Open owner decision D5: how strict "cheaper" is.** Options: (a) both sides fresh within the existing limit; (b) allow stale within a separate, longer planning window (for example 4 hours) with the age visible; (c) a per-pilot setting. Recommendation: (a), because it adds no setting and is honest about collection lag. T3 measures how long a first hub price takes after a hold; if collection is slower than the limit in practice, choose (b).
+**Decision (owner, 2026-12-31) D5: how strict "cheaper" is.** **Chosen: Option (a), the existing 15-minute limit; T3 measures real price age first. Recommendation adopted.** Options: (a) both sides fresh within the existing limit; (b) allow stale within a separate, longer planning window (for example 4 hours) with the age visible; (c) a per-pilot setting. Recommendation: (a), because it adds no setting and is honest about collection lag. T3 measures how long a first hub price takes after a hold; if collection is slower than the limit in practice, choose (b).
 
-**Open owner decision D2: must a build node have a blueprint the pilot owns?** Options: (a) yes; a node without one is buy-only with `no_blueprint`; (b) allow a hypothetical ME 0, TE 0 blueprint, marked "not owned", with a cost but no goal creation; (c) (a) by default with a toggle for (b). Recommendation: (a): it matches L01's data and never shows a build the pilot cannot start. Revisit (c) with L04, which needs the same answer for its watchlist.
+**Decision (owner, 2026-12-31) D2: must a build node have a blueprint the pilot owns?** **Chosen: Option (a), a build node needs an owned blueprint. Recommendation adopted.** Options: (a) yes; a node without one is buy-only with `no_blueprint`; (b) allow a hypothetical ME 0, TE 0 blueprint, marked "not owned", with a cost but no goal creation; (c) (a) by default with a toggle for (b). Recommendation: (a): it matches L01's data and never shows a build the pilot cannot start. Revisit (c) with L04, which needs the same answer for its watchlist.
 
 ## 5. The acceptance scenario "build 2 Hulks"
 
@@ -242,25 +242,27 @@ New routes under `/api/v1/planning/trees`: preview (no write), create, get, flip
 
 ## 7. ADR needed
 
-Yes: [ADR 0046, Build tree on the planning module](../../adr/0046-build-tree-on-the-planning-module.md), drafted with this change as **Proposed**. Its decisions: the tree lives in `planning`, not in a new module; the `build` policy and the fourth amount `to_build`; the single idempotent write from planning to logistics; and the goal mapping once D1 is answered. No new infrastructure is introduced, so no infrastructure ADR is needed. T5 adds an amendment note to ADR 0037 for its "planning reads and never writes" sentence.
+Yes: [ADR 0046, Build tree on the planning module](../../adr/0046-build-tree-on-the-planning-module.md), drafted with this change and **Accepted** by the owner on 2026-12-31. Its decisions: the tree lives in `planning`, not in a new module; the `build` policy and the fourth amount `to_build`; the single idempotent write from planning to logistics; and the goal mapping (D1, decided). No new infrastructure is introduced, so no infrastructure ADR is needed. T5 adds an amendment note to ADR 0037 for its "planning reads and never writes" sentence.
 
-## 8. Open owner decisions
+## 8. Owner decisions
 
-| ID | Question | Recommendation |
+Decided by the owner on 2026-12-31. No decision is open. The owner also accepted the engineering defaults below.
+
+| ID | Question | Decision |
 |---|---|---|
-| D1 | One goal per tree (A), per built node (B), or per built node plus a tree row (C) | C |
+| D1 | One goal per tree (A), per built node (B), or per built node plus a tree row (C) | C: tree row plus one goal per built node |
 | D2 | Must a build node have an owned blueprint | Yes (a) |
-| D3 | Stock away from the build location: advisory (a), outbound line (b), fifth amount (c) | (a) |
-| D4 | Committed purchase when a node flips to build: leave and flag (a), refuse (b), offer to remove the trip line (c) | (a), (c) later |
-| D5 | "Cheaper" needs both sides fresh within the existing limit (a), a longer planning window (b), a setting (c) | (a), measure first |
+| D3 | Stock away from the build location: advisory (a), outbound line (b), fifth amount (c) | (a) advice only |
+| D4 | Committed purchase when a node flips to build: leave and flag (a), refuse (b), offer to remove the trip line (c) | (a) leave and flag |
+| D5 | "Cheaper" needs both sides fresh within the existing limit (a), a longer planning window (b), a setting (c) | (a) existing 15-minute limit; T3 measures real price age first |
 
-Settled here as engineering bounds, which the owner may still change: the limits in §4.6, the merge of shared parts, the integer and rounding rules, and the pick order of §4.3.
+Engineering defaults accepted by the owner on 2026-12-31 (depth 8, 150 nodes, 30 built nodes, 10 trees per workspace, active-goal cap 200): the limits in §4.6, the merge of shared parts, the integer and rounding rules, and the pick order of §4.3.
 
 ## 9. Test-first implementation plan
 
 Each task is one thread. Each starts with a failing test, then the minimum code, then refactor. Each ends with `gofmt -l .` empty, `go vet ./...`, `go run ./cmd/importcheck .`, `go test -race -count=1 ./...` on throwaway containers, `bash scripts/check-docs.sh`, and the document updates it names. This change starts none of them.
 
-Order: the owner answers D1 to D5 first. T1 to T4 can then run in parallel. T5 needs T1. T6 needs T1, T2, T4 and T5. T7 can run beside T5. T8 needs T6 and T7. T9 needs T8. T10 is last.
+Order: D1 to D5 are decided. T1 to T4 can run in parallel. T5 needs T1. T6 needs T1, T2, T4 and T5. T7 can run beside T5. T8 needs T6 and T7. T9 needs T8. T10 is last.
 
 **T1. Pure tree and cost rules (`planning/domain`).** Tests first: table cases in new `contracts/cases/planning-tree/*.json` (expansion, merge of shared parts, depth, node and build limits, cycle, runs and surplus, build-versus-buy cost, ladder walk with truncation, unknown propagation, cheaper marker, freshness gate, hauling rounding) read by `domain/tree_cases_test.go`; property tests for overflow (no wrap, `too_large`), sums and merge-order independence; four-amount partition cases added to `planning-rules`. Acceptance: all pass with `-race`; no I/O or clock in the package; `go test ./internal/parity` unchanged.
 
@@ -270,7 +272,7 @@ Order: the owner answers D1 to D5 first. T1 to T4 can then run in parallel. T5 n
 
 **T4. Inventory: free stock by type (`inventory`).** Tests first: `FreeByType` returns groups across locations net of reservations by other plans and trips; reserved units never appear free; another workspace sees nothing. Acceptance: inventory conformance tests extended; an amendment note on ADR 0030.
 
-**T5. Planning schema, policy `build` and `to_build` (`planning`).** Tests first: migrations 0032 to 0039 apply on a migrated database; `build` lines partition with `to_build`; the three-amount contract and every old case still hold; `TestTheLimitsOfGoalsAndAnUnknownWorkspace` updated for 200 goals; the eraser removes tree rows and only the workspace's. Acceptance: pgstore tests, SQL manifest, the `to_build` field in the contract file, ADR 0046 set to Accepted if D1 is answered, ADR 0037 amendment note.
+**T5. Planning schema, policy `build` and `to_build` (`planning`).** Tests first: migrations 0032 to 0039 apply on a migrated database; `build` lines partition with `to_build`; the three-amount contract and every old case still hold; `TestTheLimitsOfGoalsAndAnUnknownWorkspace` updated for 200 goals; the eraser removes tree rows and only the workspace's. Acceptance: pgstore tests, SQL manifest, the `to_build` field in the contract file, ADR 0037 amendment note.
 
 **T6. Planning tree use cases (`planning/application`).** Tests first: preview writes nothing; create makes goals leaves-first and one tree row; refresh gives build, stock-pick and receipt positions; an override persists and drops when its evidence changes; each flip rule of §4.8; a port failure fails the refresh and shows no guess; version conflicts. Acceptance: pgstore and application tests; Today attention items for outdated tree commitments.
 
