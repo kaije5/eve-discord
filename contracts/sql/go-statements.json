@@ -5428,6 +5428,20 @@
    ],
    "columns": []
   },
+  "planning.erase.tree_settings": {
+   "sql_sha256": "d69c8814a5aa43f06b75013b47c21d130d6e00ffcd29f22077062bc602729f4e",
+   "params": [
+    "text"
+   ],
+   "columns": []
+  },
+  "planning.erase.trees": {
+   "sql_sha256": "f6facff1a1652f0d378d32deac85bbe4ab2d621aff779f349532b2c2947c5896",
+   "params": [
+    "text"
+   ],
+   "columns": []
+  },
   "planning.exports.insert": {
    "sql_sha256": "8f31c651e53ce411daaaeb9a63ce9be98bbfa08d0f88c9c302bed0cc611b7e20",
    "params": [
@@ -5596,18 +5610,30 @@
    ],
    "columns": []
   },
+  "planning.lines.build_child": {
+   "sql_sha256": "fd3d430da33b164fac266fd8c56378913f5a017e4d97849426db1b851a5da3f1",
+   "params": [
+    "text",
+    "text"
+   ],
+   "columns": [
+    "product_type_id:int8",
+    "state:text"
+   ]
+  },
   "planning.lines.change": {
-   "sql_sha256": "ed5218185df8d061d6ef18121f5a4c45583844e116995f0fca98fae7669c31fc",
+   "sql_sha256": "b131b6a2271b2b91e67746f1551017811170fcb53a59834a0760b88fc91b9bce",
    "params": [
     "text",
     "int8",
     "int8",
+    "text",
     "text"
    ],
    "columns": []
   },
   "planning.lines.for_edit": {
-   "sql_sha256": "987dde111610cb67280f8a2110ae15a111ebd0f8a9b0ccbec8b39d394e3f1a1b",
+   "sql_sha256": "ef9c814a19aee1ec37723faa62b289ad995af9ce926a954986268d77f0f5848a",
    "params": [
     "text"
    ],
@@ -5616,24 +5642,26 @@
     "type_id:int8",
     "quantity:int8",
     "policy:text",
+    "build_goal:text",
     "revision:int8",
     "active:int8"
    ]
   },
   "planning.lines.insert": {
-   "sql_sha256": "10f0cf6c3bfd66e14600c89071d3da00da49d300f6cf24f712ee7d27eba7572c",
+   "sql_sha256": "a02c5f1f845fd744a89ae032509dabdcf10dee6d3fc16d22a97644d5df0cd307",
    "params": [
     "text",
     "text",
     "int8",
     "int8",
     "int8",
+    "text",
     "text"
    ],
    "columns": []
   },
   "planning.lines.replan": {
-   "sql_sha256": "e99d911e317ea1676a07ca7e275a37355dfbe47cebe88267d86f1cdf239f8788",
+   "sql_sha256": "d62a8c348f12d5cbe92685a0c8352680990f6240bae9ebcd7ddfc3ba108c5b82",
    "params": [
     "text",
     "int8",
@@ -5693,7 +5721,7 @@
    ]
   },
   "planning.snapshot.lines": {
-   "sql_sha256": "085ecaf661d814a17509fe7b70ab814635269bdb62336ca42f5c4ebf0cf75639",
+   "sql_sha256": "2c1dee7ef8e8154404cd42973be9d53cb365372bc0a1dbd8c8995c39e2ef6ca1",
    "params": [
     "text"
    ],
@@ -5703,6 +5731,7 @@
     "type_id:int8",
     "quantity:int8",
     "policy:text",
+    "build_goal:text",
     "revision:int8",
     "active:int8"
    ]

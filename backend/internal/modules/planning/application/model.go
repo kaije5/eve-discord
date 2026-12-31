@@ -12,7 +12,7 @@ const (
 	MaxQuantity    = 2_147_483_647
 	MaxLines       = 50
 	MaxText        = 80
-	MaxActiveGoals = 100
+	MaxActiveGoals = 200
 	// RefPrefix starts every requirement reference planning writes: planning:{goal}:{line}:{revision}.
 	RefPrefix = "planning:"
 )
@@ -73,6 +73,9 @@ type LineSpec struct {
 	TypeID   id.Type
 	Quantity uint64
 	Policy   domain.Policy
+	// BuildGoal is the goal that makes this part. It is required for a build line and refused for
+	// any other (ADR 0046).
+	BuildGoal string
 }
 
 // NewGoal is a goal to create.
@@ -95,20 +98,24 @@ type GoalEdit struct {
 	Lines []LineSpec
 }
 
-// LinePosition is how one input stands. For an active goal the three amounts add up to Quantity.
-// A consumed goal shows all three as zero.
+// LinePosition is how one input stands. For an active goal the four amounts add up to Quantity.
+// A consumed goal shows all four as zero.
 type LinePosition struct {
 	LineNo   uint32
 	Revision uint32
 	TypeID   id.Type
 	Quantity uint64
 	Policy   domain.Policy
+	// BuildGoal is the goal that builds this part; empty unless Policy is build.
+	BuildGoal string
 	// Received is the units already received through confirmed pickups and delivered trip lines.
 	Received  uint64
 	NeededNow uint64
 	// ExpectedLocally is forecast only: never owned, never reservable.
 	ExpectedLocally uint64
 	StillToBuy      uint64
+	// ToBuild is what a build line's child goal still has to make; 0 for every other policy.
+	ToBuild uint64
 	// Blocked: a committed pickup was missed and the line waits for an explicit replan.
 	Blocked bool
 }
@@ -196,6 +203,8 @@ type LineRow struct {
 	Policy   domain.Policy
 	Revision uint32
 	Active   bool
+	// BuildGoal is the child goal of a build line; empty for any other policy.
+	BuildGoal string
 }
 
 // SuggestionRow is a suggestion as stored.

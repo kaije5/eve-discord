@@ -786,3 +786,6 @@ go:grants.sync_state.record,new,grants,new,grants.sync_state.record,"Go sync run
 go:industry.recipes.by_product,new,industry,new,industry.recipes.by_product,L03 T2 (recipes by product): new Go read statement with no Rust counterpart.
 go:industry.recipes.materials,new,industry,new,industry.recipes.materials,L03 T2 (recipes by product): new Go read statement with no Rust counterpart.
 go:industry.recipes.owned,new,industry,new,industry.recipes.owned,L03 T2 (recipes by product): new Go read statement with no Rust counterpart.
+go:planning.erase.tree_settings,new,planning,new,planning.erase.tree_settings,L03 T5 (planning schema): account deletion also removes the build planner's settings row; no Rust counterpart.
+go:planning.erase.trees,new,planning,new,planning.erase.trees,L03 T5 (planning schema): account deletion also removes the workspace's trees with their tree goals and picks; no Rust counterpart.
+go:planning.lines.build_child,new,planning,new,planning.lines.build_child,L03 T5 (planning schema): checks the child goal of a build line under the workspace lock; no Rust counterpart.

@@ -111,9 +111,6 @@ func millis(v *int64) *clock.Millis {
 
 func policy(t *testing.T, s string) domain.Policy {
 	t.Helper()
-	if s == "build" {
-		return domain.Build
-	}
 	p, ok := domain.ParsePolicy(s)
 	if !ok {
 		t.Fatalf("policy %q", s)
@@ -238,6 +235,45 @@ func TestCompetingGoalsNeverTakeMoreThanThePoolHeld(t *testing.T) {
 		}
 		if fromStock > stock || fromForecast > forecast {
 			t.Fatalf("took %d of %d stock and %d of %d forecast", fromStock, stock, fromForecast, forecast)
+		}
+	})
+}
+
+func TestParsePolicyKnowsExactlyTheThreeWireNames(t *testing.T) {
+	for s, want := range map[string]domain.Policy{"wait": domain.Wait, "buy": domain.Buy, "build": domain.Build} {
+		if got, ok := domain.ParsePolicy(s); !ok || got != want {
+			t.Errorf("ParsePolicy(%q) = %q, %v", s, got, ok)
+		}
+	}
+	for _, s := range []string{"", "Build", "sell", "build ", "wait,buy"} {
+		if got, ok := domain.ParsePolicy(s); ok {
+			t.Errorf("ParsePolicy(%q) accepted as %q", s, got)
+		}
+	}
+}
+
+// The four amounts add up to the need for every policy, and only a build line has a ToBuild.
+func TestTheFourAmountsAlwaysAddUpToTheNeedForEveryPolicy(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		need := rapid.Uint64Range(1, 10_000).Draw(t, "need")
+		stock := rapid.Uint64Range(0, 10_000).Draw(t, "stock")
+		pol := rapid.SampledFrom([]domain.Policy{domain.Wait, domain.Buy, domain.Build}).Draw(t, "policy")
+		pools := domain.NewPools()
+		pools.Stock[key(7, 10)] = stock
+		pools.Forecast[10] = &domain.Forecast{Amount: rapid.Uint64Range(0, 10_000).Draw(t, "forecast")}
+		p := domain.Partition(pools, domain.GoalInput{ID: "g", Source: character, LocationID: 7, Lines: []domain.LineInput{{
+			LineNo: 1, TypeID: 10, Quantity: need, Policy: pol,
+			Received:       rapid.Uint64Range(0, 10_000).Draw(t, "received"),
+			ReservedByPlan: rapid.Uint64Range(0, 10_000).Draw(t, "reserved"),
+			Blocked:        rapid.Bool().Draw(t, "blocked")}}})[0]
+		if p.NeededNow+p.ExpectedLocally+p.StillToBuy+p.ToBuild != need {
+			t.Fatalf("%s: %+v does not add up to %d", pol, p, need)
+		}
+		if pol != domain.Build && p.ToBuild != 0 {
+			t.Fatalf("%s: ToBuild %d", pol, p.ToBuild)
+		}
+		if pol == domain.Build && (p.ExpectedLocally != 0 || p.StillToBuy != 0) {
+			t.Fatalf("a build line used a forecast or a purchase: %+v", p)
 		}
 	})
 }

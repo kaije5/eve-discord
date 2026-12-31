@@ -21,7 +21,7 @@ A pilot wants to build something. Its inputs come from three places: stock alrea
 - **Writes are guarded and idempotent.** Goal versions guard edits, replans, links and cancels. A refresh gathers port data outside any transaction, then writes in one transaction that locks the workspace row and the goal row and compares the goal version it read; a goal edited meanwhile answers `Conflict` and nothing is written. A port failure (inventory, colonies, trips, industry) fails the refresh with `Unavailable`; an unreadable forecast is never treated as an empty one. Changes made through the console (create, edit, commit, replan, link, cancel, export) return the goal refreshed when the other modules answer, and as stored when they do not, because the change itself already happened.
 - **Ownership and deletion.** Every table references `accounts_workspaces` with `ON DELETE CASCADE` and every query filters on the workspace; another workspace's id answers `NotFound`. `PlanningEraser` is registered as a workspace eraser even when planning is off. Planning keeps no data of a character beyond the source id in a goal, so removing a character needs no listener: the goal finds no stock and the pilot edits or cancels it.
 - Review fixes (migration `0031_planning_receipt_baseline.sql`): received goods claim the stock pool even when stock already shows them; a suggestion is fulfilled only by receipts that arrive after its commit; one industry plan backs one goal; the cycle check and the plan claim run under the workspace lock; a refresh that changes data advances the goal version.
-- Tables `planning_goals`, `planning_lines`, `planning_suggestions`, `planning_receipts`, `planning_exports` come from migration `0030_planning.sql` (range 0030 to 0039). At most 100 active goals, 50 lines per goal; quantities are bounded by inventory's 2,147,483,647.
+- Tables `planning_goals`, `planning_lines`, `planning_suggestions`, `planning_receipts`, `planning_exports` come from migration `0030_planning.sql` (range 0030 to 0039). At most 100 active goals (200 since L03, see the amendment), 50 lines per goal; quantities are bounded by inventory's 2,147,483,647.
 
 ## Alternatives
 - **Reserve stock for goals.** Would stop two goals counting one stack, but industry already reserves at plan creation and a second reservation owner would double-hold the same inputs. Rejected; goals read availability and compete in creation order, and the plan link counts industry's reservation as in hand.
@@ -32,6 +32,13 @@ A pilot wants to build something. Its inputs come from three places: stock alrea
 - **Match pickups to goals by planet or character.** A confirmed pickup carries neither goal nor line. Rejected; a pickup counts only after the pilot committed to a pickup suggestion of that type, and once.
 - **Compute amounts from an industry blueprint.** Duplicates the rounding rules of ADR 0034. Rejected for pilot-entered lines; the goal links to the plan afterwards.
 - **Read trips with a new query in the logistics module.** Adds a second reader of trip tables. Rejected for an adapter over `TripConsole` in the companion.
+
+## Amendment: L03 build planner (T5, 2026-12-31)
+[ADR 0046](0046-build-tree-on-the-planning-module.md) extends this decision; nothing above is removed.
+- A line may have the policy `build`, supplied by a child goal that makes the part. It has a fourth amount, `to_build`. For every line `needed_now + expected_locally + still_to_buy + to_build = quantity`; a line that is not `build` has `to_build = 0`, so the recorded cases stay valid. A `build` line never uses a forecast and gets no pickup or shopping suggestion.
+- The cap of active goals rises from 100 to 200, because the goals of a build tree count towards it. Lines per goal stay 50.
+- "Planning reads other modules and never writes" holds for everything except one action added later in L03 (T7): adding a return line with the planning reference to a trip after the pilot confirms. This change adds no write across a module border.
+- A replan still chooses only between `wait` and `buy`: a `build` line comes from an edit or a tree with its child goal, never from a replan.
 
 ## Trade-offs
 - The pilot lists the inputs of a goal by hand; a later change can fill them from an industry blueprint.

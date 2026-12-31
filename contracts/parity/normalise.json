@@ -22,6 +22,12 @@
    "column": "correlation_id",
    "reason": "A trace id: which of two concurrent triggers of one market (the order snapshot and the history baseline) performs the evaluation that sends a message is a race (Go differs from Go between runs), so the grouping of work under one correlation id is not stable. What the work did (rows, quantities, messages) is compared."
   }
+,
+  {
+   "table": "planning_lines",
+   "column": "build_goal",
+   "reason": "L03 T5 (migration 0035) added this column after the Rust reference was retired, so no recorded Rust row has it. It is NULL on every line of every recorded scenario, because those scenarios create wait and buy lines only; where a build line names its child goal is covered by the planning pgstore tests (TestABuildLineNeedsAnActiveGoalOfItsOwnTypeInTheSameWorkspace and neighbours), and the policy column, which does record a build line, is still compared."
+  }
  ],
  "tables": [
   {
