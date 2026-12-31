@@ -1,0 +1,100 @@
+package app
+
+import (
+	"context"
+	"errors"
+
+	"github.com/kaije5/eve-discord/backend/internal/kernel/actor"
+	"github.com/kaije5/eve-discord/backend/internal/kernel/id"
+	kmarket "github.com/kaije5/eve-discord/backend/internal/kernel/market"
+	indapp "github.com/kaije5/eve-discord/backend/internal/modules/industry/application"
+	inddomain "github.com/kaije5/eve-discord/backend/internal/modules/industry/domain"
+	invapp "github.com/kaije5/eve-discord/backend/internal/modules/inventory/application"
+	planapp "github.com/kaije5/eve-discord/backend/internal/modules/planning/application"
+	"github.com/kaije5/eve-discord/backend/internal/modules/planning/domain"
+)
+
+// Compile-time proof that the modules the build tree reads fit the ports planning declared.
+var (
+	_ planapp.Recipes     = treeRecipes{}
+	_ planapp.Materials   = treeMaterials{}
+	_ planapp.StockGroups = treeStock{}
+	_ planapp.HubPrices   = treeHubs{}
+)
+
+// treeRecipes gives the tree industry's recipes by product in planning's own shape, so planning
+// never imports industry.
+type treeRecipes struct{ r *indapp.Recipes }
+
+func (t treeRecipes) RecipesFor(ctx context.Context, ws id.Workspace, types []id.Type) (map[id.Type][]domain.Recipe, error) {
+	got, err := t.r.RecipesFor(ctx, ws, types)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[id.Type][]domain.Recipe, len(got))
+	for typ, rs := range got {
+		for _, r := range rs {
+			rec := domain.Recipe{Blueprint: r.BlueprintType, ProductPerRun: r.ProductPerRun, TimeSeconds: r.TimeSeconds}
+			for _, m := range r.Materials {
+				rec.Materials = append(rec.Materials, domain.Material{TypeID: m.Type, Base: m.Base})
+			}
+			if r.Owned != nil {
+				rec.Owned = &domain.OwnedBlueprint{ME: r.Owned.ME, TE: r.Owned.TE}
+			}
+			out[typ] = append(out[typ], rec)
+		}
+	}
+	return out, nil
+}
+
+// treeMaterials is industry's exact material rule at the blueprint's ME. Facility bonuses are not
+// applied: the tree knows no facility. A figure outside industry's range is too large for the tree,
+// which refuses it instead of wrapping.
+type treeMaterials struct{}
+
+func (treeMaterials) Need(base, runs uint64, me uint8) (uint64, error) {
+	n, err := inddomain.MaterialNeed(base, runs, me, nil)
+	switch {
+	case errors.Is(err, inddomain.ErrOutOfRange), errors.Is(err, inddomain.ErrTooManyRuns):
+		return 0, domain.ErrTooLarge
+	}
+	return n, err
+}
+
+// treeStock gives the tree inventory's free stock by type.
+type treeStock struct{ s *invapp.Service }
+
+func (t treeStock) FreeByType(ctx context.Context, a actor.Actor, types []id.Type) (map[id.Type][]planapp.FreeGroup, error) {
+	got, err := t.s.FreeByType(ctx, a, types)
+	if err != nil {
+		return nil, err
+	}
+	return freeGroups(got), nil
+}
+
+func freeGroups(in map[id.Type][]invapp.FreeGroup) map[id.Type][]planapp.FreeGroup {
+	out := make(map[id.Type][]planapp.FreeGroup, len(in))
+	for typ, gs := range in {
+		for _, g := range gs {
+			out[typ] = append(out[typ], planapp.FreeGroup{Key: g.Key, Free: g.Free})
+		}
+	}
+	return out
+}
+
+// treeHubs gives the tree market data's holds and ladders. The report of what was held is for
+// market data's own tests; the planner only needs to know it worked.
+type treeHubs struct{ h *HubMarkets }
+
+func (t treeHubs) Ladder(ctx context.Context, station uint64, typ id.Type) (kmarket.DepthQuote, error) {
+	return t.h.Ladder(ctx, station, typ)
+}
+
+func (t treeHubs) HoldTree(ctx context.Context, tree string, hubs []uint64, types []id.Type) error {
+	_, err := t.h.HoldTree(ctx, tree, hubs, types)
+	return err
+}
+
+func (t treeHubs) ReleaseTree(ctx context.Context, tree string) error {
+	return t.h.ReleaseTree(ctx, tree)
+}

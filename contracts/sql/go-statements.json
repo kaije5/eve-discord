@@ -5701,7 +5701,7 @@
    ]
   },
   "planning.snapshot.goals": {
-   "sql_sha256": "994c872d2c65169102d06612c751adf076d89b1efd20ff7949c164092c5a2da6",
+   "sql_sha256": "e05609fe0902ad37cb1eaeb72ea551782bd630134363e78c5ed12ac0f49db18e",
    "params": [
     "text"
    ],
@@ -5766,6 +5766,49 @@
     "due_at:int8",
     "committed_at:int8",
     "received_baseline:int8"
+   ]
+  },
+  "planning.snapshot.tree_goals": {
+   "sql_sha256": "4d6dc3a73368a88962e89716edc683100241386b9964eddb7fcafa1494b0a0c7",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "tree_id:text",
+    "goal_id:text",
+    "node_type_id:int8",
+    "depth:int8",
+    "position:int8"
+   ]
+  },
+  "planning.snapshot.tree_picks": {
+   "sql_sha256": "053f792c67310c5c54255ab0b96b16b53a1737bedc7a738d05a1108686ba85ba",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "tree_id:text",
+    "node_type_id:int8",
+    "source_kind:text",
+    "source_character_id:int8",
+    "location_id:int8",
+    "free_units:int8"
+   ]
+  },
+  "planning.snapshot.trees": {
+   "sql_sha256": "3a2c7b5ef48b9b91e5bc29796b921cdec69726f66380d4c26dda2b9cddb34373",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "tree_id:text",
+    "root_type_id:int8",
+    "units:int8",
+    "source_kind:text",
+    "source_character_id:int8",
+    "location_id:int8",
+    "state:text",
+    "version:int8"
    ]
   },
   "planning.suggestions.change_status": {
@@ -5842,6 +5885,128 @@
     "int8"
    ],
    "columns": []
+  },
+  "planning.tree_goals.delete": {
+   "sql_sha256": "750bc87c88f99da8bde283b6bcf366fe1da13337b87f2690544334e4c9a89cb8",
+   "params": [
+    "text",
+    "text",
+    "text"
+   ],
+   "columns": []
+  },
+  "planning.tree_goals.insert": {
+   "sql_sha256": "b72ca66fef06fbe7c06ba0e146a22c4dacaa4f577f6a87a53a48cb049bf97c1f",
+   "params": [
+    "text",
+    "text",
+    "text",
+    "int8",
+    "int8"
+   ],
+   "columns": []
+  },
+  "planning.tree_picks.delete": {
+   "sql_sha256": "61a8ded21b6582b6ee429e920878a02fbb3e0c8a3a1ca43d7a73444dc75d92f4",
+   "params": [
+    "text",
+    "text",
+    "_int8"
+   ],
+   "columns": []
+  },
+  "planning.tree_picks.upsert": {
+   "sql_sha256": "316441342d43b05702b251942f63a51d8a1c5ce07e5fa9df5818c3518295bc52",
+   "params": [
+    "text",
+    "text",
+    "int8",
+    "text",
+    "int8",
+    "int8",
+    "int8",
+    "int8"
+   ],
+   "columns": []
+  },
+  "planning.tree_settings.get": {
+   "sql_sha256": "c6e8bb79d07aa4dda096b3497e41b844af201c5bd964814a987be98b26e5876f",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "hub_station_ids:_int8",
+    "valuation_hub:int8",
+    "hauling_rate_hundredths:int8"
+   ]
+  },
+  "planning.tree_settings.put": {
+   "sql_sha256": "00db81ad5ba2e2f64cb5e1b535ed085ace03f4ddf0588507bec18a84b1b63157",
+   "params": [
+    "text",
+    "_int8",
+    "int8",
+    "int8",
+    "int8"
+   ],
+   "columns": []
+  },
+  "planning.trees.active_all": {
+   "sql_sha256": "f2e6dc1a21407fb80d69554e79ee9ae16bb44a30e03584bafb2ebccf643f0cd5",
+   "params": [],
+   "columns": [
+    "workspace_id:text",
+    "tree_id:text"
+   ]
+  },
+  "planning.trees.bump": {
+   "sql_sha256": "4596a886e87bab848e1f539e6dfa5c6297c76b3ceb7e5db4f5625cf5f16a2bdf",
+   "params": [
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "planning.trees.cancel": {
+   "sql_sha256": "7ad28e50c3f220d50d97a0a744e043a5031e37bd6948f0cca7120e3f353ee036",
+   "params": [
+    "text"
+   ],
+   "columns": []
+  },
+  "planning.trees.count_active": {
+   "sql_sha256": "92ad841259bc3e04033a3537db98f8e52c9795b0491c8af6c613e429115155ca",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "count:int8"
+   ]
+  },
+  "planning.trees.insert": {
+   "sql_sha256": "86830148c2192555f59ba3544501af890a243e66803b6bbe77a79fcaff48cf09",
+   "params": [
+    "text",
+    "text",
+    "int8",
+    "int8",
+    "text",
+    "int8",
+    "int8",
+    "int8"
+   ],
+   "columns": []
+  },
+  "planning.trees.lock": {
+   "sql_sha256": "4cc8973d96f9dcf2263a55993b5f7ec3de2c9726ef0d6cec6a37eff34257b684",
+   "params": [
+    "text",
+    "text"
+   ],
+   "columns": [
+    "state:text",
+    "version:int8"
+   ]
   },
   "planning.workspace.lock": {
    "sql_sha256": "a257049dc2fd1cdb9b1be5d0c1d129fc1ca0ddb6b7960751b276aa1b7fd734f8",

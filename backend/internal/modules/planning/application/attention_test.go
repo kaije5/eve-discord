@@ -90,3 +90,26 @@ func TestTheSourceReadsTheOverviewAndHidesAFailure(t *testing.T) {
 		t.Fatalf("a cancelled caller stays cancelled: %v", err)
 	}
 }
+
+// A purchase the pilot committed to, for a part the tree now builds, says so in words the pilot can
+// act on: how much was bought, of what, and that the plan now builds it.
+func TestACommittedPurchaseOfAPartTheTreeNowBuildsIsNamedInTheItem(t *testing.T) {
+	g := application.GoalView{ID: "g1", Name: "Build 5000", State: application.GoalActive, Version: 3,
+		Lines: []application.LinePosition{{LineNo: 4, Revision: 2, TypeID: 5100, Quantity: 2, Policy: domain.Build, BuildGoal: "c1", ToBuild: 1, Received: 1}},
+		Suggestions: []application.SuggestionView{{ID: "s1", LineNo: 4, LineRevision: 1, TypeID: 5100, Kind: application.Shopping,
+			Quantity: 2, Status: application.Committed}},
+		Exceptions: []application.ExceptionView{{GoalID: "g1", LineNo: 4, Kind: application.CommittedOutdated}}}
+	items := application.AttentionItems([]application.GoalView{g})
+	if len(items) != 1 || items[0].Key != "planning:g1:4:outdated" {
+		t.Fatalf("items: %+v", items)
+	}
+	want := "You committed to buy 2 of item 5100. The plan now builds it; goods that arrive still count."
+	if items[0].Detail == nil || *items[0].Detail != want {
+		t.Fatalf("detail %v, want %q", items[0].Detail, want)
+	}
+	// Any other outdated commitment keeps the general wording.
+	g.Lines[0].Policy, g.Lines[0].BuildGoal = domain.Buy, ""
+	if d := application.AttentionItems([]application.GoalView{g})[0].Detail; d == nil || *d == want {
+		t.Fatalf("a line that is not built keeps the general wording: %v", d)
+	}
+}

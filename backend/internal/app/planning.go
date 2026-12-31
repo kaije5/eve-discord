@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"log/slog"
 
 	"github.com/kaije5/eve-discord/backend/internal/kernel/actor"
 	"github.com/kaije5/eve-discord/backend/internal/kernel/clock"
@@ -79,12 +80,18 @@ type planning struct {
 	today *planapp.Attention
 	// service is the goal use cases; nil with the module off. Only tests reach it.
 	service *planapp.Service
+	// trees is the build tree use cases; nil with the module off. No route reaches it until T8.
+	trees *planapp.Trees
+	// restore holds again the markets of every active tree; run it at every start.
+	restore func(context.Context) error
 }
 
 // wirePlanning completes the module once colonies, inventory, industry and logistics exist. With
 // the module off it mounts nothing.
-func wirePlanning(parts *planningParts, cfg *config.Config, ident *identity, inv *inventoryModule, col *colonies, ind *industry, trips *logistics, clk clock.Clock) (*planning, error) {
+func wirePlanning(parts *planningParts, cfg *config.Config, ident *identity, inv *inventoryModule, col *colonies, ind *industry, trips *logistics, mk *market, indParts *industryParts, clk clock.Clock) (*planning, error) {
 	out := &planning{}
+	// Account deletion must release a tree's market holds even with the module off.
+	parts.eraser.ReleaseTreeHolds(parts.store, treeHubs{mk.hubs})
 	if !cfg.Planning.Enabled {
 		return out, nil
 	}
@@ -104,6 +111,25 @@ func wirePlanning(parts *planningParts, cfg *config.Config, ident *identity, inv
 		return nil, err
 	}
 	out.service = svc
+	deps := planapp.TreeDeps{Service: svc, Store: parts.store, Recipes: treeRecipes{indapp.NewRecipes(indParts.store)}, Materials: treeMaterials{},
+		Stock: treeStock{inv.stock.Inventory}, Hubs: treeHubs{mk.hubs}, Plans: ind.service, Volumes: mk.catalog, Clock: clk, IDs: id.Random{}}
+	if trips.service != nil {
+		deps.TripLines = NewTripLines(trips.service)
+	}
+	trees, err := planapp.NewTrees(deps)
+	if err != nil {
+		return nil, err
+	}
+	out.trees = trees
+	out.restore = func(ctx context.Context) error {
+		n, err := trees.RestoreHolds(ctx)
+		if err != nil {
+			// A tree whose markets cannot be held now is held again by its next change or the next
+			// start; it must not stop the application from starting.
+			slog.Warn("planning could not restore the market holds of every tree", "restored", n, "error", err)
+		}
+		return nil
+	}
 	out.today = planapp.NewAttention(svc)
 	if ident.auth != nil {
 		out.mounts = append(out.mounts, planweb.New(ident.auth, svc).Mounts()...)

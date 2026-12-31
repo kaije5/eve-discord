@@ -47,6 +47,9 @@ func (r *Running) Logistics() *logapp.Service { return r.logistics }
 // Planning is the wired goal service, for end-to-end tests; nil when the module is off.
 func (r *Running) Planning() *planapp.Service { return r.planning }
 
+// PlanningTrees is the wired build tree use cases, for tests; nil with planning off.
+func (r *Running) PlanningTrees() *planapp.Trees { return r.trees }
+
 // Today is the wired Today console, for end-to-end tests.
 func (r *Running) Today() *todayapp.Service { return r.today }
 

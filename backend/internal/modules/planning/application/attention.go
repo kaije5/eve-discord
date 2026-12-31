@@ -7,6 +7,7 @@ import (
 
 	"github.com/kaije5/eve-discord/backend/internal/kernel/actor"
 	"github.com/kaije5/eve-discord/backend/internal/kernel/attention"
+	"github.com/kaije5/eve-discord/backend/internal/modules/planning/domain"
 )
 
 const attentionLink = "/app/planning"
@@ -49,15 +50,19 @@ func AttentionItems(goals []GoalView) []attention.Item {
 		}
 		for _, e := range g.Exceptions {
 			var revision uint32
-			for _, l := range g.Lines {
-				if l.LineNo == e.LineNo {
-					revision = l.Revision
+			var line *LinePosition
+			for i := range g.Lines {
+				if g.Lines[i].LineNo == e.LineNo {
+					revision, line = g.Lines[i].Revision, &g.Lines[i]
 					break
 				}
 			}
 			kind, detail := "missed", "A pickup you committed to was missed. Replan the line to wait again or to buy."
 			if e.Kind == CommittedOutdated {
 				kind, detail = "outdated", "A suggestion you committed to no longer matches the goal. Check it before relying on it."
+				if d, ok := boughtNowBuilt(g, line); ok {
+					detail = d
+				}
 			}
 			d := detail
 			items = append(items, attention.Item{Key: fmt.Sprintf("planning:%s:%d:%s", g.ID, e.LineNo, kind), Source: "planning",
@@ -66,4 +71,18 @@ func AttentionItems(goals []GoalView) []attention.Item {
 		}
 	}
 	return items
+}
+
+// boughtNowBuilt words the commitment a build tree leaves behind when a part flips from buy to
+// build: the pilot committed to buying, and the line now has a goal that builds the part.
+func boughtNowBuilt(g GoalView, line *LinePosition) (string, bool) {
+	if line == nil || line.Policy != domain.Build {
+		return "", false
+	}
+	for _, s := range g.Suggestions {
+		if s.LineNo == line.LineNo && s.Kind == Shopping && s.Status == Committed && s.LineRevision != line.Revision {
+			return fmt.Sprintf("You committed to buy %d of item %d. The plan now builds it; goods that arrive still count.", s.Quantity, s.TypeID), true
+		}
+	}
+	return "", false
 }

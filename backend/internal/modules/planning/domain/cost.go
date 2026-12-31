@@ -403,3 +403,24 @@ func Compare(build Figure, hubs []HubOffer) Verdict {
 	}
 	return v
 }
+
+// Scale is the share num/den of a cost, rounded up so the shares of a cost never add up to less
+// than it. An unknown figure stays unknown; a partial one keeps its state with the priced part
+// scaled (the unpriced count belongs to one ladder and is dropped); a share that does not fit, or
+// has a zero denominator, is unknown with too_large.
+func (f Figure) Scale(num, den uint64) Figure {
+	if f.state == Unknown || f.state == 0 {
+		return f
+	}
+	if den == 0 {
+		return UnknownFigure(ReasonTooLarge)
+	}
+	t, err := f.total.MulDiv(num, den, money.Ceil)
+	if err != nil {
+		return UnknownFigure(ReasonTooLarge)
+	}
+	out := f
+	out.total, out.unpriced = t, 0
+	out.reasons = append([]Reason(nil), f.reasons...)
+	return out
+}

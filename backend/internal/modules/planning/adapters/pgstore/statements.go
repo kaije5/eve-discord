@@ -61,10 +61,13 @@ WHERE workspace_id = $1 AND plan_id = $2 AND goal_id <> $3 AND state IN ('active
 	cancelGoal = pg.Static("planning.goals.cancel",
 		`UPDATE planning_goals SET state = 'cancelled' WHERE goal_id = $1`)
 
+	// Creation order decides who claims stock first. The goals of one tree are created in the same
+	// millisecond, leaves first, so the tree's own position breaks the tie before the id does.
 	snapGoals = pg.Static("planning.snapshot.goals",
-		`SELECT goal_id, name, product_type_id, units, source_kind, source_character_id, location_id,
-state, plan_id, consumed_at, delivered_output, version
-FROM planning_goals WHERE workspace_id = $1 ORDER BY created_at, goal_id COLLATE "C"`)
+		`SELECT g.goal_id, g.name, g.product_type_id, g.units, g.source_kind, g.source_character_id, g.location_id,
+g.state, g.plan_id, g.consumed_at, g.delivered_output, g.version
+FROM planning_goals g LEFT JOIN planning_tree_goals tg ON tg.goal_id = g.goal_id
+WHERE g.workspace_id = $1 ORDER BY g.created_at, COALESCE(tg.position, 0), g.goal_id COLLATE "C"`)
 	snapLines = pg.Static("planning.snapshot.lines",
 		`SELECT goal_id, line_no, type_id, quantity, policy, build_goal, revision, active
 FROM planning_lines WHERE workspace_id = $1 ORDER BY goal_id COLLATE "C", line_no`)
