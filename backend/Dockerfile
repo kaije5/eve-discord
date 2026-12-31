@@ -15,7 +15,8 @@ RUN pnpm install --frozen-lockfile
 COPY apps/web ./
 RUN pnpm build
 
-FROM golang:1.24-bookworm AS builder
+# Keep this version equal to the `go` directive in backend/go.mod (CI reads go.mod).
+FROM golang:1.26.12-bookworm AS builder
 WORKDIR /src/backend
 ENV CGO_ENABLED=0 GOTOOLCHAIN=local GOFLAGS=-mod=readonly
 COPY backend/go.mod backend/go.sum ./
