@@ -4723,6 +4723,16 @@
     "name:text"
    ]
   },
+  "marketdata.catalog.region_names": {
+   "sql_sha256": "438720782c3ab0dcb2459cac336061e603c72db553ec17025dd4080a24b7a5d8",
+   "params": [
+    "_int8"
+   ],
+   "columns": [
+    "region_id:int8",
+    "name:text"
+   ]
+  },
   "marketdata.catalog.search_items": {
    "sql_sha256": "124ae7975bd471b9734d794806391cc613ab650fd45ceed7fafd6d7f9056ba2d",
    "params": [
@@ -4769,6 +4779,16 @@
     "region_id:int8"
    ]
   },
+  "marketdata.catalog.station_names": {
+   "sql_sha256": "9cc1f76557e1f3ad9e1e0fdf93577935bd4e03841015ffd42a53a4ca227f1308",
+   "params": [
+    "_int8"
+   ],
+   "columns": [
+    "station_id:int8",
+    "name:text"
+   ]
+  },
   "marketdata.catalog.type_categories": {
    "sql_sha256": "80ad44601043f9cc8215d1fd6e794d4a5718c5d0c280221c920f9f65fb3b9444",
    "params": [
@@ -4786,6 +4806,16 @@
    ],
    "columns": [
     "exists:bool"
+   ]
+  },
+  "marketdata.catalog.type_names": {
+   "sql_sha256": "83bc88880efddd5b8012d99b3e4c298a49ced96a380b0efffc124810a471dbf1",
+   "params": [
+    "_int8"
+   ],
+   "columns": [
+    "type_id:int8",
+    "name:text"
    ]
   },
   "marketdata.catalog.type_volume": {

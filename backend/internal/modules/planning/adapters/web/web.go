@@ -50,9 +50,10 @@ type TreeConsole interface {
 
 // Handler serves the planning routes.
 type Handler struct {
-	auth  webauth.Authenticator
-	svc   Console
-	trees TreeConsole
+	auth   webauth.Authenticator
+	svc    Console
+	trees  TreeConsole
+	lookup Names
 }
 
 // New builds the handler. With no tree console only the goal routes are mounted.
@@ -68,6 +69,9 @@ func (h *Handler) Mounts() []httpserver.Mount {
 	}
 	if h.trees != nil {
 		mounts = append(mounts, h.treeMounts()...)
+	}
+	if h.lookup != nil {
+		mounts = append(mounts, h.nameMounts()...)
 	}
 	return mounts
 }

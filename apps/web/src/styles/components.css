@@ -345,6 +345,7 @@ h3 {
 @media (max-width: 30rem) {
   .stock-form,
   .stock-form label,
+  .stock-form .combo,
   .stock-form input,
   .stock-form select,
   .stock-form .button {

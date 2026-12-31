@@ -91,3 +91,34 @@ func TestCatalogSearchFindsMarketableItemsRegionsAndStations(t *testing.T) {
 		t.Fatalf("stations = %v %v", stations, err)
 	}
 }
+
+// The build planner shows names for ids. Each batch read answers only what the catalog holds: an id
+// it does not know is absent from the answer, never guessed and never an error. Any published type
+// has a name, marketable or not (a blueprint, a part).
+
+func TestCatalogNamesAnswerKnownIdsAndLeaveOutUnknownOnes(t *testing.T) {
+	r := setup(t)
+	ctx := context.Background()
+
+	types, err := r.store.TypeNames(ctx, []id.Type{34, 99, 424242})
+	if err != nil || len(types) != 2 || types[34] != "Tritanium" || types[99] != "Not Tradable" {
+		t.Fatalf("type names = %v %v", types, err)
+	}
+	stations, err := r.store.StationNames(ctx, []uint64{60003760, 1_000_000_000_001, 1 << 63})
+	if err != nil || len(stations) != 1 || stations[60003760] != "Jita IV - Moon 4" {
+		t.Fatalf("station names = %v %v", stations, err)
+	}
+	regions, err := r.store.RegionNames(ctx, []id.Region{10000002, 1})
+	if err != nil || len(regions) != 1 || regions[10000002] != "The Forge" {
+		t.Fatalf("region names = %v %v", regions, err)
+	}
+	if got, err := r.store.TypeNames(ctx, nil); err != nil || len(got) != 0 {
+		t.Fatalf("no ids = %v %v", got, err)
+	}
+	if got, err := r.store.StationNames(ctx, nil); err != nil || len(got) != 0 {
+		t.Fatalf("no ids = %v %v", got, err)
+	}
+	if got, err := r.store.RegionNames(ctx, nil); err != nil || len(got) != 0 {
+		t.Fatalf("no ids = %v %v", got, err)
+	}
+}

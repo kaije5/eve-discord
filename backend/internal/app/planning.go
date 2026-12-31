@@ -134,7 +134,7 @@ func wirePlanning(parts *planningParts, cfg *config.Config, ident *identity, inv
 	}
 	out.today = planapp.NewAttention(svc)
 	if ident.auth != nil {
-		out.mounts = append(out.mounts, planweb.New(ident.auth, svc, trees).Mounts()...)
+		out.mounts = append(out.mounts, planweb.New(ident.auth, svc, trees).WithNames(planningNames{mk.catalog}).Mounts()...)
 	}
 	return out, nil
 }

@@ -20,6 +20,8 @@ interface World {
   list: Reply;
   tree: Reply;
   trips: Reply;
+  names?: Reply;
+  search?: (url: URL) => Reply;
   writes: Record<string, Reply[]>;
   calls: { method: string; url: string; body: unknown }[];
 }
@@ -43,6 +45,8 @@ function world(over: Partial<World> = {}): World {
       if (method === "GET") {
         if (url === "/api/v1/planning/trees") r = w.list;
         else if (url === "/api/v1/planning/open-trips") r = w.trips;
+        else if (url.startsWith("/api/v1/planning/names/search?")) r = w.search?.(new URL(url, "http://x"));
+        else if (url.startsWith("/api/v1/planning/names?")) r = w.names;
         else if (url.startsWith("/api/v1/planning/trees/")) r = w.tree;
       } else {
         const key = `${method} ${url.replace(TREE_ID, ":t").replace(/\/nodes\/\d+/, "/nodes/:n").replace(/\?.*/, "")}`;
@@ -437,12 +441,12 @@ describe("settings the tree needs", () => {
 
 describe("planning a new tree", () => {
   const fill = async (units = "2", root = "5000") => {
-    await userEvent.clear(screen.getByLabelText("Item type id"));
-    await userEvent.type(screen.getByLabelText("Item type id"), root);
+    await userEvent.clear(screen.getByLabelText("Item"));
+    await userEvent.type(screen.getByLabelText("Item"), root);
     await userEvent.clear(screen.getByLabelText("Units"));
     await userEvent.type(screen.getByLabelText("Units"), units);
-    await userEvent.clear(screen.getByLabelText("Build location id"));
-    await userEvent.type(screen.getByLabelText("Build location id"), HUB_A);
+    await userEvent.clear(screen.getByLabelText("Build location"));
+    await userEvent.type(screen.getByLabelText("Build location"), HUB_A);
   };
 
   it("refuses numbers that are not whole and in range before asking the server", async () => {
@@ -454,7 +458,7 @@ describe("planning a new tree", () => {
     expect(await screen.findByText("Units must be a whole number from 1 to 2,147,483,647.")).toBeInTheDocument();
     await fill("2", "abc");
     await userEvent.click(screen.getByRole("button", { name: "Preview" }));
-    expect(await screen.findByText("Item type id must be a whole number.")).toBeInTheDocument();
+    expect(await screen.findByText("Choose an item from the list, or type its type id.")).toBeInTheDocument();
     expect(writeCalls(w)).toHaveLength(0);
   });
 
@@ -500,5 +504,196 @@ describe("planning a new tree", () => {
     await fill();
     await userEvent.click(screen.getByRole("button", { name: "Create tree" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(words);
+  });
+});
+
+// ---- names instead of bare ids ------------------------------------------------------------------
+
+const NAMES = {
+  types: { "5000": "Synthetic Hull", "34": "Tritanium", "5200": "Rare Part" },
+  stations: { [HUB_A]: "Jita IV - Moon 4", [HUB_B]: "Hek VIII - Moon 12" },
+  regions: {},
+};
+const named = (over: Partial<typeof NAMES> = {}): Reply => ({ status: 200, body: { ...NAMES, ...over } });
+
+describe("names instead of bare ids", () => {
+  it("asks once for every id on the page and shows each name with its id as secondary text", async () => {
+    const w = world({ names: named() });
+    show();
+    const hull = await nodeRow("Synthetic Hull");
+    expect(within(hull).getByRole("heading", { level: 3, name: /Synthetic Hull/ })).toHaveTextContent("5000");
+    const mineral = await nodeRow("Tritanium");
+    expect(within(mineral).getByRole("heading", { level: 3 })).toHaveTextContent("Tritanium");
+    const reads = w.calls.filter((c) => c.url.startsWith("/api/v1/planning/names?"));
+    expect(reads).toHaveLength(1);
+    const q = new URL(reads[0]!.url, "http://x").searchParams;
+    expect(q.get("types")!.split(",").sort()).toEqual(["34", "5000", "5200"]);
+    expect(q.get("stations")!.split(",").sort()).toEqual([HUB_A, HUB_B]);
+  });
+
+  it("names hubs in the offer table, in the verdicts and on the add buttons", async () => {
+    world({ names: named() });
+    show();
+    const mineral = await nodeRow("Tritanium");
+    const hubs = within(mineral).getByRole("group", { name: "Hubs for Tritanium" });
+    expect(within(hubs).getByText("Jita IV - Moon 4")).toBeInTheDocument();
+    expect(within(hubs).getByText("Hek VIII - Moon 12")).toBeInTheDocument();
+    expect(within(hubs).getAllByText(HUB_A, { exact: false }).length).toBeGreaterThan(0);
+    expect(within(mineral).getByRole("button", { name: "Add to trip: Tritanium at Jita IV - Moon 4" })).toBeInTheDocument();
+  });
+
+  it("names the stock locations", async () => {
+    world({ names: named() });
+    show();
+    const mineral = await nodeRow("Tritanium");
+    const stock = within(mineral).getByRole("list", { name: "Stock for Tritanium" });
+    expect(within(stock).getByText(/Main Pilot's stock at Jita IV - Moon 4/)).toBeInTheDocument();
+    expect(within(stock).getByText(/Manual stock at Hek VIII - Moon 12/)).toBeInTheDocument();
+    expect(within(mineral).getByRole("button", { name: "Use this stock for Tritanium at Hek VIII - Moon 12" })).toBeInTheDocument();
+  });
+
+  it("names the tree in the list, its heading and the open button", async () => {
+    world({ names: named() });
+    show();
+    const list = await screen.findByRole("list", { name: "Your trees" });
+    await within(list).findByText(/Synthetic Hull/);
+    expect(await screen.findByRole("heading", { level: 2, name: /Synthetic Hull × 2/ })).toBeInTheDocument();
+  });
+
+  it("names the part, the trip and the hub in the accept dialog and in the confirmation", async () => {
+    world({
+      names: named(),
+      writes: { "POST /api/v1/planning/trees/:t/nodes/:n/accept": [{ status: 200, body: tree() }] },
+    });
+    show();
+    const mineral = await nodeRow("Tritanium");
+    await userEvent.click(within(mineral).getByRole("button", { name: "Add to trip: Tritanium at Jita IV - Moon 4" }));
+    const dialog = await screen.findByRole("dialog", { name: "Add Tritanium to a trip" });
+    expect(within(dialog).getByText(/Price seen at Jita IV - Moon 4/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Buy 4 × Tritanium/)).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Add to trip" }));
+    expect(await screen.findByText(/Added 4 × Tritanium to the trip Jita run/)).toBeInTheDocument();
+  });
+
+  it("falls back to the id, never blank, for a name the catalog does not know", async () => {
+    world({ names: named({ types: { ...NAMES.types, "34": null } as never, stations: { [HUB_A]: "Jita IV - Moon 4", [HUB_B]: null } as never }) });
+    show();
+    const mineral = await nodeRow("Item 34");
+    expect(within(mineral).getByRole("heading", { level: 3 })).toHaveTextContent("Item 34");
+    const hubs = within(mineral).getByRole("group", { name: "Hubs for Item 34" });
+    expect(within(hubs).getByText(`Hub ${HUB_B}`)).toBeInTheDocument();
+    expect(await within(hubs).findByText("Jita IV - Moon 4")).toBeInTheDocument();
+    const stock = within(mineral).getByRole("list", { name: "Stock for Item 34" });
+    expect(within(stock).getByText(new RegExp(`Manual stock at location ${HUB_B}`))).toBeInTheDocument();
+  });
+
+  it("falls back to ids everywhere when the names cannot be read, and the page still works", async () => {
+    world({ names: { status: 503, body: { error: "unavailable" } } });
+    show();
+    expect(await nodeRow("Item 5000")).toBeInTheDocument();
+    expect(await nodeRow("Item 34")).toBeInTheDocument();
+    expect(screen.getAllByText(`Hub ${HUB_A}`).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
+describe("the item and build location boxes", () => {
+  const search = (hits: Record<string, { id: string; name: string }[]>) => (u: URL): Reply => ({
+    status: 200,
+    body: { hits: hits[u.searchParams.get("kind") + ":" + u.searchParams.get("q")] ?? [] },
+  });
+  const STATIONS = [
+    { id: HUB_A, name: "Jita IV - Moon 4" },
+    { id: HUB_B, name: "Hek VIII - Moon 12" },
+  ];
+
+  it("is a combobox that lists matches, moves with the arrows and picks one with Enter", async () => {
+    const w = world({ list: { status: 200, body: { trees: [] } }, search: search({ "station:hek": STATIONS.slice(1) }), writes: { "POST /api/v1/planning/trees/preview": [{ status: 200, body: tree({ id: null, version: null }) }] } });
+    show();
+    await screen.findByText("No build trees yet.");
+    const box = screen.getByRole("combobox", { name: "Build location" });
+    expect(box).toHaveAttribute("aria-expanded", "false");
+    await userEvent.type(box, "hek");
+    const list = await screen.findByRole("listbox", { name: "Build location" });
+    expect(box).toHaveAttribute("aria-expanded", "true");
+    const options = within(list).getAllByRole("option");
+    expect(options.map((o) => o.textContent)).toEqual([`Hek VIII - Moon 12 ${HUB_B}`]);
+    await userEvent.keyboard("{ArrowDown}");
+    expect(box).toHaveAttribute("aria-activedescendant", options[0]!.id);
+    await userEvent.keyboard("{Enter}");
+    expect(box).toHaveValue("Hek VIII - Moon 12");
+    expect(screen.queryByRole("listbox")).toBeNull();
+    await userEvent.clear(screen.getByLabelText("Item"));
+    await userEvent.type(screen.getByLabelText("Item"), "5000");
+    await userEvent.click(screen.getByRole("button", { name: "Preview" }));
+    await waitFor(() => expect(writeCalls(w)).toHaveLength(1));
+    expect(writeCalls(w)[0]).toMatchObject({ body: { root_type_id: 5000, location_id: HUB_B } });
+  });
+
+  it("picks with a click, and Escape closes the list without choosing", async () => {
+    world({ list: { status: 200, body: { trees: [] } }, search: search({ "station:j": STATIONS.slice(0, 1) }) });
+    show();
+    await screen.findByText("No build trees yet.");
+    const box = screen.getByRole("combobox", { name: "Build location" });
+    await userEvent.type(box, "j");
+    await screen.findByRole("listbox");
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(box).toHaveValue("j");
+    await userEvent.type(box, "{ArrowDown}");
+    await userEvent.click(await screen.findByRole("option", { name: /Jita IV - Moon 4/ }));
+    expect(box).toHaveValue("Jita IV - Moon 4");
+  });
+
+  it("says when nothing matches, and still lets a pilot use a structure id they type", async () => {
+    const w = world({ list: { status: 200, body: { trees: [] } }, search: search({}), writes: { "POST /api/v1/planning/trees/preview": [{ status: 200, body: tree({ id: null, version: null }) }] } });
+    show();
+    await screen.findByText("No build trees yet.");
+    const box = screen.getByRole("combobox", { name: "Build location" });
+    await userEvent.type(box, "1022734985679");
+    const list = await screen.findByRole("listbox", { name: "Build location" });
+    expect(screen.getByText("No station by that name. Stations are named system then owner, like Jita - Caldari Navy Assembly Plant. For a structure, type its id.")).toBeInTheDocument();
+    await userEvent.click(within(list).getByRole("option", { name: "Use location id 1022734985679" }));
+    await userEvent.clear(screen.getByLabelText("Item"));
+    await userEvent.type(screen.getByLabelText("Item"), "5000");
+    await userEvent.click(screen.getByRole("button", { name: "Preview" }));
+    await waitFor(() => expect(writeCalls(w)).toHaveLength(1));
+    expect(writeCalls(w)[0]).toMatchObject({ body: { location_id: "1022734985679" } });
+  });
+
+  it("asks the pilot to choose when the text is neither a pick nor an id", async () => {
+    const w = world({ list: { status: 200, body: { trees: [] } }, search: search({}) });
+    show();
+    await screen.findByText("No build trees yet.");
+    await userEvent.type(screen.getByLabelText("Item"), "5000");
+    await userEvent.type(screen.getByRole("combobox", { name: "Build location" }), "somewhere");
+    await userEvent.click(screen.getByRole("button", { name: "Preview" }));
+    expect(await screen.findByText("Choose a build location from the list, or type its id.")).toBeInTheDocument();
+    expect(writeCalls(w)).toHaveLength(0);
+  });
+
+  it("says the search is unavailable instead of showing an empty list as an answer", async () => {
+    world({ list: { status: 200, body: { trees: [] } }, search: () => ({ status: 503, body: { error: "unavailable" } }) });
+    show();
+    await screen.findByText("No build trees yet.");
+    await userEvent.type(screen.getByRole("combobox", { name: "Build location" }), "jita");
+    expect(await screen.findByText("The search could not be read right now. You can still type an id.")).toBeInTheDocument();
+  });
+
+  it("searches items by name for the product", async () => {
+    const w = world({
+      list: { status: 200, body: { trees: [] } },
+      search: search({ "type:hull": [{ id: "5000", name: "Synthetic Hull" }], "station:jita": STATIONS.slice(0, 1) }),
+      writes: { "POST /api/v1/planning/trees/preview": [{ status: 200, body: tree({ id: null, version: null }) }] },
+    });
+    show();
+    await screen.findByText("No build trees yet.");
+    await userEvent.type(screen.getByRole("combobox", { name: "Item" }), "hull");
+    await userEvent.click(await screen.findByRole("option", { name: /Synthetic Hull/ }));
+    await userEvent.type(screen.getByRole("combobox", { name: "Build location" }), "jita");
+    await userEvent.click(await screen.findByRole("option", { name: /Jita IV - Moon 4/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Preview" }));
+    await waitFor(() => expect(writeCalls(w)).toHaveLength(1));
+    expect(writeCalls(w)[0]).toMatchObject({ body: { root_type_id: 5000, location_id: HUB_A } });
   });
 });
