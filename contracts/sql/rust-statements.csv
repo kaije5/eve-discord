@@ -789,3 +789,18 @@ go:industry.recipes.owned,new,industry,new,industry.recipes.owned,L03 T2 (recipe
 go:planning.erase.tree_settings,new,planning,new,planning.erase.tree_settings,L03 T5 (planning schema): account deletion also removes the build planner's settings row; no Rust counterpart.
 go:planning.erase.trees,new,planning,new,planning.erase.trees,L03 T5 (planning schema): account deletion also removes the workspace's trees with their tree goals and picks; no Rust counterpart.
 go:planning.lines.build_child,new,planning,new,planning.lines.build_child,L03 T5 (planning schema): checks the child goal of a build line under the workspace lock; no Rust counterpart.
+go:planning.snapshot.tree_goals,new,planning,new,planning.snapshot.tree_goals,"L03 T6 (tree use cases): reads the goals of every tree of a workspace in their creation order; no Rust counterpart."
+go:planning.snapshot.tree_picks,new,planning,new,planning.snapshot.tree_picks,"L03 T6 (tree use cases): reads the pilot's stock picks of every tree of a workspace; no Rust counterpart."
+go:planning.snapshot.trees,new,planning,new,planning.snapshot.trees,"L03 T6 (tree use cases): reads the trees of a workspace; no Rust counterpart."
+go:planning.tree_goals.delete,new,planning,new,planning.tree_goals.delete,"L03 T6 (tree use cases): a goal dropped by a flip leaves its tree; no Rust counterpart."
+go:planning.tree_goals.insert,new,planning,new,planning.tree_goals.insert,"L03 T6 (tree use cases): adds a goal to its tree at the next place in the creation order; no Rust counterpart."
+go:planning.tree_picks.delete,new,planning,new,planning.tree_picks.delete,"L03 T6 (tree use cases): drops the pilot's pick of a node (cleared, or its evidence changed); no Rust counterpart."
+go:planning.tree_picks.upsert,new,planning,new,planning.tree_picks.upsert,"L03 T6 (tree use cases): records the pilot's pick of a node with the free units it was made against; no Rust counterpart."
+go:planning.tree_settings.get,new,planning,new,planning.tree_settings.get,"L03 T6 (tree use cases): reads the workspace's hub settings; no Rust counterpart."
+go:planning.tree_settings.put,new,planning,new,planning.tree_settings.put,"L03 T6 (tree use cases): replaces the workspace's hub settings; no Rust counterpart."
+go:planning.trees.active_all,new,planning,new,planning.trees.active_all,"L03 T6 (tree use cases): lists every active tree for the repair of market holds at start; no Rust counterpart."
+go:planning.trees.bump,new,planning,new,planning.trees.bump,"L03 T6 (tree use cases): raises the tree version after a change; no Rust counterpart."
+go:planning.trees.cancel,new,planning,new,planning.trees.cancel,"L03 T6 (tree use cases): marks a tree cancelled; no Rust counterpart."
+go:planning.trees.count_active,new,planning,new,planning.trees.count_active,"L03 T6 (tree use cases): counts a workspace's active trees against the limit of 10; no Rust counterpart."
+go:planning.trees.insert,new,planning,new,planning.trees.insert,"L03 T6 (tree use cases): inserts a tree at version 1; no Rust counterpart."
+go:planning.trees.lock,new,planning,new,planning.trees.lock,"L03 T6 (tree use cases): locks a tree row under the workspace lock for a guarded change; no Rust counterpart."

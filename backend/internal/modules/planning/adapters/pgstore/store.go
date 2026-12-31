@@ -221,28 +221,8 @@ func insertLineRow(ctx context.Context, tx *pg.Tx, ws id.Workspace, goal string,
 
 // InsertGoal adds a goal with its starting lines.
 func (s *Store) InsertGoal(ctx context.Context, ws id.Workspace, g application.NewGoalRow, now clock.Millis) error {
-	units, err := i64(g.Units)
-	if err != nil {
-		return answer(err)
-	}
-	location, err := i64(g.LocationID)
-	if err != nil {
-		return answer(err)
-	}
-	kind, character := "manual", (*int64)(nil)
-	if c, ok := g.Source.Character(); ok {
-		raw, err := c.ToDB()
-		if err != nil {
-			return answer(err)
-		}
-		kind, character = "character", &raw
-	}
 	return s.update(ctx, func(ctx context.Context, tx *pg.Tx) error {
-		var one int64
-		if err := tx.QueryRow(ctx, lockWorkspace, ws.String()).Scan(&one); err != nil {
-			if errors.Is(err, pg.ErrNoRows) {
-				return application.ErrNotFound
-			}
+		if err := lockWs(ctx, tx, ws); err != nil {
 			return err
 		}
 		var live int64
@@ -255,29 +235,70 @@ func (s *Store) InsertGoal(ctx context.Context, ws id.Workspace, g application.N
 		if live >= application.MaxActiveGoals {
 			return application.Invalid("Too many active goals. Finish or cancel one first.")
 		}
-		if _, err := tx.Exec(ctx, insertGoal, g.ID, ws.String(), g.Name, int64(g.Product), units, kind, character,
-			location, int64(len(g.Lines)+1), int64(now)); err != nil {
+		return insertGoalRows(ctx, tx, ws, g, now)
+	})
+}
+
+// lockWs takes the workspace row; ErrNotFound when it is gone.
+func lockWs(ctx context.Context, tx *pg.Tx, ws id.Workspace) error {
+	var one int64
+	if err := tx.QueryRow(ctx, lockWorkspace, ws.String()).Scan(&one); err != nil {
+		if errors.Is(err, pg.ErrNoRows) {
+			return application.ErrNotFound
+		}
+		return err
+	}
+	return nil
+}
+
+// insertGoalRows writes a goal and its lines. The caller holds the workspace lock and has checked
+// the cycle and the goal limit.
+func insertGoalRows(ctx context.Context, tx *pg.Tx, ws id.Workspace, g application.NewGoalRow, now clock.Millis) error {
+	units, err := i64(g.Units)
+	if err != nil {
+		return err
+	}
+	location, err := i64(g.LocationID)
+	if err != nil {
+		return err
+	}
+	kind, character := "manual", (*int64)(nil)
+	if c, ok := g.Source.Character(); ok {
+		raw, err := c.ToDB()
+		if err != nil {
 			return err
 		}
-		for i, l := range g.Lines {
-			if err := insertLineRow(ctx, tx, ws, g.ID, int64(i+1), l); err != nil {
-				return err
-			}
+		kind, character = "character", &raw
+	}
+	if _, err := tx.Exec(ctx, insertGoal, g.ID, ws.String(), g.Name, int64(g.Product), units, kind, character,
+		location, int64(len(g.Lines)+1), int64(now)); err != nil {
+		return err
+	}
+	for i, l := range g.Lines {
+		if err := insertLineRow(ctx, tx, ws, g.ID, int64(i+1), l); err != nil {
+			return err
 		}
-		return nil
-	})
+	}
+	return nil
 }
 
 // EditGoal replaces the goal's name, units and lines under the version guard.
 func (s *Store) EditGoal(ctx context.Context, ws id.Workspace, goal string, version uint64, name string, units uint64, lines []application.LineSpec, now clock.Millis) error {
-	u, err := i64(units)
-	if err != nil {
-		return answer(err)
-	}
 	return s.update(ctx, func(ctx context.Context, tx *pg.Tx) error {
 		if err := lockActive(ctx, tx, ws, goal, version); err != nil {
 			return err
 		}
+		return editGoalRows(ctx, tx, ws, goal, name, units, lines, now)
+	})
+}
+
+// editGoalRows replaces name, units and lines of a goal the caller has locked and version-checked.
+func editGoalRows(ctx context.Context, tx *pg.Tx, ws id.Workspace, goal, name string, units uint64, lines []application.LineSpec, now clock.Millis) error {
+	u, err := i64(units)
+	if err != nil {
+		return err
+	}
+	{
 		var raw int64
 		if err := tx.QueryRow(ctx, goalProduct, goal).Scan(&raw); err != nil {
 			return err
@@ -369,7 +390,8 @@ func (s *Store) EditGoal(ctx context.Context, ws id.Workspace, goal string, vers
 			return err
 		}
 		return bump(ctx, tx, goal, now)
-	})
+
+	}
 }
 
 // Replan closes a line's missed pickups as replanned, raises the line's revision, sets the policy
@@ -423,14 +445,18 @@ func (s *Store) Cancel(ctx context.Context, ws id.Workspace, goal string, versio
 		if err := lockActive(ctx, tx, ws, goal, version); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, cancelGoal, goal); err != nil {
-			return err
-		}
-		if _, err := supersede(ctx, tx, goal, nil, now); err != nil {
-			return err
-		}
-		return bump(ctx, tx, goal, now)
+		return cancelGoalRows(ctx, tx, goal, now)
 	})
+}
+
+func cancelGoalRows(ctx context.Context, tx *pg.Tx, goal string, now clock.Millis) error {
+	if _, err := tx.Exec(ctx, cancelGoal, goal); err != nil {
+		return err
+	}
+	if _, err := supersede(ctx, tx, goal, nil, now); err != nil {
+		return err
+	}
+	return bump(ctx, tx, goal, now)
 }
 
 // ApplyRefresh applies one refresh under the version the caller computed it from. A goal edited

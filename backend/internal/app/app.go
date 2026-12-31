@@ -69,10 +69,12 @@ type Running struct {
 	logistics *logapp.Service
 	// planning is the wired goal service, nil with the module off; only tests reach it.
 	planning *planapp.Service
+	// trees is the wired build tree use cases, nil with planning off; only tests reach it until the
+	// routes (T8) do.
+	trees *planapp.Trees
 	// today is the wired Today console; only tests reach it.
 	today *todayapp.Service
-	// hubs is the hub price and demand adapter for planning's build trees; only tests reach it until
-	// planning declares the port that uses it.
+	// hubs is the hub price and demand adapter planning's build trees use.
 	hubs *HubMarkets
 }
 
@@ -224,7 +226,7 @@ func StartWith(ctx context.Context, cfg *config.Config, log *slog.Logger, opts O
 		closeAll()
 		return nil, err
 	}
-	plan, err := wirePlanning(planParts, cfg, ident, inv, col, ind, trips, clk)
+	plan, err := wirePlanning(planParts, cfg, ident, inv, col, ind, trips, mk, indParts, clk)
 	if err != nil {
 		closeAll()
 		return nil, err
@@ -301,6 +303,13 @@ func StartWith(ctx context.Context, cfg *config.Config, log *slog.Logger, opts O
 		closeAll()
 		return nil, err
 	}
+	if plan.restore != nil {
+		if err := plan.restore(ctx); err != nil {
+			_ = ln.Close()
+			closeAll()
+			return nil, err
+		}
+	}
 	if err := sampler.ensure(ctx); err != nil {
 		_ = ln.Close()
 		closeAll()
@@ -349,7 +358,7 @@ func StartWith(ctx context.Context, cfg *config.Config, log *slog.Logger, opts O
 		return nil, err
 	}
 	log.Info("listening", "addr", ln.Addr().String(), "environment", string(cfg.App.Environment))
-	r := &Running{addr: ln.Addr(), done: make(chan struct{}), link: ident.link, stock: inv.stock, colonies: col.service, contracts: con.service, industry: ind.service, fill: ind.fill, logistics: trips.service, planning: plan.service, today: td.service, hubs: mk.hubs}
+	r := &Running{addr: ln.Addr(), done: make(chan struct{}), link: ident.link, stock: inv.stock, colonies: col.service, contracts: con.service, industry: ind.service, fill: ind.fill, logistics: trips.service, planning: plan.service, trees: plan.trees, today: td.service, hubs: mk.hubs}
 	go func() {
 		err := httpserver.Serve(ctx, ln, handler, cfg.App.ShutdownTimeout)
 		// The loops stop before the connections they use are closed.

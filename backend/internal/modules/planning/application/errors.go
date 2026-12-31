@@ -14,6 +14,9 @@ var (
 	ErrConflict = errors.New("planning: the goal changed; reload it and try again")
 	// ErrSuggestionsOff: suggestions are switched off.
 	ErrSuggestionsOff = errors.New("planning: suggestions are switched off")
+	// ErrPlanStarted: a part's industry plan is running or finished, so planning will not drop the
+	// goal that backs it. The pilot finishes or cancels the plan in industry first.
+	ErrPlanStarted = errors.New("planning: that part's industry plan is already under way; finish or cancel it in industry first")
 	// ErrUnavailable: a dependency failed; the cause is for the log only.
 	ErrUnavailable = errors.New("planning: planning is unavailable")
 )
