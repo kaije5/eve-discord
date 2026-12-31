@@ -50,6 +50,15 @@ type assetsESI struct {
 	assets  map[uint64]string // character -> JSON array
 	hits    map[uint64]int
 	bearers []string
+	// market answers the /markets/ requests of a world that also needs hub prices; nil answers 404.
+	market http.Handler
+}
+
+// serveMarkets sets the handler of the market requests. It is safe to call while the server runs.
+func (f *assetsESI) serveMarkets(h http.Handler) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.market = h
 }
 
 var assetsPath = regexp.MustCompile(`^/characters/(\d+)/assets$`)
@@ -69,6 +78,15 @@ func (f *assetsESI) set(character uint64, list string) {
 }
 
 func (f *assetsESI) handle(w http.ResponseWriter, r *http.Request) {
+	if strings.HasPrefix(r.URL.Path, "/markets/") {
+		f.mu.Lock()
+		h := f.market
+		f.mu.Unlock()
+		if h != nil {
+			h.ServeHTTP(w, r)
+			return
+		}
+	}
 	m := assetsPath.FindStringSubmatch(r.URL.Path)
 	if m == nil {
 		w.WriteHeader(http.StatusNotFound)

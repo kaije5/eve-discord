@@ -240,7 +240,13 @@ func (t *Trees) price(ctx context.Context, a actor.Actor, tree domain.Tree, spec
 			return err
 		}
 		if n.Mode != domain.ModeBuild {
-			v.Build = domain.UnknownFigure(n.Reason)
+			// A part with a recipe that is left on buy has no build figure and no reason: an empty
+			// reason is not one the wire form can carry.
+			if n.Reason != "" {
+				v.Build = domain.UnknownFigure(n.Reason)
+			} else {
+				v.Build = domain.UnknownFigure()
+			}
 			continue
 		}
 		mats := make([]domain.Figure, 0, len(n.Inputs))

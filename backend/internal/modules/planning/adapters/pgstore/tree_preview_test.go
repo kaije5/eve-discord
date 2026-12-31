@@ -41,3 +41,27 @@ func TestPreviewShowsTheExpandedTreeAndWritesNothing(t *testing.T) {
 		t.Fatalf("preview registered market demand: %+v", r.hubs.held)
 	}
 }
+
+// Found by the L03 acceptance run: a part the pilot could build but has left on buy has no build
+// figure, and nothing is wrong with it, so it carries no reason. An empty reason is not one of the
+// reasons the wire form allows.
+func TestABuildablePartLeftOnBuyHasNoBuildFigureAndNoReason(t *testing.T) {
+	r := setupTrees(t)
+	v, err := r.trees.Preview(context.Background(), r.a, spec(false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	checked := 0
+	for _, n := range v.Nodes {
+		if n.Mode != domain.ModeBuy || !n.Buildable {
+			continue
+		}
+		checked++
+		if n.Build.State() != domain.Unknown || len(n.Build.Reasons()) != 0 {
+			t.Fatalf("part %d is buildable and bought: build figure %v with reasons %q, want unknown with none", n.Type, n.Build.State(), n.Build.Reasons())
+		}
+	}
+	if checked == 0 {
+		t.Fatal("the fixture has no buildable part left on buy, so this proves nothing")
+	}
+}

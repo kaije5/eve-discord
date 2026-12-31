@@ -57,6 +57,8 @@ Allow draft → allocated → partially picked up → in transit → partially d
 
 ## P08 · Production planner
 
+*Built in PR #43; extended by L03, built 2026-12-31: the build tree, build against buy, hub prices and the accept onto a trip ([design](2026-12-31-l03-build-planner-design.md), [ADR 0046](../../adr/0046-build-tree-on-the-planning-module.md), [limitations](../../project-status.md#l03-build-planner--built-awaiting-owner-review-2026-12-31)).*
+
 `planning` links a build goal to reservations, locally expected pickups and outstanding imports. Assign each requirement a stable source line and revision. Show **needed now**, **expected locally** and **still to buy** separately. Let the pilot choose whether to wait for a forecast; never mark forecast goods as owned. Supersede obsolete suggestions when a job changes; do not cancel a committed trip or purchase automatically. Detect recipe cycles. Replaying a sync must not create another pickup or shopping line. Show daily exceptions on web and private reminders in Discord.
 
 ## P09 · Financial review
