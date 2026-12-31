@@ -712,6 +712,16 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '409': {$ref: '#/components/responses/PlanningConflict'}
         '503': {$ref: '#/components/responses/Unavailable'}
+    get:
+      operationId: get_api_v1_planning_trees
+      summary: List the workspace's build trees, newest first
+      tags: [planning]
+      x-contract: inventoried
+      security: [{session: []}]
+      responses:
+        '200': {$ref: '#/components/responses/PlanningTreeList'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '503': {$ref: '#/components/responses/Unavailable'}
   /api/v1/planning/trees/{tree}:
     get:
       operationId: get_api_v1_planning_trees_tree
@@ -966,6 +976,9 @@ components:
     PlanningTree:
       description: A build tree, priced again on every read
       content: {application/json: {schema: {$ref: '#/components/schemas/PlanningTree'}}}
+    PlanningTreeList:
+      description: The headers of the workspace's newest trees (at most 50), newest first; no price or stock
+      content: {application/json: {schema: {$ref: '#/components/schemas/PlanningTreeList'}}}
     PlanningOpenTrips:
       description: The trips that still take a return line, newest change first
       content: {application/json: {schema: {$ref: '#/components/schemas/PlanningOpenTrips'}}}
@@ -1183,6 +1196,29 @@ components:
         nodes:
           type: array
           items: {$ref: '#/components/schemas/PlanningNode'}
+    PlanningTreeList:
+      type: object
+      additionalProperties: false
+      required: [trees]
+      properties:
+        trees:
+          type: array
+          maxItems: 50
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, root_type_id, units, source, location_id, state, version, goals, created_at_unix_ms, updated_at_unix_ms]
+            properties:
+              id: {type: string, pattern: '^[0-9a-f]{32}$'}
+              root_type_id: {type: integer, minimum: 0}
+              units: {type: string, pattern: '^[0-9]+$'}
+              source: {type: string, pattern: '^(manual|character:[0-9]+)$'}
+              location_id: {$ref: '#/components/schemas/PlaceId'}
+              state: {enum: [active, cancelled]}
+              version: {type: integer, minimum: 1}
+              goals: {type: integer, minimum: 0}
+              created_at_unix_ms: {$ref: '#/components/schemas/Millis'}
+              updated_at_unix_ms: {$ref: '#/components/schemas/Millis'}
     PlanningOpenTrips:
       type: object
       additionalProperties: false

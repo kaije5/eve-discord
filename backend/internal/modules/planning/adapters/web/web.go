@@ -33,6 +33,7 @@ type Console interface {
 
 // TreeConsole is what the build tree routes need from the planning use cases.
 type TreeConsole interface {
+	List(ctx context.Context, a actor.Actor) ([]application.TreeSummary, error)
 	Preview(ctx context.Context, a actor.Actor, spec application.TreeSpec) (application.TreeView, error)
 	Create(ctx context.Context, a actor.Actor, spec application.TreeSpec) (application.TreeView, error)
 	Get(ctx context.Context, a actor.Actor, tree string) (application.TreeView, error)

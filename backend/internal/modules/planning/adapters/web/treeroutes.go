@@ -24,6 +24,7 @@ func (h *Handler) treeMounts() []httpserver.Mount {
 	return []httpserver.Mount{
 		{Pattern: "POST " + base + "/preview", Handler: http.HandlerFunc(h.treePreview)},
 		{Pattern: "POST " + base, Handler: http.HandlerFunc(h.treeCreate)},
+		{Pattern: "GET " + base, Handler: http.HandlerFunc(h.treeList)},
 		{Pattern: "GET " + base + "/{tree}", Handler: http.HandlerFunc(h.treeGet)},
 		{Pattern: "PUT " + base + "/{tree}/nodes/{node}/mode", Handler: http.HandlerFunc(h.treeFlip)},
 		{Pattern: "PUT " + base + "/{tree}/nodes/{node}/pick", Handler: http.HandlerFunc(h.treeSetPick)},
@@ -335,6 +336,42 @@ func (h *Handler) treeCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	write(w, http.StatusCreated, tree(v))
+}
+
+type summaryJSON struct {
+	ID         string `json:"id"`
+	RootTypeID uint32 `json:"root_type_id"`
+	Units      string `json:"units"`
+	Source     string `json:"source"`
+	LocationID string `json:"location_id"`
+	State      string `json:"state"`
+	Version    uint64 `json:"version"`
+	Goals      int    `json:"goals"`
+	CreatedAt  string `json:"created_at_unix_ms"`
+	UpdatedAt  string `json:"updated_at_unix_ms"`
+}
+
+// treeList shows the headers of the workspace's trees, newest first. It carries no price or stock:
+// the pilot opens a tree to read those.
+func (h *Handler) treeList(w http.ResponseWriter, r *http.Request) {
+	a, ok := h.auth.Read(w, r)
+	if !ok {
+		return
+	}
+	list, err := h.trees.List(r.Context(), a)
+	if err != nil {
+		failure(w, err)
+		return
+	}
+	out := struct {
+		Trees []summaryJSON `json:"trees"`
+	}{Trees: []summaryJSON{}}
+	for _, t := range list {
+		out.Trees = append(out.Trees, summaryJSON{ID: t.ID, RootTypeID: uint32(t.Root), Units: num(t.Units), Source: t.Source.String(),
+			LocationID: text(t.LocationID), State: string(t.State), Version: t.Version, Goals: t.Goals,
+			CreatedAt: strconv.FormatInt(int64(t.CreatedAt), 10), UpdatedAt: strconv.FormatInt(int64(t.UpdatedAt), 10)})
+	}
+	write(w, http.StatusOK, out)
 }
 
 func (h *Handler) treeGet(w http.ResponseWriter, r *http.Request) {

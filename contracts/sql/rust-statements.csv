@@ -804,4 +804,5 @@ go:planning.trees.bump,new,planning,new,planning.trees.bump,"L03 T6 (tree use ca
 go:planning.trees.cancel,new,planning,new,planning.trees.cancel,"L03 T6 (tree use cases): marks a tree cancelled; no Rust counterpart."
 go:planning.trees.count_active,new,planning,new,planning.trees.count_active,"L03 T6 (tree use cases): counts a workspace's active trees against the limit of 10; no Rust counterpart."
 go:planning.trees.insert,new,planning,new,planning.trees.insert,"L03 T6 (tree use cases): inserts a tree at version 1; no Rust counterpart."
+go:planning.trees.list,new,planning,new,planning.trees.list,"L03 T9 (web page): lists the headers of a workspace's newest trees with their goal count, newest first and bounded; no Rust counterpart."
 go:planning.trees.lock,new,planning,new,planning.trees.lock,"L03 T6 (tree use cases): locks a tree row under the workspace lock for a guarded change; no Rust counterpart."

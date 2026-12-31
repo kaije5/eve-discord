@@ -125,6 +125,7 @@ Routes of [ADR 0046](../adr/0046-build-tree-on-the-planning-module.md), mounted 
 |---|---|---|
 | `POST /api/v1/planning/trees/preview` | `{root_type_id, units, source, location_id, build_all?, build?[]}` | `200` tree with `id` and `version` `null`; writes nothing |
 | `POST /api/v1/planning/trees` | same | `201` tree; creates one goal per built part and holds the markets |
+| `GET /api/v1/planning/trees` | | `200 {trees:[{id,root_type_id,units,source,location_id,state,version,goals,created_at_unix_ms,updated_at_unix_ms}]}`: the workspace's trees, newest first, at most 50 (cancelled trees are kept); headers only, no price or stock, so it never reads another module. `state` is `active` or `cancelled`; `goals` counts the goals the tree made |
 | `GET /api/v1/planning/trees/{tree}` | | `200` tree, refreshed and priced again |
 | `PUT /api/v1/planning/trees/{tree}/nodes/{node}/mode` | `{version, mode: "build"\|"buy"}` | `200` tree after the flip |
 | `PUT /api/v1/planning/trees/{tree}/nodes/{node}/pick` | `{version, source, location_id}` | `200` tree with the stock group the pilot chose |

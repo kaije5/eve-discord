@@ -35,12 +35,18 @@ type trees struct {
 	seen     id.Workspace
 	calls    []string
 	spec     application.TreeSpec
+	list     []application.TreeSummary
 	saved    application.HubSettings
 }
 
 func (c *trees) note(a actor.Actor, format string, args ...any) {
 	c.seen = a.Workspace()
 	c.calls = append(c.calls, fmt.Sprintf(format, args...))
+}
+
+func (c *trees) List(_ context.Context, a actor.Actor) ([]application.TreeSummary, error) {
+	c.note(a, "list")
+	return c.list, c.err
 }
 
 func (c *trees) Preview(_ context.Context, a actor.Actor, s application.TreeSpec) (application.TreeView, error) {
@@ -357,6 +363,7 @@ func TestTreeFailuresHaveStableCodesAndNeverShowTheCause(t *testing.T) {
 		for _, call := range []struct{ method, path, body string }{
 			{http.MethodPost, "/api/v1/planning/trees/preview", `{"root_type_id":5000,"units":2,"source":"manual","location_id":"1"}`},
 			{http.MethodPost, "/api/v1/planning/trees", `{"root_type_id":5000,"units":2,"source":"manual","location_id":"1"}`},
+			{http.MethodGet, "/api/v1/planning/trees", ``},
 			{http.MethodGet, "/api/v1/planning/trees/" + treeID, ``},
 			{http.MethodPost, "/api/v1/planning/trees/" + treeID + "/cancel", `{"version":1}`},
 			{http.MethodGet, "/api/v1/planning/open-trips", ``},
@@ -373,6 +380,32 @@ func TestTreeFailuresHaveStableCodesAndNeverShowTheCause(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+func TestTheTreesOfAWorkspaceAreListedAsHeadersInTheOrderTheUseCaseGives(t *testing.T) {
+	ws := id.Random{}.Hex()
+	c := &trees{list: []application.TreeSummary{
+		{ID: treeID, Root: 5000, Units: 2, Source: inventory.CharacterSource(id.NewCharacter(7)), LocationID: 60_000_004, State: application.TreeActive, Version: 4, Goals: 3,
+			CreatedAt: 1_800_000_000_000, UpdatedAt: 1_800_000_060_000},
+		{ID: strings.Repeat("b", 32), Root: 5100, Units: 1, Source: inventory.ManualSource(), LocationID: 60_000_005, State: application.TreeCancelled, Version: 2, Goals: 1,
+			CreatedAt: 1_700_000_000_000, UpdatedAt: 1_700_000_000_000},
+	}}
+	w := sendTrees(t, c, http.MethodGet, "/api/v1/planning/trees", ws, "")
+	body := decode(t, w)
+	list, _ := body["trees"].([]any)
+	if w.Code != 200 || len(list) != 2 || c.seen.String() != ws || w.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	want := map[string]any{"id": treeID, "root_type_id": float64(5000), "units": "2", "source": "character:7", "location_id": "60000004",
+		"state": "active", "version": float64(4), "goals": float64(3), "created_at_unix_ms": "1800000000000", "updated_at_unix_ms": "1800000060000"}
+	if !reflect.DeepEqual(list[0], want) || list[1].(map[string]any)["state"] != "cancelled" || list[1].(map[string]any)["source"] != "manual" {
+		t.Fatalf("%s", w.Body)
+	}
+	// No tree is an empty list, not null.
+	w = sendTrees(t, &trees{}, http.MethodGet, "/api/v1/planning/trees", ws, "")
+	if got := decode(t, w); w.Code != 200 || !reflect.DeepEqual(got["trees"], []any{}) {
+		t.Fatalf("%d %s", w.Code, w.Body)
 	}
 }
 
@@ -458,6 +491,7 @@ func TestEveryTreeRouteNeedsASessionAndAMutationNeedsTheToken(t *testing.T) {
 	routes := []struct{ method, path, body string }{
 		{http.MethodPost, "/api/v1/planning/trees/preview", `{"root_type_id":5000,"units":2,"source":"manual","location_id":"1"}`},
 		{http.MethodPost, "/api/v1/planning/trees", `{"root_type_id":5000,"units":2,"source":"manual","location_id":"1"}`},
+		{http.MethodGet, "/api/v1/planning/trees", ``},
 		{http.MethodGet, base, ``},
 		{http.MethodPut, base + "/nodes/5/mode", `{"version":1,"mode":"buy"}`},
 		{http.MethodPut, base + "/nodes/5/pick", `{"version":1,"source":"manual","location_id":"1"}`},

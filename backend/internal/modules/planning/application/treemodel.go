@@ -1,12 +1,17 @@
 package application
 
 import (
+	"github.com/kaije5/eve-discord/backend/internal/kernel/clock"
 	"github.com/kaije5/eve-discord/backend/internal/kernel/id"
 	"github.com/kaije5/eve-discord/backend/internal/kernel/inventory"
 )
 
 // Limits of the trees of one workspace (L03 design 4.6).
 const MaxActiveTrees = 10
+
+// MaxListedTrees bounds the list of a workspace's trees. Cancelled trees are kept, so the list
+// shows the newest this many.
+const MaxListedTrees = 50
 
 // TreeState is where a tree stands. The values are the wire names.
 type TreeState string
@@ -93,4 +98,19 @@ type TreeWrite struct {
 	Cancels []GoalCancelWrite
 	// CancelTree marks the tree cancelled.
 	CancelTree bool
+}
+
+// TreeSummary is the header of a tree for the list: no goals, picks or prices. Goals counts the
+// goals the tree made (the root and every part built).
+type TreeSummary struct {
+	ID         string
+	Root       id.Type
+	Units      uint64
+	Source     inventory.Source
+	LocationID uint64
+	State      TreeState
+	Version    uint64
+	Goals      int
+	CreatedAt  clock.Millis
+	UpdatedAt  clock.Millis
 }

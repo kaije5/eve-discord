@@ -23,6 +23,8 @@ import (
 type TreeStore interface {
 	// Trees reads every tree of the workspace with its goals and picks, in creation order.
 	Trees(ctx context.Context, ws id.Workspace) ([]TreeRow, error)
+	// TreeSummaries reads the headers of the workspace's newest trees, newest first, at most limit.
+	TreeSummaries(ctx context.Context, ws id.Workspace, limit int) ([]TreeSummary, error)
 	// ApplyTree applies one tree change atomically under the workspace lock.
 	ApplyTree(ctx context.Context, ws id.Workspace, w TreeWrite, now clock.Millis) error
 	// WritePick sets the pilot's pick for a node, or clears it when p is nil, under the tree's
@@ -436,6 +438,16 @@ func findTree(rows []TreeRow, tree string) *TreeRow {
 		}
 	}
 	return nil
+}
+
+// List shows the headers of the workspace's trees, newest first, at most MaxListedTrees. It reads
+// the store only: no price, stock or goal is read, so it is cheap and cannot fail on a neighbour.
+func (t *Trees) List(ctx context.Context, a actor.Actor) ([]TreeSummary, error) {
+	ws, err := workspaceOf(a)
+	if err != nil {
+		return nil, err
+	}
+	return t.d.Store.TreeSummaries(ctx, ws, MaxListedTrees)
 }
 
 // Get refreshes the tree's goals and shows the tree.
