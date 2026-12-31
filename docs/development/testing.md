@@ -403,11 +403,6 @@ Not covered, by design: any real data, the Rust image, real Discord, EVE or ESI,
 
 ### Go-only expected cases and recovery check (G08)
 
-<<<<<<< HEAD
 - `contracts/parity/golden/<scenario>.json` is the recorded, normalised result of the pinned Rust reference (`v0.1.0-rc.6` plus a clock seam, recorded 2026-12-31, strict, 19 scenarios) for each parity scenario. `go test ./internal/parity -run TestGoMatchesRecordedRustReference` replays every scenario on Go and compares; it needs PostgreSQL and Redis (`TEST_POSTGRES_URL`, `TEST_REDIS_URL`) and no Rust. The files are frozen. To re-record you need the tag `rust-l02-final`, a Rust toolchain and the recording code of the commit before the removal.
 - `contracts/frozen/` holds what the Go tests used to read from the Rust sources: `rust-config-keys.txt`, `rust-dynamic-statements.txt`, `rust-tests.txt`. `bash scripts/go-coverage.sh check` reads `rust-tests.txt` now that the sources are gone; `bash scripts/go-coverage.sh retire` listed the rows that still needed a disposition.
-=======
-- `contracts/parity/golden/<scenario>.json` is the recorded, normalised result of the pinned Rust reference for each parity scenario. `go test ./internal/parity -run TestGoMatchesRecordedRustReference` replays every scenario on Go and compares; it needs PostgreSQL and Redis (`TEST_POSTGRES_URL`, `TEST_REDIS_URL`) and no Rust. To re-record while the Rust build exists: `PARITY_RUST_SERVER=$(bash scripts/parity-rust.sh) PARITY_RECORD=1 PARITY_REQUIRED=1 PARITY_STRICT_GAPS=1 go test ./internal/parity -run TestParityWithRust` and review the diff. Without `PARITY_RECORD`, that test also fails when a golden file differs from the Rust run.
-- `contracts/frozen/` holds what the Go tests used to read from the Rust sources: `rust-config-keys.txt`, `rust-dynamic-statements.txt`, `rust-tests.txt`. Regenerate the test list with `bash scripts/go-coverage.sh freeze`. `bash scripts/go-coverage.sh retire` is the gate for deleting the Rust tests.
->>>>>>> origin/main
 - `bash scripts/verify-go-recovery.sh DUMP [LIVE_FINGERPRINT]` restores a Go-era backup into throwaway containers, scrubs the grants, starts Go with placeholders only, empties Redis and starts again. It reads no env file and no live service; the dump is its only input. See the [G08 gate](g08-retirement.md).
