@@ -71,6 +71,9 @@ type Running struct {
 	planning *planapp.Service
 	// today is the wired Today console; only tests reach it.
 	today *todayapp.Service
+	// hubs is the hub price and demand adapter for planning's build trees; only tests reach it until
+	// planning declares the port that uses it.
+	hubs *HubMarkets
 }
 
 // Addr is the address the HTTP server listens on.
@@ -346,7 +349,7 @@ func StartWith(ctx context.Context, cfg *config.Config, log *slog.Logger, opts O
 		return nil, err
 	}
 	log.Info("listening", "addr", ln.Addr().String(), "environment", string(cfg.App.Environment))
-	r := &Running{addr: ln.Addr(), done: make(chan struct{}), link: ident.link, stock: inv.stock, colonies: col.service, contracts: con.service, industry: ind.service, fill: ind.fill, logistics: trips.service, planning: plan.service, today: td.service}
+	r := &Running{addr: ln.Addr(), done: make(chan struct{}), link: ident.link, stock: inv.stock, colonies: col.service, contracts: con.service, industry: ind.service, fill: ind.fill, logistics: trips.service, planning: plan.service, today: td.service, hubs: mk.hubs}
 	go func() {
 		err := httpserver.Serve(ctx, ln, handler, cfg.App.ShutdownTimeout)
 		// The loops stop before the connections they use are closed.

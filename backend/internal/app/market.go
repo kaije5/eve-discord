@@ -137,6 +137,8 @@ type market struct {
 	// (contracts) and read order ladders.
 	demand *marketapp.Demand
 	depth  *marketapp.DepthReader
+	// hubs is the hub price and demand adapter planning's build trees use.
+	hubs *HubMarkets
 }
 
 // wireMarket builds market data and market alerts. It touches no network: reconcile does the
@@ -179,24 +181,24 @@ func wireMarket(db *pg.Pool, cfg *config.Config, opts Options, ident *identity, 
 	ident.alerts.a = alertsdiscord.New(service)
 	ident.link.eraser = alertsapp.NewEraser(alertStore, demand, clk)
 
-	m := &market{esi: client, catalog: dataStore, demand: demand,
-		depth: marketapp.NewDepthReader(dataStore, dataStore, clk, cfg.Market.FreshnessLimit), reconcile: func(ctx context.Context) error {
-			if _, err := sync.Reconcile(ctx); err != nil {
-				return fmt.Errorf("market alerts: %w", err)
-			}
-			report, err := demand.Reconcile(ctx)
-			if err != nil {
+	depth := marketapp.NewDepthReader(dataStore, dataStore, clk, cfg.Market.FreshnessLimit)
+	m := &market{esi: client, catalog: dataStore, demand: demand, depth: depth, hubs: NewHubMarkets(demand, depth, dataStore), reconcile: func(ctx context.Context) error {
+		if _, err := sync.Reconcile(ctx); err != nil {
+			return fmt.Errorf("market alerts: %w", err)
+		}
+		report, err := demand.Reconcile(ctx)
+		if err != nil {
+			return fmt.Errorf("market data: %w", err)
+		}
+		log.Info("market schedules reconciled", "created", report.Created, "removed", report.Removed)
+		// The catalog refresh is due at every start; the stored fingerprint makes it cheap.
+		if scheduleCatalogRefresh {
+			if err := marketjobs.EnsureSyncSchedule(ctx, db, clk.Now(), cfg.Market.SDESyncInterval); err != nil {
 				return fmt.Errorf("market data: %w", err)
 			}
-			log.Info("market schedules reconciled", "created", report.Created, "removed", report.Removed)
-			// The catalog refresh is due at every start; the stored fingerprint makes it cheap.
-			if scheduleCatalogRefresh {
-				if err := marketjobs.EnsureSyncSchedule(ctx, db, clk.Now(), cfg.Market.SDESyncInterval); err != nil {
-					return fmt.Errorf("market data: %w", err)
-				}
-			}
-			return nil
-		}}
+		}
+		return nil
+	}}
 	m.jobs = append(m.jobs, marketjobs.SyncRegistration(catalog, log), marketjobs.OrdersRegistration(orders), marketjobs.HistoryRegistration(history))
 	m.jobs = append(m.jobs, alertsjobs.Registrations(evaluator, delivery)...)
 	return m, nil
