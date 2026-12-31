@@ -5,6 +5,7 @@ package application
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/kaije5/eve-discord/backend/internal/kernel/actor"
 	"github.com/kaije5/eve-discord/backend/internal/kernel/clock"
@@ -119,6 +120,59 @@ func (s *Service) Available(ctx context.Context, a actor.Actor, g inventory.Grou
 		return inventory.Availability{}, err
 	case err != nil:
 		return inventory.Availability{}, unavailable(err)
+	}
+	return out, nil
+}
+
+// FreeGroup is one stock group with units nobody holds: Free is Availability.Available of the
+// group, net of every active reservation, consumed units not yet seen gone, and the floor.
+type FreeGroup struct {
+	Key  inventory.GroupKey
+	Free uint64
+}
+
+// FreeByType lists, for each asked item type, the groups with free units across every source and
+// location of the actor's workspace, in group order. All types are read from one snapshot, so the
+// answer never mixes two states. A group with no free unit, a type with no such group and a
+// workspace that is gone are absent from the answer. It never reserves anything.
+func (s *Service) FreeByType(ctx context.Context, a actor.Actor, types []id.Type) (map[id.Type][]FreeGroup, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	out := make(map[id.Type][]FreeGroup)
+	err := s.store.Read(ctx, a.Workspace(), func(v View) error {
+		for _, t := range types {
+			if _, done := out[t]; done {
+				continue
+			}
+			states, floor, err := v.Groups(t)
+			if err != nil {
+				return err
+			}
+			rows := domain.Compute(states, floor)
+			slices.SortFunc(rows, func(x, y domain.Row) int { return x.Key.Compare(y.Key) })
+			var groups []FreeGroup
+			for _, r := range rows {
+				if r.Availability.Available > 0 {
+					groups = append(groups, FreeGroup{r.Key, r.Availability.Available})
+				}
+			}
+			out[t] = groups
+		}
+		return nil
+	})
+	switch {
+	case errors.Is(err, ErrWorkspaceGone):
+		return map[id.Type][]FreeGroup{}, nil
+	case err != nil && fault.IsCancellation(err):
+		return nil, err
+	case err != nil:
+		return nil, unavailable(err)
+	}
+	for t, g := range out {
+		if len(g) == 0 {
+			delete(out, t)
+		}
 	}
 	return out, nil
 }

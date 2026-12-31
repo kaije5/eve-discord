@@ -21,6 +21,7 @@ type fakeStore struct {
 	writes    int
 	afterFn   error // returned after a successful, committed fn (a lost response)
 	failWrite error // returned instead of running fn
+	failRead  error // returned instead of running a read
 	group     inventory.GroupKey
 	eligible  uint64
 }
@@ -47,6 +48,9 @@ func (t fakeTx) Insert(r application.Record)                            { t.s.re
 func (t fakeTx) SetState(id.Reservation, inventory.State, clock.Millis) {}
 
 func (s *fakeStore) Read(_ context.Context, _ id.Workspace, fn func(application.View) error) error {
+	if s.failRead != nil {
+		return s.failRead
+	}
 	return fn(fakeTx{s})
 }
 
@@ -119,5 +123,43 @@ func TestStorageFailureHidesInternals(t *testing.T) {
 	var cause interface{ Unwrap() error }
 	if !errors.As(err, &cause) || !strings.Contains(errors.Unwrap(err).Error(), "10.1.2.3") {
 		t.Fatal("the cause must stay reachable for logs")
+	}
+}
+
+func TestFreeByTypeFailuresAreTypedAndHideInternals(t *testing.T) {
+	svc, st := setup()
+	a := actors.For(t, ws)
+	st.failRead = errors.New("dial tcp 10.1.2.3:5432: password authentication failed for user eve")
+	got, err := svc.FreeByType(context.Background(), a, []id.Type{34})
+	if !errors.Is(err, inventory.ErrUnavailable) || got != nil {
+		t.Fatalf("a storage failure must be unavailable and carry no guess, got %v, %v", got, err)
+	}
+	if strings.Contains(err.Error(), "10.1.2.3") || strings.Contains(err.Error(), "password") {
+		t.Fatalf("the message leaks internals: %q", err.Error())
+	}
+	st.failRead = application.ErrWorkspaceGone
+	if got, err := svc.FreeByType(context.Background(), a, []id.Type{34}); err != nil || len(got) != 0 {
+		t.Fatalf("a deleted workspace has no stock, got %v, %v", got, err)
+	}
+	st.failRead = nil
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := svc.FreeByType(ctx, a, []id.Type{34}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("a cancelled context must fail first, got %v", err)
+	}
+}
+
+func TestFreeByTypeNetsOutHeldUnits(t *testing.T) {
+	svc, st := setup()
+	a := actors.For(t, ws)
+	if _, err := svc.Reserve(context.Background(), a, request(st)); err != nil {
+		t.Fatal(err)
+	}
+	got, err := svc.FreeByType(context.Background(), a, []id.Type{34})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []application.FreeGroup{{Key: st.group, Free: 6}}; len(got[34]) != 1 || got[34][0] != want[0] {
+		t.Fatalf("got %+v want %+v", got, want)
 	}
 }
