@@ -21,7 +21,8 @@ type ProductRecipe struct {
 }
 
 // OwnedBlueprint is the efficiency of the best owned blueprint of one recipe: the highest ME, and
-// among equal ME the highest TE. Both numbers come from the same stored blueprint.
+// among equal ME the highest TE. Both numbers come from the same stored blueprint. An original
+// always counts; a copy counts only while it has runs left, because a spent copy cannot build.
 type OwnedBlueprint struct {
 	ME, TE uint8
 }

@@ -114,3 +114,40 @@ func TestARecipeCarriesTheBestOwnedMEAndTEOfThisWorkspaceOnly(t *testing.T) {
 		t.Fatalf("the other workspace sees %+v", b)
 	}
 }
+
+// Owner decision after T2: a copy with no runs left cannot build, so it is not owned. An original
+// has no run count and always counts.
+func TestASpentBlueprintCopyIsNotOwnedButAnOriginalAndACopyWithRunsAre(t *testing.T) {
+	r := newRig(t, nil, true)
+	loadSDE(t, r,
+		sde(product+1, product, 1, 60, industry.Material{Type: tritanium, Base: 100}),
+		sde(product+3, product, 1, 60, industry.Material{Type: tritanium, Base: 90}),
+		sde(product+5, product, 1, 60, industry.Material{Type: tritanium, Base: 80}),
+		sde(product+7, product, 1, 60, industry.Material{Type: tritanium, Base: 70}))
+	// The service refuses to add a copy with no runs; a copy spends its last run later, so the
+	// test creates it with one run and spends it in the row.
+	bpCopy := func(bt id.Type, me, te uint8, runs uint64) industry.NewBlueprint {
+		b := copyWith(runs)
+		b.BlueprintType, b.ME, b.TE = bt, me, te
+		return b
+	}
+	// Only a spent copy: not owned.
+	mustBlueprint(t, r, wsA, bpCopy(product+1, 10, 20, 1))
+	// A spent copy with a better ME beside a copy with runs: the copy with runs wins.
+	mustBlueprint(t, r, wsA, bpCopy(product+3, 10, 20, 1))
+	r.exec(`UPDATE industry_blueprints SET runs_remaining = 0 WHERE workspace_id = $1 AND me_level = 10`, wsA)
+	mustBlueprint(t, r, wsA, bpCopy(product+3, 3, 4, 1))
+	// An original always counts.
+	mustBlueprint(t, r, wsA, ownedBlueprint(product+5, 1, 2))
+	// product+7 has nothing.
+	got := recipesFor(t, r, wsA, product)[product]
+	want := []*application.OwnedBlueprint{nil, {ME: 3, TE: 4}, {ME: 1, TE: 2}, nil}
+	if len(got) != len(want) {
+		t.Fatalf("got %+v", got)
+	}
+	for i, w := range want {
+		if !reflect.DeepEqual(got[i].Owned, w) {
+			t.Fatalf("recipe %d owned %+v, want %+v", got[i].BlueprintType, got[i].Owned, w)
+		}
+	}
+}

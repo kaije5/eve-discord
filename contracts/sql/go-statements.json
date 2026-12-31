@@ -2767,7 +2767,7 @@
    ]
   },
   "industry.recipes.owned": {
-   "sql_sha256": "1651f9ff697f666f80a552a6647420aa17bd986126fd740b589ce88888ee76f9",
+   "sql_sha256": "26cc548dacfc1da95c84835f845d1ea8b80f07d21a55a4da9624dba11be773e5",
    "params": [
     "text",
     "_int8"
