@@ -41,6 +41,13 @@ export const NAV_MENUS: NavMenuGroup[] = [
         to: "/planning",
         lineColor: "blue",
       },
+      {
+        id: "build-planner",
+        label: "Build planner",
+        description: "Build or buy, part by part",
+        to: "/planning/build",
+        lineColor: "yellow",
+      },
     ],
   },
   {

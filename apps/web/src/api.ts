@@ -1538,11 +1538,13 @@ export interface PlanningGoal {
     revision: number;
     type_id: number;
     quantity: string;
-    policy: "wait" | "buy";
+    policy: "wait" | "buy" | "build";
     received: string;
     needed_now: string;
     expected_locally: string;
     still_to_buy: string;
+    /** Units a child goal builds (the build planner, L03). */
+    to_build: string;
     blocked: boolean;
   }[];
   suggestions: {
@@ -1591,11 +1593,12 @@ function isGoal(v: unknown): v is PlanningGoal {
         isNum(l.revision) &&
         isNum(l.type_id) &&
         isStr(l.quantity) &&
-        (l.policy === "wait" || l.policy === "buy") &&
+        (l.policy === "wait" || l.policy === "buy" || l.policy === "build") &&
         isStr(l.received) &&
         isStr(l.needed_now) &&
         isStr(l.expected_locally) &&
         isStr(l.still_to_buy) &&
+        isStr(l.to_build) &&
         typeof l.blocked === "boolean",
     ) &&
     isArr(
@@ -1633,3 +1636,416 @@ export const replanLine = (goalId: string, line: number, version: number, policy
     version,
     policy,
   });
+
+// ---- L03: the build planner (ADR 0046) ----
+// ISK is integer hundredths as text. A figure that is unknown has no amount (`total` and `priced` are
+// null), never 0; a validator that sees an amount on an unknown figure, or none on a complete one,
+// refuses the whole answer instead of showing a guess.
+
+export type FigureReason =
+  | "no_price"
+  | "price_stale"
+  | "ladder_too_short"
+  | "no_hub"
+  | "too_large"
+  | "no_facility_profile"
+  | "no_cost_index"
+  | "no_recipe"
+  | "no_blueprint";
+const FIGURE_REASONS: readonly string[] = [
+  "no_price", "price_stale", "ladder_too_short", "no_hub", "too_large", "no_facility_profile", "no_cost_index", "no_recipe", "no_blueprint",
+];
+
+export interface PlannerFigure {
+  state: "unknown" | "partial" | "complete";
+  total: string | null;
+  priced: string | null;
+  unpriced: string;
+  fresh: boolean;
+  reasons: FigureReason[];
+}
+
+export interface PlannerOffer {
+  hub_id: string;
+  buy: PlannerFigure;
+  units_offered: string;
+  hauling_counted: boolean;
+  observed_at_unix_ms: string | null;
+  freshness: "fresh" | "stale" | "unavailable";
+  age_seconds: number | null;
+}
+
+export interface PlannerVerdict {
+  mark: "build" | "buy" | null;
+  hub_id: string | null;
+  blocks: { side: "build" | "buy"; hub_id: string | null; why: "unknown" | "partial" | "stale" | "no_hub" }[];
+}
+
+export interface PlannerPick {
+  source: string;
+  location_id: string;
+  free: string;
+  units: string;
+  counts: boolean;
+  override: boolean;
+}
+
+export interface BuildNode {
+  type_id: number;
+  depth: number;
+  quantity: string;
+  mode: "build" | "buy";
+  buildable: boolean;
+  reason: "no_recipe" | "no_blueprint" | null;
+  runs: string;
+  surplus: string;
+  inputs: { type_id: number; need: string }[];
+  goal_id: string | null;
+  position: { received: string; needed_now: string; expected_locally: string; still_to_buy: string; to_build: string } | null;
+  stock: { picks: PlannerPick[] };
+  committed_not_on_trip: boolean;
+  build: PlannerFigure;
+  offers: PlannerOffer[];
+  verdict: PlannerVerdict;
+  seconds: string | null;
+}
+
+export interface BuildTree {
+  /** `null` in a preview. */
+  id: string | null;
+  version: number | null;
+  root_type_id: number;
+  units: string;
+  source: string;
+  location_id: string;
+  nodes: BuildNode[];
+}
+
+export interface TreeSummary {
+  id: string;
+  root_type_id: number;
+  units: string;
+  source: string;
+  location_id: string;
+  state: "active" | "cancelled";
+  version: number;
+  goals: number;
+  created_at_unix_ms: string;
+  updated_at_unix_ms: string;
+}
+
+export interface OpenTrip {
+  id: string;
+  name: string;
+  version: number;
+  origin: string;
+  destination: string;
+  updated_at_unix_ms: string;
+  holds: { id: string; name: string; capacity_micro_m3: string; specialised: boolean; accepted: number[] }[];
+}
+
+export interface PlannerSettings {
+  hubs: string[];
+  valuation_hub: string | null;
+  /** Hundredths of ISK per cubic metre. */
+  hauling_rate: string | null;
+  facility_profile: string | null;
+  facility_profiles: string[];
+}
+
+const DIGITS = /^[0-9]+$/;
+const isDigits = (v: unknown): v is string => typeof v === "string" && DIGITS.test(v);
+const isDigitsOrNull = (v: unknown): v is string | null => v === null || isDigits(v);
+
+function isFigure(v: unknown): v is PlannerFigure {
+  if (!isRecord(v) || typeof v.fresh !== "boolean" || !isDigits(v.unpriced)) return false;
+  if (!isArr(v.reasons, (r): r is FigureReason => typeof r === "string" && FIGURE_REASONS.includes(r))) return false;
+  if (!isDigitsOrNull(v.total) || !isDigitsOrNull(v.priced)) return false;
+  switch (v.state) {
+    case "complete":
+      return v.total !== null && v.priced === v.total;
+    case "partial":
+      return v.total === null && v.priced !== null;
+    case "unknown":
+      return v.total === null && v.priced === null;
+    default:
+      return false;
+  }
+}
+
+function isOffer(v: unknown): v is PlannerOffer {
+  return (
+    isRecord(v) &&
+    isDigits(v.hub_id) &&
+    isFigure(v.buy) &&
+    isDigits(v.units_offered) &&
+    typeof v.hauling_counted === "boolean" &&
+    isDigitsOrNull(v.observed_at_unix_ms) &&
+    (v.freshness === "fresh" || v.freshness === "stale" || v.freshness === "unavailable") &&
+    (v.age_seconds === null || (isNum(v.age_seconds) && v.age_seconds >= 0))
+  );
+}
+
+const isSide = (v: unknown) => v === "build" || v === "buy";
+
+function isVerdict(v: unknown): v is PlannerVerdict {
+  return (
+    isRecord(v) &&
+    (v.mark === null || isSide(v.mark)) &&
+    (v.hub_id === null || isDigits(v.hub_id)) &&
+    isArr(
+      v.blocks,
+      (b): b is PlannerVerdict["blocks"][number] =>
+        isRecord(b) &&
+        isSide(b.side) &&
+        (b.hub_id === null || isDigits(b.hub_id)) &&
+        (b.why === "unknown" || b.why === "partial" || b.why === "stale" || b.why === "no_hub"),
+    )
+  );
+}
+
+const isPlace = (v: unknown): v is string => isDigits(v);
+const isSource = (v: unknown): v is string => typeof v === "string" && /^(manual|character:[0-9]+)$/.test(v);
+
+function isPick(v: unknown): v is PlannerPick {
+  return (
+    isRecord(v) &&
+    isSource(v.source) &&
+    isPlace(v.location_id) &&
+    isDigits(v.free) &&
+    isDigits(v.units) &&
+    typeof v.counts === "boolean" &&
+    typeof v.override === "boolean"
+  );
+}
+
+function isNode(v: unknown): v is BuildNode {
+  return (
+    isRecord(v) &&
+    isNum(v.type_id) &&
+    isNum(v.depth) &&
+    isDigits(v.quantity) &&
+    (v.mode === "build" || v.mode === "buy") &&
+    typeof v.buildable === "boolean" &&
+    (v.reason === null || v.reason === "no_recipe" || v.reason === "no_blueprint") &&
+    isDigits(v.runs) &&
+    isDigits(v.surplus) &&
+    isArr(v.inputs, (i): i is BuildNode["inputs"][number] => isRecord(i) && isNum(i.type_id) && isDigits(i.need)) &&
+    (v.goal_id === null || isStr(v.goal_id)) &&
+    (v.position === null ||
+      (isRecord(v.position) &&
+        [v.position.received, v.position.needed_now, v.position.expected_locally, v.position.still_to_buy, v.position.to_build].every(isDigits))) &&
+    isRecord(v.stock) &&
+    isArr(v.stock.picks, isPick) &&
+    typeof v.committed_not_on_trip === "boolean" &&
+    isFigure(v.build) &&
+    isArr(v.offers, isOffer) &&
+    isVerdict(v.verdict) &&
+    isDigitsOrNull(v.seconds)
+  );
+}
+
+function isTree(v: unknown): v is BuildTree {
+  return (
+    isRecord(v) &&
+    (v.id === null || isStr(v.id)) &&
+    (v.version === null || isNum(v.version)) &&
+    isNum(v.root_type_id) &&
+    isDigits(v.units) &&
+    isSource(v.source) &&
+    isPlace(v.location_id) &&
+    isArr(v.nodes, isNode)
+  );
+}
+
+function isSummary(v: unknown): v is TreeSummary {
+  return (
+    isRecord(v) &&
+    isStr(v.id) &&
+    isNum(v.root_type_id) &&
+    isDigits(v.units) &&
+    isSource(v.source) &&
+    isPlace(v.location_id) &&
+    (v.state === "active" || v.state === "cancelled") &&
+    isNum(v.version) &&
+    isNum(v.goals) &&
+    isDigits(v.created_at_unix_ms) &&
+    isDigits(v.updated_at_unix_ms)
+  );
+}
+
+function isOpenTrip(v: unknown): v is OpenTrip {
+  return (
+    isRecord(v) &&
+    isStr(v.id) &&
+    isStr(v.name) &&
+    isNum(v.version) &&
+    isStr(v.origin) &&
+    isStr(v.destination) &&
+    isDigits(v.updated_at_unix_ms) &&
+    isArr(
+      v.holds,
+      (h): h is OpenTrip["holds"][number] =>
+        isRecord(h) && isStr(h.id) && isStr(h.name) && isDigits(h.capacity_micro_m3) && typeof h.specialised === "boolean" && isArr(h.accepted, isNum),
+    )
+  );
+}
+
+function isPlannerSettings(v: unknown): v is PlannerSettings {
+  return (
+    isRecord(v) &&
+    isArr(v.hubs, isPlace) &&
+    (v.valuation_hub === null || isPlace(v.valuation_hub)) &&
+    isDigitsOrNull(v.hauling_rate) &&
+    isStrOrNull(v.facility_profile) &&
+    isArr(v.facility_profiles, isStr)
+  );
+}
+
+export type TreeListResult =
+  | { kind: "ok"; trees: TreeSummary[] }
+  | { kind: "off" }
+  | { kind: "signed-out" }
+  | { kind: "unavailable" };
+
+export async function fetchTreeList(): Promise<TreeListResult> {
+  const r = await getJson("/api/v1/planning/trees", (b): b is { trees: TreeSummary[] } => isRecord(b) && isArr(b.trees, isSummary));
+  return r.kind === "ok" ? { kind: "ok", trees: r.value.trees } : r;
+}
+
+export type TreeResult =
+  | { kind: "ok"; tree: BuildTree }
+  | { kind: "not-found" }
+  | { kind: "signed-out" }
+  | { kind: "unavailable" };
+
+/** One tree, priced again by the server on every read. A 404 means this tree is gone. */
+export async function fetchTree(id: string): Promise<TreeResult> {
+  const r = await getJson(`/api/v1/planning/trees/${encodeURIComponent(id)}`, isTree);
+  if (r.kind === "ok") return { kind: "ok", tree: r.value };
+  return r.kind === "off" ? { kind: "not-found" } : r;
+}
+
+export type OpenTripsResult =
+  | { kind: "ok"; trips: OpenTrip[] }
+  | { kind: "off" }
+  | { kind: "signed-out" }
+  | { kind: "unavailable" };
+
+export async function fetchOpenTrips(): Promise<OpenTripsResult> {
+  const r = await getJson("/api/v1/planning/open-trips", (b): b is { trips: OpenTrip[] } => isRecord(b) && isArr(b.trips, isOpenTrip));
+  return r.kind === "ok" ? { kind: "ok", trips: r.value.trips } : r;
+}
+
+export type PlannerSettingsResult =
+  | { kind: "ok"; settings: PlannerSettings }
+  | { kind: "off" }
+  | { kind: "signed-out" }
+  | { kind: "unavailable" };
+
+export async function fetchPlannerSettings(): Promise<PlannerSettingsResult> {
+  const r = await getJson("/api/v1/planning/settings", isPlannerSettings);
+  return r.kind === "ok" ? { kind: "ok", settings: r.value } : r;
+}
+
+/** Why the server did not do what was asked, by its stable code. */
+export type RefusalCode =
+  | "conflict"
+  | "plan_started"
+  | "suggestions_off"
+  | "dispatch_paused"
+  | "tree_limit"
+  | "tree_cycle"
+  | "too_large"
+  | "invalid_tree";
+const REFUSALS: readonly string[] = ["conflict", "plan_started", "suggestions_off", "dispatch_paused", "tree_limit", "tree_cycle", "too_large", "invalid_tree"];
+
+type PlannerChange<T> =
+  | { kind: "ok"; value: T }
+  | { kind: "expired" }
+  | { kind: "not-found" }
+  | { kind: "rejected"; message: string }
+  | { kind: "refused"; code: RefusalCode; limit?: string }
+  | { kind: "failed" };
+
+export type TreeChange =
+  | { kind: "ok"; tree: BuildTree }
+  | Exclude<PlannerChange<never>, { kind: "ok" }>;
+export type SettingsChange =
+  | { kind: "ok"; settings: PlannerSettings }
+  | Exclude<PlannerChange<never>, { kind: "ok" }>;
+
+async function plannerChange<T>(
+  method: "POST" | "PUT" | "DELETE",
+  path: string,
+  csrf: string,
+  body: unknown,
+  validate: (b: unknown) => b is T,
+): Promise<PlannerChange<T>> {
+  try {
+    const headers: Record<string, string> = { "X-CSRF-Token": csrf, Accept: "application/json" };
+    if (body !== undefined) headers["Content-Type"] = "application/json";
+    const response = await fetch(path, {
+      method,
+      credentials: "same-origin",
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    if (response.status === 401) return { kind: "expired" };
+    if (response.status === 404) return { kind: "not-found" };
+    const parsed: unknown = await response.json().catch(() => null);
+    if (response.status === 200 || response.status === 201) {
+      return validate(parsed) ? { kind: "ok", value: parsed } : { kind: "failed" };
+    }
+    if (response.status === 400 || response.status === 409) {
+      if (isRecord(parsed) && parsed.error === "rejected" && isStr(parsed.message)) return { kind: "rejected", message: parsed.message };
+      if (isRecord(parsed) && isStr(parsed.error) && REFUSALS.includes(parsed.error)) {
+        const out: { kind: "refused"; code: RefusalCode; limit?: string } = { kind: "refused", code: parsed.error as RefusalCode };
+        if (isStr(parsed.limit)) out.limit = parsed.limit;
+        return out;
+      }
+    }
+    return { kind: "failed" };
+  } catch {
+    return { kind: "failed" };
+  }
+}
+
+async function treeChange(method: "POST" | "PUT" | "DELETE", path: string, csrf: string, body?: unknown): Promise<TreeChange> {
+  const r = await plannerChange(method, path, csrf, body, isTree);
+  return r.kind === "ok" ? { kind: "ok", tree: r.value } : r;
+}
+
+const TREES = "/api/v1/planning/trees";
+const treePath = (tree: string) => `${TREES}/${encodeURIComponent(tree)}`;
+
+export interface TreeSpecBody {
+  root_type_id: number;
+  units: number;
+  /** `manual` or `character:<id>`. */
+  source: string;
+  location_id: string;
+  build_all?: boolean;
+  build?: number[];
+}
+
+export const previewTree = (spec: TreeSpecBody, csrf: string) => treeChange("POST", `${TREES}/preview`, csrf, spec);
+export const createTree = (spec: TreeSpecBody, csrf: string) => treeChange("POST", TREES, csrf, spec);
+export const flipNode = (tree: string, node: number, version: number, mode: "build" | "buy", csrf: string) =>
+  treeChange("PUT", `${treePath(tree)}/nodes/${node}/mode`, csrf, { version, mode });
+export const setPick = (tree: string, node: number, version: number, source: string, location: string, csrf: string) =>
+  treeChange("PUT", `${treePath(tree)}/nodes/${node}/pick`, csrf, { version, source, location_id: location });
+export const clearPick = (tree: string, node: number, version: number, csrf: string) =>
+  treeChange("DELETE", `${treePath(tree)}/nodes/${node}/pick?version=${version}`, csrf);
+export const acceptBuy = (tree: string, node: number, body: { trip: string; trip_version: number; hold?: string }, csrf: string) =>
+  treeChange("POST", `${treePath(tree)}/nodes/${node}/accept`, csrf, body);
+export const cancelTree = (tree: string, version: number, csrf: string) =>
+  treeChange("POST", `${treePath(tree)}/cancel`, csrf, { version });
+
+export async function savePlannerSettings(
+  s: { hubs: string[]; valuation_hub: string; hauling_rate: string | null; facility_profile: string | null },
+  csrf: string,
+): Promise<SettingsChange> {
+  const r = await plannerChange("PUT", "/api/v1/planning/settings", csrf, s, isPlannerSettings);
+  return r.kind === "ok" ? { kind: "ok", settings: r.value } : r;
+}

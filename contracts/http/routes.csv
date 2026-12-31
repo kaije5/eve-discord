@@ -55,6 +55,7 @@ GET,/api/v1/planning,planning,inventoried
 POST,/api/v1/planning/goals/{goal}/lines/{line}/replan,planning,inventoried
 POST,/api/v1/planning/trees/preview,planning,inventoried
 POST,/api/v1/planning/trees,planning,inventoried
+GET,/api/v1/planning/trees,planning,inventoried
 GET,/api/v1/planning/trees/{tree},planning,inventoried
 PUT,/api/v1/planning/trees/{tree}/nodes/{node}/mode,planning,inventoried
 PUT,/api/v1/planning/trees/{tree}/nodes/{node}/pick,planning,inventoried

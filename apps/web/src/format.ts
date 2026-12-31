@@ -5,7 +5,7 @@ const MIN = 60_000;
 const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
 
-function span(ms: number): string {
+export function span(ms: number): string {
   const abs = Math.abs(ms);
   if (abs < HOUR) return `${Math.max(1, Math.round(abs / MIN))} min`;
   if (abs < 6 * HOUR) {
@@ -57,4 +57,48 @@ export function quantity(text: string | null): string {
   } catch {
     return "Unknown";
   }
+}
+
+/** ISK hundredths as text, exact and with thousands separators. Never goes through a float. */
+export function formatIsk(hundredths: string): string {
+  let value: bigint;
+  try {
+    value = BigInt(hundredths);
+  } catch {
+    return "unknown";
+  }
+  const negative = value < 0n;
+  const abs = negative ? -value : value;
+  const whole = (abs / 100n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  const cents = (abs % 100n).toString().padStart(2, "0");
+  return `${negative ? "−" : ""}${whole}.${cents}`;
+}
+
+/** Micro cubic metres as m³, trailing zeros dropped. */
+export function formatVolume(micro: string): string {
+  let value: bigint;
+  try {
+    value = BigInt(micro);
+  } catch {
+    return "unknown";
+  }
+  const whole = (value / 1_000_000n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  const frac = (value % 1_000_000n).toString().padStart(6, "0").replace(/0+$/, "");
+  return `${whole}${frac ? `.${frac}` : ""} m³`;
+}
+
+/** "20 min", "2 h 5 min": a job time given in seconds as text; `null` is unknown. */
+export function jobTime(seconds: string | null): string {
+  if (seconds === null) return "Unknown";
+  let s: bigint;
+  try {
+    s = BigInt(seconds);
+  } catch {
+    return "Unknown";
+  }
+  const minutes = (s + 59n) / 60n;
+  if (minutes < 60n) return `${minutes} min`;
+  const h = minutes / 60n;
+  const m = minutes % 60n;
+  return h >= 48n ? `${h / 24n} d ${h % 24n} h` : m === 0n ? `${h} h` : `${h} h ${m} min`;
 }

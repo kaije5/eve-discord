@@ -122,7 +122,7 @@ const goal = (over: Partial<PlanningGoal> = {}): PlanningGoal => ({
   surplus_exportable: "0",
   exported: "0",
   lines: [
-    { line_no: 1, revision: 2, type_id: 2268, quantity: "500", policy: "wait", received: "0", needed_now: "500", expected_locally: "0", still_to_buy: "500", blocked: true },
+    { line_no: 1, revision: 2, type_id: 2268, quantity: "500", policy: "wait", received: "0", needed_now: "500", expected_locally: "0", still_to_buy: "500", to_build: "0", blocked: true },
   ],
   suggestions: [],
   exceptions: [{ line_no: 1, kind: "missed_pickup" }],
@@ -165,6 +165,26 @@ describe("PlanningPage", () => {
     const row = await screen.findByRole("listitem", { name: /Two Hulks/ });
     await userEvent.click(within(row).getByRole("button", { name: /Buy line 1 of Two Hulks/ }));
     expect(await screen.findByText(/changed since you loaded it/i)).toBeInTheDocument();
+  });
+
+  it("shows a line that a child goal builds in words, with no Wait or Buy to change it, and links to the build planner", async () => {
+    script([
+      {
+        status: 200,
+        body: planning([
+          goal({
+            exceptions: [],
+            lines: [{ line_no: 1, revision: 1, type_id: 5100, quantity: "2", policy: "build", received: "0", needed_now: "0", expected_locally: "0", still_to_buy: "0", to_build: "2", blocked: false }],
+          }),
+        ]),
+      },
+    ]);
+    render(<PlanningPage me={me} onExpired={vi.fn()} headingRef={() => {}} now={() => NOW} />);
+    const row = await screen.findByRole("listitem", { name: /Two Hulks/ });
+    expect(within(row).getByText(/to build 2/)).toBeInTheDocument();
+    expect(within(row).getByText(/Policy: build, made by its own goal/)).toBeInTheDocument();
+    expect(within(row).queryByRole("button", { name: /line 1 of Two Hulks/ })).toBeNull();
+    expect(screen.getByRole("link", { name: "Open the build planner" })).toHaveAttribute("href", "/app/planning/build");
   });
 
   it("says so when there are no goals", async () => {

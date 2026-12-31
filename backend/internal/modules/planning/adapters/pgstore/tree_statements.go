@@ -48,6 +48,11 @@ ON CONFLICT (workspace_id) DO NOTHING`)
 		`SELECT workspace_id, tree_id FROM planning_trees WHERE state = 'active'
 ORDER BY workspace_id COLLATE "C", created_at, tree_id COLLATE "C"`)
 
+	listTrees = pg.Static("planning.trees.list",
+		`SELECT t.tree_id, t.root_type_id, t.units, t.source_kind, t.source_character_id, t.location_id, t.state, t.version,
+(SELECT count(*) FROM planning_tree_goals g WHERE g.tree_id = t.tree_id), t.created_at, t.updated_at
+FROM planning_trees t WHERE t.workspace_id = $1 ORDER BY t.created_at DESC, t.tree_id COLLATE "C" DESC LIMIT $2`)
+
 	snapTrees = pg.Static("planning.snapshot.trees",
 		`SELECT tree_id, root_type_id, units, source_kind, source_character_id, location_id, state, version
 FROM planning_trees WHERE workspace_id = $1 ORDER BY created_at, tree_id COLLATE "C"`)

@@ -1,4 +1,5 @@
 export { Button, ButtonLink } from "./Button";
+export { Dialog } from "./Dialog";
 export { DataTable, type Column } from "./DataTable";
 export { InfoTip } from "./InfoTip";
 export { Notice, type Tone } from "./Notice";

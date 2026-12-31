@@ -382,6 +382,58 @@ func (s *Store) putSettings(ctx context.Context, ws id.Workspace, set applicatio
 	return saved, err
 }
 
+// TreeSummaries reads the headers of the workspace's newest trees, newest first.
+func (s *Store) TreeSummaries(ctx context.Context, ws id.Workspace, limit int) ([]application.TreeSummary, error) {
+	var out []application.TreeSummary
+	err := answer(s.db.InTx(ctx, pg.TxOptions{Isolation: pg.RepeatableRead, ReadOnly: true, MaxAttempts: maxAttempts},
+		func(ctx context.Context, tx *pg.Tx) error {
+			out = nil
+			rows, err := tx.Query(ctx, listTrees, ws.String(), limit)
+			if err != nil {
+				return err
+			}
+			defer rows.Close()
+			for rows.Next() {
+				var (
+					t                                                       application.TreeSummary
+					root, units, location, version, goals, created, updated int64
+					kind, state                                             string
+					character                                               *int64
+				)
+				if err := rows.Scan(&t.ID, &root, &units, &kind, &character, &location, &state, &version, &goals, &created, &updated); err != nil {
+					return err
+				}
+				var err error
+				if t.Root, err = typeOf(root); err != nil {
+					return err
+				}
+				if t.Units, err = u64(units); err != nil {
+					return err
+				}
+				if t.LocationID, err = u64(location); err != nil {
+					return err
+				}
+				if t.Version, err = u64(version); err != nil {
+					return err
+				}
+				if t.Source, err = sourceOf(kind, character); err != nil {
+					return err
+				}
+				switch application.TreeState(state) {
+				case application.TreeActive, application.TreeCancelled:
+					t.State = application.TreeState(state)
+				default:
+					return fmt.Errorf("tree state %q", state)
+				}
+				t.Goals = int(goals)
+				t.CreatedAt, t.UpdatedAt = clock.Millis(created), clock.Millis(updated)
+				out = append(out, t)
+			}
+			return rows.Err()
+		}))
+	return out, err
+}
+
 // ActiveTrees lists every active tree of every workspace.
 func (s *Store) ActiveTrees(ctx context.Context) ([]application.TreeRef, error) {
 	var out []application.TreeRef

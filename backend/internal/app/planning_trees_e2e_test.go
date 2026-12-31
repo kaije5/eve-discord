@@ -76,8 +76,8 @@ func TestTheBuildTreeRoutesNeedASessionAndTheTokenAndNeverShowAnotherWorkspace(t
 	a := w.signIn(t, pilot(90000301, "Alpha"))
 	spec := specOf(t)
 	routes := treeRoutes(t)
-	if len(routes) != 11 {
-		t.Fatalf("the inventory lists %d build planner routes, this test was written for 11: %v", len(routes), routes)
+	if len(routes) != 12 {
+		t.Fatalf("the inventory lists %d build planner routes, this test was written for 12: %v", len(routes), routes)
 	}
 	for _, r := range routes {
 		method, path := r[0], filled(r[1])
@@ -240,6 +240,51 @@ func TestOpenTripsAreTheWorkspacesOwnOnly(t *testing.T) {
 		t.Fatalf("B sees A's trip: %+v", got)
 	}
 	if resp := w.do(t, "GET", "/api/v1/planning/open-trips", nil); resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("anonymous: %d", resp.StatusCode)
+	}
+}
+
+func TestTheTreeListShowsOnlyThisWorkspacesTreesNewestFirst(t *testing.T) {
+	w := newPlanWorld(t)
+	a := w.signIn(t, pilot(90000331, "Alpha"))
+	b := w.signIn(t, pilot(90000332, "Bravo"))
+	spec := specOf(t)
+	list := func(u user) []map[string]any {
+		resp := w.do(t, "GET", "/api/v1/planning/trees", nil, u.session)
+		raw := body(t, resp)
+		if resp.StatusCode != 200 {
+			t.Fatalf("%d %s", resp.StatusCode, raw)
+		}
+		checked(t, spec, "GET", "/api/v1/planning/trees", 200, raw)
+		var out struct {
+			Trees []map[string]any `json:"trees"`
+		}
+		if err := json.Unmarshal([]byte(raw), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out.Trees
+	}
+	if got := list(a); len(got) != 0 {
+		t.Fatalf("a new workspace has no tree: %v", got)
+	}
+	insert := func(ws, tree string, root int, state string, at int64) {
+		w.sql(t, `INSERT INTO planning_trees (tree_id, workspace_id, root_type_id, units, source_kind, location_id, state, version, created_at, updated_at)
+VALUES ($1, $2, $3, 2, 'manual', 60003760, $4, 1, $5, $5)`, tree, ws, root, state, at)
+	}
+	insert(a.workspace, "0000000000000000000000000000000a", 1230, "cancelled", 1_000)
+	insert(a.workspace, "0000000000000000000000000000000b", 1231, "active", 2_000)
+	insert(b.workspace, "0000000000000000000000000000000c", 1232, "active", 3_000)
+	got := list(a)
+	if len(got) != 2 || got[0]["id"] != "0000000000000000000000000000000b" || got[1]["id"] != "0000000000000000000000000000000a" {
+		t.Fatalf("A sees its own two, newest first: %v", got)
+	}
+	if got[0]["state"] != "active" || got[0]["goals"] != float64(0) || got[0]["source"] != "manual" || got[0]["location_id"] != "60003760" {
+		t.Fatalf("the header: %v", got[0])
+	}
+	if only := list(b); len(only) != 1 || only[0]["id"] != "0000000000000000000000000000000c" {
+		t.Fatalf("B sees only its own: %v", only)
+	}
+	if resp := w.do(t, "GET", "/api/v1/planning/trees", nil); resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("anonymous: %d", resp.StatusCode)
 	}
 }

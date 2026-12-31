@@ -38,6 +38,7 @@ var goOnlyRoutes = func() map[string]string {
 	} {
 		m[r] = test
 	}
+	m["GET /api/v1/planning/trees"] = "internal/app/planning_trees_e2e_test.go: TestTheTreeListShowsOnlyThisWorkspacesTreesNewestFirst"
 	return m
 }()
 

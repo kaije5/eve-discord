@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useState, type FormEvent, type Ref } from "react";
 import { Button, DataTable, Notice, StatusChip } from "./components";
 import { EnsureQueryClient } from "./queryClient";
+import { formatIsk } from "./format";
 import {
   FINANCE_CATEGORIES,
   addFinanceLot,
@@ -25,27 +26,13 @@ import {
   type Me,
 } from "./api";
 
+export { formatIsk };
 const number = new Intl.NumberFormat("en-US");
 const MAX_QUANTITY = 1_000_000_000_000;
 const MAX_TYPE_ID = 4_294_967_295;
 const MAX_NOTE = 80;
 const ISK_INPUT = /^\d+(\.\d{1,2})?$/;
 const CHAR_ID = /^\d{1,18}$/;
-
-/** ISK hundredths as text, exact and with thousands separators. Never goes through a float. */
-export function formatIsk(hundredths: string): string {
-  let value: bigint;
-  try {
-    value = BigInt(hundredths);
-  } catch {
-    return "unknown";
-  }
-  const negative = value < 0n;
-  const abs = negative ? -value : value;
-  const whole = (abs / 100n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-  const cents = (abs % 100n).toString().padStart(2, "0");
-  return `${negative ? "−" : ""}${whole}.${cents}`;
-}
 
 /** Exact integer count from text, with thousands separators. Never goes through a float. */
 export function formatCount(raw: string): string {
