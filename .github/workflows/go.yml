@@ -112,15 +112,12 @@ jobs:
           bash scripts/check-postgres-schema.sh docker exec -i ci-postgres psql -U postgres -d schema_check
 
   # Known vulnerabilities in the Go dependencies and the standard library the build uses. This
-  # replaces `cargo audit`. The scanner is pinned. The job is REPORT-ONLY (VULN_ENFORCE=0) because
-  # the first run found 34 reachable advisories that need a Go toolchain and dependency upgrade,
-  # which changes the production binary and is a separate, owner-approved release (G08 gate,
-  # docs/development/g08-retirement.md). Every run lists them in the summary and as a warning.
-  # Set VULN_ENFORCE to "1" in the change that clears them; do not weaken it afterwards.
+  # replaces `cargo audit`. The job FAILS on any reachable advisory (govulncheck exits 3, `go run`
+  # reports 1), so a new advisory blocks `go-required` until the toolchain or dependency is raised.
+  # The scanner is pinned; v1.1.4 cannot load Go 1.26 code, so raise the pin with the `go` directive.
+  # Do not weaken this job (docs/development/g08-retirement.md, criterion 7).
   vulncheck:
     runs-on: ubuntu-latest
-    env:
-      VULN_ENFORCE: "0"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -131,7 +128,7 @@ jobs:
         working-directory: backend
         run: |
           set +e
-          go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./... > "$RUNNER_TEMP/vuln.txt" 2>&1
+          go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./... > "$RUNNER_TEMP/vuln.txt" 2>&1
           rc=$?
           set -e
           cat "$RUNNER_TEMP/vuln.txt"
@@ -141,10 +138,9 @@ jobs:
               echo "### govulncheck: $n reachable advisories (exit $rc)"
               grep -A1 '^Vulnerability #' "$RUNNER_TEMP/vuln.txt" | grep -v '^--' | head -120
             } >> "$GITHUB_STEP_SUMMARY"
-            echo "::warning::govulncheck found $n reachable advisories; enforcement is $VULN_ENFORCE"
-            [ "$VULN_ENFORCE" = "1" ] && exit "$rc"
+            echo "::error::govulncheck found $n reachable advisories (exit $rc)"
           fi
-          exit 0
+          exit "$rc"
 
   # The one required check. Branch protection names only this job, so adding or renaming a job
   # above never leaves the main branch with a stale required name. `if: always()` makes a skipped or
