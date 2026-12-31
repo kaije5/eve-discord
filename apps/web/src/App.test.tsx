@@ -541,6 +541,37 @@ describe("Today and settings routes", () => {
     expect(within(nav).getByRole("link", { name: /planning/i })).toHaveAttribute("href", "/app/planning");
   });
 
+  it("opens the build planner from its route and links it under Production", async () => {
+    script({
+      "/api/v1/me": [{ status: 200, body: me }],
+      "/api/v1/dashboard": [quiet],
+      "/api/v1/planning/trees": [{ status: 200, body: { trees: [] } }],
+    });
+    render(<App path="/app/planning/build" />);
+    expect(await screen.findByRole("heading", { level: 1, name: "Build planner" })).toBeInTheDocument();
+    expect(await screen.findByText("No build trees yet.")).toBeInTheDocument();
+    const nav = screen.getByRole("navigation", { name: /^main$/i });
+    await userEvent.click(within(nav).getByRole("button", { name: "Production" }));
+    expect(within(nav).getByRole("link", { name: /build planner/i })).toHaveAttribute("href", "/app/planning/build");
+  });
+
+  it("adds the Build planner category to settings, and drops it when planning is off", async () => {
+    const settingsBody = { hubs: ["60003760"], valuation_hub: "60003760", hauling_rate: null, facility_profile: null, facility_profiles: [] };
+    script({
+      "/api/v1/me": [{ status: 200, body: me }],
+      "/api/v1/dashboard": [quiet],
+      "/api/v1/planning/settings": [{ status: 200, body: settingsBody }],
+    });
+    const on = render(<App path="/app/settings" />);
+    expect(await screen.findByRole("heading", { level: 2, name: "Build planner" })).toBeInTheDocument();
+    on.unmount();
+    const off = { ...me, modules: { grants: true, inventory: true, contracts: true, logistics: true, planning: false } };
+    script({ "/api/v1/me": [{ status: 200, body: off }], "/api/v1/dashboard": [quiet] });
+    render(<App path="/app/settings" />);
+    await screen.findByRole("heading", { name: /^settings$/i });
+    expect(screen.queryByRole("heading", { name: "Build planner" })).toBeNull();
+  });
+
   it("opens the Industry page from its route", async () => {
     script({
       "/api/v1/me": [{ status: 200, body: me }],

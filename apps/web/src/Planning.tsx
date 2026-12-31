@@ -51,7 +51,9 @@ function PlanningInner({ me, onExpired, headingRef }: PageProps) {
           <h1 ref={headingRef} tabIndex={-1}>
             Planning
           </h1>
-          <p className="muted">Goals, the materials each line still needs, and anything that went wrong.</p>
+          <p className="muted">
+            Goals, the materials each line still needs, and anything that went wrong. To plan a product from its parts, <a href="/app/planning/build" aria-label="Open the build planner">open the build planner</a>.
+          </p>
           {problem && (
             <Notice role="alert" tone="problem">
               {problem}
@@ -80,8 +82,9 @@ function PlanningInner({ me, onExpired, headingRef }: PageProps) {
                     {goal.lines.map((l) => (
                       <li key={l.line_no}>
                         Line {l.line_no}, type {l.type_id}: need {quantity(l.needed_now)} now, still to buy {quantity(l.still_to_buy)}
-                        {l.blocked ? ", blocked" : ""}. Policy: {l.policy === "wait" ? "wait for colonies" : "buy"}.
-                        {goal.state === "active" && (
+                        {l.policy === "build" ? `, to build ${quantity(l.to_build)}` : ""}
+                        {l.blocked ? ", blocked" : ""}. Policy: {l.policy === "wait" ? "wait for colonies" : l.policy === "build" ? "build, made by its own goal" : "buy"}.
+                        {goal.state === "active" && l.policy !== "build" && (
                           <>
                             {" "}
                             <Button

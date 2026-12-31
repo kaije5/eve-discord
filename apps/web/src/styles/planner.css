@@ -1,0 +1,210 @@
+/* Build planner (L03). Flat: tone and hairlines only, no shadows. Stale data is drawn dashed and grey, with a word beside it. */
+.build-planner__tree {
+  margin-top: var(--space-6);
+}
+.build-planner .button-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+.build-planner .check {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-height);
+}
+.build-planner .check input {
+  min-height: 0;
+  width: 20px;
+  height: 20px;
+}
+
+.part-list {
+  list-style: none;
+  margin: var(--space-4) 0 0;
+  padding: 0;
+}
+.part {
+  --indent: 16px;
+  margin-inline-start: calc(var(--depth, 0) * var(--indent));
+  padding: var(--space-4) 0 var(--space-4) var(--space-3);
+  border-top: 1px solid var(--color-hairline);
+}
+.part__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+.part__title {
+  margin: 0;
+  font-size: 1.0625rem;
+  font-weight: 600;
+}
+.part__position {
+  max-width: none;
+  color: var(--color-text-muted);
+}
+.part .module-facts li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.compare {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+}
+@media (min-width: 64rem) {
+  .compare {
+    grid-template-columns: minmax(14rem, 20rem) minmax(0, 1fr);
+  }
+}
+.compare__side {
+  background: var(--color-panel);
+  border: 1px solid var(--color-hairline);
+  border-radius: var(--radius-control);
+  padding: var(--space-3) var(--space-4);
+  min-width: 0;
+}
+.compare__side p {
+  max-width: none;
+}
+.compare__title {
+  margin: 0;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+.compare__figure {
+  margin: var(--space-2) 0 0;
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+.compare .table-wrap {
+  margin-top: var(--space-2);
+}
+.compare .table td {
+  padding-block: var(--space-2);
+}
+
+.is-stale,
+.is-stale td {
+  color: var(--color-text-muted);
+}
+.compare__side.is-stale {
+  border-style: dashed;
+}
+tr.is-stale td {
+  border-bottom-style: dashed;
+}
+
+.settings-needed {
+  margin-top: var(--space-4);
+}
+
+/* Modal dialog: Platform Panel on a dimmed ground, Control Edge border. */
+.dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: var(--space-6) var(--space-4);
+  overflow-y: auto;
+  background: color-mix(in srgb, var(--color-ground) 82%, transparent);
+}
+.dialog {
+  width: 100%;
+  max-width: 40rem;
+  padding: var(--space-6);
+  background: var(--color-panel);
+  border: 1px solid var(--color-control-edge);
+  border-radius: var(--radius-control);
+}
+.dialog:focus {
+  outline: none;
+}
+.dialog__title {
+  margin: 0 0 var(--space-3);
+}
+.dialog__sub {
+  margin: var(--space-4) 0 var(--space-2);
+  font-size: 1rem;
+}
+.dialog__close {
+  margin-top: var(--space-4);
+}
+.dialog .stock-form {
+  margin-bottom: 0;
+}
+
+.compare .nowrap,
+.compare .table th {
+  white-space: nowrap;
+}
+.compare .table td {
+  overflow-wrap: normal;
+}
+
+/* Phones: each hub is a stacked block of labelled lines instead of a squeezed table. */
+@media (max-width: 47.99rem) {
+  .compare .table-wrap {
+    border: 0;
+  }
+  .compare .table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .compare .table,
+  .compare .table tbody,
+  .compare .table tr,
+  .compare .table td {
+    display: block;
+    width: 100%;
+  }
+  .compare .table tr {
+    padding: var(--space-2) 0;
+    border-bottom: 1px solid var(--color-hairline);
+  }
+  .compare .table tr.is-stale {
+    border-bottom-style: dashed;
+  }
+  .compare .table td {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--space-3);
+    height: auto;
+    padding: var(--space-1) 0;
+    border: 0;
+    text-align: right;
+    white-space: normal;
+  }
+  .compare .table td[data-label]::before {
+    content: attr(data-label);
+    flex: none;
+    color: var(--color-text-muted);
+    font-size: 0.8125rem;
+    text-align: left;
+  }
+  .compare .table td[data-label="Cost"] {
+    flex-direction: column;
+    align-items: flex-end;
+  }
+  .compare .table td[data-label="Cost"]::before {
+    align-self: flex-start;
+  }
+  .compare .table td .button {
+    width: 100%;
+  }
+}

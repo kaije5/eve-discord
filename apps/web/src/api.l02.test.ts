@@ -117,7 +117,7 @@ describe("module pages", () => {
     const goal = {
       id: "a".repeat(32), name: "Two Hulks", product_type_id: 22544, units: "2", state: "active", version: 7,
       plan_id: null, inputs_consumed: false, delivered_output: null, surplus_exportable: "0", exported: "0",
-      lines: [{ line_no: 1, revision: 2, type_id: 34, quantity: "10", policy: "wait", received: "0", needed_now: "1", expected_locally: "2", still_to_buy: "7", blocked: true }],
+      lines: [{ line_no: 1, revision: 2, type_id: 34, quantity: "10", policy: "wait", received: "0", needed_now: "1", expected_locally: "2", still_to_buy: "7", to_build: "0", blocked: true }],
       suggestions: [], exceptions: [{ line_no: 1, kind: "missed_pickup" }],
     };
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(reply(200, { suggestions_enabled: true, goals: [goal] })));

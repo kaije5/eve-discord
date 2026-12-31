@@ -496,7 +496,7 @@ export const planningBody = {
       surplus_exportable: "0",
       exported: "0",
       lines: [
-        { line_no: 1, revision: 2, type_id: 2268, quantity: "500", policy: "wait", received: "0", needed_now: "500", expected_locally: "0", still_to_buy: "500", blocked: true },
+        { line_no: 1, revision: 2, type_id: 2268, quantity: "500", policy: "wait", received: "0", needed_now: "500", expected_locally: "0", still_to_buy: "500", to_build: "0", blocked: true },
       ],
       suggestions: [],
       exceptions: [{ line_no: 1, kind: "missed_pickup" }],

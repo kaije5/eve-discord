@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useState, type FormEvent, type Ref } from "react";
 import { Button, DataTable, Notice, StatusChip } from "./components";
 import { EnsureQueryClient } from "./queryClient";
+import { formatIsk, formatVolume } from "./format";
 import {
   acknowledgeObligation,
   addManualObligation,
@@ -28,34 +29,7 @@ function stamp(ms: string | null): string | null {
   return Number.isNaN(d.getTime()) ? null : d.toISOString().slice(0, 16).replace("T", " ") + " UTC";
 }
 
-/** ISK hundredths as text, exact and with thousands separators. Never goes through a float. */
-export function formatIsk(hundredths: string): string {
-  let value: bigint;
-  try {
-    value = BigInt(hundredths);
-  } catch {
-    return "unknown";
-  }
-  const negative = value < 0n;
-  const abs = negative ? -value : value;
-  const whole = (abs / 100n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-  const cents = (abs % 100n).toString().padStart(2, "0");
-  return `${negative ? "−" : ""}${whole}.${cents}`;
-}
-
-/** Micro cubic metres as m³, trailing zeros dropped. */
-export function formatVolume(micro: string): string {
-  let value: bigint;
-  try {
-    value = BigInt(micro);
-  } catch {
-    return "unknown";
-  }
-  const whole = (value / 1_000_000n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-  const frac = (value % 1_000_000n).toString().padStart(6, "0").replace(/0+$/, "");
-  return `${whole}${frac ? `.${frac}` : ""} m³`;
-}
-
+export { formatIsk, formatVolume };
 const itemName = (i: { type_name: string | null; type_id: number }) => i.type_name ?? `Type ${i.type_id}`;
 const isZero = (isk: string) => isk === "0";
 
