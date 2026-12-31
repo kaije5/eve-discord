@@ -29,6 +29,7 @@ type wantJSON struct {
 	NeededNow       uint64 `json:"needed_now"`
 	ExpectedLocally uint64 `json:"expected_locally"`
 	StillToBuy      uint64 `json:"still_to_buy"`
+	ToBuild         uint64 `json:"to_build"`
 	DueAt           *int64 `json:"due_at"`
 }
 
@@ -110,6 +111,9 @@ func millis(v *int64) *clock.Millis {
 
 func policy(t *testing.T, s string) domain.Policy {
 	t.Helper()
+	if s == "build" {
+		return domain.Build
+	}
 	p, ok := domain.ParsePolicy(s)
 	if !ok {
 		t.Fatalf("policy %q", s)
@@ -139,7 +143,7 @@ func TestPartitionCases(t *testing.T) {
 				}
 				for i, w := range g.Expected {
 					p := got[i]
-					if p.LineNo != w.LineNo || p.NeededNow != w.NeededNow || p.ExpectedLocally != w.ExpectedLocally || p.StillToBuy != w.StillToBuy {
+					if p.LineNo != w.LineNo || p.NeededNow != w.NeededNow || p.ExpectedLocally != w.ExpectedLocally || p.StillToBuy != w.StillToBuy || p.ToBuild != w.ToBuild {
 						t.Errorf("goal %s line %d: got %+v, want %+v", g.ID, w.LineNo, p, w)
 					}
 					if (p.DueAt == nil) != (w.DueAt == nil) || (p.DueAt != nil && int64(*p.DueAt) != *w.DueAt) {
