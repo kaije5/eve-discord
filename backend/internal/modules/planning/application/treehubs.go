@@ -2,55 +2,52 @@ package application
 
 import (
 	"context"
-	"strings"
 
 	"github.com/kaije5/eve-discord/backend/internal/kernel/id"
 )
 
-// defaultHubNames are the five trade hubs of the L03 spec ("default Jita, Amarr, Dodixie, Rens,
-// Hek"), as the start of the station name in the static data. Jita first: it values owned stock.
-var defaultHubNames = [...]string{
-	"Jita IV - Moon 4",
-	"Amarr VIII (Oris)",
-	"Dodixie IX - Moon 20",
-	"Rens VI - Moon 8",
-	"Hek VIII - Moon 12",
-}
+// JitaStation is the Jita 4-4 station: the hub that values owned stock when it is a default hub.
+const JitaStation uint64 = 60003760
 
-// DefaultHubNames is the name each default hub's station starts with.
-func DefaultHubNames() []string { return append([]string(nil), defaultHubNames[:]...) }
+// defaultHubStations are the five trade hubs of the L03 spec ("default Jita, Amarr, Dodixie, Rens,
+// Hek") by NPC station id. The static data names stations "system - owner", so two stations can
+// share a name (Jita has two) and a name cannot find a hub; the ids are fixed (ADR 0046).
+var defaultHubStations = [...]uint64{JitaStation, 60008494, 60011866, 60004588, 60005686}
+
+// DefaultHubStations is the station id of each default hub, Jita first.
+func DefaultHubStations() []uint64 { return append([]uint64(nil), defaultHubStations[:]...) }
 
 // settings reads the workspace's hub settings. When none are saved and a catalog is wired it makes
-// them: each default name is looked up in the static data and kept only when exactly one station
-// starts with it (a name that is missing or ambiguous is left out, never guessed); the first hub
-// found values owned stock, Jita when it is there. They are saved when at least one hub was found,
-// and the markets of the workspace's active trees are held at once; a catalog that has none of them
-// saves nothing, so the next read looks again. A failed catalog fails the read.
+// them: each default station id is kept when the static data has it. An id the catalog lacks is
+// left out, never replaced by a guess, and does not stop the others. Jita values owned stock, or the
+// first hub found when Jita is not there. They are saved when at least one hub was found, and the
+// markets of the workspace's active trees are held at once; a catalog that has none of them saves
+// nothing, so the next read looks again. A failed catalog fails the read.
 func (t *Trees) settings(ctx context.Context, ws id.Workspace) (HubSettings, error) {
 	set, ok, err := t.d.Store.Settings(ctx, ws)
 	if err != nil || ok || t.d.Catalog == nil {
 		return set, err
 	}
 	var hubs []uint64
-	for _, name := range defaultHubNames {
-		hits, err := t.d.Catalog.FindStations(ctx, name)
+	for _, station := range defaultHubStations {
+		known, err := t.d.Catalog.HasStation(ctx, station)
 		if err != nil {
 			return HubSettings{}, treeFailure(err)
 		}
-		var found []uint64
-		for _, h := range hits {
-			if len(h.Name) >= len(name) && strings.EqualFold(h.Name[:len(name)], name) {
-				found = append(found, h.ID)
-			}
-		}
-		if len(found) == 1 {
-			hubs = append(hubs, found[0])
+		if known {
+			hubs = append(hubs, station)
 		}
 	}
 	if len(hubs) == 0 {
 		return HubSettings{}, nil
 	}
-	def := HubSettings{Hubs: hubs, ValuationHub: hubs[0]}
+	valuation := hubs[0]
+	for _, h := range hubs {
+		if h == JitaStation {
+			valuation = h
+		}
+	}
+	def := HubSettings{Hubs: hubs, ValuationHub: valuation}
 	made, err := t.d.Store.PutDefaultSettings(ctx, ws, def, t.d.Clock.Now())
 	if err != nil {
 		return HubSettings{}, err

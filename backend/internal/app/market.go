@@ -21,7 +21,6 @@ import (
 	marketpg "github.com/kaije5/eve-discord/backend/internal/modules/marketdata/adapters/pgstore"
 	marketsde "github.com/kaije5/eve-discord/backend/internal/modules/marketdata/adapters/sde"
 	marketapp "github.com/kaije5/eve-discord/backend/internal/modules/marketdata/application"
-	planapp "github.com/kaije5/eve-discord/backend/internal/modules/planning/application"
 	"github.com/kaije5/eve-discord/backend/internal/platform/config"
 	"github.com/kaije5/eve-discord/backend/internal/platform/esi"
 	"github.com/kaije5/eve-discord/backend/internal/platform/jobs"
@@ -205,28 +204,17 @@ func wireMarket(db *pg.Pool, cfg *config.Config, opts Options, ident *identity, 
 	return m, nil
 }
 
-// stationSearcher is the part of market data's catalog the default hubs need.
-type stationSearcher interface {
-	SearchStations(ctx context.Context, text string, limit int) ([]marketpg.Hit, error)
+// stationNamer is the part of market data's catalog the default hubs need.
+type stationNamer interface {
+	StationName(ctx context.Context, station uint64) (string, bool, error)
 }
 
-// stationSearchLimit is how many stations one name may bring back. Stations whose name starts with
-// the text sort first, and a default hub's name starts at most a few of them.
-const stationSearchLimit = 25
+// treeCatalog tells the tree whether an NPC station is in the static data, for the default hubs.
+type treeCatalog struct{ s stationNamer }
 
-// treeCatalog gives the tree the stations of the static data by name, for the default hubs.
-type treeCatalog struct{ s stationSearcher }
-
-func (t treeCatalog) FindStations(ctx context.Context, name string) ([]planapp.StationHit, error) {
-	got, err := t.s.SearchStations(ctx, name, stationSearchLimit)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]planapp.StationHit, len(got))
-	for i, h := range got {
-		out[i] = planapp.StationHit{ID: h.ID, Name: h.Name}
-	}
-	return out, nil
+func (t treeCatalog) HasStation(ctx context.Context, station uint64) (bool, error) {
+	_, found, err := t.s.StationName(ctx, station)
+	return found, err
 }
 
 // nameCatalog is the part of market data's catalog the build planner's names need.

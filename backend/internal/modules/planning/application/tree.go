@@ -832,7 +832,7 @@ func (t *Trees) RestoreHolds(ctx context.Context) (int, error) {
 }
 
 // Settings are the workspace's hub settings. A workspace that saved none gets the five trade hubs,
-// found in the static data by name (see settings); with no catalog it has no hubs, never a guess.
+// found in the static data by fixed station id (see settings); with no catalog it has no hubs, never a guess.
 func (t *Trees) Settings(ctx context.Context, a actor.Actor) (HubSettings, error) {
 	ws, err := workspaceOf(a)
 	if err != nil {

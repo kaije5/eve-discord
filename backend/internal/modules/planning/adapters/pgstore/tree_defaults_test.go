@@ -3,7 +3,6 @@ package pgstore_test
 import (
 	"context"
 	"reflect"
-	"strings"
 	"sync"
 	"testing"
 
@@ -12,37 +11,42 @@ import (
 	"github.com/kaije5/eve-discord/backend/internal/modules/planning/domain"
 )
 
-// stations are invented ids for the five default hubs; the real ones come from the SDE by name.
-var stations = map[string]uint64{
-	"Jita IV - Moon 4": 61_000_001, "Amarr VIII (Oris)": 61_000_002, "Dodixie IX - Moon 20": 61_000_003,
-	"Rens VI - Moon 8": 61_000_004, "Hek VIII - Moon 12": 61_000_005,
-}
+// The five default hubs by station id: the stations of the real catalog (the SDE names them
+// "system - owner", so a name cannot tell them apart; Jita has two stations named alike).
+const (
+	jitaStation    = uint64(60_003_760)
+	amarrStation   = uint64(60_008_494)
+	dodixieStation = uint64(60_011_866)
+	rensStation    = uint64(60_004_588)
+	hekStation     = uint64(60_005_686)
+	jitaOtherPlant = uint64(60_003_757) // same "Jita - Caldari Navy Assembly Plant" name as jitaStation
+)
 
-// catalog is the SDE station search: a case-blind "contains" match, as the market catalog does it,
-// so planning has to keep only the names that start with what it asked for.
+// catalog is the set of NPC station ids of the static data. Only ids are asked of it.
 type catalog struct {
 	mu    sync.Mutex
-	names map[string][]application.StationHit
+	known map[uint64]bool
 	down  error
-	asked []string
+	asked []uint64
 }
 
-func fullCatalog() *catalog {
-	c := &catalog{names: map[string][]application.StationHit{}}
-	for n, id := range stations {
-		c.names[n] = []application.StationHit{{ID: id, Name: n + " - Some Station"}}
+// realShapeCatalog holds the five default hubs and the twin of the Jita station, with a few others.
+func realShapeCatalog() *catalog {
+	c := &catalog{known: map[uint64]bool{}}
+	for _, id := range []uint64{jitaOtherPlant, jitaStation, amarrStation, dodixieStation, rensStation, hekStation, 60_000_004} {
+		c.known[id] = true
 	}
 	return c
 }
 
-func (c *catalog) FindStations(_ context.Context, name string) ([]application.StationHit, error) {
+func (c *catalog) HasStation(_ context.Context, id uint64) (bool, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.asked = append(c.asked, name)
+	c.asked = append(c.asked, id)
 	if c.down != nil {
-		return nil, c.down
+		return false, c.down
 	}
-	return c.names[name], nil
+	return c.known[id], nil
 }
 
 func (c *catalog) asks() int {
@@ -58,24 +62,16 @@ func withCatalog(t *testing.T, c application.HubCatalog) *treeRig {
 	return r
 }
 
-func ids(names ...string) []uint64 {
-	var out []uint64
-	for _, n := range names {
-		out = append(out, stations[n])
-	}
-	return out
-}
-
-func TestAWorkspaceWithNoSavedHubsGetsTheFiveTradeHubsFoundByName(t *testing.T) {
-	c := fullCatalog()
+func TestAWorkspaceWithNoSavedHubsGetsTheFiveTradeHubsByStationId(t *testing.T) {
+	c := realShapeCatalog()
 	r := withCatalog(t, c)
 	ctx := context.Background()
 	got, err := r.trees.Settings(ctx, r.a)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := ids("Jita IV - Moon 4", "Amarr VIII (Oris)", "Dodixie IX - Moon 20", "Rens VI - Moon 8", "Hek VIII - Moon 12")
-	if !reflect.DeepEqual(got.Hubs, want) || got.ValuationHub != stations["Jita IV - Moon 4"] || got.HaulingRate != nil {
+	want := []uint64{jitaStation, amarrStation, dodixieStation, rensStation, hekStation}
+	if !reflect.DeepEqual(got.Hubs, want) || got.ValuationHub != jitaStation || got.HaulingRate != nil {
 		t.Fatalf("%+v", got)
 	}
 	// The row is saved when it is first made: later reads do not ask the catalog again, and the
@@ -96,48 +92,45 @@ func TestAWorkspaceWithNoSavedHubsGetsTheFiveTradeHubsFoundByName(t *testing.T) 
 	}
 }
 
-func TestAHubNameThatIsMissingOrAmbiguousIsLeftOutNeverGuessed(t *testing.T) {
-	c := fullCatalog()
-	delete(c.names, "Amarr VIII (Oris)") // not in this SDE
-	c.names["Rens VI - Moon 8"] = []application.StationHit{
-		{ID: 1, Name: "Rens VI - Moon 8 - Brutor Tribe Treasury"}, {ID: 2, Name: "Rens VI - Moon 8 - Another Corp"}}
-	c.names["Hek VIII - Moon 12"] = []application.StationHit{
-		{ID: 3, Name: "Not Hek VIII - Moon 12 - a name that only contains it"}, {ID: stations["Hek VIII - Moon 12"], Name: "hek viii - moon 12 - lower case"}}
+func TestAHubIdMissingFromTheCatalogIsSkippedAndTheOthersStillSave(t *testing.T) {
+	c := realShapeCatalog()
+	delete(c.known, amarrStation) // not in this SDE release
+	delete(c.known, rensStation)
 	r := withCatalog(t, c)
 	got, err := r.trees.Settings(context.Background(), r.a)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("a missing hub is no error: %v", err)
 	}
-	if want := ids("Jita IV - Moon 4", "Dodixie IX - Moon 20", "Hek VIII - Moon 12"); !reflect.DeepEqual(got.Hubs, want) {
+	if want := []uint64{jitaStation, dodixieStation, hekStation}; !reflect.DeepEqual(got.Hubs, want) {
 		t.Fatalf("hubs %v, want %v", got.Hubs, want)
 	}
 }
 
 func TestWithoutJitaTheFirstHubValuesOwnedStockAndWithNoHubNothingIsSaved(t *testing.T) {
-	c := fullCatalog()
-	delete(c.names, "Jita IV - Moon 4")
+	c := realShapeCatalog()
+	delete(c.known, jitaStation) // its twin stays: only the fixed id counts, never a name or a neighbour
 	r := withCatalog(t, c)
 	got, err := r.trees.Settings(context.Background(), r.a)
-	if err != nil || got.ValuationHub != stations["Amarr VIII (Oris)"] {
+	if err != nil || got.ValuationHub != amarrStation || got.Hubs[0] != amarrStation || len(got.Hubs) != 4 {
 		t.Fatalf("%+v %v", got, err)
 	}
 
-	empty := &catalog{names: map[string][]application.StationHit{}}
+	empty := &catalog{known: map[uint64]bool{jitaOtherPlant: true}}
 	r = withCatalog(t, empty)
 	for i := 0; i < 2; i++ {
 		got, err = r.trees.Settings(context.Background(), r.a)
 		if err != nil || len(got.Hubs) != 0 || got.ValuationHub != 0 {
-			t.Fatalf("an SDE with none of the names has no hubs: %+v %v", got, err)
+			t.Fatalf("an SDE with none of the stations has no hubs: %+v %v", got, err)
 		}
 	}
-	if n := empty.asks(); n != 2*len(application.DefaultHubNames()) {
+	if n := empty.asks(); n != 2*len(application.DefaultHubStations()) {
 		t.Fatalf("nothing was saved, so every read asks again: %d asks", n)
 	}
 	// Once the SDE has the stations the next read saves them.
-	for n, id := range stations {
-		empty.names[n] = []application.StationHit{{ID: id, Name: n}}
+	for _, id := range application.DefaultHubStations() {
+		empty.known[id] = true
 	}
-	if got, err = r.trees.Settings(context.Background(), r.a); err != nil || len(got.Hubs) != 5 {
+	if got, err = r.trees.Settings(context.Background(), r.a); err != nil || len(got.Hubs) != 5 || got.ValuationHub != jitaStation {
 		t.Fatalf("%+v %v", got, err)
 	}
 }
@@ -159,7 +152,7 @@ func TestDefaultsNeverReplaceWhatThePilotSaved(t *testing.T) {
 }
 
 func TestACatalogThatFailsFailsTheReadInsteadOfShowingNoHubs(t *testing.T) {
-	c := fullCatalog()
+	c := realShapeCatalog()
 	r := withCatalog(t, c)
 	ctx := context.Background()
 	v := must(r.trees.Create(ctx, r.a, spec(true)))
@@ -176,8 +169,7 @@ func TestACatalogThatFailsFailsTheReadInsteadOfShowingNoHubs(t *testing.T) {
 }
 
 func TestATreeIsPricedAndHeldAtTheDefaultHubs(t *testing.T) {
-	c := &catalog{names: map[string][]application.StationHit{
-		"Jita IV - Moon 4": {{ID: hubA, Name: "Jita IV - Moon 4 - x"}}, "Amarr VIII (Oris)": {{ID: hubB, Name: "Amarr VIII (Oris) - y"}}}}
+	c := &catalog{known: map[uint64]bool{hubA: true, hubB: true}}
 	r := setupTrees(t)
 	ctx := context.Background()
 	// A tree made before the catalog was wired holds no markets: no hubs yet.
@@ -202,14 +194,12 @@ func TestATreeIsPricedAndHeldAtTheDefaultHubs(t *testing.T) {
 	}
 }
 
-func TestTheDefaultNamesAreTheFiveTradeHubsOfTheSpec(t *testing.T) {
-	names := application.DefaultHubNames()
-	if len(names) != 5 || !strings.HasPrefix(names[0], "Jita") {
-		t.Fatalf("%v", names)
+func TestTheDefaultStationsAreTheFiveTradeHubsOfTheSpecJitaFirst(t *testing.T) {
+	want := []uint64{60003760, 60008494, 60011866, 60004588, 60005686} // Jita, Amarr, Dodixie, Rens, Hek
+	if got := application.DefaultHubStations(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("%v", got)
 	}
-	for i, want := range []string{"Jita", "Amarr", "Dodixie", "Rens", "Hek"} {
-		if !strings.HasPrefix(names[i], want+" ") {
-			t.Fatalf("%d: %q", i, names[i])
-		}
+	if application.JitaStation != 60003760 {
+		t.Fatal(application.JitaStation)
 	}
 }

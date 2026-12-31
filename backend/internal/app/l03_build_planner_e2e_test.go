@@ -44,7 +44,7 @@ const (
 
 	domainRegion = 10000043
 	amarr        = 60008494
-	dodixie      = 60011866
+	awayStation  = 60011800 // an NPC station that is not a default hub: the stock here is away from the hubs
 	buildSystem  = 30000142
 )
 
@@ -159,7 +159,7 @@ func newBuildWorld(t *testing.T, manual bool) *buildWorld {
 
 	w.sql(t, `INSERT INTO market_data_regions (region_id, name, name_lower) VALUES (10000002, 'The Forge', 'the forge'), ($1, 'Domain', 'domain'), (10000032, 'Sinq Laison', 'sinq laison')`, domainRegion)
 	w.sql(t, `INSERT INTO market_data_stations (station_id, name, name_lower, region_id) VALUES ($1, 'Amarr VIII (Oris)', 'amarr viii (oris)', $2),
-		($3, 'Sinq Laison Depot', 'sinq laison depot', 10000032)`, amarr, domainRegion, dodixie)
+		($3, 'Sinq Laison Depot', 'sinq laison depot', 10000032)`, amarr, domainRegion, awayStation)
 	for _, ty := range []struct {
 		id   int
 		name string
@@ -470,7 +470,7 @@ func TestTheBuildPlannerAcceptanceScenarioBuild2HulksAcrossTheRealModules(t *tes
 	// Stock: a few Pyerite at the build location; Tritanium only elsewhere (advice, never needed now).
 	w.manualStock(t, a, planHome, pyerite, 100)
 	w.manualStock(t, a, amarr, planBought, 5000)
-	w.manualStock(t, a, dodixie, planBought, 7000)
+	w.manualStock(t, a, awayStation, planBought, 7000)
 
 	// Step 1: one level, then every level, for two Hulks. A preview writes nothing and holds nothing.
 	rootOnly := w.tree(t, "POST", "/api/v1/planning/trees/preview", w.treeSpec(2, ``), a, 200)
@@ -551,7 +551,7 @@ func TestTheBuildPlannerAcceptanceScenarioBuild2HulksAcrossTheRealModules(t *tes
 	// Steps 3 and 4: stock, prices, build against buy.
 	v := w.waitPrices(t, treeID, a)
 	trit := v.node(t, planBought)
-	if len(trit.Stock.Picks) != 1 || trit.Stock.Picks[0].LocationID != strconv.Itoa(dodixie) || trit.Stock.Picks[0].Counts || trit.Stock.Picks[0].Units != "4800" {
+	if len(trit.Stock.Picks) != 1 || trit.Stock.Picks[0].LocationID != strconv.Itoa(awayStation) || trit.Stock.Picks[0].Counts || trit.Stock.Picks[0].Units != "4800" {
 		t.Fatalf("Tritanium is held only away from the build location (the group with most free units covers it), which is advice: %+v", trit.Stock.Picks)
 	}
 	if p := trit.Position; p == nil || p.NeededNow != "0" || p.StillToBuy != "4800" || p.ToBuild != "0" {
