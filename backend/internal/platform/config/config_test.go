@@ -507,3 +507,34 @@ func TestPlanningSwitchesAcceptOnlyTrueOrFalse(t *testing.T) {
 		}
 	}
 }
+
+// While the Rust sources are still in the repository, the frozen key list must equal them. The test
+// is deleted with the Rust build (G08 retirement change).
+func TestFrozenRustKeysMatchTheRustSources(t *testing.T) {
+	src, err := os.ReadFile("../../../../apps/companion/src/config/mod.rs")
+	if err != nil {
+		t.Skipf("the Rust sources are not in this checkout: %v", err)
+	}
+	block := string(src)
+	block = block[strings.Index(block, "KNOWN_KEYS"):]
+	block = block[:strings.Index(block, "];")]
+	seen := map[string]bool{}
+	for _, m := range regexp.MustCompile(`"(EVE_COMPANION__[A-Z_]+)"`).FindAllStringSubmatch(block, -1) {
+		seen[m[1]] = true
+	}
+	frozen, err := os.ReadFile("../../../../contracts/frozen/rust-config-keys.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range strings.Split(string(frozen), "\n") {
+		if strings.HasPrefix(l, "EVE_COMPANION__") {
+			if !seen[l] {
+				t.Errorf("frozen key %s is not in the Rust sources", l)
+			}
+			delete(seen, l)
+		}
+	}
+	for k := range seen {
+		t.Errorf("Rust key %s is missing from contracts/frozen/rust-config-keys.txt", k)
+	}
+}

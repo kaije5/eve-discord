@@ -293,3 +293,51 @@ func TestGoRequiredAggregatesEveryJob(t *testing.T) {
 		}
 	}
 }
+
+// TestGoRequiredAggregatesEveryJob fails when a job is added to the Go workflow and not to the
+// aggregate `go-required`, the single check the main branch requires (G08). `publish` is the one
+// job that must not be in it: it runs after go-required and only for tags.
+func TestGoRequiredAggregatesEveryJob(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join(repoRoot(), ".github", "workflows", "go.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var jobs []string
+	inJobs := false
+	var needs string
+	for _, l := range strings.Split(string(raw), "\n") {
+		if l == "jobs:" {
+			inJobs = true
+			continue
+		}
+		if !inJobs {
+			continue
+		}
+		if len(l) > 3 && l[:2] == "  " && l[2] != ' ' && l[2] != '#' && strings.HasSuffix(l, ":") {
+			jobs = append(jobs, strings.TrimSuffix(strings.TrimSpace(l), ":"))
+		}
+		if strings.HasPrefix(l, "    needs: [") && len(jobs) > 0 && jobs[len(jobs)-1] == "go-required" {
+			needs = l
+		}
+	}
+	if needs == "" {
+		t.Fatal("go-required has no `needs: [...]` line")
+	}
+	for _, j := range jobs {
+		if j == "go-required" || j == "publish" {
+			continue
+		}
+		if !strings.Contains(needs, j) {
+			t.Errorf("go-required does not need %q: %s", j, needs)
+		}
+	}
+	for _, want := range []string{"go", "web", "docs", "schema", "vulncheck", "parity", "compose-smoke"} {
+		found := false
+		for _, j := range jobs {
+			found = found || j == want
+		}
+		if !found {
+			t.Errorf("the Go workflow lost the %q job", want)
+		}
+	}
+}
