@@ -1,6 +1,6 @@
 # G08 retirement gate and change set
 
-Status 2026-12-31: **G08 is in progress and the gate is not open.** Rust is not retired. This document holds the gate, the evidence gathered so far and the exact change that follows when the gate opens. The plan is [G08](../superpowers/plans/2026-12-28-go-migration.md#g08--retire-rust-and-reopen-the-production-loop). Nothing here authorises a deployment, a deletion of data or a merge.
+Status 2026-12-31: **G08 is in progress and the gate is not open.** Rust is not retired: the removal exists only as a draft pull request and is not merged. This document holds the gate, the evidence gathered so far and the exact change that follows when the gate opens. The plan is [G08](../superpowers/plans/2026-12-28-go-migration.md#g08--retire-rust-and-reopen-the-production-loop). Nothing here authorises a deployment, a deletion of data or a merge.
 
 ## Gate: what must be true before the Rust removal change merges
 
@@ -11,7 +11,7 @@ Status 2026-12-31: **G08 is in progress and the gate is not open.** Rust is not 
 | 3 | The operator can deploy, recover and diagnose from the Go release alone | **Partly.** The restore and the rebuild ran from a Go-only build (`go build`, no Rust tool called). Deploying from the published image alone is how G07 ran. The removal change repoints `compose.yaml`, the runbooks and the release tags at the Go stack; a clean-checkout run without Rust proves them | With the removal change |
 | 4 | Rollback artifacts are kept for a documented window | **Window not yet set by the owner.** Proposal: keep every artifact below until 7 days after criterion 1 holds, and never delete them in a G08 change | Owner decision |
 | 5 | Every Rust test has a disposition (`bash scripts/go-coverage.sh retire` exits 0) | **Not met: 819 of 1,874 rows are still `unported`** (1,053 `passed`, 2 `removed`). Deleting the Rust tests first would silently drop expected cases. Group dispositions by file are allowed by G00.4 if each carries a rationale (ported Go test, covered by a recorded scenario in `contracts/parity/golden`, or Rust-only infrastructure) | Review work, independent of the clock |
-| 6 | The Go-only checks have run green on `main` as the required check before `ci.yml` is removed | **Prepared** (`go-required` job, this change). It has not run on GitHub; the first run is this change's pull request | After this change merges |
+| 6 | The Go-only checks have run green on `main` as the required check before `ci.yml` is removed | **Met except the owner's setting.** PR #76 (merged by the owner 2026-12-31 00:11Z as `cd205a9`) ran `go-required` green on the pull request, including the `parity` job that re-ran the pinned Rust reference and confirmed every golden file (14 min). The `Go` workflow on the `main` push `cd205a9` also finished green (run 52868297167). The owner must still make `go-required` the required check in repository settings | Owner setting |
 | 7 | Go vulnerability scan is enforced (`VULN_ENFORCE=1`), replacing `cargo audit` | **Not met: `govulncheck` v1.1.4 finds 34 reachable advisories in the CI run** (47 on a local Go 1.24.4 run): standard library `net/http`, `crypto/tls`, `crypto/x509`, `net/url` and others with fixes only in a newer Go release, `go-redis` 9.7.0 (fixed in 9.7.3), `golang.org/x/text`, and a pgx advisory on dollar-quoted placeholders (GO-2026-5004). The production image `go-v0.1.0-rc.3` is built from this toolchain. The job reports and does not fail until a toolchain and dependency upgrade is released | Needs an upgrade change, a new release candidate and an owner-approved redeploy; independent of the clock |
 | 8 | The owner approves the removal change | Open | After 1 to 7 |
 
@@ -59,15 +59,15 @@ All of this was read or recomputed on the host; none of it was taken from a summ
 - **Frozen reference inputs.** `contracts/frozen/rust-config-keys.txt` (83 keys), `rust-dynamic-statements.txt` (22 ids) and `rust-tests.txt` (1,874 test ids), and the SDE fixtures in `contracts/fixtures/sde`, replace reads of `apps/`, `crates/` and `modules/` in the Go tests. Each frozen file has a drift test that runs only while the Rust sources exist.
 - **Single required check.** `go-required` in `.github/workflows/go.yml` aggregates `go`, `web`, `docs`, `schema`, `vulncheck`, `parity` and `compose-smoke`. A test fails when a job is added and not aggregated.
 
-## The change set of the removal pull request
+## The change set of the removal pull request (draft, prepared 2026-12-31)
 
-Opened as a **draft** on its own branch so it can be reviewed now and merged only when the gate holds. It contains nothing else.
+Opened as a **draft** on its own branch, stacked on the Go-only checks change, so it can be reviewed now and merged only when the gate holds. It contains nothing else. It is draft pull request #77. Clean-checkout verification (no Rust directory or tool, `CI=true`): `go vet`, import check, `go test -race -count=1 ./...` 112 packages ok and 0 failed, `check-docs.sh`, `go-coverage.sh check`, schema check, web `typecheck`, `test` and `build`.
 
-**Removed:** `apps/companion`, `crates/`, `modules/`, `vendor/`, `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `rustfmt.toml`, `contracts/rust-reference/`, `contracts/parity/rust/`, `scripts/parity-rust.sh`, the Rust `Dockerfile` and `compose.yaml`, `.github/workflows/ci.yml`, the `parity` job and the Rust-source tests of the Go build, the Rust-only scripts, Rust rules in `AGENTS.md`.
+**Removed:** `apps/companion`, `crates/`, `modules/`, `vendor/`, `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `rustfmt.toml`, `contracts/rust-reference/`, `contracts/parity/rust/`, `scripts/parity-rust.sh`, the Rust `Dockerfile` and `compose.yaml`, `.github/workflows/ci.yml`, the `parity` job, the Rust-source tests and Rust launcher of the Go parity harness, the Rust-only scripts, Rust rules in `AGENTS.md`. Documentation that names `cargo` is marked as history, not rewritten.
 
 **Kept and checked from a clean checkout without Rust:** `apps/web` and its build; `migrations/` and `sql/` (one shared history); `backend/` and its Docker build; `contracts/` including `frozen/`, `fixtures/`, `parity/golden`, `parity/scenarios`, `coverage.csv`, `sql/`; `scripts/backup.sh`, `restore.sh`, `verify-go-recovery.sh`, `rehearse-cutover.sh`, `go-*`; every ADR and historical specification (amended, not deleted); the `cutover` tool.
 
-**Replaced:** `compose.go.yaml` becomes `compose.yaml`; the Go image tag series; the required check becomes `go-required`; `cargo audit` becomes `govulncheck`; the Rust parity comparison becomes `TestGoMatchesRecordedRustReference`.
+**Replaced:** `compose.go.yaml` becomes `compose.yaml` (project name and volumes unchanged); the image tag series stays `go-v*`; the required check becomes `go-required`; `cargo audit` becomes `govulncheck`; the Rust parity comparison becomes `TestGoMatchesRecordedRustReference`.
 
 **Sequence (new required checks before old ones go):**
 1. This change merges. `go-required` must be green on at least one `main` push and one pull request.

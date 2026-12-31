@@ -1,30 +1,29 @@
 # Getting started
 
-> **Go migration ([ADR 0040](../adr/0040-go-backend-migration.md)).** This document describes the Rust backend (L02 reference). The Go replacement in `backend/` follows the same boundaries with checked package imports; its rules are added in G01. Both backends share the PostgreSQL schema.
-
-Authoritative source for toolchain setup and the first build.
-
-Status: implemented in Phase 1.
+Authoritative source for toolchain setup and the first build. The backend is Go ([ADR 0040](../adr/0040-go-backend-migration.md), [ADR 0045](../adr/0045-retire-the-rust-backend.md)); the web application is in `apps/web`.
 
 ## Prerequisites
-- `rustup`. The toolchain is pinned in `rust-toolchain.toml` (1.99.1 with `rustfmt` and `clippy`); the first `cargo` command installs it.
-- For Phase 2 and later: a local Redis (`redis-server`, or a container) for integration tests.
+- Go, at the version pinned in `backend/go.mod` (the toolchain line downloads it on first use).
+- A throwaway PostgreSQL 17 and Redis 7 for the database tests, started with `podman` or `docker` (see [testing](testing.md)); the tests skip locally without them and fail under `CI`.
+- Node and pnpm for `apps/web` (versions in `apps/web/package.json`).
 - Optional: `podman` or `docker` to build the image.
 
 ## Build, test, run
 ```
-cargo build --workspace
-cargo test --workspace --all-features
-bash scripts/check-docs.sh
+cd backend
+go build ./...
+go test -race -count=1 ./...
+cd .. && bash scripts/check-docs.sh
 ```
 Run the service locally:
 ```
 cp .env.example .env        # then edit .env
 openssl rand -base64 32     # put the result in EVE_COMPANION__SECURITY__ENCRYPTION_KEY
-cargo run -p companion
+set -a; . ./.env; set +a
+(cd backend && go run ./cmd/companion)
 curl -s localhost:8080/healthz   # prints: ok
 ```
-Press Ctrl-C (or send SIGTERM) to stop; the process exits 0 after in-flight requests finish. Press Ctrl-C again to stop at once (exit 130). `.env` is git-ignored. Configuration keys: `docs/operations/configuration.md`.
+Press Ctrl-C (or send SIGTERM) to stop; the process drains in-flight requests first. `.env` is git-ignored. Configuration keys: [configuration](../operations/configuration.md).
 
 ## Before opening a change
-Run the four CI commands from `AGENTS.md`. Behavior changes update the matching document in `docs/`.
+Run the commands in `AGENTS.md`. Behavior changes update the matching document in `docs/`.

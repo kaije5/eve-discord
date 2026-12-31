@@ -15,12 +15,10 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
 	"time"
 
@@ -44,19 +42,16 @@ const (
 // Kind names a backend under comparison.
 type Kind string
 
-const (
-	Go   Kind = "go"
-	Rust Kind = "rust"
-)
+// Only Go runs after the Rust build was retired (G08); its results live in contracts/parity/golden.
+const Go Kind = "go"
 
 // Backend is one backend under comparison, with a database, a Redis namespace, a stand-in SSO and
 // a recording Discord of its own. It implements compare.Target, compare.Starter and
 // compare.Observer.
 type Backend struct {
-	kind    Kind
-	tb      testing.TB
-	rules   *Rules
-	rustBin string // path of the built Rust parity server (Rust only)
+	kind  Kind
+	tb    testing.TB
+	rules *Rules
 
 	db   pgtest.Database
 	ns   redistest.Namespace
@@ -65,10 +60,9 @@ type Backend struct {
 	dc   *discordRecorder
 	sde  *sdeHost
 
-	base    string // http://host:port of the application
-	control string // Rust control interface
-	stop    func()
-	logs    *lockedBuffer
+	base string // http://host:port of the application
+	stop func()
+	logs *lockedBuffer
 
 	sessions map[string]*session
 	env      *compare.Env
@@ -83,10 +77,9 @@ type session struct {
 	csrf   string
 }
 
-// NewBackend prepares a backend of the given kind. rustBin is the path of the Rust parity server
-// binary (see scripts/parity-rust.sh) and is only used for Rust.
-func NewBackend(tb testing.TB, kind Kind, rules *Rules, rustBin string) *Backend {
-	b := &Backend{kind: kind, tb: tb, rules: rules, rustBin: rustBin, sessions: map[string]*session{},
+// NewBackend prepares a backend of the given kind.
+func NewBackend(tb testing.TB, kind Kind, rules *Rules) *Backend {
+	b := &Backend{kind: kind, tb: tb, rules: rules, sessions: map[string]*session{},
 		client: &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }, Timeout: 30 * time.Second}}
 	rules.opener = b.openSealed
 	return b
@@ -171,11 +164,6 @@ VALUES ('monitoring-sample', 'jobs:maintenance', 'SampleMonitoring', 1, '{}', 60
 		return err
 	}
 	addr := "127.0.0.1:0"
-	if b.kind == Rust {
-		if addr, err = freeAddr(); err != nil {
-			return err
-		}
-	}
 	pairs := map[string]string{
 		"APP__ENVIRONMENT": "test", "APP__BIND_ADDR": addr, "APP__PUBLIC_BASE_URL": publicOrigin,
 		"APP__SHUTDOWN_TIMEOUT_SECS": "2",
@@ -197,8 +185,6 @@ VALUES ('monitoring-sample', 'jobs:maintenance', 'SampleMonitoring', 1, '{}', 60
 	switch b.kind {
 	case Go:
 		return b.startGo(ctx, env, pairs)
-	case Rust:
-		return b.startRust(ctx, env, sc, pairs)
 	}
 	return fmt.Errorf("unknown backend %q", b.kind)
 }
@@ -244,61 +230,6 @@ func (b *Backend) startGo(ctx context.Context, env *compare.Env, pairs map[strin
 	return nil
 }
 
-func (b *Backend) startRust(ctx context.Context, env *compare.Env, sc compare.Scenario, pairs map[string]string) error {
-	if b.rustBin == "" {
-		return fmt.Errorf("no Rust parity server: build it with scripts/parity-rust.sh and set PARITY_RUST_SERVER")
-	}
-	control, err := freeAddr()
-	if err != nil {
-		return err
-	}
-	cmd := exec.Command(b.rustBin, "--ignored", "--exact", "--nocapture", "serve_the_reference_for_the_parity_runner")
-	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + os.Getenv("HOME"), "PARITY_CONTROL_ADDR=" + control,
-		fmt.Sprintf("PARITY_CLOCK_MS=%d", sc.Seed.ClockUnixMs), "PARITY_SSO_BASE_URL=" + b.sso.URL, "PARITY_SDE_BASE_URL=" + b.sde.srv.URL, "RUST_BACKTRACE=1"}
-	for k, v := range pairs {
-		cmd.Env = append(cmd.Env, envPrefix+k+"="+v)
-	}
-	b.logs = &lockedBuffer{}
-	cmd.Stdout, cmd.Stderr = b.logs, b.logs
-	cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL}
-	if err := cmd.Start(); err != nil {
-		return err
-	}
-	done := make(chan struct{})
-	go func() { _ = cmd.Wait(); close(done) }()
-	b.stop = func() {
-		_, _ = b.client.Post("http://"+control+"/stop", "text/plain", nil)
-		select {
-		case <-done:
-		case <-time.After(10 * time.Second):
-			_ = cmd.Process.Kill()
-			<-done
-		}
-	}
-	b.control = "http://" + control
-	b.base = "http://" + pairs["APP__BIND_ADDR"]
-	// Ready: the readiness probe answers 200.
-	deadline := time.Now().Add(60 * time.Second)
-	for {
-		select {
-		case <-done:
-			return fmt.Errorf("the Rust reference stopped while starting:\n%s", tail(b.logs.String()))
-		default:
-		}
-		if resp, err := b.client.Get(b.base + "/readyz"); err == nil {
-			resp.Body.Close()
-			if resp.StatusCode == 200 {
-				return nil
-			}
-		}
-		if time.Now().After(deadline) {
-			b.stop()
-			return fmt.Errorf("the Rust reference did not become ready:\n%s", tail(b.logs.String()))
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-}
-
 func tail(s string) string {
 	if len(s) > 2400 {
 		return s[:1200] + "\n...\n" + s[len(s)-1200:]
@@ -323,22 +254,6 @@ func (b *Backend) Logs() string {
 		return ""
 	}
 	return b.logs.String()
-}
-
-// syncClock moves a Rust backend's manual clock to the environment's.
-func (b *Backend) syncClock() error {
-	if b.kind != Rust {
-		return nil
-	}
-	resp, err := b.client.Post(fmt.Sprintf("%s/clock?ms=%d", b.control, int64(b.env.Clock.Now())), "text/plain", nil)
-	if err != nil {
-		return err
-	}
-	resp.Body.Close()
-	if resp.StatusCode != 200 {
-		return fmt.Errorf("clock: %d", resp.StatusCode)
-	}
-	return nil
 }
 
 func (b *Backend) rewrite(location string) (string, error) {
@@ -504,9 +419,6 @@ func (b *Backend) send(s *session, method, path string, body []byte) (compare.Re
 // Do sends one request as the workspace's signed-in pilot. A workspace with no characters sends
 // it anonymously.
 func (b *Backend) Do(_ context.Context, env *compare.Env, req compare.Request) (compare.Response, error) {
-	if err := b.syncClock(); err != nil {
-		return compare.Response{}, err
-	}
 	s := b.sessions[req.As]
 	if s == nil {
 		var err error
@@ -648,19 +560,7 @@ func (b *Backend) quiesced(ctx context.Context) error {
 
 // Facts reports the private messages the backend sent, in order, in one shape for both.
 func (b *Backend) Facts(ctx context.Context, _ *compare.Env) (map[string]any, error) {
-	var dms []any
-	if b.kind == Rust {
-		resp, err := b.client.Get(b.control + "/dms")
-		if err != nil {
-			return nil, err
-		}
-		defer resp.Body.Close()
-		if err := json.NewDecoder(resp.Body).Decode(&dms); err != nil {
-			return nil, err
-		}
-	} else {
-		dms = b.dc.messages()
-	}
+	dms := b.dc.messages()
 	if dms == nil {
 		dms = []any{}
 	}

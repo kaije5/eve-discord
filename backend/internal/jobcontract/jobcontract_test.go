@@ -3,16 +3,11 @@ package jobcontract_test
 import (
 	"encoding/json"
 	"errors"
-	"os"
 	"path/filepath"
-	"regexp"
-	"sort"
-	"strings"
 	"testing"
 
 	"github.com/kaije5/eve-discord/backend/internal/jobcontract"
 	"github.com/kaije5/eve-discord/backend/internal/kernel/job"
-	"github.com/kaije5/eve-discord/backend/internal/routecheck"
 	"github.com/kaije5/eve-discord/backend/internal/testkit/cases"
 )
 
@@ -117,56 +112,5 @@ func TestChangedMessagesAreRefused(t *testing.T) {
 	}
 	if dropped < 100 || retyped < 25 || added != 15 || versions != 15 {
 		t.Fatalf("too few mutations: dropped=%d retyped=%d added=%d versions=%d", dropped, retyped, added, versions)
-	}
-}
-
-var (
-	jobTypeConst = regexp.MustCompile(`const\s+JOB_TYPE\s*:\s*&'static str\s*=\s*"([^"]+)"`)
-	marketJob    = regexp.MustCompile(`market_job!\(\s*(?:///[^\n]*\s*)*\w+,\s*"([^"]+)"`)
-)
-
-// A job type added in Rust must be added to the registry in the same change.
-func TestRegistryListsEveryRustJobType(t *testing.T) {
-	r := load(t)
-	root := filepath.Dir(cases.Root(t))
-	found := map[string]bool{}
-	for _, dir := range []string{"apps", "modules", "crates"} {
-		_ = filepath.WalkDir(filepath.Join(root, dir), func(p string, d os.DirEntry, err error) error {
-			if err != nil || d.IsDir() || !strings.HasSuffix(p, ".rs") {
-				return err
-			}
-			if strings.Contains(p, "/tests/") || strings.HasSuffix(p, "_tests.rs") || strings.HasSuffix(p, "/tests.rs") {
-				return nil
-			}
-			b, err := os.ReadFile(p)
-			if err != nil {
-				return err
-			}
-			src := string(b)
-			src = routecheck.StripTestModules(src)
-			for _, m := range jobTypeConst.FindAllStringSubmatch(src, -1) {
-				if m[1] != "$job_type" {
-					found[m[1]] = true
-				}
-			}
-			for _, m := range marketJob.FindAllStringSubmatch(src, -1) {
-				found[m[1]] = true
-			}
-			return nil
-		})
-	}
-	// `const JOB_TYPE = $job_type` inside the macro is matched by the literal arguments instead.
-	delete(found, "$job_type")
-	var rust, reg []string
-	for k := range found {
-		rust = append(rust, k)
-	}
-	for _, e := range r.Entries {
-		reg = append(reg, e.JobType)
-	}
-	sort.Strings(rust)
-	sort.Strings(reg)
-	if strings.Join(rust, ",") != strings.Join(reg, ",") {
-		t.Fatalf("job types differ\n rust:     %v\n registry: %v", rust, reg)
 	}
 }

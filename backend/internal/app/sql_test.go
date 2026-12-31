@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"os"
-	"regexp"
 	"sort"
 	"strings"
 	"testing"
@@ -25,7 +24,6 @@ const (
 	goManifest  = "../../../contracts/sql/go-statements.json"
 	rustMapFile = "../../../contracts/sql/rust-statements.csv"
 	rustStatic  = "../../../sql/checked-queries.json"
-	rustChecked = "../../../crates/platform-storage/tests/checked_sql.rs"
 	rustDynamic = "../../../contracts/frozen/rust-dynamic-statements.txt"
 )
 
@@ -64,7 +62,7 @@ func TestEveryDeclaredStatementPreparesAndMatchesTheManifest(t *testing.T) {
 func TestEveryRustStatementHasADisposition(t *testing.T) {
 	rawStatic, err := os.ReadFile(rustStatic)
 	if err != nil {
-		t.Skipf("the Rust reference is not in this checkout: %v", err)
+		t.Fatalf("sql/checked-queries.json, the frozen Rust statement list, is missing: %v", err)
 	}
 	var static map[string]json.RawMessage
 	if err := json.Unmarshal(rawStatic, &static); err != nil {
@@ -102,33 +100,5 @@ func TestEveryRustStatementHasADisposition(t *testing.T) {
 	sort.Strings(goNames)
 	if problems := sqlcheck.CheckRustMap(rows, staticIDs, dynamicIDs, goNames); len(problems) > 0 {
 		t.Fatalf("%d problems in contracts/sql/rust-statements.csv:\n  %s", len(problems), strings.Join(problems, "\n  "))
-	}
-}
-
-// While the Rust sources are still in the repository, the frozen list of dynamic statements must
-// equal them. The test is deleted with the Rust build (G08 retirement change).
-func TestFrozenRustDynamicStatementsMatchTheRustSources(t *testing.T) {
-	src, err := os.ReadFile(rustChecked)
-	if err != nil {
-		t.Skipf("the Rust sources are not in this checkout: %v", err)
-	}
-	want := map[string]bool{}
-	for _, m := range regexp.MustCompile(`file:\s*"([^"]+)",\s*function:\s*"([^"]+)"`).FindAllStringSubmatch(string(src), -1) {
-		want["dyn:"+m[1]+"::"+m[2]] = true
-	}
-	frozen, err := os.ReadFile(rustDynamic)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, l := range strings.Split(string(frozen), "\n") {
-		if strings.HasPrefix(l, "dyn:") {
-			if !want[l] {
-				t.Errorf("frozen statement %s is not in the Rust sources", l)
-			}
-			delete(want, l)
-		}
-	}
-	for k := range want {
-		t.Errorf("Rust statement %s is missing from the frozen list", k)
 	}
 }

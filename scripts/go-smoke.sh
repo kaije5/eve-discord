@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Smoke test of compose.go.yaml (the isolated Go deployment, ADR 0040) in a project of its own:
+# Smoke test of compose.yaml (the isolated Go deployment, ADR 0040) in a project of its own:
 # own name, own volumes, random loopback port, fake credentials. It never touches a real
 # deployment or any env file.
 #
@@ -39,7 +39,7 @@ EOT
 
 compose() {
   POSTGRES_PASSWORD="$PGPASS" COMPANION_POSTGRES_VOLUME="$PROJECT-pg" COMPANION_ENV_FILE="$ENV_FILE" \
-    COMPANION_HOST_PORT="$PORT" $BASE -f compose.go.yaml -p "$PROJECT" "$@"
+    COMPANION_HOST_PORT="$PORT" $BASE -f compose.yaml -p "$PROJECT" "$@"
 }
 cleanup() { compose down -v --remove-orphans >/dev/null 2>&1; rm -rf "$WORK"; }
 trap cleanup EXIT
@@ -84,7 +84,7 @@ if [ "$code" != 0 ] && echo "$out" | grep -q 'companion migrate'; then pass "an 
 echo "$out" | grep -qF "$PGPASS" && failed "the failure output holds the database password" || pass "the failure output holds no database password"
 
 # 4. Backup, then restore into a new database; the Go migrator finds nothing to do on it.
-export COMPOSE="$BASE -f compose.go.yaml -p $PROJECT"
+export COMPOSE="$BASE -f compose.yaml -p $PROJECT"
 export POSTGRES_PASSWORD="$PGPASS" COMPANION_POSTGRES_VOLUME="$PROJECT-pg" COMPANION_ENV_FILE="$ENV_FILE" COMPANION_HOST_PORT="$PORT"
 if bash scripts/backup.sh "$WORK/backups" >"$WORK/backup.log" 2>&1; then
   pass "backup.sh dumps the Go deployment"
