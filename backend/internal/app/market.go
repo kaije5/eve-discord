@@ -21,6 +21,7 @@ import (
 	marketpg "github.com/kaije5/eve-discord/backend/internal/modules/marketdata/adapters/pgstore"
 	marketsde "github.com/kaije5/eve-discord/backend/internal/modules/marketdata/adapters/sde"
 	marketapp "github.com/kaije5/eve-discord/backend/internal/modules/marketdata/application"
+	planapp "github.com/kaije5/eve-discord/backend/internal/modules/planning/application"
 	"github.com/kaije5/eve-discord/backend/internal/platform/config"
 	"github.com/kaije5/eve-discord/backend/internal/platform/esi"
 	"github.com/kaije5/eve-discord/backend/internal/platform/jobs"
