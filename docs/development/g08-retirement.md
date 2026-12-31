@@ -1,8 +1,53 @@
 # G08 retirement gate and change set
 
-Status 2026-12-31: **G08 is in progress and the gate is not open.** Rust is not retired: the removal exists only as a draft pull request and is not merged. This document holds the gate, the evidence gathered so far and the exact change that follows when the gate opens. The plan is [G08](../superpowers/plans/2026-12-28-go-migration.md#g08--retire-rust-and-reopen-the-production-loop). Nothing here authorises a deployment, a deletion of data or a merge.
+Status 2026-12-31: **G08 is recorded as completed by the owner's decision, not because the gate held.** The Rust backend is removed from `main` (#77, `8373ae3`) and production runs Go release candidate `go-v0.1.0-rc.4`. Several gate criteria below were open when the owner decided; they were not met, and this document does not turn them into passes. They are carried as the [follow-up list](#follow-ups-that-stay-open-after-the-completion-decision). The plan is [G08](../superpowers/plans/2026-12-28-go-migration.md#g08--retire-rust-and-reopen-the-production-loop). The sections after the decision record keep the gate as it stood before the decision.
 
-## Gate: what must be true before the Rust removal change merges
+## Completion decision (2026-12-31)
+
+**Decision.** On 2026-12-31 the owner (`kaije5`) decided to mark G08 completed and to continue with L03. The pull request that removes Rust (#77) was merged on `main` as `8373ae3`.
+
+**What the decision is not.** It is not evidence that the gate criteria held. The observation window had not elapsed, the live checks had not been seen and the Rust test dispositions were not finished (details in the [follow-up list](#follow-ups-that-stay-open-after-the-completion-decision)). The owner accepted that risk. Nothing in this repository claims otherwise.
+
+### Release and deployment record
+
+Each value below was re-read on 2026-12-31 from Git, GitHub or the host, except where marked as the operator's report.
+
+| Item | Value |
+|---|---|
+| Production release | Go release candidate `go-v0.1.0-rc.4`, commit `e75efe6` (PR #78: Go 1.26.12, go-redis 9.7.3, pgx 5.9.2, x/text 0.41.0, `govulncheck` enforced in CI) |
+| Image | `ghcr.io/kaije5/eve-discord-go@sha256:8bc8e6cb783d8453103bc85a29bd417761e68d68546e128ffa20147d70211e1b` (the digest of the running container `eve-go-companion` matches) |
+| Cutover binary | sha256 `c7a5d027f767287c5177f1b680c3958aead63a4263fec012d3280e98bcff1216`, the hash of the downloaded CI artifact (operator's record; not re-hashed here) |
+| Tag run | GitHub Actions run `52947250512` on `go-v0.1.0-rc.4`: all eight jobs succeeded (`schema`, `vulncheck`, `docs`, `web`, `compose-smoke`, `go`, `go-required`, `publish`) |
+| Deployed | 2026-12-31 11:35 UTC (12:35 CET) by swapping the container only. No migration changed between `rc.3` and `rc.4`. A verified database backup was taken first. `/healthz` and `/readyz` returned 200 and the first jobs finished ok (operator's report at deploy time; not re-checked when this was written) |
+| Rollback target | `go-v0.1.0-rc.3`, image `ghcr.io/kaije5/eve-discord-go@sha256:38f0a8f4e1d6039bf417c7fa2790ad088fffa5656cb9c0c06a7772d8535cc57a`. It carries the advisories that `rc.4` fixed. Its use needs the owner's approval |
+| Rust removal | #77, `main` `8373ae3`. The last commit that holds the Rust tree is `cd205a9` (190 Rust files under `apps/companion` and `crates/` there, none at `e75efe6`) |
+
+The `rc.3` to `rc.4` swap closed criterion 7 (vulnerability scan) in production: the image that runs now was built on the fixed toolchain and dependencies.
+
+## Follow-ups that stay open after the completion decision
+
+These are not done. Each one needs the named person to act or to decide. Tick an item here only with a recorded check, and keep a mirror of this list in [project status](../project-status.md#g08-completed-by-owner-decision-2026-12-31).
+
+| # | Open item | State on 2026-12-31 | Owner of the step |
+|---|---|---|---|
+| F1 | **Observation window.** One full day of Go in production and each critical recurring workflow successful (gate 1) | **Not elapsed.** Go has served since 2026-12-31 00:15 CET; the window ends `2027-01-01 00:15 CET` at the earliest. The container was replaced at 12:35 CET by `rc.4`, so the day on `rc.4` ends later. Waived by the decision | Operator |
+| F2 | **Live checks** not yet seen: a market collection with a new crossing, a private test DM, blocked-recipient behaviour, the first grant sync after a user re-authorises | **Not seen.** They need real use; every grant is `needs_reauth` by design | Owner and operator |
+| F3 | **Recovery check repeated at the end of the window** (`scripts/verify-go-recovery.sh`, gate 2) | **Not repeated.** It passed once at 00:30 CET on `rc.3` data. It has not run on a dump taken after the `rc.4` swap or at the end of the window | Operator |
+| F4 | **Rust test dispositions** (gate 5) | **819 of 1,874 rows in `contracts/coverage.csv` are still `unported`** (1,053 `passed`, 2 `removed`). `bash scripts/go-coverage.sh retire` still exits 1 and lists them. The CSV is unchanged on purpose: marking the rows would fake a pass. See below for what this means now that Rust is gone | Reviewer, with the owner |
+| F5 | **Tag `rust-l02-final`** on `cd205a9` | **Not pushed.** `git ls-remote --tags origin` shows no such tag. Until it exists, the Rust tree is reachable only through the history of `main` (commit `cd205a9`), which is enough to rebuild it but is not a named reference | Owner |
+| F6 | **Rollback-artifact retention window** (gate 4) | **Not set.** Proposal: keep every artifact in the [rollback list](#rollback-artifacts-to-keep-read-only-for-g08) until 7 days after F1 and F2 hold. No G08 change deletes them | Owner |
+| F7 | **`go-required` as the required branch check** (gate 6) | **Not confirmed.** The branch-protection API answers "Branch not protected" for `main`, so no check is required today. The check itself is green (run `52947250512` and the `main` pushes) | Owner |
+| F8 | **Reboot test of `eve-companion-boot.service`** | **Not tested.** The unit is enabled (`systemctl --user is-enabled` answers `enabled`); a real host reboot has not shown that the stack comes back by itself | Owner and operator |
+| F9 | **Revoke the ghcr read token on the host** | **Not revoked.** It was used to pull the image. The owner revokes it (or replaces it with a narrower one) in GitHub settings | Owner |
+| F10 | **Newer pgx advisories** (5.14.0 and 5.14.1) | Not in the Go vulnerability database for 5.9.2 and not reachable from the application; raising pgx is left to the owner (see the upgrade section) | Owner |
+
+### What F4 means now that Rust is gone
+
+The coverage table was the proof that no expected case is dropped when the Rust tests go. The Rust tests are now deleted from `main`, so the 819 `unported` rows can no longer be ported from a working tree. They can still be read from commit `cd205a9`, and the Rust-side expected results that mattered most are frozen in `contracts/parity/golden` (19 scenarios, replayed by `TestGoMatchesRecordedRustReference`). `bash scripts/go-coverage.sh check` still passes (1,874 rows, table and frozen list agree). `retire` still fails by design: it is the statement that the dispositions are unfinished. The 819 behaviors that no Go test or recorded scenario covers are a known gap, not a verified equivalence. Closing it means a reviewed disposition per group (ported Go test, covered by a golden scenario, or Rust-only infrastructure) with a rationale, as G00.4 allows. L03 work that touches those areas should check the row first.
+
+## Gate as it stood before the decision
+
+The table keeps the states recorded before the owner decided. Rows that changed are marked; the follow-up list above is the current view.
 
 | # | Criterion | State on 2026-12-31 | Earliest it can hold |
 |---|---|---|---|
@@ -12,10 +57,10 @@ Status 2026-12-31: **G08 is in progress and the gate is not open.** Rust is not 
 | 4 | Rollback artifacts are kept for a documented window | **Window not yet set by the owner.** Proposal: keep every artifact below until 7 days after criterion 1 holds, and never delete them in a G08 change | Owner decision |
 | 5 | Every Rust test has a disposition (`bash scripts/go-coverage.sh retire` exits 0) | **Not met: 819 of 1,874 rows are still `unported`** (1,053 `passed`, 2 `removed`). Deleting the Rust tests first would silently drop expected cases. Group dispositions by file are allowed by G00.4 if each carries a rationale (ported Go test, covered by a recorded scenario in `contracts/parity/golden`, or Rust-only infrastructure) | Review work, independent of the clock |
 | 6 | The Go-only checks have run green on `main` as the required check before `ci.yml` is removed | **Met except the owner's setting.** PR #76 (merged by the owner 2026-12-31 00:11Z as `cd205a9`) ran `go-required` green on the pull request, including the `parity` job that re-ran the pinned Rust reference and confirmed every golden file (14 min). The `Go` workflow on the `main` push `cd205a9` also finished green (run 52868297167). The owner must still make `go-required` the required check in repository settings | Owner setting |
-| 7 | Go vulnerability scan is enforced, replacing `cargo audit` | **Fixed in this change, pending release and owner-approved redeploy.** Before: `govulncheck` finds 47 reachable advisories on Go 1.24.4 (34 in the CI run, which uses a different scanner and database snapshot): 43 in the standard library (`net/http`, `net/textproto`, `net/url`, `net`, `crypto/tls`, `crypto/x509`, `encoding/asn1`, `encoding/pem`, `encoding/xml`, `os/exec`; the latest fix needed is Go 1.26.12), `go-redis` 9.7.0 (GO-2025-3540, fixed in 9.7.3), `golang.org/x/text` 0.21.0 (GO-2026-5970 in 0.39.0, GO-2026-6629 in 0.41.0) and `pgx` 5.7.2 (GO-2026-5004, fixed in 5.9.2). After: Go 1.26.12, `go-redis` 9.7.3, `x/text` 0.41.0, `pgx` 5.9.2 (and `x/sync` 0.22.0, pulled in by pgx); `govulncheck` v1.11.0 reports **0 reachable advisories**. The `vulncheck` job now fails on any reachable advisory and is part of `go-required`. Production still runs `go-v0.1.0-rc.3`, which has the advisories, until the owner tags a new candidate and approves the redeploy. Details: [Go and dependency upgrade (2026-12-31)](#go-and-dependency-upgrade-2026-12-31) | Release candidate and owner-approved redeploy; independent of the clock |
-| 8 | The owner approves the removal change | Open | After 1 to 7 |
+| 7 | Go vulnerability scan is enforced, replacing `cargo audit` | **Fixed and deployed** (`rc.4`, 2026-12-31 11:35 UTC). Before the redeploy, `govulncheck` finds 47 reachable advisories on Go 1.24.4 (34 in the CI run, which uses a different scanner and database snapshot): 43 in the standard library (`net/http`, `net/textproto`, `net/url`, `net`, `crypto/tls`, `crypto/x509`, `encoding/asn1`, `encoding/pem`, `encoding/xml`, `os/exec`; the latest fix needed is Go 1.26.12), `go-redis` 9.7.0 (GO-2025-3540, fixed in 9.7.3), `golang.org/x/text` 0.21.0 (GO-2026-5970 in 0.39.0, GO-2026-6629 in 0.41.0) and `pgx` 5.7.2 (GO-2026-5004, fixed in 5.9.2). After: Go 1.26.12, `go-redis` 9.7.3, `x/text` 0.41.0, `pgx` 5.9.2 (and `x/sync` 0.22.0, pulled in by pgx); `govulncheck` v1.11.0 reports **0 reachable advisories**. The `vulncheck` job now fails on any reachable advisory and is part of `go-required`. Production ran `go-v0.1.0-rc.3`, which has the advisories, until `rc.4` replaced it. Details: [Go and dependency upgrade (2026-12-31)](#go-and-dependency-upgrade-2026-12-31) | Done: `rc.4` released and deployed |
+| 8 | The owner approves the removal change | **Taken as given:** the owner decided on 2026-12-31 and merged #77 with criteria 1, 2 (repeat), 4, 5 and 6 (owner setting) open. See the decision record | Decided |
 
-Criteria 5 and 6 can progress now. Criterion 7 is fixed in code and needs a separate upgrade release. Criteria 1, 2 (repeat) and 4 depend on time and on the owner.
+These states are from before the decision. Criterion 7 is now done; the rest are open follow-ups F1 to F7.
 
 ## Go and dependency upgrade (2026-12-31)
 
@@ -48,11 +93,11 @@ Nothing in a G08 change or script deletes, rewrites or moves these. Paths are on
 | Two final dumps of the Rust-era database | `~/.local/share/eve-g07-cutover/backups/companion-20261230T231003Z.dump`, `…T231706Z.dump` (+ `.sha256`) | both checksums re-computed 2026-12-31 and equal |
 | Older Rust-era dump | `~/eve-discord-backups/companion-20261220T200652Z.dump` | present |
 | Rust env, keys, cutover reports | `~/.local/share/eve-g07-cutover/run`, `reports` | present; **contain secrets, never copy into the repository** |
-| Git history and a Rust tag | create `rust-l02-final` on the last commit that holds the Rust tree, when the removal merges | not yet created |
+| Git history and a Rust tag | create `rust-l02-final` on the last commit that holds the Rust tree, when the removal merges | **not pushed** (F5) |
 
 ## Evidence gathered 2026-12-31 (G07 verified independently)
 
-All of this was read or recomputed on the host; none of it was taken from a summary.
+All of this was read or recomputed on the host, none of it from a summary. It describes `go-v0.1.0-rc.3` in the first 45 minutes after 00:15 CET; the container was replaced by `rc.4` at 12:35 CET.
 
 - Services: `eve-companion-postgres-1` and `eve-companion-redis-1` healthy, `eve-go-companion` up since 00:15:26 CET, Rust container exited, user unit `eve-companion-boot.service` enabled. The live Go database is `eve_cutover_1` (14 migrations, newest 50). The original `eve_companion` is still present.
 - Checksums: `sha256sum -c cold.sha256` OK for both cold tarballs; both Rust-era dumps match their `.sha256` files.
@@ -78,9 +123,9 @@ All of this was read or recomputed on the host; none of it was taken from a summ
 - **Frozen reference inputs.** `contracts/frozen/rust-config-keys.txt` (83 keys), `rust-dynamic-statements.txt` (22 ids) and `rust-tests.txt` (1,874 test ids), and the SDE fixtures in `contracts/fixtures/sde`, replace reads of `apps/`, `crates/` and `modules/` in the Go tests. Each frozen file has a drift test that runs only while the Rust sources exist.
 - **Single required check.** `go-required` in `.github/workflows/go.yml` aggregates `go`, `web`, `docs`, `schema`, `vulncheck`, `parity` and `compose-smoke`. A test fails when a job is added and not aggregated.
 
-## The change set of the removal pull request (draft, prepared 2026-12-31)
+## The change set of the removal pull request (merged as #77, 2026-12-31)
 
-Opened as a **draft** on its own branch, stacked on the Go-only checks change, so it can be reviewed now and merged only when the gate holds. It contains nothing else. It is draft pull request #77. Clean-checkout verification (no Rust directory or tool, `CI=true`): `go vet`, import check, `go test -race -count=1 ./...` 112 packages ok and 0 failed, `check-docs.sh`, `go-coverage.sh check`, schema check, web `typecheck`, `test` and `build`.
+Prepared as a draft on its own branch, stacked on the Go-only checks change, and merged by the owner as `8373ae3`. It contains nothing else. Clean-checkout verification (no Rust directory or tool, `CI=true`): `go vet`, import check, `go test -race -count=1 ./...` 112 packages ok and 0 failed, `check-docs.sh`, `go-coverage.sh check`, schema check, web `typecheck`, `test` and `build`.
 
 **Removed:** `apps/companion`, `crates/`, `modules/`, `vendor/`, `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `rustfmt.toml`, `contracts/rust-reference/`, `contracts/parity/rust/`, `scripts/parity-rust.sh`, the Rust `Dockerfile` and `compose.yaml`, `.github/workflows/ci.yml`, the `parity` job, the Rust-source tests and Rust launcher of the Go parity harness, the Rust-only scripts, Rust rules in `AGENTS.md`. Documentation that names `cargo` is marked as history, not rewritten.
 
@@ -92,13 +137,13 @@ Opened as a **draft** on its own branch, stacked on the Go-only checks change, s
 1. This change merges. `go-required` must be green on at least one `main` push and one pull request.
 2. The owner makes `go-required` the required check in repository settings. The repository has no branch protection today, so nothing is retired there.
 3. The removal change merges only after the gate holds. It deletes `ci.yml` in the same change, so there is no period with neither.
-4. After merge, tag the previous commit `rust-l02-final`, record the Go release digest and the completion decision in [project status](../project-status.md), and open L03 design.
+4. After merge, tag the previous commit `rust-l02-final` (**not done**, F5), record the Go release digest and the completion decision in [project status](../project-status.md) (done by this change), and open L03 design.
 
 ## Commands
 
 ```
 bash scripts/go-coverage.sh check          # table matches the tests (also without Rust, from contracts/frozen)
-bash scripts/go-coverage.sh retire         # gate 5: exit 1 while a row is not dispositioned
+bash scripts/go-coverage.sh retire         # gate 5: exit 1 while a row is not dispositioned (still 1 on 2026-12-31, F4)
 bash scripts/verify-go-recovery.sh DUMP [LIVE_FINGERPRINT]   # gate 2
 (cd backend && go test -race -count=1 ./...)                  # includes TestGoMatchesRecordedRustReference
 ```

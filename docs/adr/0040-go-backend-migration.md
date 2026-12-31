@@ -26,7 +26,7 @@ Repeated compilation across worktrees is costly. Reuse improved a Rust check in 
 Two build pipelines and duplicated implementation work are temporary costs. Go needs explicit checks for races, missing state cases, overflow and package boundaries. Faster builds are an objective to measure, not an assumption.
 
 ## Consequences
-One schema lineage and one active production backend. Contract evidence is maintained throughout both builds. Users must reconnect and old pending notifications may never arrive; publish those effects before the switch. `AGENTS.md`, stack, build, architecture, testing and release guidance are updated in G00 to scope rules per backend. L03 stays closed until G08 passes.
+One schema lineage and one active production backend. Contract evidence is maintained throughout both builds. Users must reconnect and old pending notifications may never arrive; publish those effects before the switch. `AGENTS.md`, stack, build, architecture, testing and release guidance are updated in G00 to scope rules per backend. L03 stays closed until G08 passes. *Update 2026-12-31: the owner marked G08 completed and opened L03 with follow-ups open; see [project status](../project-status.md#g08-completed-by-owner-decision-2026-12-31).*
 
 ## Reconsider when
 Measured iteration gains disappear, deployment requires permanent dual writers, the target load cannot be sustained, or behavior, privacy, ISK or recovery guarantees cannot be matched.

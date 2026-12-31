@@ -2,7 +2,7 @@
 
 **Owner direction, 2026-12-28.** Freeze product scope at L02, build Go beside Rust in this repository, retire Rust, then resume the [production loop](../specs/2026-12-23-production-loop-design.md) with L03. The migration is the next delivery cycle. This is a plan. No backend has been replaced and no deployment or data deletion is authorised by this document.
 
-**Start here.** G00 records the baseline and decisions. G01 establishes the [interface specification](../specs/2026-12-28-go-interfaces.md) and executable examples. G02–G04 prove one complete workflow. G05 ports the remaining modules. G06–G08 prove parity, switch once and retire Rust. **L03 stays closed until G08 passes.**
+**Start here.** G00 records the baseline and decisions. G01 establishes the [interface specification](../specs/2026-12-28-go-interfaces.md) and executable examples. G02–G04 prove one complete workflow. G05 ports the remaining modules. G06–G08 prove parity, switch once and retire Rust. **L03 stays closed until G08 passes.** *Update 2026-12-31: the owner marked G08 completed with open follow-ups; L03 design is the next product task (see [G08](#g08--retire-rust-and-reopen-the-production-loop)).*
 
 ## Scope and baseline
 
@@ -27,7 +27,7 @@ Each row below can become a sequence of small, independently reviewed changes. E
 | G05 | G04 | Feature owners deliver the dependency waves below. Integration owner wires each completed provider. |
 | G06 | G05 | Verification owner reconciles every scenario and rehearses both cutover and recovery. |
 | G07 | G06 and owner release decision | Operator switches a verified image, validates it and records the recovery point. |
-| G08 | G07 and stable operation | Migration lead retires the Rust build and opens L03 on Go. |
+| G08 | G07 and stable operation | Migration lead retires the Rust build and opens L03 on Go. *Completed by owner decision 2026-12-31; follow-ups open.* |
 
 Use separate worktrees for independent packages. One integration owner coordinates edits to `backend/go.mod`, its lock data, shared contracts, migrations, route and job registration, CI and release files. Review each shared change with affected consumers first. A blocked consumer may develop against contract-tested doubles in tests. It cannot ship until the actual provider passes the same suite. Keep incomplete modules out of production wiring.
 
@@ -164,12 +164,12 @@ The following is a runbook outline for a separately authorised release. Only one
 
 ## G08 · Retire Rust and reopen the production loop
 
-**Status 2026-12-31:** started; the gate is not open and no box below is ticked. Production switched to Go on 2026-12-31 00:15 CET. Gate, evidence and the removal change set: [G08 retirement gate](../../development/g08-retirement.md).
+**Status 2026-12-31: completed by the owner's decision, with open follow-ups.** The owner (`kaije5`) decided on 2026-12-31 to mark G08 completed and continue with L03. That decision is not evidence that the gate held; boxes below are ticked only where a check ran, and the rest carry the waiver. Production runs `go-v0.1.0-rc.4` since 2026-12-31 11:35 UTC; Rust is removed from `main` (#77). Record and follow-up list: [G08 retirement gate](../../development/g08-retirement.md#completion-decision-2026-12-31), [project status](../../project-status.md#g08-completed-by-owner-decision-2026-12-31).
 
-- [ ] Verify G07 observation, a new Go backup and restore, and a fresh Redis reconstruction. Confirm the operator can deploy, recover and diagnose using the Go release alone. Keep the approved rollback artifacts for the documented retention window.
-- [ ] Preserve independent expected cases, contract suites, schema and migration checks. Remove reliance on the Rust reference runner from continuing CI. Require the new checks before retiring old required checks.
-- [ ] Remove the Rust application, crates, modules, patched vendor dependency and Rust-only toolchain, build and CI files in a dedicated reviewed change. Preserve the web app, SQL history, shared tests, Git history and required audit evidence. Check release packaging, documentation links, setup instructions and agent rules from a clean checkout without Rust.
-- [ ] Record the Go release digest, migration and verification evidence, remaining known limitations and the completion decision in project status. Update the roadmap and open **L03 design** as the next product task. A green build or an image deployed without recovery evidence is insufficient.
+- [ ] Verify G07 observation, a new Go backup and restore, and a fresh Redis reconstruction. Confirm the operator can deploy, recover and diagnose using the Go release alone. Keep the approved rollback artifacts for the documented retention window. **Not done; waived by the owner's decision.** Done: one backup, isolated restore and Redis reconstruction at 00:30 CET on `rc.3` data, and a deploy of `rc.4` from the published image. Open: the observation window (ends `2027-01-01 00:15 CET` at the earliest) and the live checks (F1, F2), the repeat of the recovery check (F3) and the retention window (F6). The rollback artifacts are untouched.
+- [ ] Preserve independent expected cases, contract suites, schema and migration checks. Remove reliance on the Rust reference runner from continuing CI. Require the new checks before retiring old required checks. **Partly done; open items waived by the owner's decision. Done:** recorded Rust results in `contracts/parity/golden` and `TestGoMatchesRecordedRustReference` (#76), `go-required` green on the `rc.4` tag run. **Open:** 819 of 1,874 Rust tests have no disposition and `go-coverage.sh retire` fails (F4); `go-required` is not yet the required branch check (F7).
+- [x] Remove the Rust application, crates, modules, patched vendor dependency and Rust-only toolchain, build and CI files in a dedicated reviewed change. Preserve the web app, SQL history, shared tests, Git history and required audit evidence. Check release packaging, documentation links, setup instructions and agent rules from a clean checkout without Rust. Merged as #77 (`8373ae3`); the clean-checkout checks are listed in the gate document. **Open:** the tag `rust-l02-final` is not pushed (F5).
+- [ ] Record the Go release digest, migration and verification evidence, remaining known limitations and the completion decision in project status. Update the roadmap and open **L03 design** as the next product task. A green build or an image deployed without recovery evidence is insufficient. **Recorded** by the change that carries this text (project status, gate document, roadmap line). **Not done:** L03 design has not started; it is the next task. Left unticked until it opens. The decision rests on the owner, not on the gate.
 
 ### Handoff to L03
 
