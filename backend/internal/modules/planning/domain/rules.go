@@ -18,6 +18,10 @@ const (
 	Wait Policy = "wait"
 	// Buy buys everything stock does not cover and ignores forecasts.
 	Buy Policy = "buy"
+	// Build is supplied by a child goal that builds the part (ADR 0046). It has a fourth amount,
+	// ToBuild, and never uses a forecast. ParsePolicy does not accept it yet: the planning
+	// application layer and the web adapter take it in with the schema change (L03 T5).
+	Build Policy = "build"
 )
 
 // ParsePolicy reads the wire name of a policy.
@@ -71,12 +75,14 @@ func NewPools() *Pools {
 	return &Pools{Stock: map[inventory.GroupKey]uint64{}, Forecast: map[id.Type]*Forecast{}}
 }
 
-// Position is how one line stands. The three amounts add up to the line's quantity.
+// Position is how one line stands. The four amounts add up to the line's quantity; ToBuild is
+// 0 for every line that is not a Build line.
 type Position struct {
 	LineNo          uint32
 	NeededNow       uint64
 	ExpectedLocally uint64
 	StillToBuy      uint64
+	ToBuild         uint64
 	// DueAt is when the forecast used ends, if bounded: the pickup is due then.
 	DueAt *clock.Millis
 }
@@ -109,9 +115,9 @@ func satSub(a, b uint64) uint64 {
 	return a - b
 }
 
-// Partition splits each line of the goal into stock, forecast and purchase and takes what it uses
-// from the pools. NeededNow + ExpectedLocally + StillToBuy equals the quantity for every line of
-// an unconsumed goal.
+// Partition splits each line of the goal into stock, forecast, purchase and build and takes what
+// it uses from the pools. NeededNow + ExpectedLocally + StillToBuy + ToBuild equals the quantity
+// for every line of an unconsumed goal.
 //
 // Goods received but not yet in stock, and the same goods once stock shows them, would be counted
 // twice by a sum; the larger of the two counts instead, which can only under-promise. The covered
@@ -135,6 +141,12 @@ func Partition(pools *Pools, goal GoalInput) []Position {
 		}
 		remaining := line.Quantity - covered
 		p := Position{LineNo: line.LineNo, NeededNow: covered}
+		if line.Policy == Build {
+			// A child goal supplies the rest: it is neither forecast nor purchase.
+			p.ToBuild = remaining
+			out = append(out, p)
+			continue
+		}
 		if f := pools.Forecast[line.TypeID]; f != nil && line.Policy == Wait && !line.Blocked && remaining > 0 {
 			take := min(remaining, f.Amount)
 			f.Amount -= take
