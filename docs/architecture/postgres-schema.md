@@ -21,6 +21,7 @@ has its own SQLx history (`_sqlx_migrations`) that starts at version 1.
 | 34 | `0034_planning_tree_settings.sql` | `planning_tree_settings`: per workspace hubs (1 to 8), valuation hub and optional hauling rate. |
 | 35 | `0035_planning_lines_build.sql` | `planning_lines.policy` also allows `build`; `build_goal` names the child goal, and only a build line has one. |
 | 36 | `0036_planning_tree_facility_profile.sql` | `planning_tree_settings.facility_profile`: the name of the industry facility profile a workspace's build trees are made in (nullable, 1 to 80 characters, no foreign key: the profile belongs to industry). |
+| 37 | `0037_planning_build_goal_deferred.sql` | The key from a build line to its child goal is checked at commit (`DEFERRABLE INITIALLY DEFERRED`), so erasing a workspace removes parent and child goals whatever order the database takes them in ([ADR 0046](../adr/0046-build-tree-on-the-planning-module.md), amendment T10). |
 | 20 | `0020_finance.sql` | `finance_*` tables: purchases, sales, wallet journal rows, transfers and wallet sources ([ADR 0036](../adr/0036-finance.md)). |
 
 ## Type mapping

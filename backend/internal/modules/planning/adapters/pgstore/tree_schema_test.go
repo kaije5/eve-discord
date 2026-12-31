@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kaije5/eve-discord/backend/internal/kernel/id"
 	"github.com/kaije5/eve-discord/backend/internal/modules/planning/application"
 	"github.com/kaije5/eve-discord/backend/internal/platform/migrate"
 	"github.com/kaije5/eve-discord/backend/internal/platform/pgtest"
@@ -15,15 +16,15 @@ import (
 
 const shippedMigrations = "../../../../../../migrations/postgres"
 
-// firstTree and lastTree are the planning tree migrations, found by version: 0032 to 0036.
+// firstTree and lastTree are the planning tree migrations, found by version: 0032 to 0037.
 const (
 	firstTree = 32
-	lastTree  = 36
+	lastTree  = 37
 )
 
-// The planning migrations 0032 to 0036 are numbered below 0050, which production already holds.
+// The planning migrations 0032 to 0037 are numbered below 0050, which production already holds.
 // The runner must still apply them: this proves it on a database whose history ends at 0050.
-func TestMigrations0032To0036ApplyOnADatabaseThatAlreadyHoldsMigration0050(t *testing.T) {
+func TestMigrations0032To0037ApplyOnADatabaseThatAlreadyHoldsMigration0050(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 	all, err := migrate.LoadVerified(shippedMigrations)
@@ -68,7 +69,7 @@ VALUES ($1, $2, $3, $4, 5, $5, 1, 1)`, goalID, wsA, no+1, 100+no, policy); err !
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []int64{32, 33, 34, 35, 36}; !reflect.DeepEqual(rep.Applied, want) {
+	if want := []int64{32, 33, 34, 35, 36, 37}; !reflect.DeepEqual(rep.Applied, want) {
 		t.Fatalf("applied %v, want only %v", rep.Applied, want)
 	}
 	for _, table := range []string{"planning_trees", "planning_tree_goals", "planning_tree_picks", "planning_tree_settings"} {
@@ -259,5 +260,47 @@ VALUES ($1, ARRAY[60003760], 60003760, 0)`, wsA); err != nil {
 	}
 	if err := migrate.Verify(ctx, secret.New(db.URL), all); err != nil {
 		t.Fatalf("history is not whole: %v", err)
+	}
+}
+
+// Found by the L03 acceptance run: erasing a workspace with a built tree failed for some goal ids,
+// and with it the deletion of the account. The foreign key from a build line to its child goal was
+// checked at the end of the statement, before the lines of a goal that goes in the same statement
+// had gone with it. Which goal the database removes first follows the ids, so the order must not
+// matter; random ids cover the orders.
+func TestErasingAWorkspaceWorksWhateverOrderTheParentAndChildGoalsAreRemovedIn(t *testing.T) {
+	r := setupTrees(t)
+	trees := r.newTrees(func(d *application.TreeDeps) { d.IDs = id.Random{} })
+	for i := 0; i < 24; i++ {
+		if _, err := trees.Create(ctx, r.a, spec(true)); err != nil {
+			t.Fatal(err)
+		}
+		if r.count(`SELECT COUNT(*) FROM planning_lines WHERE workspace_id = $1 AND policy = 'build'`, wsA) == 0 {
+			t.Fatal("the tree has no build line: the test proves nothing")
+		}
+		if _, err := application.NewEraser(r.store).EraseWorkspace(ctx, r.a.Workspace()); err != nil {
+			t.Fatalf("erasing round %d: %v", i, err)
+		}
+		for _, tbl := range []string{"planning_goals", "planning_lines", "planning_trees"} {
+			if left := r.count("SELECT COUNT(*) FROM "+tbl+" WHERE workspace_id = $1", wsA); left != 0 {
+				t.Fatalf("round %d: %s has %d rows left", i, tbl, left)
+			}
+		}
+	}
+}
+
+// The same holds when the whole workspace row goes and the database cascades.
+func TestRemovingTheWorkspaceRowWorksWhateverOrderTheParentAndChildGoalsAreRemovedIn(t *testing.T) {
+	r := setupTrees(t)
+	trees := r.newTrees(func(d *application.TreeDeps) { d.IDs = id.Random{} })
+	for i := 0; i < 24; i++ {
+		r.exec(`INSERT INTO accounts_workspaces (workspace_id, kind, created_at) VALUES ($1, 'personal', 0) ON CONFLICT DO NOTHING`, wsA)
+		if _, err := trees.Create(ctx, r.a, spec(true)); err != nil {
+			t.Fatal(err)
+		}
+		r.exec(`DELETE FROM accounts_workspaces WHERE workspace_id = $1`, wsA)
+		if left := r.count(`SELECT COUNT(*) FROM planning_goals WHERE workspace_id = $1`, wsA); left != 0 {
+			t.Fatalf("round %d: %d goals left", i, left)
+		}
 	}
 }

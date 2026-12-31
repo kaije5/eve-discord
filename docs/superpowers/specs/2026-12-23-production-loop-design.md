@@ -95,6 +95,8 @@ Extends `industry` ([ADR 0034](../../adr/0034-industry-plans.md), whose "reconsi
 
 ### L03 · Build planner (extends P08)
 
+**Built 2026-12-31.** Design: [L03 build planner design](2026-12-31-l03-build-planner-design.md); decision record: [ADR 0046](../../adr/0046-build-tree-on-the-planning-module.md); status, evidence and limitations (no reactions, hauling off by default, advisory stock elsewhere, facility bonuses not applied to material need, names pending): [project status](../../project-status.md#l03-build-planner--built-awaiting-owner-review-2026-12-31). The text below is the scope as approved; the design settles the points it lists at the end.
+
 P08 already provides goals, the needed-now / expected-locally / still-to-buy split, commit-but-never-cancel suggestions, trip references and the industry plan link. L03 adds:
 
 - **Build tree.** Expand a goal's product through the SDE recipes into all levels ("build with prerequisites"). Lines are no longer typed by hand. Cycles stay refused (P08).

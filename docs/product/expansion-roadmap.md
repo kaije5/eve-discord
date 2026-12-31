@@ -24,14 +24,14 @@ A pilot can answer: **What can I take out, what must I bring back, and what have
 
 ## Production loop and backend migration
 
-**Owner decision, 2026-12-28.** Pause feature delivery after L02. The [Go migration](../superpowers/plans/2026-12-28-go-migration.md) is the next cycle. Continue the [production loop](../superpowers/specs/2026-12-23-production-loop-design.md) on Go after G08. **Update 2026-12-31:** the owner marked G08 completed and continued with L03, with open follow-ups ([project status](../project-status.md#g08-completed-by-owner-decision-2026-12-31)); L03 design is the next product task. Keep finance consent optional for earlier milestones.
+**Owner decision, 2026-12-28.** Pause feature delivery after L02. The [Go migration](../superpowers/plans/2026-12-28-go-migration.md) is the next cycle. Continue the [production loop](../superpowers/specs/2026-12-23-production-loop-design.md) on Go after G08. **Update 2026-12-31:** the owner marked G08 completed and continued with L03, with open follow-ups ([project status](../project-status.md#g08-completed-by-owner-decision-2026-12-31)); L03 is built ([status](../project-status.md#l03-build-planner--built-awaiting-owner-review-2026-12-31)); L04 is next. Keep finance consent optional for earlier milestones.
 
 | Order | Delivery | Completion evidence |
 |---|---|---|
 | L01 → L02 | Fill in from EVE, Today, module pages and grouped settings | Reference behavior frozen at L02 on main. Keep the L01 in-game formula check visible. |
 | G00–G04 | Contracts, platform, identity and one complete workflow | Shared interface suites, exact ISK and measured market-alert workflow. |
 | G05–G08 | Remaining modules, verification, cutover and retirement | All twelve modules verified, production switched, recovery demonstrated and Rust retired. |
-| L03 | Build planner extending P08 | Build two Hulks, compare sourcing choices and confirm one purchase onto a trip without retyping. |
+| L03 | Build planner extending P08 | Build two Hulks, compare sourcing choices and confirm one purchase onto a trip without retyping. **Built 2026-12-31**, awaiting owner review: [design](../superpowers/specs/2026-12-31-l03-build-planner-design.md), [ADR 0046](../adr/0046-build-tree-on-the-planning-module.md), [status and limitations](../project-status.md#l03-build-planner--built-awaiting-owner-review-2026-12-31). |
 | L04 onward | Profit finder and subsequent loop work | L04 absorbs the P10 recommendations scope described in the production loop design. |
 
 ## Second stage: share a request, not the underlying account
