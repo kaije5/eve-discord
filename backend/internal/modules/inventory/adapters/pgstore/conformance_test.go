@@ -72,3 +72,19 @@ func TestSharedStockScenariosRunAgainstPostgreSQL(t *testing.T) {
 		RaceRuns: 40,
 	})
 }
+
+// TestFreeByTypeRunsAgainstPostgreSQL is the L03 T4 free-stock listing against the real store.
+func TestFreeByTypeRunsAgainstPostgreSQL(t *testing.T) {
+	r := newRig(t)
+	conformance.RunFreeByType(t, conformance.Env{
+		New: func(t *testing.T, workspaces ...id.Workspace) conformance.Backend {
+			for _, w := range workspaces {
+				if _, err := r.raw.Exec(context.Background(), `INSERT INTO accounts_workspaces (workspace_id, created_at) VALUES ($1, 1)`, w.String()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			return backend{r}
+		},
+		Load: func(tb testing.TB, rel string, v any) { cases.Load(tb, rel, v) },
+	})
+}

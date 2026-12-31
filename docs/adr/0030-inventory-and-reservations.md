@@ -85,3 +85,14 @@ Status: accepted 2026-12-22, after the owner saw blueprints, modules and ships a
 **Consequences.** The next static-data import fills `category_id`, and the next asset sync of each character recomputes the stock; until then the stock overview keeps the earlier numbers. The web "Not counted" help text says ships and containers instead of any assembled item.
 
 **Reconsider when** a category outside the allowlist turns up as usable stock (for example assembled deployables someone wants to haul), a feature needs originals and copies apart, or the SDE changes its `groups` or `categories` tables.
+
+## Amendment: free stock by type
+Status: accepted 2026-12-31, for L03 task T4 ([ADR 0046](0046-build-tree-on-the-planning-module.md), [L03 design](../superpowers/specs/2026-12-31-l03-build-planner-design.md) §4.3 and §6).
+
+**Change.** The inventory service gains one read, `FreeByType(ctx, actor, types)`. For each asked item type it returns the groups that have free units across every source and location of the actor's workspace, as `FreeGroup{Key, Free}` in group order. `Free` is the `Available` number of [Availability](#decision): eligible units less active reservations, consumed units not yet seen gone, and the floor. A group with no free unit is not listed, so reserved units never appear free. All types are read in one read transaction, so the answer never mixes two states. A storage failure is `ErrUnavailable` and returns no partial answer; a workspace that is gone has no stock. The method reserves nothing and changes no decision above: reservations still name exactly one group, and only inventory decides what is available.
+
+**Why.** The build planner picks stock for a part from groups it does not know in advance. `Available` answers for one exact group, so a listing per type was missing (design gap G4). Planning defines the port it needs (`StockGroups`) and `internal/app` adapts this method to it; inventory imports nothing from planning.
+
+**Not changed.** No migration, no new table, no new scope. The floor is still taken from the groups with the most free units first, so it is already out of the listed numbers.
+
+**Reconsider when** a caller needs the reserved and floor numbers per group as well, or asks for more types in one call than one read transaction should hold (planning bounds a tree to 150 nodes).

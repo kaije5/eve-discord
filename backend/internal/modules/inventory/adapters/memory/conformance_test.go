@@ -35,3 +35,16 @@ func (m memBackend) Observe(ws id.Workspace, g inventory.GroupKey, eligible uint
 func (m memBackend) SetFloor(ws id.Workspace, t id.Type, q uint64) error {
 	return m.s.SetFloor(ws, t, q)
 }
+
+func TestSharedFreeByTypeScenarios(t *testing.T) {
+	conformance.RunFreeByType(t, conformance.Env{
+		New: func(t *testing.T, workspaces ...id.Workspace) conformance.Backend {
+			s := memory.New()
+			for _, w := range workspaces {
+				s.AddWorkspace(w)
+			}
+			return memBackend{s}
+		},
+		Load: func(tb testing.TB, rel string, v any) { cases.Load(tb, rel, v) },
+	})
+}
