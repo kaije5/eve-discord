@@ -60,7 +60,7 @@ All of this was read or recomputed on the host; none of it was taken from a summ
 
 ## The change set of the removal pull request (draft, prepared 2026-12-31)
 
-Opened as a **draft** on its own branch, stacked on the Go-only checks change, so it can be reviewed now and merged only when the gate holds. It contains nothing else. Verification from a clean checkout without Rust is recorded in its pull request.
+Opened as a **draft** on its own branch, stacked on the Go-only checks change, so it can be reviewed now and merged only when the gate holds. It contains nothing else. It is draft pull request #77. Clean-checkout verification (no Rust directory or tool, `CI=true`): `go vet`, import check, `go test -race -count=1 ./...` 112 packages ok and 0 failed, `check-docs.sh`, `go-coverage.sh check`, schema check, web `typecheck`, `test` and `build`.
 
 **Removed:** `apps/companion`, `crates/`, `modules/`, `vendor/`, `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `rustfmt.toml`, `contracts/rust-reference/`, `contracts/parity/rust/`, `scripts/parity-rust.sh`, the Rust `Dockerfile` and `compose.yaml`, `.github/workflows/ci.yml`, the `parity` job, the Rust-source tests and Rust launcher of the Go parity harness, the Rust-only scripts, Rust rules in `AGENTS.md`. Documentation that names `cargo` is marked as history, not rewritten.
 
