@@ -859,6 +859,38 @@ paths:
         '401': {$ref: '#/components/responses/Unauthenticated'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/planning/names:
+    get:
+      operationId: get_api_v1_planning_names
+      summary: Catalog names of item types, NPC stations and regions by id
+      tags: [planning]
+      x-contract: inventoried
+      security: [{session: []}]
+      parameters:
+        - {name: types, in: query, required: false, description: 'Comma separated item type ids', schema: {type: string}}
+        - {name: stations, in: query, required: false, description: 'Comma separated NPC station ids', schema: {type: string}}
+        - {name: regions, in: query, required: false, description: 'Comma separated region ids', schema: {type: string}}
+      responses:
+        '200': {$ref: '#/components/responses/PlanningNames'}
+        '400': {$ref: '#/components/responses/PlanningBadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/planning/names/search:
+    get:
+      operationId: get_api_v1_planning_names_search
+      summary: Find marketable item types or NPC stations by name
+      tags: [planning]
+      x-contract: inventoried
+      security: [{session: []}]
+      parameters:
+        - {name: kind, in: query, required: true, schema: {type: string, enum: [type, station]}}
+        - {name: q, in: query, required: true, description: 'At most 64 characters; blank finds nothing', schema: {type: string}}
+        - {name: limit, in: query, required: false, schema: {type: integer, minimum: 1, maximum: 25}}
+      responses:
+        '200': {$ref: '#/components/responses/PlanningNameHits'}
+        '400': {$ref: '#/components/responses/PlanningBadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '503': {$ref: '#/components/responses/Unavailable'}
   /api/v1/monitoring/overview:
     get:
       operationId: get_api_v1_monitoring_overview
@@ -985,6 +1017,12 @@ components:
     PlanningSettings:
       description: The build planner settings and the facility profiles that can be chosen
       content: {application/json: {schema: {$ref: '#/components/schemas/PlanningSettings'}}}
+    PlanningNames:
+      description: Each asked id with its catalog name, or null when the catalog does not know it
+      content: {application/json: {schema: {$ref: '#/components/schemas/PlanningNames'}}}
+    PlanningNameHits:
+      description: At most 25 catalog hits, prefix matches first
+      content: {application/json: {schema: {$ref: '#/components/schemas/PlanningNameHits'}}}
     PlanningBadRequest:
       description: The request is malformed, the module refuses it with one of its fixed sentences, or the tree is over a limit
       content: {application/json: {schema: {oneOf: [{$ref: '#/components/schemas/ErrorBadRequest'}, {$ref: '#/components/schemas/ErrorRejected'}, {$ref: '#/components/schemas/PlanningTreeError'}]}}}
@@ -1196,6 +1234,33 @@ components:
         nodes:
           type: array
           items: {$ref: '#/components/schemas/PlanningNode'}
+    PlanningNames:
+      type: object
+      additionalProperties: false
+      required: [types, stations, regions]
+      properties:
+        types: {$ref: '#/components/schemas/PlanningNameMap'}
+        stations: {$ref: '#/components/schemas/PlanningNameMap'}
+        regions: {$ref: '#/components/schemas/PlanningNameMap'}
+    PlanningNameMap:
+      type: object
+      maxProperties: 100
+      additionalProperties: {type: [string, 'null']}
+    PlanningNameHits:
+      type: object
+      additionalProperties: false
+      required: [hits]
+      properties:
+        hits:
+          type: array
+          maxItems: 25
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, name]
+            properties:
+              id: {type: string, pattern: '^[1-9][0-9]{0,18}$'}
+              name: {type: string}
     PlanningTreeList:
       type: object
       additionalProperties: false

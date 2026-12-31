@@ -170,3 +170,93 @@ func (s *Store) SearchRegions(ctx context.Context, text string, limit int) ([]Hi
 func (s *Store) SearchStations(ctx context.Context, text string, limit int) ([]Hit, error) {
 	return s.search(ctx, searchStations, text, limit)
 }
+
+// The name reads serve the build planner page. They take at most what the caller bounded; an id the
+// catalog does not hold is left out of the answer, so "unknown" is never a guessed name.
+var (
+	typeNames = pg.Static("marketdata.catalog.type_names",
+		`SELECT type_id, name FROM market_data_types WHERE type_id = ANY($1)`)
+	stationNames = pg.Static("marketdata.catalog.station_names",
+		`SELECT station_id, name FROM market_data_stations WHERE station_id = ANY($1)`)
+	regionNames = pg.Static("marketdata.catalog.region_names",
+		`SELECT region_id, name FROM market_data_regions WHERE region_id = ANY($1)`)
+)
+
+// names runs one of the statements above for the ids that fit a signed 64-bit column.
+func names(ctx context.Context, db *pg.Pool, st pg.Stmt, what string, ids []int64) (map[int64]string, error) {
+	out := make(map[int64]string, len(ids))
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := db.Query(ctx, st, ids)
+	if err != nil {
+		return nil, infra(what, err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var k int64
+		var n string
+		if err := rows.Scan(&k, &n); err != nil {
+			return nil, infra(what, err)
+		}
+		out[k] = n
+	}
+	if err := rows.Err(); err != nil {
+		return nil, infra(what, err)
+	}
+	return out, nil
+}
+
+// TypeNames gives the catalog name of each given type, marketable or not.
+func (s *Store) TypeNames(ctx context.Context, types []id.Type) (map[id.Type]string, error) {
+	ids := make([]int64, len(types))
+	for i, t := range types {
+		ids[i] = int64(t)
+	}
+	got, err := names(ctx, s.db, typeNames, "type names", ids)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[id.Type]string, len(got))
+	for k, n := range got {
+		out[id.Type(k)] = n
+	}
+	return out, nil
+}
+
+// StationNames gives the catalog name of each given NPC station. Structures and ids that do not
+// fit a signed 64-bit column are not found.
+func (s *Store) StationNames(ctx context.Context, stations []uint64) (map[uint64]string, error) {
+	ids := make([]int64, 0, len(stations))
+	for _, st := range stations {
+		if st <= 1<<63-1 {
+			ids = append(ids, int64(st))
+		}
+	}
+	got, err := names(ctx, s.db, stationNames, "station names", ids)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[uint64]string, len(got))
+	for k, n := range got {
+		out[uint64(k)] = n
+	}
+	return out, nil
+}
+
+// RegionNames gives the catalog name of each given region.
+func (s *Store) RegionNames(ctx context.Context, regions []id.Region) (map[id.Region]string, error) {
+	ids := make([]int64, len(regions))
+	for i, r := range regions {
+		ids[i] = int64(r)
+	}
+	got, err := names(ctx, s.db, regionNames, "region names", ids)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[id.Region]string, len(got))
+	for k, n := range got {
+		out[id.Region(k)] = n
+	}
+	return out, nil
+}

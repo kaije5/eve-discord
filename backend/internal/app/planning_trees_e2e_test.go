@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -286,5 +287,80 @@ VALUES ($1, $2, $3, 2, 'manual', 60003760, $4, 1, $5, $5)`, tree, ws, root, stat
 	}
 	if resp := w.do(t, "GET", "/api/v1/planning/trees", nil); resp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("anonymous: %d", resp.StatusCode)
+	}
+}
+
+// T9b: the page shows names for ids. The routes read the catalog of the real application; the
+// seeded catalog (planning_e2e_test.go) holds items, one station and one region.
+func TestTheNameRoutesNeedASessionAnswerNullForUnknownIdsAndMatchTheOpenAPIFile(t *testing.T) {
+	w := newPlanWorld(t)
+	a := w.signIn(t, pilot(90000341, "Alpha"))
+	spec := specOf(t)
+	w.sql(t, `INSERT INTO market_data_regions (region_id, name, name_lower) VALUES (10000002, 'The Forge', 'the forge') ON CONFLICT DO NOTHING`)
+
+	for _, p := range []string{"/api/v1/planning/names?types=34", "/api/v1/planning/names/search?kind=station&q=jita"} {
+		resp := w.do(t, "GET", p, map[string]string{"Origin": origin})
+		raw := body(t, resp)
+		if resp.StatusCode != 401 {
+			t.Fatalf("%s without a session: %d %s", p, resp.StatusCode, raw)
+		}
+		checked(t, spec, "GET", strings.SplitN(p, "?", 2)[0], 401, raw)
+	}
+
+	path := "/api/v1/planning/names?types=34,987654&stations=" + strconv.FormatUint(planHome, 10) + ",1000000000001&regions=10000002,5"
+	resp := w.do(t, "GET", path, nil, a.session)
+	raw := body(t, resp)
+	if resp.StatusCode != 200 {
+		t.Fatalf("%d %s", resp.StatusCode, raw)
+	}
+	checked(t, spec, "GET", "/api/v1/planning/names", 200, raw)
+	var got struct {
+		Types, Stations, Regions map[string]*string
+	}
+	if err := json.Unmarshal([]byte(raw), &got); err != nil {
+		t.Fatal(err)
+	}
+	if n := got.Types["34"]; n == nil || *n != "Tritanium" {
+		t.Fatalf("type 34: %s", raw)
+	}
+	if n, ok := got.Types["987654"]; !ok || n != nil {
+		t.Fatalf("an unknown type is null, not left out: %s", raw)
+	}
+	if n := got.Stations[strconv.FormatUint(planHome, 10)]; n == nil || *n != "Jita IV - Moon 4" {
+		t.Fatalf("the station: %s", raw)
+	}
+	if n, ok := got.Stations["1000000000001"]; !ok || n != nil {
+		t.Fatalf("a structure is null: %s", raw)
+	}
+	if n := got.Regions["10000002"]; n == nil || *n != "The Forge" {
+		t.Fatalf("the region: %s", raw)
+	}
+
+	// A malformed id is refused with a stable code and no cause.
+	resp = w.do(t, "GET", "/api/v1/planning/names?types=abc", nil, a.session)
+	raw = body(t, resp)
+	if resp.StatusCode != 400 || !strings.Contains(raw, `"bad_request"`) {
+		t.Fatalf("%d %s", resp.StatusCode, raw)
+	}
+	checked(t, spec, "GET", "/api/v1/planning/names", 400, raw)
+
+	// Search: a prefix finds the seeded station, the id is text, and a wildcard typed by the pilot
+	// matches itself.
+	resp = w.do(t, "GET", "/api/v1/planning/names/search?kind=station&q=JITA&limit=5", nil, a.session)
+	raw = body(t, resp)
+	checked(t, spec, "GET", "/api/v1/planning/names/search", resp.StatusCode, raw)
+	if resp.StatusCode != 200 || !strings.Contains(raw, `{"id":"`+strconv.FormatUint(planHome, 10)+`","name":"Jita IV - Moon 4"}`) {
+		t.Fatalf("station search: %d %s", resp.StatusCode, raw)
+	}
+	resp = w.do(t, "GET", "/api/v1/planning/names/search?kind=type&q=%25", nil, a.session)
+	raw = body(t, resp)
+	checked(t, spec, "GET", "/api/v1/planning/names/search", resp.StatusCode, raw)
+	if resp.StatusCode != 200 || strings.TrimSpace(raw) != `{"hits":[]}` {
+		t.Fatalf("a typed percent sign matches itself, not everything: %d %s", resp.StatusCode, raw)
+	}
+	resp = w.do(t, "GET", "/api/v1/planning/names/search?kind=type&q=trit", nil, a.session)
+	raw = body(t, resp)
+	if resp.StatusCode != 200 || !strings.Contains(raw, `"name":"Tritanium"`) {
+		t.Fatalf("item search: %d %s", resp.StatusCode, raw)
 	}
 }

@@ -1937,6 +1937,76 @@ export async function fetchOpenTrips(): Promise<OpenTripsResult> {
   return r.kind === "ok" ? { kind: "ok", trips: r.value.trips } : r;
 }
 
+/** Catalog names by id. An id the catalog does not know is null; a missing key was never asked. */
+export interface CatalogNames {
+  types: Record<string, string | null>;
+  stations: Record<string, string | null>;
+  regions: Record<string, string | null>;
+}
+
+export type NamesResult =
+  | { kind: "ok"; names: CatalogNames }
+  | { kind: "off" }
+  | { kind: "signed-out" }
+  | { kind: "unavailable" };
+
+/** The most distinct ids the server answers in one request, over the three kinds together. */
+const MAX_NAMES = 100;
+
+const isNameMap = (v: unknown): v is Record<string, string | null> => isRecord(v) && Object.values(v).every(isStrOrNull);
+const isCatalogNames = (b: unknown): b is CatalogNames => isRecord(b) && isNameMap(b.types) && isNameMap(b.stations) && isNameMap(b.regions);
+
+/**
+ * The names of the ids asked for. More than 100 distinct ids go out as several requests; if any of
+ * them fails the whole answer is unavailable, so the page falls back to ids rather than half names.
+ */
+export async function fetchNames(ask: { types?: number[]; stations?: string[]; regions?: number[] }): Promise<NamesResult> {
+  const all: [keyof CatalogNames, string][] = [
+    ...[...new Set(ask.types ?? [])].map((i): [keyof CatalogNames, string] => ["types", String(i)]),
+    ...[...new Set(ask.stations ?? [])].map((i): [keyof CatalogNames, string] => ["stations", i]),
+    ...[...new Set(ask.regions ?? [])].map((i): [keyof CatalogNames, string] => ["regions", String(i)]),
+  ];
+  const names: CatalogNames = { types: {}, stations: {}, regions: {} };
+  for (let at = 0; at < all.length; at += MAX_NAMES) {
+    const part: Record<keyof CatalogNames, string[]> = { types: [], stations: [], regions: [] };
+    for (const [kind, i] of all.slice(at, at + MAX_NAMES)) part[kind].push(i);
+    const query = (Object.keys(part) as (keyof CatalogNames)[])
+      .filter((k) => part[k].length > 0)
+      .map((k) => `${k}=${encodeURIComponent(part[k].join(","))}`)
+      .join("&");
+    const r = await getJson(`/api/v1/planning/names?${query}`, isCatalogNames);
+    if (r.kind !== "ok") return r;
+    Object.assign(names.types, r.value.types);
+    Object.assign(names.stations, r.value.stations);
+    Object.assign(names.regions, r.value.regions);
+  }
+  return { kind: "ok", names };
+}
+
+export interface NameHit {
+  id: string;
+  name: string;
+}
+
+export type NameSearchResult =
+  | { kind: "ok"; hits: NameHit[] }
+  | { kind: "off" }
+  | { kind: "signed-out" }
+  | { kind: "unavailable" };
+
+const isNameHit = (v: unknown): v is NameHit => isRecord(v) && isStr(v.id) && /^[1-9]\d{0,18}$/.test(v.id) && isStr(v.name);
+
+/** Finds marketable items or NPC stations by name. Blank text finds nothing and asks nobody. */
+export async function searchNames(kind: "type" | "station", text: string, limit = 10): Promise<NameSearchResult> {
+  const q = text.trim();
+  if (q === "") return { kind: "ok", hits: [] };
+  const r = await getJson(
+    `/api/v1/planning/names/search?kind=${kind}&q=${encodeURIComponent(q)}&limit=${limit}`,
+    (b): b is { hits: NameHit[] } => isRecord(b) && isArr(b.hits, isNameHit),
+  );
+  return r.kind === "ok" ? { kind: "ok", hits: r.value.hits } : r;
+}
+
 export type PlannerSettingsResult =
   | { kind: "ok"; settings: PlannerSettings }
   | { kind: "off" }

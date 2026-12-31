@@ -1,6 +1,6 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState, type FormEvent, type Ref } from "react";
-import { Button, Dialog, InfoTip, Notice, ResultGate, StatusChip } from "./components";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+import { createContext, useContext, useEffect, useMemo, useState, type FormEvent, type Ref } from "react";
+import { Button, Dialog, InfoTip, NameSearch, Notice, ResultGate, StatusChip, type Picked } from "./components";
 import { EnsureQueryClient } from "./queryClient";
 import { formatIsk, formatVolume, jobTime, parseMs, quantity, span } from "./format";
 import {
@@ -8,6 +8,7 @@ import {
   cancelTree,
   clearPick,
   createTree,
+  fetchNames,
   fetchOpenTrips,
   fetchTree,
   fetchTreeList,
@@ -16,6 +17,7 @@ import {
   setPick,
   type BuildNode,
   type BuildTree,
+  type CatalogNames,
   type FigureReason,
   type Me,
   type OpenTrip,
@@ -25,6 +27,7 @@ import {
   type PlannerPick,
   type PlannerVerdict,
   type TreeChange,
+  type NamesResult,
   type TreeListResult,
   type TreeResult,
   type TreeSpecBody,
@@ -51,7 +54,69 @@ export function BuildPlannerPage(props: PageProps) {
 
 // ---- words ------------------------------------------------------------------------------------
 
-const item = (type: number) => `Item ${type}`;
+/**
+ * Names for ids, from the catalog. An id with no name (unknown, a structure, or the names could not
+ * be read) shows as its id in words, never as nothing; a known name carries its id as secondary text.
+ */
+interface NameBook {
+  type: (id: number) => string | null;
+  station: (id: string) => string | null;
+}
+const NO_NAMES: NameBook = { type: () => null, station: () => null };
+const NamesContext = createContext<NameBook>(NO_NAMES);
+const useNames = () => useContext(NamesContext);
+
+function bookOf(names: CatalogNames | null): NameBook {
+  return names ? { type: (id) => names.types[String(id)] ?? null, station: (id) => names.stations[id] ?? null } : NO_NAMES;
+}
+
+/** The plain words for an item, for labels and sentences. */
+const itemText = (b: NameBook, id: number) => b.type(id) ?? `Item ${id}`;
+/** The plain words for a place: its name, else "<word> <id>" (word is "hub" or "location"). */
+const placeText = (b: NameBook, id: string, word: string) => b.station(id) ?? `${word} ${id}`;
+
+const IdNote = ({ id }: { id: string | number }) => <span className="id-note">(ID {id})</span>;
+
+/** An item for the eye: name with its id beside it, or "Item <id>" when the name is unknown. */
+function ItemName({ id, note = true }: { id: number; note?: boolean }) {
+  const name = useNames().type(id);
+  if (name === null) return <>Item {id}</>;
+  return note ? (
+    <>
+      {name} <IdNote id={id} />
+    </>
+  ) : (
+    <>{name}</>
+  );
+}
+
+function PlaceName({ id, word }: { id: string; word: string }) {
+  const name = useNames().station(id);
+  if (name === null) return <>{word} {id}</>;
+  return (
+    <>
+      {name} <IdNote id={id} />
+    </>
+  );
+}
+
+/** Every id the page is about to show, for one read of their names. */
+function idsOf(trees: TreeSummary[], shown: BuildTree[]): { types: number[]; stations: string[] } {
+  const types = new Set<number>(trees.map((t) => t.root_type_id));
+  const stations = new Set<string>();
+  for (const t of shown) {
+    types.add(t.root_type_id);
+    stations.add(t.location_id);
+    for (const n of t.nodes) {
+      types.add(n.type_id);
+      for (const o of n.offers) stations.add(o.hub_id);
+      for (const p of n.stock.picks) stations.add(p.location_id);
+      if (n.verdict.hub_id) stations.add(n.verdict.hub_id);
+      for (const b of n.verdict.blocks) if (b.hub_id) stations.add(b.hub_id);
+    }
+  }
+  return { types: [...types].sort((a, b) => a - b), stations: [...stations].sort() };
+}
 
 const REASON_WORDS: Record<FigureReason, string> = {
   no_price: "no price collected yet",
@@ -161,9 +226,10 @@ function figureString(f: PlannerFigure): string {
 }
 
 function BuildPanel({ node, verdict }: { node: BuildNode; verdict: PlannerVerdict }) {
+  const names = useNames();
   const stale = node.build.state === "complete" && !node.build.fresh;
   return (
-    <section aria-label={`Build cost of ${item(node.type_id)}`} className={`compare__side${stale ? " is-stale" : ""}`}>
+    <section aria-label={`Build cost of ${itemText(names, node.type_id)}`} className={`compare__side${stale ? " is-stale" : ""}`}>
       <h4 className="compare__title">Build</h4>
       <p className="compare__figure">
         <FigureText figure={node.build} />
@@ -189,12 +255,15 @@ function OfferRow({
   now: number;
   onAdd: (() => void) | null;
 }) {
+  const names = useNames();
   const stale = offer.freshness === "stale";
   const seen = seenWords(offer, now);
   const cheaper = verdict.mark === "buy" && verdict.hub_id === offer.hub_id;
   return (
     <tr className={stale ? "is-stale" : undefined}>
-      <td className="nowrap" data-label="Hub">Hub {offer.hub_id}</td>
+      <td data-label="Hub">
+        <PlaceName id={offer.hub_id} word="Hub" />
+      </td>
       <td className="num" data-label="Cost">
         <FigureText figure={offer.buy} none={offer.freshness === "unavailable" ? "No price data" : "Unknown"} />
         <br />
@@ -218,7 +287,7 @@ function OfferRow({
       </td>
       <td className="nowrap">
         {onAdd && (
-          <Button aria-label={`Add to trip: ${item(node.type_id)} at hub ${offer.hub_id}`} onClick={onAdd}>
+          <Button aria-label={`Add to trip: ${itemText(names, node.type_id)} at ${placeText(names, offer.hub_id, "hub")}`} onClick={onAdd}>
             Add to trip
           </Button>
         )}
@@ -228,16 +297,17 @@ function OfferRow({
 }
 
 function BuyPanel({ node, now, onAdd }: { node: BuildNode; now: number; onAdd: ((hub: string) => void) | null }) {
+  const names = useNames();
   const canAdd = (o: PlannerOffer) => onAdd !== null && o.freshness !== "unavailable" && o.buy.state !== "unknown";
   return (
-    <section aria-label={`Buy cost of ${item(node.type_id)}`} className="compare__side">
+    <section aria-label={`Buy cost of ${itemText(names, node.type_id)}`} className="compare__side">
       <h4 className="compare__title">Buy</h4>
       {node.offers.length === 0 ? (
         <p>
           <span className="figure">No price data</span> <span className="muted">(no trade hub is set)</span>
         </p>
       ) : (
-        <div className="table-wrap" tabIndex={0} role="group" aria-label={`Hubs for ${item(node.type_id)}`}>
+        <div className="table-wrap" tabIndex={0} role="group" aria-label={`Hubs for ${itemText(names, node.type_id)}`}>
           <table className="table">
             <thead>
               <tr>
@@ -267,9 +337,10 @@ function BuyPanel({ node, now, onAdd }: { node: BuildNode; now: number; onAdd: (
 }
 
 function NotRanked({ verdict }: { verdict: PlannerVerdict }) {
+  const names = useNames();
   if (verdict.mark !== null) return null;
   const parts = verdict.blocks.map((b) => {
-    const side = b.side === "build" ? "Build cost" : b.hub_id ? `Buy at hub ${b.hub_id}` : "Buy cost";
+    const side = b.side === "build" ? "Build cost" : b.hub_id ? `Buy at ${placeText(names, b.hub_id, "hub")}` : "Buy cost";
     return `${side} ${BLOCK_WHY[b.why]}`;
   });
   return <p className="muted">Not ranked: {parts.length > 0 ? `${parts.join("; ")}.` : "nothing to compare it with."}</p>;
@@ -286,10 +357,11 @@ interface NodeActions {
 }
 
 function PickRow({ node, pick, me, actions, canChoose }: { node: BuildNode; pick: PlannerPick; me: Me; actions: NodeActions | null; canChoose: boolean }) {
+  const names = useNames();
   return (
     <li>
       <span>
-        {sourceLabel(pick.source, me)} at location {pick.location_id}:{" "}
+        {sourceLabel(pick.source, me)} at <PlaceName id={pick.location_id} word="location" />:{" "}
         <span className="figure">{quantity(pick.free)}</span> free, <span className="figure">{quantity(pick.units)}</span> used
       </span>{" "}
       {pick.counts ? <StatusChip tone="good">Counts as needed now</StatusChip> : <StatusChip tone="caution">Advice only: move it yourself</StatusChip>}
@@ -304,7 +376,7 @@ function PickRow({ node, pick, me, actions, canChoose }: { node: BuildNode; pick
           {" "}
           <Button
             disabled={actions.busy}
-            aria-label={`Use this stock for ${item(node.type_id)} at location ${pick.location_id}`}
+            aria-label={`Use this stock for ${itemText(names, node.type_id)} at ${placeText(names, pick.location_id, "location")}`}
             onClick={() => actions.pick(node, pick)}
           >
             Use this stock
@@ -316,14 +388,16 @@ function PickRow({ node, pick, me, actions, canChoose }: { node: BuildNode; pick
 }
 
 function PartRow({ node, me, now, actions }: { node: BuildNode; me: Me; now: number; actions: NodeActions | null }) {
-  const name = item(node.type_id);
+  const name = itemText(useNames(), node.type_id);
   const p = node.position;
   const buyable = node.mode === "buy" && actions !== null && p !== null && p.still_to_buy !== "0";
   const hasOverride = node.stock.picks.some((x) => x.override);
   return (
     <li className="part" aria-label={name} style={{ "--depth": node.depth } as React.CSSProperties}>
       <div className="part__head">
-        <h3 className="part__title">{name}</h3>
+        <h3 className="part__title">
+          <ItemName id={node.type_id} />
+        </h3>
         <StatusChip tone={node.mode === "build" ? "good" : "neutral"}>{node.mode === "build" ? "Built" : "Bought"}</StatusChip>
         <span className="figure">{quantity(node.quantity)} needed</span>
         {node.mode === "build" && (
@@ -441,23 +515,24 @@ function AcceptDialog({
   onClose: () => void;
   onConfirm: (trip: OpenTrip, hold: string) => void;
 }) {
+  const names = useNames();
   const list = trips?.kind === "ok" ? trips.trips : [];
   const [tripId, setTripId] = useState<string>("");
   const [hold, setHold] = useState("");
   const trip = list.find((t) => t.id === tripId) ?? list[0];
   const offer = node.offers.find((o) => o.hub_id === hub);
   const qty = quantity(node.position?.still_to_buy ?? null);
-  const name = item(node.type_id);
+  const name = itemText(names, node.type_id);
   const holdName = trip?.holds.find((h) => h.id === hold)?.name;
   const seen = offer ? seenWords(offer, now) : null;
   return (
     <Dialog title={`Add ${name} to a trip`} onClose={onClose}>
       <p>
-        Buy {qty} × {name}
+        Buy {qty} × <ItemName id={node.type_id} />
       </p>
       {offer && (
         <p>
-          {`Price seen at hub ${hub}: ${figureString(offer.buy)}.`}
+          {`Price seen at ${placeText(names, hub, "hub")}: ${figureString(offer.buy)}.`}
         </p>
       )}
       {offer?.freshness === "stale" && (
@@ -548,24 +623,30 @@ function NewTreeForm({
   onCreate: (spec: TreeSpecBody) => void;
 }) {
   const [root, setRoot] = useState("");
+  const [rootPick, setRootPick] = useState<Picked | null>(null);
   const [units, setUnits] = useState("1");
   const [source, setSource] = useState("manual");
   const [location, setLocation] = useState("");
+  const [locationPick, setLocationPick] = useState<Picked | null>(null);
   const [buildAll, setBuildAll] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
   const read = (): TreeSpecBody | null => {
-    const r = /^\d+$/.test(root.trim()) ? Number(root.trim()) : NaN;
+    // A choice from the list wins; failing that, text that is a plain id is taken as the id.
+    const idOf = (text: string, pick: Picked | null) => pick?.id ?? (/^[1-9]\d{0,18}$/.test(text.trim()) ? text.trim() : null);
+    const rootId = idOf(root, rootPick);
+    const locationId = idOf(location, locationPick);
+    const r = rootId !== null ? Number(rootId) : NaN;
     const u = /^\d+$/.test(units.trim()) ? Number(units.trim()) : NaN;
     const refuse = (message: string) => {
       setProblem(message);
       return null;
     };
-    if (!Number.isSafeInteger(r) || r > MAX_TYPE_ID) return refuse("Item type id must be a whole number.");
+    if (!Number.isSafeInteger(r) || r < 1 || r > MAX_TYPE_ID) return refuse("Choose an item from the list, or type its type id.");
     if (!Number.isSafeInteger(u) || u < 1 || u > MAX_QUANTITY) return refuse("Units must be a whole number from 1 to 2,147,483,647.");
-    if (!/^[1-9]\d{0,18}$/.test(location.trim())) return refuse("Build location id must be a number, like the one shown in Stock.");
+    if (locationId === null) return refuse("Choose a build location from the list, or type its id.");
     setProblem(null);
-    return { root_type_id: r, units: u, source, location_id: location.trim(), build_all: buildAll };
+    return { root_type_id: r, units: u, source, location_id: locationId, build_all: buildAll };
   };
   const submit = (e: FormEvent, then: (s: TreeSpecBody) => void) => {
     e.preventDefault();
@@ -575,10 +656,19 @@ function NewTreeForm({
 
   return (
     <form className="stock-form" onSubmit={(e) => submit(e, onPreview)} noValidate>
-      <label>
-        Item type id
-        <input inputMode="numeric" value={root} onChange={(e) => setRoot(e.target.value)} aria-invalid={problem?.startsWith("Item") || undefined} />
-      </label>
+      <NameSearch
+        label="Item"
+        kind="type"
+        text={root}
+        picked={rootPick}
+        onChange={(t, p) => {
+          setRoot(t);
+          setRootPick(p);
+        }}
+        invalid={problem?.startsWith("Choose an item")}
+        idWord="item id"
+        noMatch="No item by that name. You can type its type id."
+      />
       <label>
         Units
         <input inputMode="numeric" value={units} onChange={(e) => setUnits(e.target.value)} aria-invalid={problem?.startsWith("Units") || undefined} />
@@ -594,10 +684,19 @@ function NewTreeForm({
           ))}
         </select>
       </label>
-      <label>
-        Build location id
-        <input inputMode="numeric" value={location} onChange={(e) => setLocation(e.target.value)} aria-invalid={problem?.startsWith("Build") || undefined} />
-      </label>
+      <NameSearch
+        label="Build location"
+        kind="station"
+        text={location}
+        picked={locationPick}
+        onChange={(t, p) => {
+          setLocation(t);
+          setLocationPick(p);
+        }}
+        invalid={problem?.startsWith("Choose a build")}
+        idWord="location id"
+        noMatch="No station by that name. Stations are named system then owner, like Jita - Caldari Navy Assembly Plant. For a structure, type its id."
+      />
       <label className="check">
         <input type="checkbox" checked={buildAll} onChange={(e) => setBuildAll(e.target.checked)} />
         Build every part you own a blueprint for
@@ -674,6 +773,20 @@ function PlannerInner({ me, onExpired, headingRef, now = Date.now }: PageProps) 
   }, [treeQuery.data, tripsQuery.data, onExpired]);
 
   const tree = treeQuery.data?.kind === "ok" ? treeQuery.data.tree : null;
+
+  // One read of the names of everything the page shows. It waits until the list and the selected
+  // tree have answered, so the first read is one request, and it keeps the last names while the
+  // next tree loads. Names are decoration: a failed read leaves the ids, with no message.
+  const settled = list.isSuccess && (trees.length === 0 || (selected !== null && !treeQuery.isPending));
+  const wanted = idsOf(trees, [tree, preview].filter((t): t is BuildTree => t !== null));
+  const namesQuery = useQuery<NamesResult>({
+    queryKey: ["planner", "names", ws, wanted.types.join(","), wanted.stations.join(",")],
+    queryFn: () => fetchNames(wanted),
+    enabled: settled && (wanted.types.length > 0 || wanted.stations.length > 0),
+    staleTime: 5 * 60_000,
+    placeholderData: keepPreviousData,
+  });
+  const book = useMemo(() => bookOf(namesQuery.data?.kind === "ok" ? namesQuery.data.names : null), [namesQuery.data]);
   const state = trees.find((t) => t.id === selected)?.state ?? "active";
   const active = state === "active" && tree?.id != null;
   const clock = now();
@@ -729,7 +842,7 @@ function PlannerInner({ me, onExpired, headingRef, now = Date.now }: PageProps) 
     const out = await write(() => acceptBuy(tree.id as string, dialogNode.type_id, body, me.csrf_token), true);
     if (out?.kind === "ok") {
       setDialog(null);
-      setDone(`Added ${qty} × ${item(dialogNode.type_id)} to the trip ${trip.name}. Repeating this adds nothing.`);
+      setDone(`Added ${qty} × ${itemText(book, dialogNode.type_id)} to the trip ${trip.name}. Repeating this adds nothing.`);
     }
   };
 
@@ -762,148 +875,154 @@ function PlannerInner({ me, onExpired, headingRef, now = Date.now }: PageProps) 
     setDone(null);
   };
 
-  const headline = useMemo(() => tree && `${item(tree.root_type_id)} × ${quantity(tree.units)}`, [tree]);
-
+  
   return (
-    <ResultGate query={list} title="Build planner" headingRef={headingRef} moduleName="Build planner" onExpired={onExpired}>
-      {() => (
-        <section className="page module-page build-planner">
-          <h1 ref={headingRef} tabIndex={-1}>
-            Build planner
-          </h1>
-          <p className="muted">
-            Break a product into its parts, compare building and buying each one, and put what you buy on a trip. The planner only proposes; you build and buy in EVE yourself.
-          </p>
-          {problem && (
-            <Notice role="alert" tone="problem">
-              {problem}
-            </Notice>
-          )}
-          {done && (
-            <Notice role="status" tone="good">
-              {done}
-            </Notice>
-          )}
-
-          <h2>
-            Your trees <InfoTip label="your trees">Each tree is one product and its parts. Cancelled trees stay in the list for reference; the list shows the newest 50.</InfoTip>
-          </h2>
-          {trees.length === 0 ? (
-            <p className="muted">No build trees yet.</p>
-          ) : (
-            <ul className="module-list" aria-label="Your trees">
-              {trees.map((t) => (
-                <li key={t.id} className="module-row">
-                  <div>
-                    <h3 className="module-row__title">
-                      {item(t.root_type_id)} × {quantity(t.units)}
-                    </h3>
-                    <p className="module-row__meta">
-                      <StatusChip tone={t.state === "active" ? "good" : "neutral"}>{t.state === "active" ? "Active" : "Cancelled"}</StatusChip>
-                      <span className="muted">
-                        {t.goals} goals, changed {span(Math.max(0, clock - (parseMs(t.updated_at_unix_ms) ?? clock)))} ago
-                      </span>
-                    </p>
-                  </div>
-                  {t.id === selected ? (
-                    <span className="muted">Open below</span>
-                  ) : (
-                    <Button aria-label={`Open tree: ${item(t.root_type_id)} × ${quantity(t.units)}`} onClick={() => open(t.id)}>
-                      Open
-                    </Button>
-                  )}
-                </li>
-              ))}
-            </ul>
-          )}
-
-          {selected !== null && (
-            <section aria-label="Selected tree" className="build-planner__tree">
-              {treeQuery.isPending && (
-                <p className="muted" role="status">
-                  Loading the tree…
-                </p>
-              )}
-              {treeQuery.data?.kind === "not-found" && <Notice role="status" tone="caution">This tree no longer exists.</Notice>}
-              {(treeQuery.data?.kind === "unavailable" || treeQuery.data?.kind === "signed-out") && !tree && (
-                <>
-                  <Notice role="alert" tone="caution">
-                    This tree could not be read right now. Nothing was changed.
-                  </Notice>
-                  <p>
-                    <Button onClick={() => void treeQuery.refetch()}>Try again</Button>
-                  </p>
-                </>
-              )}
-              {tree && (
-                <>
-                  <h2>
-                    {headline} <StatusChip tone={state === "active" ? "good" : "neutral"}>{state === "active" ? "Active" : "Cancelled"}</StatusChip>
-                  </h2>
-                  {state === "cancelled" ? (
-                    <Notice role="status" tone="neutral">
-                      This tree is cancelled. It is kept for reference and changes nothing.
-                    </Notice>
-                  ) : (
-                    <div className="button-row">
-                      {confirmCancel ? (
-                        <>
-                          <p>
-                            Cancelling stops every goal of this tree and releases its market watch. Anything you committed or put on a trip stays.
-                          </p>
-                          <Button variant="primary" disabled={busy} onClick={() => void doCancel()}>
-                            Yes, cancel this tree
-                          </Button>
-                          <Button onClick={() => setConfirmCancel(false)}>Keep tree</Button>
-                        </>
-                      ) : (
-                        <Button disabled={busy} onClick={() => setConfirmCancel(true)}>
-                          Cancel tree
-                        </Button>
-                      )}
-                    </div>
-                  )}
-                  {treeQuery.data?.kind === "unavailable" && (
-                    <Notice role="alert" tone="caution">
-                      The latest read failed, so this may be out of date. Nothing was changed.
-                    </Notice>
-                  )}
-                  <TreeBody tree={tree} me={me} now={clock} actions={nodeActions} />
-                </>
-              )}
-            </section>
-          )}
-
-          <h2>
-            Plan a new build <InfoTip label="planning a new build">Enter the product, how many you want and where you build. The planner reads your recipes and blueprints, your free stock and the hub prices.</InfoTip>
-          </h2>
-          <NewTreeForm me={me} busy={busy} error={formError} onPreview={(s) => void submitNew(s, false)} onCreate={(s) => void submitNew(s, true)} />
-          {preview && (
-            <section aria-label="Preview" className="build-planner__tree">
-              <Notice role="status" tone="neutral">
-                Preview: nothing is saved yet.
+    <NamesContext.Provider value={book}>
+      <ResultGate query={list} title="Build planner" headingRef={headingRef} moduleName="Build planner" onExpired={onExpired}>
+        {() => (
+          <section className="page module-page build-planner">
+            <h1 ref={headingRef} tabIndex={-1}>
+              Build planner
+            </h1>
+            <p className="muted">
+              Break a product into its parts, compare building and buying each one, and put what you buy on a trip. The planner only proposes; you build and buy in EVE yourself.
+            </p>
+            {problem && (
+              <Notice role="alert" tone="problem">
+                {problem}
               </Notice>
-              <h2>
-                {item(preview.root_type_id)} × {quantity(preview.units)}
-              </h2>
-              <TreeBody tree={preview} me={me} now={clock} actions={null} />
-            </section>
-          )}
+            )}
+            {done && (
+              <Notice role="status" tone="good">
+                {done}
+              </Notice>
+            )}
 
-          {dialog && dialogNode && (
-            <AcceptDialog
-              node={dialogNode}
-              hub={dialog.hub}
-              trips={tripsQuery.data}
-              now={clock}
-              error={dialogError}
-              busy={busy}
-              onClose={() => setDialog(null)}
-              onConfirm={(t, h) => void confirm(t, h)}
-            />
-          )}
-        </section>
-      )}
-    </ResultGate>
+            <h2>
+              Your trees <InfoTip label="your trees">Each tree is one product and its parts. Cancelled trees stay in the list for reference; the list shows the newest 50.</InfoTip>
+            </h2>
+            {trees.length === 0 ? (
+              <p className="muted">No build trees yet.</p>
+            ) : (
+              <ul className="module-list" aria-label="Your trees">
+                {trees.map((t) => (
+                  <li key={t.id} className="module-row">
+                    <div>
+                      <h3 className="module-row__title">
+                        <ItemName id={t.root_type_id} note={false} /> × {quantity(t.units)} {book.type(t.root_type_id) !== null && <IdNote id={t.root_type_id} />}
+                      </h3>
+                      <p className="module-row__meta">
+                        <StatusChip tone={t.state === "active" ? "good" : "neutral"}>{t.state === "active" ? "Active" : "Cancelled"}</StatusChip>
+                        <span className="muted">
+                          {t.goals} goals, changed {span(Math.max(0, clock - (parseMs(t.updated_at_unix_ms) ?? clock)))} ago
+                        </span>
+                      </p>
+                    </div>
+                    {t.id === selected ? (
+                      <span className="muted">Open below</span>
+                    ) : (
+                      <Button aria-label={`Open tree: ${itemText(book, t.root_type_id)} × ${quantity(t.units)}`} onClick={() => open(t.id)}>
+                        Open
+                      </Button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            {selected !== null && (
+              <section aria-label="Selected tree" className="build-planner__tree">
+                {treeQuery.isPending && (
+                  <p className="muted" role="status">
+                    Loading the tree…
+                  </p>
+                )}
+                {treeQuery.data?.kind === "not-found" && <Notice role="status" tone="caution">This tree no longer exists.</Notice>}
+                {(treeQuery.data?.kind === "unavailable" || treeQuery.data?.kind === "signed-out") && !tree && (
+                  <>
+                    <Notice role="alert" tone="caution">
+                      This tree could not be read right now. Nothing was changed.
+                    </Notice>
+                    <p>
+                      <Button onClick={() => void treeQuery.refetch()}>Try again</Button>
+                    </p>
+                  </>
+                )}
+                {tree && (
+                  <>
+                    <h2>
+                      <ItemName id={tree.root_type_id} note={false} /> × {quantity(tree.units)} {book.type(tree.root_type_id) !== null && <IdNote id={tree.root_type_id} />}{" "}
+                      <StatusChip tone={state === "active" ? "good" : "neutral"}>{state === "active" ? "Active" : "Cancelled"}</StatusChip>
+                    </h2>
+                    <p className="muted">
+                      Builds at <PlaceName id={tree.location_id} word="location" />
+                    </p>
+                    {state === "cancelled" ? (
+                      <Notice role="status" tone="neutral">
+                        This tree is cancelled. It is kept for reference and changes nothing.
+                      </Notice>
+                    ) : (
+                      <div className="button-row">
+                        {confirmCancel ? (
+                          <>
+                            <p>
+                              Cancelling stops every goal of this tree and releases its market watch. Anything you committed or put on a trip stays.
+                            </p>
+                            <Button variant="primary" disabled={busy} onClick={() => void doCancel()}>
+                              Yes, cancel this tree
+                            </Button>
+                            <Button onClick={() => setConfirmCancel(false)}>Keep tree</Button>
+                          </>
+                        ) : (
+                          <Button disabled={busy} onClick={() => setConfirmCancel(true)}>
+                            Cancel tree
+                          </Button>
+                        )}
+                      </div>
+                    )}
+                    {treeQuery.data?.kind === "unavailable" && (
+                      <Notice role="alert" tone="caution">
+                        The latest read failed, so this may be out of date. Nothing was changed.
+                      </Notice>
+                    )}
+                    <TreeBody tree={tree} me={me} now={clock} actions={nodeActions} />
+                  </>
+                )}
+              </section>
+            )}
+
+            <h2>
+              Plan a new build <InfoTip label="planning a new build">Enter the product, how many you want and where you build. The planner reads your recipes and blueprints, your free stock and the hub prices.</InfoTip>
+            </h2>
+            <NewTreeForm me={me} busy={busy} error={formError} onPreview={(s) => void submitNew(s, false)} onCreate={(s) => void submitNew(s, true)} />
+            {preview && (
+              <section aria-label="Preview" className="build-planner__tree">
+                <Notice role="status" tone="neutral">
+                  Preview: nothing is saved yet.
+                </Notice>
+                <h2>
+                  <ItemName id={preview.root_type_id} note={false} /> × {quantity(preview.units)}{" "}
+                  {book.type(preview.root_type_id) !== null && <IdNote id={preview.root_type_id} />}
+                </h2>
+                <TreeBody tree={preview} me={me} now={clock} actions={null} />
+              </section>
+            )}
+
+            {dialog && dialogNode && (
+              <AcceptDialog
+                node={dialogNode}
+                hub={dialog.hub}
+                trips={tripsQuery.data}
+                now={clock}
+                error={dialogError}
+                busy={busy}
+                onClose={() => setDialog(null)}
+                onConfirm={(t, h) => void confirm(t, h)}
+              />
+            )}
+          </section>
+        )}
+      </ResultGate>
+    </NamesContext.Provider>
   );
 }

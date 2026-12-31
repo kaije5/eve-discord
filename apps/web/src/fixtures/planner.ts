@@ -160,3 +160,10 @@ export const settings = (over: Partial<PlannerSettings> = {}): PlannerSettings =
   facility_profiles: ["Home station"],
   ...over,
 });
+
+/** Invented catalog names for the invented ids above; none of it is SDE data. */
+export const catalogNames = () => ({
+  types: { "5000": "Synthetic Hull", "34": "Tritanium", "5200": "Rare Part" } as Record<string, string | null>,
+  stations: { [HUB_A]: "Jita IV - Moon 4", [HUB_B]: "Hek VIII - Moon 12" } as Record<string, string | null>,
+  regions: {} as Record<string, string | null>,
+});

@@ -4,6 +4,7 @@ import {
   cancelTree,
   clearPick,
   createTree,
+  fetchNames,
   fetchOpenTrips,
   fetchPlanning,
   fetchPlannerSettings,
@@ -11,6 +12,7 @@ import {
   fetchTreeList,
   flipNode,
   previewTree,
+  searchNames,
   savePlannerSettings,
   setPick,
 } from "./api";
@@ -157,5 +159,59 @@ describe("the goal page still reads goals that build", () => {
     const r = await fetchPlanning();
     expect(r.kind).toBe("ok");
     if (r.kind === "ok") expect(r.planning.goals[0]?.lines[0]).toMatchObject({ policy: "build", to_build: "2" });
+  });
+});
+
+describe("catalog names", () => {
+  it("asks once for the ids it needs and keeps unknown ones as null", async () => {
+    const f = stub(reply(200, { types: { "34": "Tritanium", "35": null }, stations: { "60003760": "Jita IV - Moon 4" }, regions: {} }));
+    const r = await fetchNames({ types: [34, 35], stations: ["60003760"] });
+    expect(f).toHaveBeenCalledTimes(1);
+    expect((f.mock.calls[0] as unknown as [string])[0]).toBe("/api/v1/planning/names?types=34%2C35&stations=60003760");
+    expect(r.kind).toBe("ok");
+    if (r.kind === "ok") {
+      expect(r.names.types).toEqual({ "34": "Tritanium", "35": null });
+      expect(r.names.stations["60003760"]).toBe("Jita IV - Moon 4");
+    }
+  });
+  it("asks for nothing when there is nothing to ask", async () => {
+    const f = stub(reply(200, {}));
+    const r = await fetchNames({});
+    expect(f).not.toHaveBeenCalled();
+    expect(r).toEqual({ kind: "ok", names: { types: {}, stations: {}, regions: {} } });
+  });
+  it("splits more than 100 distinct ids into requests of at most 100 and merges the answers", async () => {
+    const types = Array.from({ length: 150 }, (_, i) => i + 1);
+    const f = vi.fn(async (url: string) => {
+      const ids = new URL(url, "http://x").searchParams.get("types")!.split(",");
+      return reply(200, { types: Object.fromEntries(ids.map((i) => [i, `T${i}`])), stations: {}, regions: {} });
+    });
+    vi.stubGlobal("fetch", f);
+    const r = await fetchNames({ types: [...types, 1, 2] });
+    expect(f).toHaveBeenCalledTimes(2);
+    if (r.kind !== "ok") throw new Error(r.kind);
+    expect(Object.keys(r.names.types)).toHaveLength(150);
+    expect(r.names.types["150"]).toBe("T150");
+  });
+  it("is unavailable, not partial, when one request fails or an answer is malformed", async () => {
+    stub(reply(503));
+    expect((await fetchNames({ types: [34] })).kind).toBe("unavailable");
+    stub(reply(200, { types: { "34": 5 }, stations: {}, regions: {} }));
+    expect((await fetchNames({ types: [34] })).kind).toBe("unavailable");
+    stub(reply(401));
+    expect((await fetchNames({ types: [34] })).kind).toBe("signed-out");
+  });
+  it("searches stations or types and validates the hits", async () => {
+    const f = stub(reply(200, { hits: [{ id: "60003760", name: "Jita IV - Moon 4" }] }));
+    const r = await searchNames("station", " jita ", 8);
+    expect((f.mock.calls[0] as unknown as [string])[0]).toBe("/api/v1/planning/names/search?kind=station&q=jita&limit=8");
+    expect(r).toEqual({ kind: "ok", hits: [{ id: "60003760", name: "Jita IV - Moon 4" }] });
+    stub(reply(200, { hits: [{ id: 60003760, name: "x" }] }));
+    expect((await searchNames("type", "x")).kind).toBe("unavailable");
+  });
+  it("does not call the server for blank text", async () => {
+    const f = stub(reply(200, { hits: [] }));
+    expect(await searchNames("type", "   ")).toEqual({ kind: "ok", hits: [] });
+    expect(f).not.toHaveBeenCalled();
   });
 });

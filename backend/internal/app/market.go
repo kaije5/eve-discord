@@ -228,3 +228,49 @@ func (t treeCatalog) FindStations(ctx context.Context, name string) ([]planapp.S
 	}
 	return out, nil
 }
+
+// nameCatalog is the part of market data's catalog the build planner's names need.
+type nameCatalog interface {
+	TypeNames(ctx context.Context, types []id.Type) (map[id.Type]string, error)
+	StationNames(ctx context.Context, stations []uint64) (map[uint64]string, error)
+	RegionNames(ctx context.Context, regions []id.Region) (map[id.Region]string, error)
+	SearchItems(ctx context.Context, text string, limit int) ([]marketpg.Hit, error)
+	SearchStations(ctx context.Context, text string, limit int) ([]marketpg.Hit, error)
+}
+
+// planningNames gives the planning web adapter the catalog names, in its own shapes, so planning
+// never imports market data.
+type planningNames struct{ c nameCatalog }
+
+var _ planapp.Names = planningNames{}
+
+func (n planningNames) TypeNames(ctx context.Context, types []id.Type) (map[id.Type]string, error) {
+	return n.c.TypeNames(ctx, types)
+}
+
+func (n planningNames) StationNames(ctx context.Context, stations []uint64) (map[uint64]string, error) {
+	return n.c.StationNames(ctx, stations)
+}
+
+func (n planningNames) RegionNames(ctx context.Context, regions []id.Region) (map[id.Region]string, error) {
+	return n.c.RegionNames(ctx, regions)
+}
+
+func nameHits(got []marketpg.Hit, err error) ([]planapp.NameHit, error) {
+	if err != nil {
+		return nil, err
+	}
+	out := make([]planapp.NameHit, len(got))
+	for i, h := range got {
+		out[i] = planapp.NameHit{ID: h.ID, Name: h.Name}
+	}
+	return out, nil
+}
+
+func (n planningNames) SearchItems(ctx context.Context, text string, limit int) ([]planapp.NameHit, error) {
+	return nameHits(n.c.SearchItems(ctx, text, limit))
+}
+
+func (n planningNames) SearchStations(ctx context.Context, text string, limit int) ([]planapp.NameHit, error) {
+	return nameHits(n.c.SearchStations(ctx, text, limit))
+}

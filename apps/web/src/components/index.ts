@@ -7,3 +7,4 @@ export { ResultGate } from "./ResultGate";
 export { Shell } from "./Shell";
 export { StatusChip } from "./StatusChip";
 export { StatusItem, StatusList } from "./StatusList";
+export { NameSearch, type Picked } from "./NameSearch";
