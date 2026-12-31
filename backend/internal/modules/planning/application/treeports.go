@@ -53,3 +53,15 @@ type HubPrices interface {
 
 // TripLines is the kernel port of the one write planning makes into logistics.
 type TripLines = trips.ReturnLines
+
+// StationHit is an NPC station of the static data found by name.
+type StationHit struct {
+	ID   uint64
+	Name string
+}
+
+// HubCatalog searches the NPC stations of the static data by name. The match may be loose (a
+// "contains" search); planning keeps only the stations whose name starts with what it asked for.
+type HubCatalog interface {
+	FindStations(ctx context.Context, name string) ([]StationHit, error)
+}

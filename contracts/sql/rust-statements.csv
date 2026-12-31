@@ -798,6 +798,7 @@ go:planning.tree_picks.delete,new,planning,new,planning.tree_picks.delete,"L03 T
 go:planning.tree_picks.upsert,new,planning,new,planning.tree_picks.upsert,"L03 T6 (tree use cases): records the pilot's pick of a node with the free units it was made against; no Rust counterpart."
 go:planning.tree_settings.get,new,planning,new,planning.tree_settings.get,"L03 T6 (tree use cases): reads the workspace's hub settings; no Rust counterpart."
 go:planning.tree_settings.put,new,planning,new,planning.tree_settings.put,"L03 T6 (tree use cases): replaces the workspace's hub settings; no Rust counterpart."
+go:planning.tree_settings.put_default,new,planning,new,planning.tree_settings.put_default,"L03 T6b (default hubs): saves the default hub settings only when the workspace has none; no Rust counterpart."
 go:planning.trees.active_all,new,planning,new,planning.trees.active_all,"L03 T6 (tree use cases): lists every active tree for the repair of market holds at start; no Rust counterpart."
 go:planning.trees.bump,new,planning,new,planning.trees.bump,"L03 T6 (tree use cases): raises the tree version after a change; no Rust counterpart."
 go:planning.trees.cancel,new,planning,new,planning.trees.cancel,"L03 T6 (tree use cases): marks a tree cancelled; no Rust counterpart."

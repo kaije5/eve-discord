@@ -22,6 +22,9 @@ type InstallJob struct {
 type InstallQuote struct {
 	Cost    money.Opt[money.Price]
 	Seconds money.Opt[uint64]
+	// Stale says the cost data behind Cost is older than industry's own limit: the cost is shown
+	// but is not fresh, so it can never support a "cheaper" mark.
+	Stale   bool
 	Reasons []domain.Reason
 }
 
@@ -190,6 +193,9 @@ func (p *pricer) install(n domain.Node) (domain.Figure, *uint64, error) {
 		secs = &s
 	}
 	if c, ok := q.Cost.Get(); ok {
+		if q.Stale {
+			return domain.CompleteFigure(c, false, domain.ReasonPriceStale), secs, nil
+		}
 		return domain.CompleteFigure(c, true), secs, nil
 	}
 	rs := q.Reasons
@@ -206,7 +212,7 @@ func (t *Trees) price(ctx context.Context, a actor.Actor, tree domain.Tree, spec
 	if err != nil {
 		return err
 	}
-	set, _, err := t.d.Store.Settings(ctx, ws)
+	set, err := t.settings(ctx, ws)
 	if err != nil {
 		return err
 	}

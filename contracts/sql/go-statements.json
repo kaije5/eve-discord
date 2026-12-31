@@ -5951,6 +5951,17 @@
    ],
    "columns": []
   },
+  "planning.tree_settings.put_default": {
+   "sql_sha256": "0f637bc3925acd6d4a4bded0a2cf23db5d0fd9bb0425b76e77497373bca8a3e4",
+   "params": [
+    "text",
+    "_int8",
+    "int8",
+    "int8",
+    "int8"
+   ],
+   "columns": []
+  },
   "planning.trees.active_all": {
    "sql_sha256": "f2e6dc1a21407fb80d69554e79ee9ae16bb44a30e03584bafb2ebccf643f0cd5",
    "params": [],

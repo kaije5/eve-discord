@@ -339,25 +339,39 @@ func (s *Store) Settings(ctx context.Context, ws id.Workspace) (application.HubS
 
 // PutSettings replaces the workspace's hub settings.
 func (s *Store) PutSettings(ctx context.Context, ws id.Workspace, set application.HubSettings, now clock.Millis) error {
+	_, err := s.putSettings(ctx, ws, set, now, putSettings)
+	return err
+}
+
+// PutDefaultSettings saves the settings only when the workspace has none, so a choice the pilot
+// saved in the meantime is never replaced. It says whether it saved them.
+func (s *Store) PutDefaultSettings(ctx context.Context, ws id.Workspace, set application.HubSettings, now clock.Millis) (bool, error) {
+	return s.putSettings(ctx, ws, set, now, putDefaultSettings)
+}
+
+func (s *Store) putSettings(ctx context.Context, ws id.Workspace, set application.HubSettings, now clock.Millis, st pg.Stmt) (bool, error) {
 	hubs := make([]int64, len(set.Hubs))
 	for i, h := range set.Hubs {
 		v, err := i64(h)
 		if err != nil {
-			return answer(err)
+			return false, answer(err)
 		}
 		hubs[i] = v
 	}
 	valuation, err := i64(set.ValuationHub)
 	if err != nil {
-		return answer(err)
+		return false, answer(err)
 	}
-	return s.update(ctx, func(ctx context.Context, tx *pg.Tx) error {
+	var saved bool
+	err = s.update(ctx, func(ctx context.Context, tx *pg.Tx) error {
 		if err := lockWs(ctx, tx, ws); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, putSettings, ws.String(), hubs, valuation, set.HaulingRate, int64(now))
+		n, err := tx.Exec(ctx, st, ws.String(), hubs, valuation, set.HaulingRate, int64(now))
+		saved = n > 0
 		return err
 	})
+	return saved, err
 }
 
 // ActiveTrees lists every active tree of every workspace.

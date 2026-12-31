@@ -21,6 +21,7 @@ import (
 	marketpg "github.com/kaije5/eve-discord/backend/internal/modules/marketdata/adapters/pgstore"
 	marketsde "github.com/kaije5/eve-discord/backend/internal/modules/marketdata/adapters/sde"
 	marketapp "github.com/kaije5/eve-discord/backend/internal/modules/marketdata/application"
+	planapp "github.com/kaije5/eve-discord/backend/internal/modules/planning/application"
 	"github.com/kaije5/eve-discord/backend/internal/platform/config"
 	"github.com/kaije5/eve-discord/backend/internal/platform/esi"
 	"github.com/kaije5/eve-discord/backend/internal/platform/jobs"
@@ -202,4 +203,28 @@ func wireMarket(db *pg.Pool, cfg *config.Config, opts Options, ident *identity, 
 	m.jobs = append(m.jobs, marketjobs.SyncRegistration(catalog, log), marketjobs.OrdersRegistration(orders), marketjobs.HistoryRegistration(history))
 	m.jobs = append(m.jobs, alertsjobs.Registrations(evaluator, delivery)...)
 	return m, nil
+}
+
+// stationSearcher is the part of market data's catalog the default hubs need.
+type stationSearcher interface {
+	SearchStations(ctx context.Context, text string, limit int) ([]marketpg.Hit, error)
+}
+
+// stationSearchLimit is how many stations one name may bring back. Stations whose name starts with
+// the text sort first, and a default hub's name starts at most a few of them.
+const stationSearchLimit = 25
+
+// treeCatalog gives the tree the stations of the static data by name, for the default hubs.
+type treeCatalog struct{ s stationSearcher }
+
+func (t treeCatalog) FindStations(ctx context.Context, name string) ([]planapp.StationHit, error) {
+	got, err := t.s.SearchStations(ctx, name, stationSearchLimit)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]planapp.StationHit, len(got))
+	for i, h := range got {
+		out[i] = planapp.StationHit{ID: h.ID, Name: h.Name}
+	}
+	return out, nil
 }

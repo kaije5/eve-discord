@@ -84,6 +84,16 @@ The build planner needs "which recipes make this product". Industry answers with
 - Recipes and materials are read in one read-only snapshot, so a recipe sync cannot split a recipe from its materials. Only manufacturing recipes exist in the snapshot; reactions and invention are not imported, so their products have no entry.
 - Migration `0046_industry_sde_product_index.sql` adds the index `industry_sde_recipes_product (product_type_id, blueprint_type_id)`. It is numbered below `0050`, which databases already hold; the migration runner applies any unapplied version in any order, and `TestMigration0046AppliesOnADatabaseThatAlreadyHoldsMigration0050` proves it against a database whose history ends at 0050.
 
+### Install cost without a plan (L03, T6b)
+
+[ADR 0046](../adr/0046-build-tree-on-the-planning-module.md) (amendment T6b). The build planner needs the install cost of a job that no plan exists for. Industry answers with `application.Installs.Estimate(ctx, workspace, {Blueprint, Runs})`, which reads the SDE recipe, the workspace's facility profile, the cost index of the profile's system and the adjusted prices, and writes nothing. It is the same estimated-item-value and install-cost rule as a draft plan (`installFigures`, shared with `FillService.Prefill`), exact in integer hundredths of ISK, half up as `domain.InstallCost` defines it; a product past 128 bits or past a signed price is `too_large`.
+
+- **Which facility.** The workspace's profile when it has exactly one. With none, or with several and no setting that says which one a build means, the cost is unknown with `no_facility_profile`: industry does not choose. A missing cost index is `no_cost_index`; a material with no adjusted price is `no_adjusted_price` for that type. An unknown cost is never zero.
+- **Stale.** The estimate says `Stale` when the shared cost data was loaded more than three hours ago (industry's own `costStale`) or never. The cost is still given, so the pilot sees it, but the planner treats it as not fresh and sets no "cheaper" mark on it.
+- **No job time.** Job time needs a character's skills; the tree has no character, so the estimate gives none.
+- A failed store read fails the call; it does not become an unknown cost. A blueprint with no loaded recipe is `ErrNotFound`; zero runs is invalid.
+- Planning reaches it through its own `Installs` port, adapted in `internal/app/treeports.go` (`treeInstalls`).
+
 ## Limits
 
 - ESI blueprint, job, skill and standing sync and the SDE recipe import are built but off by default (see above). Skill, fee and surcharge rates are unchecked assumptions.

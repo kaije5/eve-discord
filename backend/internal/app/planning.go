@@ -112,7 +112,8 @@ func wirePlanning(parts *planningParts, cfg *config.Config, ident *identity, inv
 	}
 	out.service = svc
 	deps := planapp.TreeDeps{Service: svc, Store: parts.store, Recipes: treeRecipes{indapp.NewRecipes(indParts.store)}, Materials: treeMaterials{},
-		Stock: treeStock{inv.stock.Inventory}, Hubs: treeHubs{mk.hubs}, Plans: ind.service, Volumes: mk.catalog, Clock: clk, IDs: id.Random{}}
+		Installs: treeInstalls{indapp.NewInstalls(indParts.store, clk)},
+		Stock:    treeStock{inv.stock.Inventory}, Hubs: treeHubs{mk.hubs}, Plans: ind.service, Volumes: mk.catalog, Catalog: treeCatalog{mk.catalog}, Clock: clk, IDs: id.Random{}}
 	if trips.service != nil {
 		deps.TripLines = NewTripLines(trips.service)
 	}

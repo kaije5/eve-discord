@@ -35,6 +35,8 @@ type TreeStore interface {
 	Settings(ctx context.Context, ws id.Workspace) (s HubSettings, ok bool, err error)
 	// PutSettings replaces the workspace's hub settings.
 	PutSettings(ctx context.Context, ws id.Workspace, s HubSettings, now clock.Millis) error
+	// PutDefaultSettings saves the settings only when none exist and says whether it did.
+	PutDefaultSettings(ctx context.Context, ws id.Workspace, s HubSettings, now clock.Millis) (bool, error)
 	// ActiveTrees lists every active tree of every workspace, for the repair at start.
 	ActiveTrees(ctx context.Context) ([]TreeRef, error)
 }
@@ -70,6 +72,8 @@ type TreeDeps struct {
 	// Installs and Volumes may be nil: install costs are then unknown and hauling is not counted.
 	Installs Installs
 	Volumes  Volumes
+	// Catalog may be nil: a workspace that saved no hubs then has none, as before.
+	Catalog HubCatalog
 	// TripLines may be nil: then accepting a buy answers ErrUnavailable.
 	TripLines TripLines
 	Clock     clock.Clock
@@ -747,7 +751,7 @@ func (t *Trees) holdRow(ctx context.Context, ws id.Workspace, row TreeRow) error
 	if row.State != TreeActive {
 		return t.d.Hubs.ReleaseTree(ctx, row.ID)
 	}
-	set, _, err := t.d.Store.Settings(ctx, ws)
+	set, err := t.settings(ctx, ws)
 	if err != nil {
 		return err
 	}
@@ -809,14 +813,14 @@ func (t *Trees) RestoreHolds(ctx context.Context) (int, error) {
 	return restored, errors.Join(failed...)
 }
 
-// Settings are the workspace's hub settings; none saved means no hubs, never a guess.
+// Settings are the workspace's hub settings. A workspace that saved none gets the five trade hubs,
+// found in the static data by name (see settings); with no catalog it has no hubs, never a guess.
 func (t *Trees) Settings(ctx context.Context, a actor.Actor) (HubSettings, error) {
 	ws, err := workspaceOf(a)
 	if err != nil {
 		return HubSettings{}, err
 	}
-	s, _, err := t.d.Store.Settings(ctx, ws)
-	return s, err
+	return t.settings(ctx, ws)
 }
 
 // SetSettings replaces the hub settings. The valuation hub is one of the hubs; at most eight hubs.
