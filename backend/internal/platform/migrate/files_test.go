@@ -103,8 +103,14 @@ func TestShippedMigrationsMatchWhatTheRustMigratorRecorded(t *testing.T) {
 	if len(ms) < len(g) {
 		t.Fatalf("%d files, but the Rust migrator applied %d", len(ms), len(g))
 	}
-	for i, row := range g {
-		m := ms[i]
+	// Every recorded row has its file, found by version: a migration added later may sit between
+	// two recorded versions (0046 sits below the recorded 0050).
+	byVersion := map[int64]migrate.Migration{}
+	for _, m := range ms {
+		byVersion[m.Version] = m
+	}
+	for _, row := range g {
+		m := byVersion[row.Version]
 		if m.Version != row.Version || m.Description != row.Description ||
 			hex.EncodeToString(m.Checksum) != row.Checksum || !row.Success {
 			t.Errorf("migration %d differs from the Rust record: %d %q %x", row.Version, m.Version, m.Description, m.Checksum)

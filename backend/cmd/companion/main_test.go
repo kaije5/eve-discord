@@ -149,11 +149,11 @@ func TestMigrateAppliesTheHistoryOnceAndReportsIt(t *testing.T) {
 	if code := run(context.Background(), []string{"migrate"}, environ, &out, &errb); code != 0 {
 		t.Fatalf("exit %d: %s%s", code, out.String(), errb.String())
 	}
-	if !strings.Contains(out.String(), "migrate: applied 14 of 14") {
+	if !strings.Contains(out.String(), "migrate: applied 15 of 15") {
 		t.Fatalf("stdout %q", out.String())
 	}
 	out.Reset()
-	if code := run(context.Background(), []string{"migrate"}, environ, &out, &errb); code != 0 || !strings.Contains(out.String(), "migrate: applied 0 of 14") {
+	if code := run(context.Background(), []string{"migrate"}, environ, &out, &errb); code != 0 || !strings.Contains(out.String(), "migrate: applied 0 of 15") {
 		t.Fatalf("second run: exit %d stdout %q stderr %q", code, out.String(), errb.String())
 	}
 }

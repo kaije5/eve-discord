@@ -783,3 +783,6 @@ go:grants.purges.clear_row,new,grants,new,grants.purges.clear_row,"Go grants sto
 go:grants.purges.owed_row,new,grants,new,grants.purges.owed_row,"Go grants maintenance (G06.7B): the owed purge of a character, locked while a sweep or a consent decides about it."
 go:grants.sync_state.of_grant_source,new,grants,new,grants.sync_state.of_grant_source,"Go sync runner (G06.7A): the recorded state of one source of one grant, for the cool-down skip, as the Rust runner reads it."
 go:grants.sync_state.record,new,grants,new,grants.sync_state.record,"Go sync runner (G06.7A): writes the outcome of a sync (state, last complete, next eligible, failure count), as the Rust `record_sync`."
+go:industry.recipes.by_product,new,industry,new,industry.recipes.by_product,L03 T2 (recipes by product): new Go read statement with no Rust counterpart.
+go:industry.recipes.materials,new,industry,new,industry.recipes.materials,L03 T2 (recipes by product): new Go read statement with no Rust counterpart.
+go:industry.recipes.owned,new,industry,new,industry.recipes.owned,L03 T2 (recipes by product): new Go read statement with no Rust counterpart.

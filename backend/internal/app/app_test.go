@@ -250,8 +250,8 @@ func appliedMigrations(t *testing.T, e env) int {
 func TestStartMigratesAnEmptyDatabaseByDefault(t *testing.T) {
 	e := setup(t)
 	r, _ := start(t, e, e.config(t))
-	if n := appliedMigrations(t, e); n != 14 {
-		t.Fatalf("%d migrations applied, want the 14 shipped", n)
+	if n := appliedMigrations(t, e); n != 15 {
+		t.Fatalf("%d migrations applied, want the 15 shipped", n)
 	}
 	if code, _ := get(t, r, "/readyz"); code != 200 {
 		t.Fatalf("readyz %d", code)
