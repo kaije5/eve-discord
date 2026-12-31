@@ -9,6 +9,8 @@
 #   retire fail while any row is "unported", "blocked", "failed" or "live-pending": the gate for
 #          deleting the Rust tests (G08). Prints the count per Rust file.
 set -eu
+# Byte order everywhere: the frozen list, the table and `comm` must sort the same on every machine.
+export LC_ALL=C
 cd "$(dirname "$0")/.."
 table=contracts/coverage.csv
 frozen=contracts/frozen/rust-tests.txt
