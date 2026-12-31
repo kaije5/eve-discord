@@ -39,6 +39,10 @@ VALUES ($1, $2, $3, $4, $5)
 ON CONFLICT (workspace_id) DO UPDATE
 SET hub_station_ids = EXCLUDED.hub_station_ids, valuation_hub = EXCLUDED.valuation_hub,
 hauling_rate_hundredths = EXCLUDED.hauling_rate_hundredths, updated_at = EXCLUDED.updated_at`)
+	putDefaultSettings = pg.Static("planning.tree_settings.put_default",
+		`INSERT INTO planning_tree_settings (workspace_id, hub_station_ids, valuation_hub, hauling_rate_hundredths, updated_at)
+VALUES ($1, $2, $3, $4, $5)
+ON CONFLICT (workspace_id) DO NOTHING`)
 	activeTreesAll = pg.Static("planning.trees.active_all",
 		`SELECT workspace_id, tree_id FROM planning_trees WHERE state = 'active'
 ORDER BY workspace_id COLLATE "C", created_at, tree_id COLLATE "C"`)

@@ -5,12 +5,17 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/kaije5/eve-discord/backend/internal/kernel/actor"
 	"github.com/kaije5/eve-discord/backend/internal/kernel/id"
 	kindustry "github.com/kaije5/eve-discord/backend/internal/kernel/industry"
 	"github.com/kaije5/eve-discord/backend/internal/kernel/inventory"
+	"github.com/kaije5/eve-discord/backend/internal/kernel/money"
 	indapp "github.com/kaije5/eve-discord/backend/internal/modules/industry/application"
 	invapp "github.com/kaije5/eve-discord/backend/internal/modules/inventory/application"
+	marketpg "github.com/kaije5/eve-discord/backend/internal/modules/marketdata/adapters/pgstore"
+	planapp "github.com/kaije5/eve-discord/backend/internal/modules/planning/application"
 	"github.com/kaije5/eve-discord/backend/internal/modules/planning/domain"
+	"github.com/kaije5/eve-discord/backend/internal/testkit/actors"
 )
 
 func TestTheTreeUsesIndustrysMaterialRuleAndItsLimitsBecomeTooLarge(t *testing.T) {
@@ -64,5 +69,100 @@ func TestFreeStockGroupsKeepTheirKeyAndUnits(t *testing.T) {
 	got := freeGroups(map[id.Type][]invapp.FreeGroup{34: {{Key: key, Free: 12}}})
 	if len(got[34]) != 1 || got[34][0].Key != key || got[34][0].Free != 12 {
 		t.Fatalf("%+v", got)
+	}
+}
+
+type estimates struct {
+	got  indapp.InstallRequest
+	est  indapp.InstallEstimate
+	err  error
+	seen id.Workspace
+}
+
+func (e *estimates) Estimate(_ context.Context, ws id.Workspace, req indapp.InstallRequest) (indapp.InstallEstimate, error) {
+	e.got, e.seen = req, ws
+	return e.est, e.err
+}
+
+func TestIndustrysInstallCostReachesPlanningForTheActorsWorkspace(t *testing.T) {
+	a := actors.For(t, "0123456789abcdef0123456789abcdef")
+	price, err := money.NewPrice(101_775)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := &estimates{est: indapp.InstallEstimate{Cost: kindustry.Have(price), Stale: true}}
+	q, err := treeInstalls{src}.Install(context.Background(), a, planapp.InstallJob{Blueprint: 9000, Product: 5000, Runs: 3, ME: 10, TE: 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := q.Cost.Get(); !ok || got.Hundredths() != 101_775 || !q.Stale || len(q.Reasons) != 0 {
+		t.Fatalf("%+v", q)
+	}
+	if src.got.Blueprint != 9000 || src.got.Runs != 3 || src.seen != a.Workspace() {
+		t.Fatalf("industry was asked %+v for %v", src.got, src.seen)
+	}
+}
+
+func TestAnUnknownInstallCostKeepsItsReasonsInPlanningsWords(t *testing.T) {
+	a := actors.For(t, "0123456789abcdef0123456789abcdef")
+	src := &estimates{est: indapp.InstallEstimate{Cost: kindustry.Lack[money.Price](
+		kindustry.Unknown{Kind: kindustry.NoFacilityProfile}, kindustry.Unknown{Kind: kindustry.NoCostIndex},
+		kindustry.Unknown{Kind: kindustry.NoAdjustedPrice, Type: 35}, kindustry.Unknown{Kind: kindustry.TooLarge})}}
+	q, err := treeInstalls{src}.Install(context.Background(), a, planapp.InstallJob{Blueprint: 9000, Runs: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := q.Cost.Get(); ok {
+		t.Fatal("an unknown cost must stay unknown")
+	}
+	want := []domain.Reason{domain.ReasonNoFacilityProfile, domain.ReasonNoCostIndex, domain.ReasonNoPrice, domain.ReasonTooLarge}
+	if len(q.Reasons) != len(want) {
+		t.Fatalf("%v", q.Reasons)
+	}
+	for i := range want {
+		if q.Reasons[i] != want[i] {
+			t.Fatalf("%v, want %v", q.Reasons, want)
+		}
+	}
+}
+
+func TestAnInstallReadThatFailsFailsTheCall(t *testing.T) {
+	a := actors.For(t, "0123456789abcdef0123456789abcdef")
+	down := errors.New("down")
+	if _, err := (treeInstalls{&estimates{err: down}}).Install(context.Background(), a, planapp.InstallJob{}); !errors.Is(err, down) {
+		t.Fatalf("%v", err)
+	}
+	if _, err := (treeInstalls{&estimates{}}).Install(context.Background(), actor.Actor{}, planapp.InstallJob{}); err == nil {
+		t.Fatal("no workspace, no estimate")
+	}
+}
+
+type stationSearch struct {
+	hits  []marketpg.Hit
+	err   error
+	asked string
+	limit int
+}
+
+func (s *stationSearch) SearchStations(_ context.Context, text string, limit int) ([]marketpg.Hit, error) {
+	s.asked, s.limit = text, limit
+	return s.hits, s.err
+}
+
+func TestTheCatalogSearchReachesPlanningAsStationHits(t *testing.T) {
+	src := &stationSearch{hits: []marketpg.Hit{{ID: 60003760, Name: "Jita IV - Moon 4 - Caldari Navy Assembly Plant"}}}
+	got, err := treeCatalog{src}.FindStations(context.Background(), "Jita IV - Moon 4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].ID != 60003760 || got[0].Name != "Jita IV - Moon 4 - Caldari Navy Assembly Plant" {
+		t.Fatalf("%+v", got)
+	}
+	if src.asked != "Jita IV - Moon 4" || src.limit < 5 {
+		t.Fatalf("asked %q limit %d: more than one station could start with the name", src.asked, src.limit)
+	}
+	down := errors.New("down")
+	if _, err := (treeCatalog{&stationSearch{err: down}}).FindStations(context.Background(), "x"); !errors.Is(err, down) {
+		t.Fatalf("%v", err)
 	}
 }

@@ -40,6 +40,8 @@ type installs struct {
 	cost money.Opt[money.Price]
 	secs money.Opt[uint64]
 	down error
+	// stale says industry's cost data is older than its limit.
+	stale bool
 }
 
 func (i installs) Install(context.Context, actor.Actor, application.InstallJob) (application.InstallQuote, error) {
@@ -49,7 +51,7 @@ func (i installs) Install(context.Context, actor.Actor, application.InstallJob) 
 	if _, ok := i.cost.Get(); !ok {
 		return application.InstallQuote{Reasons: []domain.Reason{domain.ReasonNoCostIndex}}, nil
 	}
-	return application.InstallQuote{Cost: i.cost, Seconds: i.secs}, nil
+	return application.InstallQuote{Cost: i.cost, Seconds: i.secs, Stale: i.stale}, nil
 }
 
 func pricedRig(t *testing.T, in application.Installs) *treeRig {
@@ -152,6 +154,20 @@ func TestAnUnknownPartialOrStaleSideIsNeverRankedAndNeverZero(t *testing.T) {
 		c := nodeOf(t, must(r.trees.Create(ctx, r.a, spec(true))), component)
 		if c.Verdict.Mark != domain.MarkNone || c.Offers[0].Freshness.Kind != market.Stale {
 			t.Fatalf("stale: %+v %+v", c.Verdict, c.Offers[0].Freshness)
+		}
+	})
+	t.Run("an install cost from stale cost data is shown and blocks the mark", func(t *testing.T) {
+		r := pricedRig(t, installs{cost: money.Known(p(t, 100_000)), stale: true})
+		r.ladder(t, hubA, component, fresh(), []market.DepthLevel{lv(t, 80_000, 10)}, nil)
+		c := nodeOf(t, must(r.trees.Create(ctx, r.a, spec(true))), component)
+		if total, ok := c.Build.Total(); !ok || total.Hundredths() != int64(10*500+8*1_000+2*9_000+100_000) || c.Build.Fresh() {
+			t.Fatalf("a stale install cost is still shown but not fresh: %v %v fresh=%v", total, ok, c.Build.Fresh())
+		}
+		if c.Verdict.Mark != domain.MarkNone {
+			t.Fatalf("no cheaper mark on stale cost data: %+v", c.Verdict)
+		}
+		if !containsReason(c.Build.Reasons(), domain.ReasonPriceStale) {
+			t.Fatalf("reasons: %v", c.Build.Reasons())
 		}
 	})
 	t.Run("a market nobody collected yet is no price, not zero", func(t *testing.T) {

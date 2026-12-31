@@ -209,36 +209,7 @@ func (f *FillService) Prefill(ctx context.Context, ws id.Workspace, req industry
 		materials = append(materials, industry.Material{Type: m.Type, Base: need})
 	}
 
-	types := make([]id.Type, len(recipe.Materials))
-	for i, m := range recipe.Materials {
-		types[i] = m.Type
-	}
-	prices, err := f.store.AdjustedPrices(ctx, types)
-	if err != nil {
-		return industry.PlanDraft{}, err
-	}
-	lines := make([]domain.PricedLine, len(recipe.Materials))
-	for i, m := range recipe.Materials {
-		lines[i] = domain.PricedLine{Base: m.Base, Price: prices[m.Type]}
-	}
-	eivValue, missing := domain.EIV(lines, req.Runs)
-	var eiv industry.Known[money.Price]
-	switch {
-	case missing != nil:
-		reasons := make([]industry.Unknown, len(missing))
-		for i, idx := range missing {
-			reasons[i] = industry.Unknown{Kind: industry.NoAdjustedPrice, Type: recipe.Materials[idx].Type}
-		}
-		eiv = industry.Lack[money.Price](reasons...)
-	default:
-		if p, ok := toPrice(eivValue); ok {
-			eiv = industry.Have(p)
-		} else {
-			eiv = industry.Lack[money.Price](industry.Unknown{Kind: industry.TooLarge})
-		}
-	}
-
-	install, err := f.installCost(ctx, profile, eivValue, eiv)
+	eiv, install, err := installFigures(ctx, f.store, profile, recipe.Materials, req.Runs)
 	if err != nil {
 		return industry.PlanDraft{}, err
 	}
@@ -341,39 +312,6 @@ func (f *FillService) Prefill(ctx context.Context, ws id.Workspace, req industry
 		JobSeconds: jobSeconds, FreeSlots: freeSlots, RecipeVersion: recipeVersion, Freshness: fresh,
 		Formula: formula, Label: formula.Label(),
 	}, nil
-}
-
-// installCost is the install cost, or every reason it is unknown.
-func (f *FillService) installCost(ctx context.Context, profile *industry.FacilityProfile, eiv *big.Int, known industry.Known[money.Price]) (industry.Known[money.Price], error) {
-	if profile == nil {
-		// Without a facility nothing else can be said; the price gaps are still worth naming.
-		reasons := []industry.Unknown{{Kind: industry.NoFacilityProfile}}
-		reasons = append(reasons, known.Reasons...)
-		return industry.Lack[money.Price](reasons...), nil
-	}
-	index, haveIndex, err := f.store.CostIndex(ctx, profile.SystemID)
-	if err != nil {
-		return industry.Known[money.Price]{}, err
-	}
-	var unknown []industry.Unknown
-	if !haveIndex {
-		unknown = append(unknown, industry.Unknown{Kind: industry.NoCostIndex})
-	}
-	unknown = append(unknown, known.Reasons...)
-	if !haveIndex || eiv == nil {
-		return industry.Lack[money.Price](unknown...), nil
-	}
-	h, err := domain.InstallCost(eiv, domain.CostInputs{
-		CostIndexPPB: index, JobCostBonusBP: profile.JobCostBonusBP,
-		FacilityTaxBP: profile.FacilityTaxBP, SurchargeBP: profile.SurchargeBP,
-	})
-	if err != nil {
-		return industry.Lack[money.Price](industry.Unknown{Kind: industry.TooLarge}), nil
-	}
-	if p, ok := toPrice(new(big.Int).SetUint64(h)); ok {
-		return industry.Have(p), nil
-	}
-	return industry.Lack[money.Price](industry.Unknown{Kind: industry.TooLarge}), nil
 }
 
 // AdoptBlueprint turns an observed blueprint into a plan-facing one with its SDE recipe.

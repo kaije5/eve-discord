@@ -6,7 +6,9 @@ import (
 
 	"github.com/kaije5/eve-discord/backend/internal/kernel/actor"
 	"github.com/kaije5/eve-discord/backend/internal/kernel/id"
+	kindustry "github.com/kaije5/eve-discord/backend/internal/kernel/industry"
 	kmarket "github.com/kaije5/eve-discord/backend/internal/kernel/market"
+	"github.com/kaije5/eve-discord/backend/internal/kernel/money"
 	indapp "github.com/kaije5/eve-discord/backend/internal/modules/industry/application"
 	inddomain "github.com/kaije5/eve-discord/backend/internal/modules/industry/domain"
 	invapp "github.com/kaije5/eve-discord/backend/internal/modules/inventory/application"
@@ -20,6 +22,8 @@ var (
 	_ planapp.Materials   = treeMaterials{}
 	_ planapp.StockGroups = treeStock{}
 	_ planapp.HubPrices   = treeHubs{}
+	_ planapp.Installs    = treeInstalls{}
+	_ planapp.HubCatalog  = treeCatalog{}
 )
 
 // treeRecipes gives the tree industry's recipes by product in planning's own shape, so planning
@@ -97,4 +101,49 @@ func (t treeHubs) HoldTree(ctx context.Context, tree string, hubs []uint64, type
 
 func (t treeHubs) ReleaseTree(ctx context.Context, tree string) error {
 	return t.h.ReleaseTree(ctx, tree)
+}
+
+// installEstimator is the part of industry's install-cost read the adapter needs.
+type installEstimator interface {
+	Estimate(ctx context.Context, ws id.Workspace, req indapp.InstallRequest) (indapp.InstallEstimate, error)
+}
+
+// treeInstalls gives the tree industry's install cost of a job under the workspace's facility
+// profile, without a plan. Job time is not given: it needs a character's skills, and the tree has
+// no character, so the build figure shows no time rather than a guessed one.
+type treeInstalls struct{ e installEstimator }
+
+var errNoWorkspace = errors.New("planning: an install cost needs the actor's workspace")
+
+func (t treeInstalls) Install(ctx context.Context, a actor.Actor, j planapp.InstallJob) (planapp.InstallQuote, error) {
+	if a.IsZero() {
+		return planapp.InstallQuote{}, errNoWorkspace
+	}
+	est, err := t.e.Estimate(ctx, a.Workspace(), indapp.InstallRequest{Blueprint: j.Blueprint, Runs: j.Runs})
+	if err != nil {
+		return planapp.InstallQuote{}, err
+	}
+	q := planapp.InstallQuote{Stale: est.Stale}
+	if !est.Cost.IsKnown() {
+		for _, r := range est.Cost.Reasons {
+			q.Reasons = append(q.Reasons, installReason(r.Kind))
+		}
+		return q, nil
+	}
+	q.Cost = money.Known(est.Cost.Value)
+	return q, nil
+}
+
+// installReason says an industry reason in the tree's words. A reason the tree has no word for is
+// a missing price: it never reads as a known cost.
+func installReason(k kindustry.UnknownKind) domain.Reason {
+	switch k {
+	case kindustry.NoFacilityProfile:
+		return domain.ReasonNoFacilityProfile
+	case kindustry.NoCostIndex:
+		return domain.ReasonNoCostIndex
+	case kindustry.TooLarge:
+		return domain.ReasonTooLarge
+	}
+	return domain.ReasonNoPrice
 }
