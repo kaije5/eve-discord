@@ -12,9 +12,10 @@ Status 2026-12-31: **G08 is in progress and the gate is not open.** Rust is not 
 | 4 | Rollback artifacts are kept for a documented window | **Window not yet set by the owner.** Proposal: keep every artifact below until 7 days after criterion 1 holds, and never delete them in a G08 change | Owner decision |
 | 5 | Every Rust test has a disposition (`bash scripts/go-coverage.sh retire` exits 0) | **Not met: 819 of 1,874 rows are still `unported`** (1,053 `passed`, 2 `removed`). Deleting the Rust tests first would silently drop expected cases. Group dispositions by file are allowed by G00.4 if each carries a rationale (ported Go test, covered by a recorded scenario in `contracts/parity/golden`, or Rust-only infrastructure) | Review work, independent of the clock |
 | 6 | The Go-only checks have run green on `main` as the required check before `ci.yml` is removed | **Prepared** (`go-required` job, this change). It has not run on GitHub; the first run is this change's pull request | After this change merges |
-| 7 | The owner approves the removal change | Open | After 1 to 6 |
+| 7 | Go vulnerability scan is enforced (`VULN_ENFORCE=1`), replacing `cargo audit` | **Not met: `govulncheck` v1.1.4 finds 34 reachable advisories in the CI run** (47 on a local Go 1.24.4 run): standard library `net/http`, `crypto/tls`, `crypto/x509`, `net/url` and others with fixes only in a newer Go release, `go-redis` 9.7.0 (fixed in 9.7.3), `golang.org/x/text`, and a pgx advisory on dollar-quoted placeholders (GO-2026-5004). The production image `go-v0.1.0-rc.3` is built from this toolchain. The job reports and does not fail until a toolchain and dependency upgrade is released | Needs an upgrade change, a new release candidate and an owner-approved redeploy; independent of the clock |
+| 8 | The owner approves the removal change | Open | After 1 to 7 |
 
-Criteria 5 and 6 can progress now. Criteria 1, 2 (repeat) and 4 depend on time and on the owner.
+Criteria 5 and 6 can progress now. Criterion 7 needs a separate upgrade release. Criteria 1, 2 (repeat) and 4 depend on time and on the owner.
 
 ### Rollback artifacts to keep (read-only for G08)
 
