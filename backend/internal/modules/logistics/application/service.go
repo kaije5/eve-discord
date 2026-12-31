@@ -172,7 +172,7 @@ func (s *Service) view(ctx context.Context, rec Record) TripView {
 		exit = &ExitView{Label: e.Label, Kind: e.Kind, ReportedAt: e.At, State: domain.ExitStateAt(e.At, now, s.d.Settings.ExitStaleAfter)}
 	}
 	return TripView{ID: rec.Trip.ID, Name: rec.Trip.Name, Version: rec.Trip.Version,
-		Phase: domain.PhaseOf(rec.Trip.CancelledAt != nil, st), CustodyOpen: domain.CustodyOpen(st),
+		Phase: domain.PhaseOf(rec.Trip.CancelledAt != nil, st), CustodyOpen: domain.CustodyOpen(st), UpdatedAt: rec.Trip.UpdatedAt,
 		OriginLabel: rec.Trip.OriginLabel, DestinationLabel: rec.Trip.DestinationLabel,
 		Outbound: rec.Trip.Outbound, Inbound: rec.Trip.Inbound, Exit: exit, Holds: holds, Lines: lines,
 		History: history, DispatchEnabled: s.d.Settings.DispatchEnabled}

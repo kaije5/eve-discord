@@ -137,6 +137,7 @@ type TripView struct {
 	Version           uint64
 	Phase             domain.Phase
 	CustodyOpen       bool
+	UpdatedAt         clock.Millis
 	OriginLabel       string
 	DestinationLabel  string
 	Outbound, Inbound domain.RouteNote

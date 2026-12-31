@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/kaije5/eve-discord/backend/internal/kernel/actor"
+	"github.com/kaije5/eve-discord/backend/internal/kernel/clock"
 	"github.com/kaije5/eve-discord/backend/internal/kernel/inventory"
 	"github.com/kaije5/eve-discord/backend/internal/modules/logistics/domain"
 )
@@ -63,58 +64,64 @@ func (s *Service) AddLine(ctx context.Context, a actor.Actor, trip string, versi
 		if _, err := tx.Bump(ctx, trip, version, now); err != nil {
 			return err
 		}
-		holds, err := tx.Holds(ctx, trip)
-		if err != nil {
-			return err
-		}
-		lines, err := tx.Lines(ctx, trip)
-		if err != nil {
-			return err
-		}
-		var hold *HoldRow
-		for i := range holds {
-			if holds[i].ID == line.HoldID {
-				hold = &holds[i]
-			}
-		}
-		if hold == nil {
-			return ErrNotFound
-		}
-		if len(lines) >= MaxLines {
-			return Blocked("Too many lines on this trip.")
-		}
-		if !domain.HoldAccepts(hold.Specialised, hold.Accepted, line.TypeID) {
-			return Blocked("That hold does not accept this item.")
-		}
-		var used uint64
-		for _, l := range lines {
-			if l.HoldID == hold.ID && l.Leg == line.Leg {
-				used = sat(used, satMul(l.Quantity, l.UnitVolumeMicroM3))
-			}
-		}
-		fits, _ := domain.Fit(hold.CapacityMicroM3, used, unit)
-		if line.Quantity > fits {
-			return &DoesNotFit{Fits: fits}
-		}
-		if line.Source != nil {
-			var planned uint64
-			for _, l := range lines {
-				if l.Source != nil && *l.Source == *line.Source && l.ReservationID == "" && l.Collected == 0 {
-					planned = sat(planned, l.Quantity)
-				}
-			}
-			free := uint64(0)
-			if available > planned {
-				free = available - planned
-			}
-			if line.Quantity > free {
-				return &Insufficient{Available: free}
-			}
-		}
-		return tx.InsertLine(ctx, NewLineRow{ID: s.newID(), TripID: trip, Leg: line.Leg, HoldID: line.HoldID,
-			TypeID: line.TypeID, Quantity: line.Quantity, UnitVolumeMicroM3: unit, Source: line.Source,
-			RequirementRef: requirement, ValueLimitHundredths: line.ValueLimitHundredths}, now)
+		return s.placeLine(ctx, tx, trip, line, requirement, unit, available, now)
 	})
+}
+
+// placeLine checks the hold, the capacity and the stock of a line and inserts it. The caller has
+// locked the trip and checked its version.
+func (s *Service) placeLine(ctx context.Context, tx Tx, trip string, line NewLine, requirement string, unit, available uint64, now clock.Millis) error {
+	holds, err := tx.Holds(ctx, trip)
+	if err != nil {
+		return err
+	}
+	lines, err := tx.Lines(ctx, trip)
+	if err != nil {
+		return err
+	}
+	var hold *HoldRow
+	for i := range holds {
+		if holds[i].ID == line.HoldID {
+			hold = &holds[i]
+		}
+	}
+	if hold == nil {
+		return ErrNotFound
+	}
+	if len(lines) >= MaxLines {
+		return Blocked("Too many lines on this trip.")
+	}
+	if !domain.HoldAccepts(hold.Specialised, hold.Accepted, line.TypeID) {
+		return Blocked("That hold does not accept this item.")
+	}
+	var used uint64
+	for _, l := range lines {
+		if l.HoldID == hold.ID && l.Leg == line.Leg {
+			used = sat(used, satMul(l.Quantity, l.UnitVolumeMicroM3))
+		}
+	}
+	fits, _ := domain.Fit(hold.CapacityMicroM3, used, unit)
+	if line.Quantity > fits {
+		return &DoesNotFit{Fits: fits}
+	}
+	if line.Source != nil {
+		var planned uint64
+		for _, l := range lines {
+			if l.Source != nil && *l.Source == *line.Source && l.ReservationID == "" && l.Collected == 0 {
+				planned = sat(planned, l.Quantity)
+			}
+		}
+		free := uint64(0)
+		if available > planned {
+			free = available - planned
+		}
+		if line.Quantity > free {
+			return &Insufficient{Available: free}
+		}
+	}
+	return tx.InsertLine(ctx, NewLineRow{ID: s.newID(), TripID: trip, Leg: line.Leg, HoldID: line.HoldID,
+		TypeID: line.TypeID, Quantity: line.Quantity, UnitVolumeMicroM3: unit, Source: line.Source,
+		RequirementRef: requirement, ValueLimitHundredths: line.ValueLimitHundredths}, now)
 }
 
 // RemoveLine removes a line that was not collected. An allocated line queues a stock release in the
