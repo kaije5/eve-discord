@@ -72,6 +72,18 @@ Off by default. Switches (all need `INDUSTRY__ENABLED`): `INDUSTRY__SDE_RECIPES_
 | --- | --- | --- | --- | --- | --- |
 | none yet | | | | | Rules are tested against hand-derived values only. Owner action: run the procedure above. |
 
+## Recipes by product (L03 T2)
+
+[Design](../superpowers/specs/2026-12-31-l03-build-planner-design.md) (G1, T2) · [ADR 0046](../adr/0046-build-tree-on-the-planning-module.md)
+
+The build planner needs "which recipes make this product". Industry answers with `application.Recipes.RecipesFor(ctx, workspace, types)`, a read of the stored SDE snapshot. Planning does not import it: it declares its own port, and the composition root adapts this method.
+
+- The result maps each asked type that has a recipe to its recipes: blueprint type, product type, product per run, base seconds and base materials (per run, before any efficiency reduction, ordered by type id). A type nobody makes is absent from the map, never an empty entry. Repeated types are asked once.
+- Several recipes for one product come back ordered by blueprint type id, ascending. Industry does not choose between them; the tree does.
+- **Owned ME/TE.** A recipe carries `Owned` when the workspace holds a blueprint of that blueprint type in its blueprint list (the plan-facing list: typed by hand or adopted from an ESI observation). With several, the highest ME wins, then the highest TE, and both numbers come from the same blueprint. `Owned` is nil when none is held. A blueprint of another workspace never shows. Whether a copy with no runs left still counts as owned is not decided here: it counts today (see the PR question).
+- Recipes and materials are read in one read-only snapshot, so a recipe sync cannot split a recipe from its materials. Only manufacturing recipes exist in the snapshot; reactions and invention are not imported, so their products have no entry.
+- Migration `0046_industry_sde_product_index.sql` adds the index `industry_sde_recipes_product (product_type_id, blueprint_type_id)`. It is numbered below `0050`, which databases already hold; the migration runner applies any unapplied version in any order, and `TestMigration0046AppliesOnADatabaseThatAlreadyHoldsMigration0050` proves it against a database whose history ends at 0050.
+
 ## Limits
 
 - ESI blueprint, job, skill and standing sync and the SDE recipe import are built but off by default (see above). Skill, fee and surcharge rates are unchecked assumptions.

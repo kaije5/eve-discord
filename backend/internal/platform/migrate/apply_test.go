@@ -78,15 +78,21 @@ func TestAnEmptyDatabaseGetsTheWholeHistoryExactlyAsTheRustMigratorWritesIt(t *t
 		t.Fatal(err)
 	}
 	g := golden(t)
-	if len(rep.Applied) != len(g) {
+	if len(rep.Applied) != len(shipped(t)) {
 		t.Fatalf("applied %v", rep.Applied)
 	}
 	got := history(t, connect(t, db))
-	if len(got) != len(g) {
+	if len(got) != len(shipped(t)) {
 		t.Fatalf("%d rows", len(got))
 	}
-	for i, want := range g {
-		r := got[i]
+	byVersion := map[int64]row{}
+	for _, r := range got {
+		byVersion[r.Version] = r
+	}
+	// Every row the Rust migrator recorded is there unchanged; later migrations may sit between
+	// two recorded versions (0046 sits below the recorded 0050).
+	for _, want := range g {
+		r := byVersion[want.Version]
 		if r.Version != want.Version || r.Desc != want.Description || !r.Success || r.Checksum != want.Checksum {
 			t.Errorf("row %d differs from the Rust record: %+v", want.Version, r)
 		}

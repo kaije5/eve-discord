@@ -66,6 +66,11 @@
    "checksum_sha384": "cb3f2270a4cb1152d293ddd6eb90b41824aafe3972d448883f29848aa47159fcd6f6192f3b1312e315a5b562e1d393d1"
   },
   {
+   "version": 46,
+   "description": "industry sde product index",
+   "checksum_sha384": "5356bd8bb9a65d75464a18d3e3f3210602bb8f93fbb47a10c488fb54308f2d75749efb6efac392f7131d20cd17f9a8b9"
+  },
+  {
    "version": 50,
    "description": "today",
    "checksum_sha384": "62c127beb8ef0f970907b10e0e3b3ff9b62488f937173bb02b67bdaaeb7d08cd94566f251f4a82d8e89c79e04353ecb3"

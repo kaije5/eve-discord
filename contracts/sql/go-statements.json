@@ -2743,6 +2743,41 @@
    ],
    "columns": []
   },
+  "industry.recipes.by_product": {
+   "sql_sha256": "f5b89deec79a3c384506799dd1b5113dc2124420549c9c94b4f71148c5489640",
+   "params": [
+    "_int8"
+   ],
+   "columns": [
+    "blueprint_type_id:int8",
+    "product_type_id:int8",
+    "product_per_run:int8",
+    "time_seconds:int8"
+   ]
+  },
+  "industry.recipes.materials": {
+   "sql_sha256": "6aac8dcf542586c4804778f54a492950a64b7ca0b2d6eb3cbaef455cfdd333fa",
+   "params": [
+    "_int8"
+   ],
+   "columns": [
+    "blueprint_type_id:int8",
+    "type_id:int8",
+    "base_quantity:int8"
+   ]
+  },
+  "industry.recipes.owned": {
+   "sql_sha256": "1651f9ff697f666f80a552a6647420aa17bd986126fd740b589ce88888ee76f9",
+   "params": [
+    "text",
+    "_int8"
+   ],
+   "columns": [
+    "blueprint_type_id:int8",
+    "me_level:int8",
+    "te_level:int8"
+   ]
+  },
   "industry.removal.cancel_plans": {
    "sql_sha256": "1fed608ee2e504a51f2cf3919c76b69625f91afe3bd5e7cc7aa21a79df6406bf",
    "params": [
