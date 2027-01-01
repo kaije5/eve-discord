@@ -18,6 +18,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -147,6 +148,8 @@ type metadata struct {
 	TokenEndpoint         string `json:"token_endpoint"`
 	JWKSURI               string `json:"jwks_uri"`
 	RevocationEndpoint    string `json:"revocation_endpoint"`
+	// CodeChallengeMethods is what the issuer says it verifies; the client always sends S256.
+	CodeChallengeMethods []string `json:"code_challenge_methods_supported"`
 }
 
 // Client talks to EVE SSO. Safe for concurrent use.
@@ -264,6 +267,11 @@ func (c *Client) metadata(ctx context.Context) (*metadata, *url.URL, error) {
 		}
 		if fresh.AuthorizationEndpoint == "" || fresh.TokenEndpoint == "" || fresh.JWKSURI == "" {
 			return nil, nil, fail(KindMetadata, "metadata is incomplete")
+		}
+		// An issuer that does not say it verifies S256 could ignore the challenge, which would switch
+		// PKCE off without anyone noticing.
+		if !slices.Contains(fresh.CodeChallengeMethods, "S256") {
+			return nil, nil, fail(KindMetadata, "S256 code challenge is not supported")
 		}
 		c.mu.Lock()
 		c.meta, c.metaAt = &fresh, now

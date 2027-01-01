@@ -218,3 +218,20 @@ func TestANotModifiedHistoryAndAHistoryFailure(t *testing.T) {
 		t.Fatalf("err %v", err)
 	}
 }
+
+func TestAnOrderBookWithoutAUsableLastModifiedIsAProtocolFaultAndNeverASnapshot(t *testing.T) {
+	for name, header := range map[string]string{"missing": "", "not a date": "yesterday"} {
+		r := newRig(t, func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("X-Pages", "1")
+			w.Header().Set("Expires", exp)
+			if header != "" {
+				w.Header().Set("Last-Modified", header)
+			}
+			_, _ = w.Write([]byte("[" + order(1, "3.8", "region") + "]"))
+		})
+		got, err := r.src.Orders(context.Background(), forge, "")
+		if err == nil || fault.CategoryOf(err) != fault.UpstreamProtocol || len(got.Orders) != 0 {
+			t.Errorf("%s: %+v %v (%v)", name, got, err, fault.CategoryOf(err))
+		}
+	}
+}
