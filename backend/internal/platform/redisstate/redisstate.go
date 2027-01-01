@@ -86,15 +86,18 @@ var createSession = redis.NewScript(`
 if redis.call('EXISTS', KEYS[1]) == 1 then return 0 end
 redis.call('HSET', KEYS[1], 'scope', ARGV[1], 'payload', ARGV[2])
 redis.call('PEXPIRE', KEYS[1], ARGV[3])
+for _, d in ipairs(redis.call('SMEMBERS', KEYS[2])) do
+  if redis.call('EXISTS', ARGV[5] .. d) == 0 then redis.call('SREM', KEYS[2], d) end
+end
 redis.call('SADD', KEYS[2], ARGV[4])
 local cur = redis.call('PTTL', KEYS[2])
 if cur < tonumber(ARGV[3]) then redis.call('PEXPIRE', KEYS[2], ARGV[3]) end
 return 1`)
 
-// CreateSession stores a session under its token digest and adds it to the scope's index. false
-// means a session with that digest exists.
+// CreateSession stores a session under its token digest and adds it to the scope's index, dropping
+// the entries of sessions that have expired since. false means a session with that digest exists.
 func (s *Store) CreateSession(ctx context.Context, digest, scope, payload string, ttl time.Duration) (bool, error) {
-	n, err := createSession.Run(ctx, s.c, []string{s.sessionKey(digest), s.scopeIndex(scope)}, scope, payload, millis(ttl), digest).Int64()
+	n, err := createSession.Run(ctx, s.c, []string{s.sessionKey(digest), s.scopeIndex(scope)}, scope, payload, millis(ttl), digest, s.ns+":session:").Int64()
 	if err != nil {
 		return false, fail("create session", err)
 	}
