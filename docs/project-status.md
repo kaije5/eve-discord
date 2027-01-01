@@ -12,7 +12,7 @@ Private release testing uses the [tag workflow](operations/release.md#private-ca
 
 - **Production now runs `go-v0.1.0-rc.5`**, image `ghcr.io/kaije5/eve-discord-go@sha256:d2051aeebab775de81a366f45dd9bf0c469c382b8a05de4643d90a0be89edf3a`, deployed 2027-01-01 (operator's report). Migrations 32-37 and 46 were applied; the history is 21 of 21 (operator's report, not re-read here). A rollback to `rc.4` is not a pure swap any more: migrations were applied at the deploy.
 - **Observation window:** the clock time `2027-01-01 00:15 CET` has passed, but F1 is not closed as evidence (see below).
-- **Incident:** `rc.4` was found down for about 12 hours before the deploy. A container monitor process on the host had died; the cause is unknown. Recorded as F11. No live check of the running `rc.5` was made while writing this update.
+- **Incident:** `rc.4` was found down for about 12 hours before the deploy. Its container monitor process lived in a stopped agent-session scope and was killed with it; the container now runs under its own unit. Recorded as F11. No live check of the running `rc.5` was made while writing this update.
 
 ### Release record (state of 2026-12-31, `rc.4`)
 
@@ -36,7 +36,7 @@ Details, states and owners: [gate document](development/g08-retirement.md#follow
 - **F8 No real host reboot has tested `eve-companion-boot.service`** (the unit is enabled).
 - **F9 The ghcr read token on the host should be revoked by the owner.**
 - **F10 pgx 5.14.x advisories** not reachable and not in the Go database for 5.9.2; raising pgx is the owner's call.
-- **F11 Dead container monitor process (new 2027-01-01).** `rc.4` was down about 12 hours until the `rc.5` deploy; the monitor process had died, cause unknown. Find the cause, confirm the service restarts it and add an external liveness alert. Operator.
+- **F11 Dead container monitor process (new 2027-01-01).** `rc.4` was down about 12 hours until the `rc.5` deploy; the monitor process was killed with an agent-session scope. Fixed by running the container under `eve-companion-boot.service`. Still open: an external liveness alert. Operator.
 - **Earlier limits stay:** web `e2e`, `go-smoke.sh` and live Discord and ESI calls were not run as part of the removal check; the real sealed-grant restore needs the key and is the owner's step; restore time on a larger database is unmeasured.
 
 ## L02 feature freeze and Go migration · 2026-12-28

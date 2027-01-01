@@ -37,7 +37,7 @@ Values below come from the operator's report of the deployment, except where mar
 | Migrations | 32-37 and 46 applied at the deploy; migration history 21 of 21 applied (operator's report; not re-read here) |
 | Rollback target | `rc.4` (image digest in the table above). Migrations were applied at the deploy, so a swap back is not known to be safe: check that the older build accepts the newer history, or restore the pre-deploy backup, with the owner's approval |
 
-**Incident: `rc.4` down about 12 hours.** Before the `rc.5` deploy the `rc.4` container was found down for about 12 hours. The cause was a dead container monitor process on the host; why it died is **unknown**. Nothing in this repository shows data loss or a duplicate send, and none was checked for here. It is recorded as follow-up F11. It also weakens F1, because the window on `rc.4` was interrupted.
+**Incident: `rc.4` down about 12 hours.** Before the `rc.5` deploy the `rc.4` container was found down for about 12 hours. The cause was found afterwards: the `rc.4` container had been started from an agent session with a plain `podman run`, which left its monitor process (conmon) inside that session's transient systemd scope. When the scope stopped, systemd killed the monitor ten seconds later and the container died with it, while `podman ps` kept reporting it as up. Nothing in this repository shows data loss or a duplicate send, and none was checked for here. It is recorded as follow-up F11. It also weakens F1, because the window on `rc.4` was interrupted.
 
 **What is still open.** F2, F3, F4, F5, F6, F7, F8, F9, F10 are unchanged (F5 and F7 were re-checked on 2027-01-01: no `rust-l02-final` tag exists on the remote, and `main` is still not protected). F1 is partly resolved by the clock only. F11 is new.
 
@@ -57,7 +57,7 @@ These are not done. Each one needs the named person to act or to decide. Tick an
 | F8 | **Reboot test of `eve-companion-boot.service`** | **Not tested.** The unit is enabled (`systemctl --user is-enabled` answers `enabled`); a real host reboot has not shown that the stack comes back by itself | Owner and operator |
 | F9 | **Revoke the ghcr read token on the host** | **Not revoked.** It was used to pull the image. The owner revokes it (or replaces it with a narrower one) in GitHub settings | Owner |
 | F10 | **Newer pgx advisories** (5.14.0 and 5.14.1) | Not in the Go vulnerability database for 5.9.2 and not reachable from the application; raising pgx is left to the owner (see the upgrade section) | Owner |
-| F11 | **Dead container monitor process.** `rc.4` was down about 12 hours before the `rc.5` deploy of 2027-01-01 because the container monitor process on the host had died; cause unknown | **Open, not investigated.** Find why the monitor died, check that the service restarts it, and add an external liveness alert so a stopped container is noticed in minutes, not hours (relates to F8) | Operator |
+| F11 | **Dead container monitor process.** `rc.4` was down about 12 hours before the `rc.5` deploy of 2027-01-01 because its container monitor process lived in a stopped agent-session scope and was killed with it | **Cause found and fixed 2027-01-01.** Production containers now start under their own unit (`eve-companion-boot.service`, tested with a full stop and start) or a dedicated `systemd-run --user --scope`; never from a plain agent shell. Still open: add an external liveness alert so a stopped container is noticed in minutes, not hours (relates to F8) | Operator |
 
 ### What F4 means now that Rust is gone
 
