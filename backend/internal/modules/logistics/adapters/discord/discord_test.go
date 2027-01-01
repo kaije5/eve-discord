@@ -272,3 +272,21 @@ func TestTheModuleOwnsOnlyItsOwnButtonsAndCommand(t *testing.T) {
 		t.Fatalf("%+v", cmds)
 	}
 }
+
+// The same cargo on two trips is told apart by its reference, and every button's reference is in
+// the text next to the row it belongs to.
+func TestRepeatedCargoActionsHaveDistinctReferencesAndMatchingText(t *testing.T) {
+	first := trip(domain.Allocated, line(id32(1), domain.Return, 5, 0, 0, false))
+	second := trip(domain.Allocated, line(id32(2), domain.Return, 5, 0, 0, false))
+	second.Name = "Other trip"
+	card := discord.BuildCard([]application.TripView{first, second})
+	if len(card.Buttons) != 2 || card.Buttons[0].Label == card.Buttons[1].Label || card.Buttons[0].CustomID == card.Buttons[1].CustomID {
+		t.Fatalf("buttons %+v", card.Buttons)
+	}
+	for _, b := range card.Buttons {
+		ref := strings.Fields(b.Label)[0]
+		if !strings.Contains(card.Text, ref) {
+			t.Fatalf("the reference %s is not in the text %q", ref, card.Text)
+		}
+	}
+}
