@@ -174,31 +174,32 @@ type psale struct {
 }
 
 type pfull struct {
-	ProductID   uint32   `json:"product_id"`
-	Group       string   `json:"group"`
-	Reasons     []string `json:"reasons"`
-	Quality     string   `json:"quality"`
-	Formula     string   `json:"formula"`
-	Label       string   `json:"label"`
-	Watched     bool     `json:"watched"`
-	Owned       bool     `json:"owned"`
-	CanBuild    bool     `json:"can_build"`
-	BlueprintID *uint32  `json:"blueprint_id"`
-	CharacterID *string  `json:"character_id"`
-	ME          uint8    `json:"me"`
-	Runs        string   `json:"runs"`
-	Units       string   `json:"units"`
-	Absorbed    string   `json:"absorbed"`
-	Seconds     *string  `json:"seconds"`
-	Materials   pfig     `json:"materials"`
-	Install     pfig     `json:"install"`
-	Invested    pfig     `json:"invested"`
-	Sale        psale    `json:"sale"`
-	OtherSale   psale    `json:"other_sale"`
-	Profit      psig     `json:"profit"`
-	OtherProfit psig     `json:"other_profit"`
-	BeforeFees  psig     `json:"before_fees"`
-	Figures     struct {
+	ProductID    uint32   `json:"product_id"`
+	Group        string   `json:"group"`
+	Reasons      []string `json:"reasons"`
+	Quality      string   `json:"quality"`
+	Formula      string   `json:"formula"`
+	Label        string   `json:"label"`
+	Watched      bool     `json:"watched"`
+	Owned        bool     `json:"owned"`
+	CanBuild     bool     `json:"can_build"`
+	BlueprintID  *uint32  `json:"blueprint_id"`
+	CharacterID  *string  `json:"character_id"`
+	BorrowedFrom *string  `json:"borrowed_from_character_id"`
+	ME           uint8    `json:"me"`
+	Runs         string   `json:"runs"`
+	Units        string   `json:"units"`
+	Absorbed     string   `json:"absorbed"`
+	Seconds      *string  `json:"seconds"`
+	Materials    pfig     `json:"materials"`
+	Install      pfig     `json:"install"`
+	Invested     pfig     `json:"invested"`
+	Sale         psale    `json:"sale"`
+	OtherSale    psale    `json:"other_sale"`
+	Profit       psig     `json:"profit"`
+	OtherProfit  psig     `json:"other_profit"`
+	BeforeFees   psig     `json:"before_fees"`
+	Figures      struct {
 		ProfitPerHour pmetric `json:"profit_per_hour"`
 		MarginBP      pmetric `json:"margin_bp"`
 		ProfitPerM3   pmetric `json:"profit_per_m3"`
@@ -415,7 +416,7 @@ func TestTheProfitFinderAcceptanceScenarioWhatPaysBestAcrossTheRealModules(t *te
 		}
 		return true
 	})
-	if got := l.rankedIDs(); fmt.Sprint(got) != fmt.Sprint([]uint32{prodA, prodF, prodD}) {
+	if got := l.rankedIDs(); fmt.Sprint(got) != fmt.Sprint([]uint32{prodW, prodA, prodF, prodD}) {
 		t.Fatalf("the ranking (profit per hour, best first) is %v", got)
 	}
 	if !l.Configured || l.Markets != 10 || l.MarketsLimit != 600 || l.ProductsLimit != 100 {
@@ -510,11 +511,84 @@ func TestTheProfitFinderAcceptanceScenarioWhatPaysBestAcrossTheRealModules(t *te
 	if E.Group != "loses" || E.Profit.Amount == nil || *E.Profit.Amount != "-104278" { // 1,892.00 net - 1,061.70 x 100
 		t.Fatalf("E loses ISK: %+v", E)
 	}
-	// The watchlist item: priced with an assumed blueprint, labelled not owned, never buildable.
-	// Nobody owns it, so no character's fees or time apply: profit before fees is shown, unranked.
+	// The watchlist item W is a what-if: priced with an assumed blueprint (ME 0, TE 0), labelled
+	// "not owned", never buildable and no goal. It has no owner, so it borrows the skills of a
+	// character (ADR 0047, amendment T11). No character was chosen and the build place is manual, so
+	// the default is the lowest character id whose skills are known and fresh: Alpha.
+	//   materials  20 Tritanium from the asks, 20 x 5.00                = 100.00
+	//   install    EIV 20 x 5.00 = 100.00 at 4.57 %                     =   4.57
+	//   invested                                                        = 104.57
+	//   gross      2 units into one bid level of 1,000.00               = 2,000.00
+	//   sales tax  Alpha's Accounting 3 = 5.36 %, 107.20 exactly        =   107.20
+	//   net        2,000.00 - 107.20                                    = 1,892.80
+	//   profit     1,892.80 - 104.57                                    = 1,788.23
+	//   time       7,200 s at Alpha's Industry 4 = 6,048 s; per hour    = floor(178,823 x 3,600 / 6,048) = 106,442
+	//   margin     floor(178,823 x 10,000 / 10,457)                     = 171,007
 	W, _ := l.find(prodW)
-	if W.Owned || W.CanBuild || !W.Watched || W.Group == "ranked" || !has(W.Reasons, "no_fee_rate") || W.BeforeFees.Amount == nil || *W.BeforeFees.Amount != "189543" {
+	if W.Owned || W.CanBuild || !W.Watched || W.Group != "ranked" || W.Quality != "complete" || len(W.Reasons) != 0 || W.CharacterID != nil ||
+		W.BorrowedFrom == nil || *W.BorrowedFrom != fmt.Sprint(c1) || W.ME != 0 || W.Units != "2" || W.Absorbed != "2" {
 		t.Fatalf("W: %+v", W)
+	}
+	num(t, "W materials", W.Materials.Total, "10000")
+	num(t, "W install", W.Install.Total, "457")
+	num(t, "W invested", W.Invested.Total, "10457")
+	num(t, "W gross", W.Sale.Gross.Total, "200000")
+	num(t, "W sales tax", W.Sale.Fees.Total, "10720")
+	num(t, "W net", W.Sale.Net.Amount, "189280")
+	num(t, "W profit", W.Profit.Amount, "178823")
+	num(t, "W seconds", W.Seconds, "6048")
+	num(t, "W profit per hour", W.Figures.ProfitPerHour.Value, "106442")
+	num(t, "W margin", W.Figures.MarginBP.Value, "171007")
+	num(t, "W before fees", W.BeforeFees.Amount, "189543")
+	if W.Label == "" || W.Formula != "not_yet_checked" {
+		t.Fatalf("W carries the formula label: %+v", W)
+	}
+
+	// ---- 4b. The pilot picks the character whose skills price the what-if. Each choice is saved
+	// with the version the page saw and changes only W (A and F keep their owners' fees).
+	pick := func(version int, character any) {
+		w.expect(t, 200, "PUT", profit+"/settings", fmt.Sprintf(`{"objective":"profit_per_hour","basis":"instant","batch_runs":2,"hubs":["%d"],"valuation_hub":"%d",`+
+			`"build":{"source":"manual","location_id":"%d"},"facility_profile":"Home","min_margin_bp":null,"exposure_cap":null,"fee_character_id":%v,"version":%d}`,
+			jita, jita, planHome, character, version), a)
+	}
+	// The second character: every skill at level 0, so the base sales tax 8.00 % (2,000.00 x 8 % =
+	// 160.00) and the recipe's own time (7,200 s). Profit 1,840.00 - 104.57 = 1,735.43; per hour
+	// floor(173,543 x 3,600 / 7,200) = 86,771; margin floor(173,543 x 10,000 / 10,457) = 165,958.
+	// It now ranks between A (97,271) and F (32,928).
+	pick(1, fmt.Sprintf(`"%d"`, c2))
+	l = w.list(t, a)
+	W, _ = l.find(prodW)
+	if W.Group != "ranked" || W.BorrowedFrom == nil || *W.BorrowedFrom != fmt.Sprint(c2) || W.Owned || W.CanBuild {
+		t.Fatalf("W with the second character: %+v", W)
+	}
+	num(t, "W chosen sales tax", W.Sale.Fees.Total, "16000")
+	num(t, "W chosen profit", W.Profit.Amount, "173543")
+	num(t, "W chosen seconds", W.Seconds, "7200")
+	num(t, "W chosen profit per hour", W.Figures.ProfitPerHour.Value, "86771")
+	num(t, "W chosen margin", W.Figures.MarginBP.Value, "165958")
+	if got := l.rankedIDs(); fmt.Sprint(got) != fmt.Sprint([]uint32{prodA, prodW, prodF, prodD}) {
+		t.Fatalf("the ranking with W on the second character is %v", got)
+	}
+	if A2, _ := l.find(prodA); A2.Profit.Amount == nil || *A2.Profit.Amount != "163416" || A2.BorrowedFrom != nil {
+		t.Fatalf("A keeps its owner's skills whatever is chosen: %+v", A2)
+	}
+	// A character the pilot chose and that has no skills in this workspace (here another pilot's
+	// character): W is not moved to another character. It stays unranked with no_fee_rate and shows
+	// the profit before fees, 2,000.00 - 104.57 = 1,895.43.
+	pick(2, fmt.Sprintf(`"%d"`, b.pilot.Character))
+	l = w.list(t, a)
+	W, _ = l.find(prodW)
+	if W.Group != "cannot_tell" || !has(W.Reasons, "no_fee_rate") || W.BorrowedFrom == nil || *W.BorrowedFrom != fmt.Sprint(b.pilot.Character) ||
+		W.Profit.Amount != nil || W.BeforeFees.Amount == nil || *W.BeforeFees.Amount != "189543" || W.Owned || W.CanBuild {
+		t.Fatalf("W with a character that has no skills: %+v", W)
+	}
+	if got := l.rankedIDs(); fmt.Sprint(got) != fmt.Sprint([]uint32{prodA, prodF, prodD}) {
+		t.Fatalf("the ranking without W is %v", got)
+	}
+	// Back to the default (no choice): Alpha again, and W is the best row.
+	pick(3, "null")
+	if l = w.list(t, a); fmt.Sprint(l.rankedIDs()) != fmt.Sprint([]uint32{prodW, prodA, prodF, prodD}) {
+		t.Fatalf("the ranking with the default character is %v", l.rankedIDs())
 	}
 	if g, tr, _ := w.planningRows(t); g != goals || tr != trees {
 		t.Fatalf("the finder proposes and creates nothing: %d goals, %d trees", g, tr)
@@ -562,7 +636,7 @@ VALUES ($1, $2, 'manual', $3, $4, 30000, $5, $6, 1, 'test', 1, 1)`, fmt.Sprintf(
 	}
 	l = w.until(t, "D stale, the rest collected again", a, func(l plist) bool {
 		d, ok := l.find(prodD)
-		return ok && d.Group == "stale" && fmt.Sprint(l.rankedIDs()) == fmt.Sprint([]uint32{prodA, prodF})
+		return ok && d.Group == "stale" && fmt.Sprint(l.rankedIDs()) == fmt.Sprint([]uint32{prodW, prodA, prodF})
 	})
 	D, _ = l.find(prodD)
 	if !has(D.Reasons, "price_stale") || w.ageMs(D) < 900_000 {
@@ -570,7 +644,9 @@ VALUES ($1, $2, 'manual', $3, $4, 30000, $5, $6, 1, 'test', 1, 1)`, fmt.Sprintf(
 	}
 	w.down.set(prodD, false)
 	w.recollect(t, a, c1, c2)
-	w.until(t, "D ranked again", a, func(l plist) bool { return fmt.Sprint(l.rankedIDs()) == fmt.Sprint([]uint32{prodA, prodF, prodD}) })
+	w.until(t, "D ranked again", a, func(l plist) bool {
+		return fmt.Sprint(l.rankedIDs()) == fmt.Sprint([]uint32{prodW, prodA, prodF, prodD})
+	})
 
 	// ---- 8. Dismiss A. It stays away on reload and through a price tick that is not 1.5 times
 	// better; a change of the blueprint brings it back, and so does a rise of 1.5 times.
@@ -579,7 +655,7 @@ VALUES ($1, $2, 'manual', $3, $4, 30000, $5, $6, 1, 'test', 1, 1)`, fmt.Sprintf(
 	}
 	dismiss(prodA)
 	l = w.list(t, a)
-	if len(l.Dismissed) != 1 || l.Dismissed[0].ProductID != prodA || fmt.Sprint(l.rankedIDs()) != fmt.Sprint([]uint32{prodF, prodD}) {
+	if len(l.Dismissed) != 1 || l.Dismissed[0].ProductID != prodA || fmt.Sprint(l.rankedIDs()) != fmt.Sprint([]uint32{prodW, prodF, prodD}) {
 		t.Fatalf("A is dismissed: %+v", l)
 	}
 	if l = w.list(t, a); len(l.Dismissed) != 1 { // a reload

@@ -5968,7 +5968,7 @@
    "columns": []
   },
   "planning.profit_settings.get": {
-   "sql_sha256": "aca805d1c33253e669aada6f43135a95e3d13f2824a3c33d953d2369b0e91eeb",
+   "sql_sha256": "83ce6f2912f40b96ad40dfaca9eec28b70a8bf6ecda926f0fd8f381516a5037c",
    "params": [
     "text"
    ],
@@ -5984,11 +5984,12 @@
     "facility_profile:text",
     "min_margin_bp:int8",
     "exposure_cap_hundredths:int8",
-    "version:int8"
+    "version:int8",
+    "fee_character_id:int8"
    ]
   },
   "planning.profit_settings.insert": {
-   "sql_sha256": "f06850c880ea00503886de3db010b67312c8a3768026db38e5df78c919b30291",
+   "sql_sha256": "480306e8262da50d5ad5942704515dfb9943455c32d73b1b9df617f720691a0a",
    "params": [
     "text",
     "text",
@@ -6000,6 +6001,7 @@
     "int8",
     "int8",
     "text",
+    "int8",
     "int8",
     "int8",
     "int8"
@@ -6007,7 +6009,7 @@
    "columns": []
   },
   "planning.profit_settings.update": {
-   "sql_sha256": "164dac00749f45ed3be5ed59eef9e2cfe605d0d6e77bd6a95acf4c469ce48e4e",
+   "sql_sha256": "c449eb5b5b1a63e855e57db4393a3c0d2772c98ad1ddec367c55564f408e20c0",
    "params": [
     "text",
     "text",
@@ -6019,6 +6021,7 @@
     "int8",
     "int8",
     "text",
+    "int8",
     "int8",
     "int8",
     "int8",

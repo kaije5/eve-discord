@@ -2200,6 +2200,8 @@ export interface ProfitRow {
   can_build: boolean;
   blueprint_id: number | null;
   character_id: string | null;
+  /** The character whose skills priced a row the pilot does not own; null for an owned row or when none could be named. */
+  borrowed_from_character_id: string | null;
   blueprint_stale: boolean;
   me: number;
   te: number;
@@ -2293,6 +2295,8 @@ export interface ProfitSettings extends ProfitLists {
   facility_profile: string | null;
   min_margin_bp: number | null;
   exposure_cap: string | null;
+  /** The character whose skills price items the pilot does not own; null means the default. */
+  fee_character_id: string | null;
   version: number;
   facility_profiles: string[];
 }
@@ -2348,6 +2352,7 @@ function isProfitRow(v: unknown): v is ProfitRow {
     typeof v.can_build === "boolean" &&
     (v.blueprint_id === null || isPositiveInt(v.blueprint_id)) &&
     (v.character_id === null || isPlaceText(v.character_id)) &&
+    (v.borrowed_from_character_id === null || isPlaceText(v.borrowed_from_character_id)) &&
     typeof v.blueprint_stale === "boolean" &&
     isNum(v.me) &&
     isNum(v.te) &&
@@ -2448,6 +2453,7 @@ function isProfitSettings(v: unknown): v is ProfitSettings {
     isStrOrNull(s.facility_profile) &&
     (s.min_margin_bp === null || isNum(s.min_margin_bp)) &&
     (s.exposure_cap === null || isUnsigned(s.exposure_cap)) &&
+    (s.fee_character_id === null || isPlaceText(s.fee_character_id)) &&
     isNum(s.version) &&
     isArr(s.facility_profiles, isStr)
   );
@@ -2547,6 +2553,7 @@ export interface ProfitSettingsBody {
   min_margin_bp: number | null;
   /** Hundredths of ISK as text. */
   exposure_cap: string | null;
+  fee_character_id: string | null;
   /** The version the page saw; a stale one is a conflict. */
   version: number;
 }

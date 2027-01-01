@@ -6,19 +6,19 @@ import "github.com/kaije5/eve-discord/backend/internal/platform/pg"
 var (
 	getProfitSettings = pg.Static("planning.profit_settings.get",
 		`SELECT objective, price_basis, batch_runs, hub_station_ids, valuation_hub, build_source_kind,
-build_source_character_id, build_location_id, facility_profile, min_margin_bp, exposure_cap_hundredths, version
+build_source_character_id, build_location_id, facility_profile, min_margin_bp, exposure_cap_hundredths, version, fee_character_id
 FROM planning_profit_settings WHERE workspace_id = $1`)
 	profitSettingsVersion = pg.Static("planning.profit_settings.version",
 		`SELECT version FROM planning_profit_settings WHERE workspace_id = $1`)
 	insertProfitSettings = pg.Static("planning.profit_settings.insert",
 		`INSERT INTO planning_profit_settings (workspace_id, objective, price_basis, batch_runs, hub_station_ids, valuation_hub,
-build_source_kind, build_source_character_id, build_location_id, facility_profile, min_margin_bp, exposure_cap_hundredths, version, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 1, $13)`)
+build_source_kind, build_source_character_id, build_location_id, facility_profile, min_margin_bp, exposure_cap_hundredths, version, updated_at, fee_character_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 1, $13, $14)`)
 	updateProfitSettings = pg.Static("planning.profit_settings.update",
 		`UPDATE planning_profit_settings SET objective = $2, price_basis = $3, batch_runs = $4, hub_station_ids = $5, valuation_hub = $6,
 build_source_kind = $7, build_source_character_id = $8, build_location_id = $9, facility_profile = $10, min_margin_bp = $11,
-exposure_cap_hundredths = $12, version = version + 1, updated_at = $13
-WHERE workspace_id = $1 AND version = $14`)
+exposure_cap_hundredths = $12, version = version + 1, updated_at = $13, fee_character_id = $14
+WHERE workspace_id = $1 AND version = $15`)
 
 	profitWorkspaces = pg.Static("planning.profit_settings.workspaces",
 		`SELECT workspace_id FROM planning_profit_settings WHERE cardinality(hub_station_ids) > 0 ORDER BY workspace_id`)

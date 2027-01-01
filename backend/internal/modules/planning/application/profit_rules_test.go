@@ -118,36 +118,6 @@ func (w *world) watchable(product, blueprint id.Type, mats ...domain.Material) {
 	w.recipes.forProd[w.ws][product] = []domain.Recipe{{Blueprint: blueprint, ProductPerRun: 1, TimeSeconds: 3600, Materials: mats}}
 }
 
-func TestAWatchedItemIsPricedWithAnAssumedBlueprintAndNeverOpensAGoal(t *testing.T) {
-	w := whatPaysBest(t)
-	w.watchable(1008, 2008, mat(trit, 10))
-	w.markets.set(jita, 1008, freshQuote(nil, []market.DepthLevel{lv(800_00, 100)}))
-	if err := w.profit.Watch(bg, w.a, application.ProfitWatchItem{Product: 1008, AssumedME: 10, AssumedTE: 20}); err != nil {
-		t.Fatal(err)
-	}
-	l, err := w.profit.List(bg, w.a, application.ProfitView{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	r := rowOf(t, l, 1008)
-	if r.Owned || r.CanBuild || !r.Watched || r.Character != (id.Character{}) {
-		t.Fatalf("a watched unowned item: owned %v can build %v watched %v", r.Owned, r.CanBuild, r.Watched)
-	}
-	// No owner, no skills: fees and time are unknown, so the row is never ranked; what it shows is
-	// the profit before fees.
-	if r.Group != domain.GroupCannotTell || !hasReason(r.Reasons, domain.ReasonNoFeeRate) {
-		t.Fatalf("group %v reasons %v", r.Group, r.Reasons)
-	}
-	if _, ok := r.BeforeFees.Amount(); !ok {
-		t.Fatal("profit before fees is shown")
-	}
-	// The assumed ME sets the need: 10 runs x 10 x 90 % = 90 trit (no stock of its own: 30 free).
-	j := installJobFor(w, 2008)
-	if j == nil || j.ME != 10 || j.TE != 20 || j.Character != (id.Character{}) {
-		t.Fatalf("install job %+v", j)
-	}
-}
-
 func TestAWatchedItemComesFirstInTheOrderAndAnOwnedOneKeepsItsBlueprint(t *testing.T) {
 	w := manyProducts(t, 101)
 	w.watchable(10_100, 20_100, mat(trit, 10))

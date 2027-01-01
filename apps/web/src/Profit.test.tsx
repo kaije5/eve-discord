@@ -263,6 +263,25 @@ describe("the watchlist (owner decision D1 b)", () => {
     expect(watched.queryByRole("link", { name: /Build this/ })).toBeNull();
   });
 
+  it("says whose skills priced a watched item, and never calls them the owner's", async () => {
+    withWatch();
+    show();
+    const watched = await productRow(/Watched Cruiser/);
+    expect(watched.getByText(/Fees and job time borrowed from Alt Pilot's skills/)).toBeInTheDocument();
+    expect(watched.queryByText(/Alt Pilot's blueprint/)).toBeNull();
+    // An owned row names its owner's blueprint and borrows nothing.
+    const owned = await productRow(/Synthetic Hull/);
+    expect(owned.getByText(/Main Pilot's blueprint/)).toBeInTheDocument();
+    expect(owned.queryByText(/borrowed from/)).toBeNull();
+  });
+
+  it("says plainly that no skills could be borrowed when no character was named", async () => {
+    world({ list: ok(list({ ranked: [...ranked()], unranked: [watchRow({ borrowed_from_character_id: null, group: "cannot_tell", reasons: ["no_fee_rate"] })] })) });
+    show();
+    const item = within((await group("Can't tell yet")).getByRole("listitem", { name: /Watched Cruiser/ }));
+    expect(item.getByText(/No character with skills to borrow, so fees stay unknown/)).toBeInTheDocument();
+  });
+
   it("offers Build this only on an owned row, opening the build planner with the product and units", async () => {
     withWatch();
     show();
@@ -613,10 +632,38 @@ describe("the settings drawer", () => {
         facility_profile: "Home station",
         min_margin_bp: 525,
         exposure_cap: "123456789",
+        fee_character_id: null,
         version: 3,
       },
     });
     expect(await screen.findByText(/Settings saved/)).toBeInTheDocument();
+  });
+
+  it("chooses the character whose skills price items you do not own, and saves none as null", async () => {
+    const w = world();
+    w.writes["PUT /api/v1/planning/profit/settings"] = [ok(profitSettings({ version: 4, fee_character_id: "2" })), ok(profitSettings({ version: 5 }))];
+    show();
+    const d = await open();
+    const pick = await d.findByLabelText("Character whose skills price items you do not own");
+    expect(pick).toHaveValue("");
+    expect(d.getByRole("option", { name: /Default: your build character/ })).toBeInTheDocument();
+    await userEvent.selectOptions(pick, "2");
+    await userEvent.click(d.getByRole("button", { name: "Save settings" }));
+    await waitFor(() => expect(writes(w)).toHaveLength(1));
+    expect(writes(w)[0]?.body).toMatchObject({ fee_character_id: "2", version: 3 });
+  });
+
+  it("shows the saved choice and sends null when it is cleared", async () => {
+    const w = world({ settings: ok(profitSettings({ fee_character_id: "2" })) });
+    w.writes["PUT /api/v1/planning/profit/settings"] = [ok(profitSettings({ version: 4 }))];
+    show();
+    const d = await open();
+    const pick = await d.findByLabelText("Character whose skills price items you do not own");
+    expect(pick).toHaveValue("2");
+    await userEvent.selectOptions(pick, "");
+    await userEvent.click(d.getByRole("button", { name: "Save settings" }));
+    await waitFor(() => expect(writes(w)).toHaveLength(1));
+    expect(writes(w)[0]?.body).toMatchObject({ fee_character_id: null });
   });
 
   it("refuses bad numbers in the browser before sending", async () => {

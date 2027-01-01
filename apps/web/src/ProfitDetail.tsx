@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button, ButtonLink, Dialog, Notice, StatusChip } from "./components";
 import { jobTime, parseMs, quantity, span, stampUtc } from "./format";
 import { ItemName, itemText, PlaceName, useNames } from "./names";
-import { BlueprintLines, buildLink, Quality } from "./profitParts";
+import { BlueprintLines, borrowedWords, buildLink, Quality } from "./profitParts";
 import { fetchProfitRow, markSeen, type Me, type ProfitRow, type ProfitRowDetail, type ProfitRowResult } from "./api";
 import { figureWords, isk, metricWords, percentWords, perHourWords, SALE_PHRASE, signedWords } from "./profitWords";
 
@@ -200,9 +200,11 @@ function DetailBody({
           <li>{`Profit per hour ${metricWords(row.figures.profit_per_hour, "hour")}`}</li>
         </ul>
         <p className="muted">
-          {character
-            ? `Fee rates and job time come from ${character.name}.`
-            : "No character is tied to this row, so its fee rates and job time may be unknown."}
+          {row.owned
+            ? character
+              ? `Fee rates and job time come from ${character.name}.`
+              : "No character is tied to this row, so its fee rates and job time may be unknown."
+            : `${borrowedWords(row, me)}. You do not own this blueprint, so this is a what-if.`}
         </p>
       </section>
 

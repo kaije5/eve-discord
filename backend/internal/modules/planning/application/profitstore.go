@@ -82,6 +82,10 @@ type ProfitSettings struct {
 	HasBuild      bool
 	BuildSource   inventory.Source
 	BuildLocation uint64
+	// FeeCharacter is the character whose skills price a watchlist row the pilot does not own
+	// (ADR 0047, amendment T11). The zero value means none was chosen and a default is used. It
+	// never touches an owned row, which keeps its owner's skills.
+	FeeCharacter id.Character
 	// FacilityProfile is the named profile, or empty for the only profile.
 	FacilityProfile string
 	// MinMarginBP and ExposureCap are nullable filters: a pointer is nil when unset.

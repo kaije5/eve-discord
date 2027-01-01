@@ -246,12 +246,14 @@ func QualityOf(profit Signed) Quality {
 // FingerprintInput is the structure behind a row: everything except the prices that changes what
 // the row means (design 4.8).
 type FingerprintInput struct {
-	Blueprint       id.Type
-	ME, TE          uint8
-	RunsLeft        uint64
-	HasRunsLeft     bool
-	Owner           uint64
-	Owned           bool
+	Blueprint   id.Type
+	ME, TE      uint8
+	RunsLeft    uint64
+	HasRunsLeft bool
+	Owner       uint64
+	Owned       bool
+	// Borrowed is the character whose skills price a row the pilot does not own (0 for an owned row).
+	Borrowed        uint64
 	RecipeVersion   string
 	FacilityProfile string
 	Basis           SaleBasis
@@ -281,7 +283,7 @@ func Fingerprint(in FingerprintInput) string {
 		u64(uint64(len(s)))
 		h.Write([]byte(s))
 	}
-	text("planning.profit.fingerprint.1")
+	text("planning.profit.fingerprint.2")
 	u64(uint64(in.Blueprint))
 	u64(uint64(in.ME))
 	u64(uint64(in.TE))
@@ -289,6 +291,7 @@ func Fingerprint(in FingerprintInput) string {
 	flag(in.HasRunsLeft)
 	u64(in.Owner)
 	flag(in.Owned)
+	u64(in.Borrowed)
 	text(in.RecipeVersion)
 	text(in.FacilityProfile)
 	text(string(in.Basis))

@@ -59,7 +59,7 @@ func TestProfitSettingsRoundTripEveryFieldAndGuardTheVersion(t *testing.T) {
 	s := application.ProfitSettings{Objective: application.ObjectiveMargin, Basis: application.BasisListed, BatchRuns: 1000,
 		Hubs: []uint64{60003760, 60008494, 60011866}, ValuationHub: 60008494,
 		HasBuild: true, BuildSource: inventory.CharacterSource(char), BuildLocation: 60003760,
-		FacilityProfile: "Home", MinMarginBP: &margin, ExposureCap: &limit}
+		FacilityProfile: "Home", MinMarginBP: &margin, ExposureCap: &limit, FeeCharacter: char}
 
 	v, err := r.store.PutProfitSettings(ctx, a, s, 0, 100)
 	if err != nil || v != 1 {
