@@ -334,6 +334,16 @@ Validated main `9d845a7` with Rust and Cargo 1.99.1. Earlier phase notes describ
 - **GitHub CI passed** on [main c46e23c](https://github.com/kaije5/eve-discord/actions/runs/50192334872) with the same workflow. The web job ran frozen pnpm install, typecheck, 24 Vitest tests, build and 14 Chromium tests. The test job used the health-checked `redis:7.4` service on loopback port 6379. All nine validation jobs passed. Tag publication was skipped.
 - **Local checks passed** with `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features -- -D warnings`, `REDIS_URL=redis://127.0.0.1:40163 cargo test --workspace --all-features` (875 passed, 7 ignored, disposable Redis 7.4.12), `cargo build --workspace --release --locked` and `bash scripts/check-docs.sh`.
 
+## L05 stockpile targets · designed, awaiting owner decisions (2027-01-02)
+
+[Design](superpowers/specs/2027-01-02-l05-stockpile-targets-design.md) · [ADR 0049](adr/0049-stockpile-targets.md) (Proposed)
+
+**What exists:** a design and a decision record, in a docs-only change. No product code, no migration file, no route and no test exists for L05. The design puts targets (keep N of an item at a place) in a new module `stockpile`, computes a proposal on read as a pure function so that it cannot repeat per sync, counts open buy orders, running jobs and trip lines as confirmed supply and PI and mining as capped estimates, and reads no market data. It reserves migrations 0070 to 0079 for stockpile (0070 to 0072 used by the plan), leaving planning's 0060 to 0069 and industry's free 0047 to 0049 alone. Ten test-first tasks, T1 to T10; after T1, tasks T2 to T5 run in parallel.
+
+**Waiting for the owner (D1 to D5 of the design):** D1 a target watches a level and does not protect stock from goals; D2 estimates count inside a 7-day horizon, labelled, at most half of the remaining gap; D3 a buy proposal shows no price and L05 asks CCP for no market data; D4 stock at a place is summed over every source the pilot has there; D5 the mining ledger is in L05 as one separable task. Each is recommended as written.
+
+**Not verified:** the design was written from the code on `main` at `89ca9f0` and the documents it names. Nothing was run except `bash scripts/check-docs.sh`. The budgets (50 ms read, request counts per hour of the two new ESI reads) are targets and expectations, not measurements; the job-facility assumption (a job's output lands at its facility) has not been checked in game.
+
 ## L04 profit finder · built, awaiting owner review (2027-01-01)
 
 [Design](superpowers/specs/2027-01-01-l04-profit-finder-design.md) · [ADR 0047](adr/0047-profit-finder.md) (Proposed)
