@@ -230,18 +230,7 @@ func (f *FillService) Prefill(ctx context.Context, ws id.Workspace, req industry
 		jobSeconds = industry.Lack[uint64](industry.Unknown{Kind: industry.NoFacilityProfile})
 	default:
 		// The recipe time is for one run; the job takes every requested run.
-		secs, ok := uint64(0), false
-		if recipe.TimeSeconds == 0 || req.Runs <= ^uint64(0)/recipe.TimeSeconds {
-			base := recipe.TimeSeconds * req.Runs
-			if s, err := domain.JobSeconds(base, seen.TE, profile.TimeModifiersBP, level(skills, IndustrySkill), level(skills, AdvancedIndustrySkill)); err == nil {
-				secs, ok = s, true
-			}
-		}
-		if ok {
-			jobSeconds = industry.Have(secs)
-		} else {
-			jobSeconds = industry.Lack[uint64](industry.Unknown{Kind: industry.TooLarge})
-		}
+		jobSeconds = runSeconds(recipe.TimeSeconds, req.Runs, seen.TE, profile.TimeModifiersBP, skills)
 	}
 	var freeSlots industry.Known[uint32]
 	switch {

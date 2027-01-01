@@ -129,6 +129,13 @@ func (w *todayWorld) seedEveryModule(t *testing.T, u user, n int, discord string
 	w.sql(t, `INSERT INTO planning_tree_picks (tree_id, workspace_id, node_type_id, source_kind, location_id, free_units, created_at)
 		VALUES ($1, $2, 1230, 'manual', 60000009, 7, 1)`, tree, ws)
 	w.sql(t, `INSERT INTO planning_tree_settings (workspace_id, hub_station_ids, valuation_hub, updated_at) VALUES ($1, ARRAY[60003760], 60003760, 1)`, ws)
+	// The profit finder's rows (L04 T6): settings, a watchlist item, a hidden blueprint, a dismissal and a seen row.
+	w.sql(t, `INSERT INTO planning_profit_settings (workspace_id, objective, price_basis, batch_runs, hub_station_ids, valuation_hub, version, updated_at)
+		VALUES ($1, 'profit_per_hour', 'instant', 10, ARRAY[60003760], 60003760, 1, 1)`, ws)
+	w.sql(t, `INSERT INTO planning_profit_watch (workspace_id, product_type_id, assumed_me, assumed_te, added_at) VALUES ($1, 1230, 0, 0, 1)`, ws)
+	w.sql(t, `INSERT INTO planning_profit_hidden (workspace_id, blueprint_type_id, hidden_at) VALUES ($1, 1231, 1)`, ws)
+	w.sql(t, `INSERT INTO planning_profit_dismissals (workspace_id, product_type_id, fingerprint, figure, dismissed_at) VALUES ($1, 1232, 'f', -100, 1)`, ws)
+	w.sql(t, `INSERT INTO planning_profit_seen (workspace_id, product_type_id, profit, observed_at, seen_at) VALUES ($1, 1233, 100, 1, 1)`, ws)
 	tv := w.trip(t, u)
 	tv = w.returnLine(t, u, tv, planBought, 50, shop.RequirementRef)
 	if _, err := w.r.Logistics().Collect(ctx, act, tripLineOf(t, tv, planBought).ID, 0, 20, logapp.Web); err != nil {

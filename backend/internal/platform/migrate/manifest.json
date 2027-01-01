@@ -66,6 +66,11 @@
    "checksum_sha384": "1aed271bb166d2cf7dc7c9e21b87cceb5352710e355fb200017378612784afa4c6db94dd3657e4139d4f640ae5434c84"
   },
   {
+   "version": 38,
+   "description": "planning profit",
+   "checksum_sha384": "4bc28d28fb301fa62471a894e4ad490954abfacb8c9b12194e73ef07d44c9e548020b4fe1886ee71fe11d5896938af89"
+  },
+  {
    "version": 40,
    "description": "industry reference",
    "checksum_sha384": "d0008b6ca6c0fb3939cddec851dc74490c7100df31699ce5d86f9d427d0520e6f7f110fd2949172e9cd44066dbaadea5"

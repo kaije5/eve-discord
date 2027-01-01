@@ -631,7 +631,7 @@ func (s *Store) RecordExport(ctx context.Context, ws id.Workspace, goal string, 
 
 // EraseWorkspace removes every planning row of the workspace; it returns the goals removed. The
 // lines, suggestions, receipts and exports go with their goals; the tree goals and picks go with
-// their trees.
+// their trees. The profit finder's rows (L04) are removed table by table.
 func (s *Store) EraseWorkspace(ctx context.Context, ws id.Workspace) (uint64, error) {
 	var removed uint64
 	err := s.update(ctx, func(ctx context.Context, tx *pg.Tx) error {
@@ -640,6 +640,11 @@ func (s *Store) EraseWorkspace(ctx context.Context, ws id.Workspace) (uint64, er
 		}
 		if _, err := tx.Exec(ctx, eraseTreeSettings, ws.String()); err != nil {
 			return err
+		}
+		for _, st := range eraseProfit {
+			if _, err := tx.Exec(ctx, st, ws.String()); err != nil {
+				return err
+			}
 		}
 		n, err := tx.Exec(ctx, eraseGoals, ws.String())
 		removed = uint64(n)

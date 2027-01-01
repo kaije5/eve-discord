@@ -2138,6 +2138,28 @@
     "base_quantity:int8"
    ]
   },
+  "industry.candidates.owned": {
+   "sql_sha256": "42773340862f38d08d4f8f2e87baf648b4a5092e450940c9f3a00552e20a22ca",
+   "params": [
+    "text",
+    "int8"
+   ],
+   "columns": [
+    "character_id:int8",
+    "item_id:int8",
+    "type_id:int8",
+    "quantity:int8",
+    "runs:int8",
+    "me_level:int2",
+    "te_level:int2",
+    "product_type_id:int8",
+    "product_per_run:int8",
+    "time_seconds:int8",
+    "coalesce:int8",
+    "observed_at:int8",
+    "synced_at:int8"
+   ]
+  },
   "industry.claims.claim": {
    "sql_sha256": "4fcc88c93afecb9551551264070f93ac5b4d5404e4a0f88b5758e2f475854d9d",
    "params": [
@@ -5532,6 +5554,41 @@
    ],
    "columns": []
   },
+  "planning.erase.profit_dismissals": {
+   "sql_sha256": "af9a68cafb5c988b8b121176935c70a06aeabbed1315540759757adb9ef9b291",
+   "params": [
+    "text"
+   ],
+   "columns": []
+  },
+  "planning.erase.profit_hidden": {
+   "sql_sha256": "ef0bcf42fb6a50187a8b671c19faf4e65984f9e5c0b52e6009797fd11d56afdf",
+   "params": [
+    "text"
+   ],
+   "columns": []
+  },
+  "planning.erase.profit_seen": {
+   "sql_sha256": "e17f5e6447f4f895fced9634e86d24349e1b9020e235d5ccf3865f856ca7adf0",
+   "params": [
+    "text"
+   ],
+   "columns": []
+  },
+  "planning.erase.profit_settings": {
+   "sql_sha256": "d803d233de60962c83f780e9873733cafddb3ba946f9d5ae11ec1780f51b8a0d",
+   "params": [
+    "text"
+   ],
+   "columns": []
+  },
+  "planning.erase.profit_watch": {
+   "sql_sha256": "08b8edb1d95e067ea7dbe73526785694cd0b9cf710e1e5a0feadf524f6fbb232",
+   "params": [
+    "text"
+   ],
+   "columns": []
+  },
   "planning.erase.tree_settings": {
    "sql_sha256": "d69c8814a5aa43f06b75013b47c21d130d6e00ffcd29f22077062bc602729f4e",
    "params": [
@@ -5777,6 +5834,245 @@
    "sql_sha256": "df84e0b17da991c57fb23482926d77be3ce7d0362d449bcf75cd7d3892482c47",
    "params": [
     "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "planning.profit_dismissals.count": {
+   "sql_sha256": "c72e72983857f7e79763c21b8b396f3903fa8de3fd22650a05217e2a76266f62",
+   "params": [
+    "text",
+    "int8"
+   ],
+   "columns": [
+    "count:int8",
+    "count:int8"
+   ]
+  },
+  "planning.profit_dismissals.delete": {
+   "sql_sha256": "be942dcafea2dd0051759a8f3d5ed2c77b3799cf9c90834f8092c58294fcd5f4",
+   "params": [
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "planning.profit_dismissals.list": {
+   "sql_sha256": "29632dd60fbdcd4641ff60e4333cd9bc8a6664e7d9822a9a537e2cd43a2a97c7",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "product_type_id:int8",
+    "fingerprint:text",
+    "figure:int8",
+    "dismissed_at:int8"
+   ]
+  },
+  "planning.profit_dismissals.upsert": {
+   "sql_sha256": "1e6012d645a8e246d218fb4082e5e9a23a383a39837a4c27967858c2881301f4",
+   "params": [
+    "text",
+    "int8",
+    "text",
+    "int8",
+    "int8"
+   ],
+   "columns": []
+  },
+  "planning.profit_hidden.count": {
+   "sql_sha256": "12c2225e8c7bc677c1667f04696fdff73a4e994b2b4eb0b1edb66473d4218cb2",
+   "params": [
+    "text",
+    "int8"
+   ],
+   "columns": [
+    "count:int8",
+    "count:int8"
+   ]
+  },
+  "planning.profit_hidden.delete": {
+   "sql_sha256": "6e4bbdbfe4d4da4c771ddb11d678a2e3ad38796ee4c14688b92564bf9372b7c6",
+   "params": [
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "planning.profit_hidden.insert": {
+   "sql_sha256": "d76a61819ead54cefb4da4cf178f2a1a72eda48d419ff5905873f1962930c6f5",
+   "params": [
+    "text",
+    "int8",
+    "int8"
+   ],
+   "columns": []
+  },
+  "planning.profit_hidden.list": {
+   "sql_sha256": "2b7f50e184d2c7f27aa9e5f071abe396013e4fdcd1c00ec5ce6e8a3ba40f900b",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "blueprint_type_id:int8"
+   ]
+  },
+  "planning.profit_seen.count": {
+   "sql_sha256": "c0061044c78ed003f0110f64461944614b81fa0ece119b672d4d875689ddb8ab",
+   "params": [
+    "text",
+    "int8"
+   ],
+   "columns": [
+    "count:int8",
+    "count:int8"
+   ]
+  },
+  "planning.profit_seen.drop_oldest": {
+   "sql_sha256": "3cb7b31a5162261652f4d6e22a69ad8bc056cfbd0746c8203167ca80772bdd9a",
+   "params": [
+    "text"
+   ],
+   "columns": []
+  },
+  "planning.profit_seen.list": {
+   "sql_sha256": "4e82a9b5c3a373307d89e4f198f13b301f63657a6a0dadbbbb3ba1fe7ccb8104",
+   "params": [
+    "text",
+    "_int8"
+   ],
+   "columns": [
+    "product_type_id:int8",
+    "invested:int8",
+    "gross:int8",
+    "fees:int8",
+    "profit:int8",
+    "profit_per_hour:int8",
+    "observed_at:int8",
+    "seen_at:int8"
+   ]
+  },
+  "planning.profit_seen.upsert": {
+   "sql_sha256": "6f94042b58f797b39c9ad375136b9051229b15a18201caa02bc3058727632ca5",
+   "params": [
+    "text",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "int8",
+    "int8"
+   ],
+   "columns": []
+  },
+  "planning.profit_settings.get": {
+   "sql_sha256": "aca805d1c33253e669aada6f43135a95e3d13f2824a3c33d953d2369b0e91eeb",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "objective:text",
+    "price_basis:text",
+    "batch_runs:int8",
+    "hub_station_ids:_int8",
+    "valuation_hub:int8",
+    "build_source_kind:text",
+    "build_source_character_id:int8",
+    "build_location_id:int8",
+    "facility_profile:text",
+    "min_margin_bp:int8",
+    "exposure_cap_hundredths:int8",
+    "version:int8"
+   ]
+  },
+  "planning.profit_settings.insert": {
+   "sql_sha256": "f06850c880ea00503886de3db010b67312c8a3768026db38e5df78c919b30291",
+   "params": [
+    "text",
+    "text",
+    "text",
+    "int8",
+    "_int8",
+    "int8",
+    "text",
+    "int8",
+    "int8",
+    "text",
+    "int8",
+    "int8",
+    "int8"
+   ],
+   "columns": []
+  },
+  "planning.profit_settings.update": {
+   "sql_sha256": "164dac00749f45ed3be5ed59eef9e2cfe605d0d6e77bd6a95acf4c469ce48e4e",
+   "params": [
+    "text",
+    "text",
+    "text",
+    "int8",
+    "_int8",
+    "int8",
+    "text",
+    "int8",
+    "int8",
+    "text",
+    "int8",
+    "int8",
+    "int8",
+    "int8"
+   ],
+   "columns": []
+  },
+  "planning.profit_settings.version": {
+   "sql_sha256": "25dc381765b5a05f26cbe74c3d72de8b363a1f87c6193bbd5765a44ad6e7d549",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "version:int8"
+   ]
+  },
+  "planning.profit_watch.count": {
+   "sql_sha256": "2c9a10fdcc99a9a2c574d3a75582b0c4d0778bb94100e89d2430a8c00d8c9c84",
+   "params": [
+    "text",
+    "int8"
+   ],
+   "columns": [
+    "count:int8",
+    "count:int8"
+   ]
+  },
+  "planning.profit_watch.delete": {
+   "sql_sha256": "5a65e090dca6476644dc33e0789ca380614adf997d5ad4e120833dafb55bc333",
+   "params": [
+    "text",
+    "int8"
+   ],
+   "columns": []
+  },
+  "planning.profit_watch.list": {
+   "sql_sha256": "013049bb7b9430057f75cb9901018b050fb6f13c1721c39da646d8f6a000ac1b",
+   "params": [
+    "text"
+   ],
+   "columns": [
+    "product_type_id:int8",
+    "assumed_me:int8",
+    "assumed_te:int8",
+    "added_at:int8"
+   ]
+  },
+  "planning.profit_watch.upsert": {
+   "sql_sha256": "e4d630c2e4308b166df5acffe3268073f785af4037196b09fadb4e8bb6c0aea2",
+   "params": [
+    "text",
+    "int8",
+    "int8",
+    "int8",
     "int8"
    ],
    "columns": []

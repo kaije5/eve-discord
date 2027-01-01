@@ -69,3 +69,15 @@ L03 already holds the rules L04 needs: `Figure` with its unknown, partial and co
 - Reactions or invention are imported: revisit the candidate rule.
 - The owner wants a Today item for the best rows: add a source that reads a cached top row.
 - Material need starts to apply facility bonuses (lifting the L03 limitation): recheck that the row's cost is still never below industry's own plan.
+
+## Amendment T2: details of the pure rules fixed
+Added 2027-01-01 with the pure rules in `planning/domain/profit.go` and `profit_rank.go`. The design left these open; the cases in `contracts/cases/planning-profit` now pin them.
+- **Zero profit is not ranked** and goes to the "loses" group (profit of zero or less). The page wording for that group should say "loses ISK or breaks even".
+- **Gate order** for the first failing gate: waiting, unknown profit (cannot tell), partial, stale, loses, an unknown figure that the objective or a filter needs (cannot tell again), filtered. A known loss therefore needs no job time or volume.
+- **Unranked list order:** cannot tell, stale, partial, waiting, loses, filtered, not evaluated, then product type id.
+- **Dismissal return:** a changed structure fingerprint always returns a row. A rise of the figure to 1.5 times, or a figure that was not positive when dismissed, returns it only when the row is ranked now, so a stale price never brings a row back as good news.
+- **Reasons added** to the design's list: `no_volume` (profit per m³ needs a volume) and `no_investment` (a margin needs a cost above zero); filter reasons `below_min_margin` and `over_exposure_cap`. `too_large` covers every overflow.
+- **Missing rates:** the listed basis needs both the sales tax and the broker rate, the instant basis only the sales tax. A missing rate makes fees, net and profit unknown with `no_fee_rate`; `BeforeFees` (gross minus hauling) stays known and is never ranked.
+- **Hauling out** is counted on the units the ladder absorbed, as the sales tax is.
+- **Names:** the finder's ranking setting is `RankPolicy`, because `Policy` is the build tree's goal policy.
+- **Listed net is not exactly monotone in the ask (found by CI on PR #103).** The listed basis pays sales tax and broker fee, each a separate charge rounded up on its own. Two ceilings can make a fee pair rise by 2 hundredths when the gross rises by 1, so a higher ask can lower the net by 1 hundredth (1,424.52 nets 1,141.04 and 1,424.53 nets 1,141.03 at 1,203 bp tax and 787 bp broker fee). The rule is kept, because rounding the two fees together would understate fees. The true bound, proved in the test over random inputs and pinned by the counterexample: with the two rates together at most 100 %, a higher ask never lowers the net by more than 1 hundredth, and with either rate zero (and for the instant basis, which pays one fee) net is exactly monotone. Ranking is unaffected: the instant basis ranks by default (D2 a), and the listed figure is shown beside it.

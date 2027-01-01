@@ -5,7 +5,6 @@ import (
 
 	"github.com/kaije5/eve-discord/backend/internal/kernel/actor"
 	"github.com/kaije5/eve-discord/backend/internal/kernel/id"
-	"github.com/kaije5/eve-discord/backend/internal/kernel/market"
 	"github.com/kaije5/eve-discord/backend/internal/kernel/money"
 	"github.com/kaije5/eve-discord/backend/internal/modules/planning/domain"
 )
@@ -17,6 +16,9 @@ type InstallJob struct {
 	ME, TE             uint8
 	// Profile names the facility profile to build in; empty means the workspace's only profile.
 	Profile string
+	// Character is whose skills set the job time (L04). The zero value names none: the quote then
+	// has no Seconds, as in the build tree.
+	Character id.Character
 }
 
 // InstallQuote is the install cost and time of a job. Cost is absent, with Reasons, when industry
@@ -42,107 +44,16 @@ type Volumes interface {
 	Volume(ctx context.Context, t id.Type) (micro uint64, known bool, err error)
 }
 
-// pricer prices one tree. Ladders are read once per (hub, type).
+// pricer prices one tree. Ladders are read once per (hub, type) by its quote book.
 type pricer struct {
-	t      *Trees
-	ctx    context.Context
-	a      actor.Actor
-	set    HubSettings
-	quotes map[[2]uint64]market.DepthQuote
-	haul   map[id.Type]domain.Hauling
+	t    *Trees
+	ctx  context.Context
+	a    actor.Actor
+	set  HubSettings
+	book *quoteBook
 	// stock is what is free at the build location and not yet taken by a part priced earlier.
 	stock map[id.Type]uint64
 	built map[id.Type]domain.Figure
-}
-
-func (p *pricer) ladder(hub uint64, typ id.Type) (market.DepthQuote, error) {
-	k := [2]uint64{hub, uint64(typ)}
-	if q, ok := p.quotes[k]; ok {
-		return q, nil
-	}
-	q, err := p.t.d.Hubs.Ladder(p.ctx, hub, typ)
-	if err != nil {
-		return market.DepthQuote{}, treeFailure(err)
-	}
-	p.quotes[k] = q
-	return q, nil
-}
-
-func (p *pricer) hauling(typ id.Type) (domain.Hauling, error) {
-	if h, ok := p.haul[typ]; ok {
-		return h, nil
-	}
-	h := domain.Hauling{}
-	if p.set.HaulingRate != nil && p.t.d.Volumes != nil {
-		rate, err := money.NewPrice(*p.set.HaulingRate)
-		if err == nil {
-			h.Rate = money.Known(rate)
-			micro, known, verr := p.t.d.Volumes.Volume(p.ctx, typ)
-			if verr != nil {
-				return h, treeFailure(verr)
-			}
-			h.UnitVolumeMicro, h.VolumeKnown = micro, known
-		}
-	}
-	p.haul[typ] = h
-	return h, nil
-}
-
-// offers prices units of a type at every hub, in the order of the settings.
-func (p *pricer) offers(typ id.Type, units uint64) ([]domain.HubOffer, error) {
-	h, err := p.hauling(typ)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]domain.HubOffer, 0, len(p.set.Hubs))
-	for _, hub := range p.set.Hubs {
-		q, err := p.ladder(hub, typ)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, domain.QuoteHub(hub, q, units, h))
-	}
-	return out, nil
-}
-
-// cheapest is the lowest complete figure; failing that the partial one with the fewest unpriced
-// units; failing that an unknown figure carrying every reason. With no hub it is unknown (no_hub).
-func cheapest(figs []domain.Figure) domain.Figure {
-	var best *domain.Figure
-	for i := range figs {
-		f := &figs[i]
-		if f.State() != domain.Complete {
-			continue
-		}
-		if tf, _ := f.Total(); best == nil || tf.Hundredths() < mustTotal(best) {
-			best = f
-		}
-	}
-	if best != nil {
-		return *best
-	}
-	for i := range figs {
-		f := &figs[i]
-		if f.State() == domain.Partial && (best == nil || f.Unpriced() < best.Unpriced()) {
-			best = f
-		}
-	}
-	if best != nil {
-		return *best
-	}
-	var rs []domain.Reason
-	for _, f := range figs {
-		rs = append(rs, f.Reasons()...)
-	}
-	if len(figs) == 0 {
-		rs = append(rs, domain.ReasonNoHub)
-	}
-	return domain.UnknownFigure(rs...)
-}
-
-func mustTotal(f *domain.Figure) int64 {
-	t, _ := f.Total()
-	return t.Hundredths()
 }
 
 // material is the cost of need units of an input of a built part: a part built by its own goal at
@@ -161,14 +72,14 @@ func (p *pricer) material(in domain.Input, child *domain.Node) (domain.Figure, e
 	p.stock[in.Type] -= own
 	parts := make([]domain.Figure, 0, 2)
 	if own > 0 {
-		q, err := p.ladder(p.set.ValuationHub, in.Type)
+		q, err := p.book.ladder(p.set.ValuationHub, in.Type)
 		if err != nil {
 			return domain.Figure{}, err
 		}
 		parts = append(parts, domain.ValueStock(own, q))
 	}
 	if rest := in.Need - own; rest > 0 {
-		offers, err := p.offers(in.Type, rest)
+		offers, err := p.book.offers(in.Type, rest)
 		if err != nil {
 			return domain.Figure{}, err
 		}
@@ -176,7 +87,7 @@ func (p *pricer) material(in domain.Input, child *domain.Node) (domain.Figure, e
 		for i, o := range offers {
 			figs[i] = o.Buy
 		}
-		parts = append(parts, cheapest(figs))
+		parts = append(parts, domain.Cheapest(figs))
 	}
 	return domain.Sum(parts...), nil
 }
@@ -218,7 +129,7 @@ func (t *Trees) price(ctx context.Context, a actor.Actor, tree domain.Tree, spec
 	if err != nil {
 		return err
 	}
-	p := &pricer{t: t, ctx: ctx, a: a, set: set, quotes: map[[2]uint64]market.DepthQuote{}, haul: map[id.Type]domain.Hauling{},
+	p := &pricer{t: t, ctx: ctx, a: a, set: set, book: newQuoteBook(ctx, t.d.Hubs, t.d.Volumes, set),
 		stock: map[id.Type]uint64{}, built: map[id.Type]domain.Figure{}}
 	for typ, groups := range free {
 		for _, g := range groups {
@@ -236,7 +147,7 @@ func (t *Trees) price(ctx context.Context, a actor.Actor, tree domain.Tree, spec
 	for i := len(tree.Nodes) - 1; i >= 0; i-- {
 		n := tree.Nodes[i]
 		v := &views[i]
-		if v.Offers, err = p.offers(n.Type, n.Quantity); err != nil {
+		if v.Offers, err = p.book.offers(n.Type, n.Quantity); err != nil {
 			return err
 		}
 		if n.Mode != domain.ModeBuild {
