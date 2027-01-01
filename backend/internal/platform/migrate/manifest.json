@@ -114,6 +114,11 @@
    "version": 50,
    "description": "today",
    "checksum_sha384": "62c127beb8ef0f970907b10e0e3b3ff9b62488f937173bb02b67bdaaeb7d08cd94566f251f4a82d8e89c79e04353ecb3"
+  },
+  {
+   "version": 51,
+   "description": "market data confirmed at",
+   "checksum_sha384": "bfee8adc01726002c2e4510746165f0f9f48168d242d18061443a413ae1bc369c41ced88454a4b120cd652561be0778f"
   }
  ]
 }

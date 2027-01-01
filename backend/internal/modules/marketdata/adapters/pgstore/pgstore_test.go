@@ -427,8 +427,70 @@ func TestTouchingASnapshotMovesOnlyTheFetchTimeAndTheWindow(t *testing.T) {
 	}
 	head, _ := r.store.SnapshotHead(context.Background(), sid)
 	snap, _ := r.store.Snapshot(context.Background(), forge)
-	if head.ObservedAt != t0 || head.Expires != t0+9000 || snap.FetchedAt != t0+5000 || len(snap.Locations) != 2 {
+	if head.ObservedAt != t0 || head.ETag != "e" || head.Expires != t0+9000 || snap.ObservedAt != t0 || snap.FetchedAt != t0+5000 || len(snap.Locations) != 2 {
 		t.Fatalf("head %+v snap %+v", head, snap)
+	}
+}
+
+// A 304 confirms the stored book: the confirmation time moves, never back, and the data stays.
+func TestATouchConfirmsTheBookAndNeverMovesTheConfirmationBack(t *testing.T) {
+	r := setup(t)
+	sid := r.hold("alert:1", forge)
+	ctx := context.Background()
+	if _, err := r.store.StoreSnapshot(ctx, sid, application.NewSnapshot{ObservedAt: t0, FetchedAt: t0, ETag: "e", OrderCount: 1, WithLevels: true, Ladders: []domain.LocationLadder{ladder(60003760)}}, rows(1000, 900), nil); err != nil {
+		t.Fatal(err)
+	}
+	if snap, _ := r.store.Snapshot(ctx, forge); snap.ConfirmedAt != 0 {
+		t.Fatalf("a snapshot no 304 confirmed has ConfirmedAt %d", snap.ConfirmedAt)
+	}
+	if err := r.store.TouchSnapshot(ctx, sid, t0+600_000, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.store.TouchSnapshot(ctx, sid, t0+300_000, 0); err != nil { // an older reply landing late
+		t.Fatal(err)
+	}
+	snap, _ := r.store.Snapshot(ctx, forge)
+	lv, _ := r.store.Levels(ctx, forge, 60003760)
+	many, _ := r.store.LevelsMany(ctx, []application.LevelKey{{Market: forge, Location: 60003760}})
+	if snap.ObservedAt != t0 || snap.ConfirmedAt != t0+600_000 || lv.ObservedAt != t0 || lv.ConfirmedAt != t0+600_000 ||
+		many[application.LevelKey{Market: forge, Location: 60003760}].ConfirmedAt != t0+600_000 || len(snap.Locations) != 2 || len(lv.Asks) != 2 {
+		t.Fatalf("snap %+v levels %+v many %+v", snap, lv, many)
+	}
+	if got := r.count(`SELECT COUNT(*) FROM outbox`); got != 0 {
+		t.Fatalf("a 304 wrote %d outbox rows", got)
+	}
+}
+
+// A new observation is new data: the old confirmation does not carry over, a stale (older) answer
+// changes nothing, and the same observation keeps what confirmed it.
+func TestANewObservationResetsTheConfirmationAnOlderOneKeepsIt(t *testing.T) {
+	r := setup(t)
+	sid := r.hold("alert:1", forge)
+	ctx := context.Background()
+	store := func(observed clock.Millis) bool {
+		ok, err := r.store.StoreSnapshot(ctx, sid, application.NewSnapshot{ObservedAt: observed, FetchedAt: observed + 1000, ETag: "e", OrderCount: 1}, rows(1000, 900), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ok
+	}
+	store(t0)
+	if err := r.store.TouchSnapshot(ctx, sid, t0+600_000, 0); err != nil {
+		t.Fatal(err)
+	}
+	if store(t0 - 1) { // older than stored: nothing is written
+		t.Fatal("an older observation was stored")
+	}
+	if snap, _ := r.store.Snapshot(ctx, forge); snap.ConfirmedAt != t0+600_000 || snap.ObservedAt != t0 {
+		t.Fatalf("after an older answer: %+v", snap)
+	}
+	store(t0) // the same observation again
+	if snap, _ := r.store.Snapshot(ctx, forge); snap.ConfirmedAt != t0+600_000 {
+		t.Fatalf("after the same observation: ConfirmedAt %d", snap.ConfirmedAt)
+	}
+	store(t0 + 700_000) // the book changed
+	if snap, _ := r.store.Snapshot(ctx, forge); snap.ObservedAt != t0+700_000 || snap.ConfirmedAt != 0 {
+		t.Fatalf("after new data: %+v", snap)
 	}
 }
 

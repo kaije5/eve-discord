@@ -39,7 +39,7 @@ func TestMigration0038AppliesOnADatabaseThatAlreadyHoldsMigration0050(t *testing
 		t.Fatalf("migrations %d and %d do not ship", profitVersion, feeCharacterVersion)
 	}
 	db := pgtest.NewEmpty(t)
-	if rep, err := migrate.Apply(ctx, secret.New(db.URL), without, nil); err != nil || rep.Applied[len(rep.Applied)-1] != 50 {
+	if rep, err := migrate.Apply(ctx, secret.New(db.URL), without, nil); err != nil || rep.Applied[len(rep.Applied)-1] != 51 {
 		t.Fatalf("history before: %+v %v", rep, err)
 	}
 	conn := pgtest.Connect(t, db)
@@ -114,7 +114,7 @@ build_source_kind, build_source_character_id, build_location_id, facility_profil
 }
 
 // Migration 0039 adds one nullable column to a table that 0038 made and that production may already
-// hold rows of: it must apply alone on a history that ends at 0050, and keep the rows it finds.
+// hold rows of: it must apply alone on a history that ends at 0051, and keep the rows it finds.
 func TestMigration0039AddsTheFeeCharacterToSettingsThatAlreadyExist(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()

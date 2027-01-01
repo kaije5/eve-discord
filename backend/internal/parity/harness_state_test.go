@@ -72,7 +72,7 @@ func dumpTable(ctx context.Context, conn *pgx.Conn, table string, rules *Rules, 
 		}
 		row := map[string]any{}
 		for i, f := range fields {
-			if rules.dropsColumn(table, f.Name) {
+			if rules.dropsColumn(table, f.Name) || rules.dropsAddedColumn(table, f.Name, vals[i]) {
 				continue
 			}
 			row[f.Name] = plain(vals[i])

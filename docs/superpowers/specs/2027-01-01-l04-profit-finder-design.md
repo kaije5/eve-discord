@@ -145,6 +145,7 @@ The rules are L03's (section 4.9 there; D5 decided: the existing market limit, `
 3. A row is ranked only when every price and the install cost behind it is fresh. A stale part removes the row from the ranking and the page names the stale part.
 4. A figure is never estimated from another: a missing bid ladder is not filled from asks, a missing skill is not filled from the base fee, a missing install cost is not filled with zero, a missing volume is not filled with a default.
 5. The whole list is recomputed on every read; no price is stored (section 4.10).
+6. **Age counts from the last confirmation (added after T10, [ADR 0048](../../adr/0048-a-304-confirms-a-price.md)).** "Fresh" is the reader's answer; it counts a price's age from the later of ESI's `Last-Modified` and the last `304` that confirmed the book, so a quiet market stays rankable while ESI keeps confirming it. The observation time the finder stores and shows ("price as of", "what changed") is still `Last-Modified`. T10 found the gap: before the fix a quiet market left the ranking after 900 s.
 
 ### 4.6 The "formula not yet checked in game" label
 

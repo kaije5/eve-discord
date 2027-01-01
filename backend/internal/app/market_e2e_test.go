@@ -577,3 +577,52 @@ func TestEveryEnvelopeTheRealFlowWritesMatchesItsContract(t *testing.T) {
 		t.Errorf("%d job executions failed in a healthy flow", got)
 	}
 }
+
+// A quiet market answers 304 to every refresh. Each 304 is ESI confirming the book, so the price
+// stays fresh past the freshness limit although its data time is old; the data time itself does
+// not move, and the first changed book replaces the price and ends the confirmation.
+func TestAQuietMarketStaysFreshOn304sAndARealChangeStillShowsAtOnce(t *testing.T) {
+	w := newMarketWorld(t)
+	alice := w.user(t, 111, true)
+	aid := w.alert(t, alice, 5_000_000, alertsdomain.Above) // never crosses
+	w.waitFor(t, "the first collection", func() bool { o, _ := w.esi.requests(); return o >= 1 })
+	w.waitFor(t, "the stored snapshot", func() bool { return w.count(t, `SELECT COUNT(*) FROM market_data_snapshots`) == 1 })
+	observed := int64(w.clk.Now())
+	summary := func() alertsapp.Summary {
+		t.Helper()
+		s, err := w.r.Alerts().Summary(context.Background(), alice, aid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	want := 1
+	// Four refreshes, 24 minutes in all: past the 15-minute limit, every one a 304.
+	for i := 0; i < 4; i++ {
+		w.clk.Advance(refresh + time.Minute)
+		want++
+		w.waitFor(t, "a 304 refresh", func() bool { o, _ := w.esi.requests(); return o >= want })
+		w.waitFor(t, "the confirmation", func() bool {
+			return w.count(t, `SELECT COUNT(*) FROM market_data_snapshots WHERE confirmed_at >= $1`, int64(w.clk.Now())) == 1
+		})
+	}
+	if got := w.count(t, `SELECT COUNT(*) FROM market_data_snapshots WHERE observed_at = $1`, observed); got != 1 {
+		t.Fatalf("a 304 moved the observation time (rows still at %d: %d)", observed, got)
+	}
+	s := summary()
+	if s.Price.Freshness.Kind != market.Fresh || s.Price.ObservedAt == nil || int64(*s.Price.ObservedAt) != observed || s.Price.Price == nil || s.Price.Price.Hundredths() != 12_000 {
+		t.Fatalf("after 304s the price is %+v, want fresh, the old data time and the same price", s.Price)
+	}
+
+	// The book changes: the next refresh is a 200, with its own observation and no confirmation.
+	w.esi.setBook(13_000, 9_000)
+	w.clk.Advance(refresh + time.Minute)
+	w.waitFor(t, "the changed book", func() bool {
+		return w.count(t, `SELECT COUNT(*) FROM market_data_snapshots WHERE observed_at = $1 AND confirmed_at IS NULL`, int64(w.clk.Now())) == 1
+	})
+	s = summary()
+	if s.Price.Freshness.Kind != market.Fresh || s.Price.Price == nil || s.Price.Price.Hundredths() != 13_000 || int64(*s.Price.ObservedAt) != int64(w.clk.Now()) {
+		t.Fatalf("after the change the price is %+v", s.Price)
+	}
+
+}

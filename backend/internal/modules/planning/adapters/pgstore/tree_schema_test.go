@@ -41,7 +41,7 @@ func TestMigrations0032To0037ApplyOnADatabaseThatAlreadyHoldsMigration0050(t *te
 		t.Fatalf("expected migrations %d to %d to ship, found %d of them", firstTree, lastTree, len(all)-len(without))
 	}
 	db := pgtest.NewEmpty(t)
-	if rep, err := migrate.Apply(ctx, secret.New(db.URL), without, nil); err != nil || rep.Applied[len(rep.Applied)-1] != 50 {
+	if rep, err := migrate.Apply(ctx, secret.New(db.URL), without, nil); err != nil || rep.Applied[len(rep.Applied)-1] != 51 {
 		t.Fatalf("history before: %+v %v", rep, err)
 	}
 	conn := pgtest.Connect(t, db)
@@ -230,7 +230,7 @@ func TestMigration0036AppliesOnADatabaseThatHoldsMigration0050AndASettingsRow(t 
 		t.Fatal("migration 36 does not ship")
 	}
 	db := pgtest.NewEmpty(t)
-	if rep, err := migrate.Apply(ctx, secret.New(db.URL), before, nil); err != nil || rep.Applied[len(rep.Applied)-1] != 50 {
+	if rep, err := migrate.Apply(ctx, secret.New(db.URL), before, nil); err != nil || rep.Applied[len(rep.Applied)-1] != 51 {
 		t.Fatalf("history before: %+v %v", rep, err)
 	}
 	conn := pgtest.Connect(t, db)

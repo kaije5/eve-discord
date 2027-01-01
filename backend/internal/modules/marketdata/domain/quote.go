@@ -99,6 +99,14 @@ func PriceInScope(rows []LocationBest, scope market.Scope, side market.Side) *mo
 	return best
 }
 
+// FreshnessBasis is the time a price's age is counted from: the later of its observation and the
+// last time ESI confirmed the book unchanged (a 304). A zero confirmation means none. The
+// observation itself never moves: it is the time of the data, and alerts and "what changed" rest on
+// it.
+func FreshnessBasis(observedAt, confirmedAt clock.Millis) clock.Millis {
+	return max(observedAt, confirmedAt)
+}
+
 // FreshnessOf compares an observation's age with the limit. An age equal to the limit is still
 // fresh; no observation is Unavailable and one stamped in the future is fresh.
 func FreshnessOf(observedAt *clock.Millis, now clock.Millis, limit time.Duration) market.Freshness {

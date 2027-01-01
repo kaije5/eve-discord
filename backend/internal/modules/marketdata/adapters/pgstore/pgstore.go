@@ -66,11 +66,13 @@ ON CONFLICT (holder) DO UPDATE SET subscription_id = excluded.subscription_id`)
 	snapshotHeadRow = pg.Static("marketdata.snapshots.head",
 		`SELECT observed_at, etag, expires_at FROM market_data_snapshots WHERE subscription_id = $1`)
 	touchSnapshot = pg.Static("marketdata.snapshots.touch",
-		`UPDATE market_data_snapshots SET fetched_at = $1, expires_at = COALESCE($2, expires_at) WHERE subscription_id = $3`)
+		`UPDATE market_data_snapshots SET fetched_at = $1, confirmed_at = GREATEST(COALESCE(confirmed_at, $1), $1),
+expires_at = COALESCE($2, expires_at) WHERE subscription_id = $3`)
 	upsertSnapshot = pg.Static("marketdata.snapshots.upsert",
 		`INSERT INTO market_data_snapshots (subscription_id, observed_at, fetched_at, etag, expires_at, order_count, levels_stored)
 VALUES ($1, $2, $3, $4, $5, $6, $7)
 ON CONFLICT (subscription_id) DO UPDATE SET observed_at = excluded.observed_at, fetched_at = excluded.fetched_at,
+confirmed_at = CASE WHEN excluded.observed_at = market_data_snapshots.observed_at THEN market_data_snapshots.confirmed_at END,
 etag = excluded.etag, expires_at = excluded.expires_at, order_count = excluded.order_count, levels_stored = excluded.levels_stored`)
 	clearLocations = pg.Static("marketdata.snapshots.clear_locations",
 		`DELETE FROM market_data_snapshot_locations WHERE subscription_id = $1`)
@@ -84,7 +86,7 @@ VALUES ($1, $2, $3, $4, $5, $6)`)
 	insertLevel = pg.Static("marketdata.snapshots.insert_level",
 		`INSERT INTO market_data_snapshot_levels (subscription_id, location_id, side, rank, price, volume) VALUES ($1, $2, $3, $4, $5, $6)`)
 	levelsHead = pg.Static("marketdata.snapshots.levels_head",
-		`SELECT observed_at, levels_stored FROM market_data_snapshots WHERE subscription_id = $1`)
+		`SELECT observed_at, COALESCE(confirmed_at, 0), levels_stored FROM market_data_snapshots WHERE subscription_id = $1`)
 	locationFlags = pg.Static("marketdata.snapshots.location_flags",
 		`SELECT asks_truncated, bids_truncated FROM market_data_snapshot_locations WHERE subscription_id = $1 AND location_id = $2`)
 	readLevels = pg.Static("marketdata.snapshots.levels",
@@ -94,7 +96,7 @@ VALUES ($1, $2, $3, $4, $5, $6)`)
 FROM unnest($1::bigint[], $2::bigint[]) AS k(region_id, type_id)
 JOIN market_data_subscriptions s ON s.region_id = k.region_id AND s.type_id = k.type_id`)
 	levelsHeads = pg.Static("marketdata.snapshots.levels_heads",
-		`SELECT subscription_id, observed_at FROM market_data_snapshots WHERE subscription_id = ANY($1) AND levels_stored = 1`)
+		`SELECT subscription_id, observed_at, COALESCE(confirmed_at, 0) FROM market_data_snapshots WHERE subscription_id = ANY($1) AND levels_stored = 1`)
 	locationFlagsMany = pg.Static("marketdata.snapshots.location_flags_many",
 		`SELECT f.subscription_id, f.location_id, f.asks_truncated, f.bids_truncated
 FROM unnest($1::bigint[], $2::bigint[]) AS k(subscription_id, location_id)
@@ -105,7 +107,7 @@ FROM unnest($1::bigint[], $2::bigint[]) AS k(subscription_id, location_id)
 JOIN market_data_snapshot_levels l ON l.subscription_id = k.subscription_id AND l.location_id = k.location_id
 ORDER BY l.subscription_id, l.location_id, l.side COLLATE "C", l.rank`)
 	snapshotHeader = pg.Static("marketdata.snapshots.header",
-		`SELECT observed_at, fetched_at FROM market_data_snapshots WHERE subscription_id = $1`)
+		`SELECT observed_at, fetched_at, COALESCE(confirmed_at, 0) FROM market_data_snapshots WHERE subscription_id = $1`)
 	snapshotLocations = pg.Static("marketdata.snapshots.locations",
 		`SELECT location_id, best_sell, sell_volume, best_buy, buy_volume
 FROM market_data_snapshot_locations WHERE subscription_id = $1 ORDER BY location_id`)
@@ -742,8 +744,8 @@ func (s *Store) Snapshot(ctx context.Context, m market.Market) (*application.Sto
 		case err != nil:
 			return err
 		}
-		var observed, fetched int64
-		switch err := tx.QueryRow(ctx, snapshotHeader, sid).Scan(&observed, &fetched); {
+		var observed, fetched, confirmed int64
+		switch err := tx.QueryRow(ctx, snapshotHeader, sid).Scan(&observed, &fetched, &confirmed); {
 		case errors.Is(err, pg.ErrNoRows):
 			return nil
 		case err != nil:
@@ -754,7 +756,7 @@ func (s *Store) Snapshot(ctx context.Context, m market.Market) (*application.Sto
 			return err
 		}
 		defer rows.Close()
-		snap := &application.StoredSnapshot{ObservedAt: clock.Millis(observed), FetchedAt: clock.Millis(fetched)}
+		snap := &application.StoredSnapshot{ObservedAt: clock.Millis(observed), FetchedAt: clock.Millis(fetched), ConfirmedAt: clock.Millis(confirmed)}
 		for rows.Next() {
 			var loc, sellVol, buyVol int64
 			var sell, buy *int64
@@ -799,8 +801,8 @@ func (s *Store) Levels(ctx context.Context, m market.Market, location uint64) (*
 		case err != nil:
 			return err
 		}
-		var observed, stored int64
-		switch err := tx.QueryRow(ctx, levelsHead, sid).Scan(&observed, &stored); {
+		var observed, confirmed, stored int64
+		switch err := tx.QueryRow(ctx, levelsHead, sid).Scan(&observed, &confirmed, &stored); {
 		case errors.Is(err, pg.ErrNoRows):
 			return nil
 		case err != nil:
@@ -810,7 +812,7 @@ func (s *Store) Levels(ctx context.Context, m market.Market, location uint64) (*
 		if stored != 1 {
 			return nil
 		}
-		lv := &application.StoredLevels{ObservedAt: clock.Millis(observed)}
+		lv := &application.StoredLevels{ObservedAt: clock.Millis(observed), ConfirmedAt: clock.Millis(confirmed)}
 		var asksCut, bidsCut int64
 		switch err := tx.QueryRow(ctx, locationFlags, sid, clampInt64(location)).Scan(&asksCut, &bidsCut); {
 		case errors.Is(err, pg.ErrNoRows):
@@ -871,18 +873,19 @@ func (s *Store) LevelsMany(ctx context.Context, keys []application.LevelKey) (ma
 		for _, sid := range sids {
 			ids = append(ids, sid)
 		}
-		heads := map[int64]clock.Millis{}
+		type head struct{ observed, confirmed clock.Millis }
+		heads := map[int64]head{}
 		rows, err := tx.Query(ctx, levelsHeads, ids)
 		if err != nil {
 			return err
 		}
 		for rows.Next() {
-			var sid, observed int64
-			if err := rows.Scan(&sid, &observed); err != nil {
+			var sid, observed, confirmed int64
+			if err := rows.Scan(&sid, &observed, &confirmed); err != nil {
 				rows.Close()
 				return err
 			}
-			heads[sid] = clock.Millis(observed)
+			heads[sid] = head{clock.Millis(observed), clock.Millis(confirmed)}
 		}
 		rows.Close()
 		if err := rows.Err(); err != nil {
@@ -910,7 +913,8 @@ func (s *Store) LevelsMany(ctx context.Context, keys []application.LevelKey) (ma
 		}
 		// A location with a stored snapshot but no ladder is an empty book, not a missing market.
 		for sl, k := range wanted {
-			out[k] = &application.StoredLevels{ObservedAt: heads[sl.sid]}
+			h := heads[sl.sid]
+			out[k] = &application.StoredLevels{ObservedAt: h.observed, ConfirmedAt: h.confirmed}
 		}
 		flags, err := tx.Query(ctx, locationFlagsMany, sidCol, locCol)
 		if err != nil {
