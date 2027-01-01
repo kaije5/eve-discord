@@ -5119,14 +5119,15 @@
    "columns": []
   },
   "marketdata.snapshots.head": {
-   "sql_sha256": "a76eab86f6587633da07ff46e94d0057b0ec945bfaf2de643e5565219b924068",
+   "sql_sha256": "abca7c59aa87887e3c48b1134593030b713e2b6c174ccddee465063b373379cd",
    "params": [
     "int8"
    ],
    "columns": [
     "observed_at:int8",
     "etag:text",
-    "expires_at:int8"
+    "expires_at:int8",
+    "page_etags:_text"
    ]
   },
   "marketdata.snapshots.header": {
@@ -5269,7 +5270,7 @@
    "columns": []
   },
   "marketdata.snapshots.upsert": {
-   "sql_sha256": "00783f3092502d944a2a95dedf90b613c2add4b1c389d11c115c60de9aabad8f",
+   "sql_sha256": "1f6deb5653927183c745fe5de8162e77f19425302ec90d68d2bd77ead6081a59",
    "params": [
     "int8",
     "int8",
@@ -5277,7 +5278,8 @@
     "text",
     "int8",
     "int8",
-    "int8"
+    "int8",
+    "_text"
    ],
    "columns": []
   },

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math/rand"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -461,7 +462,7 @@ func TestConfigurationIsValidated(t *testing.T) {
 	}
 }
 
-func TestAPublicPagedReadSendsTheValidatorOnTheFirstPageOnlyAndReturnsTheETag(t *testing.T) {
+func TestAPublicPagedReadWithOnlyAPageOneValidatorSendsItOnPageOneAndReturnsEveryETag(t *testing.T) {
 	r := newRig(t, 0, 1<<20, func(w http.ResponseWriter, req *http.Request) {
 		p, _ := strconv.Atoi(req.URL.Query().Get("page"))
 		w.Header().Set("Last-Modified", lm0)
@@ -469,11 +470,11 @@ func TestAPublicPagedReadSendsTheValidatorOnTheFirstPageOnlyAndReturnsTheETag(t 
 		w.Header().Set("X-Pages", "3")
 		_, _ = fmt.Fprintf(w, `[{"page":%d}]`, p)
 	})
-	got, err := r.c.GetAllPagesPublic(context.Background(), pathFor, "market-order", `"old"`, 50)
+	got, err := r.c.GetAllPagesPublic(context.Background(), pathFor, "market-order", []string{`"old"`}, 50)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.NotModified || len(got.Pages) != 3 || got.ETag != `"book-1"` || got.LastModified != lm0 || got.ObservedAt != clock.Millis(1_797_345_262_000) {
+	if got.NotModified || len(got.Pages) != 3 || got.ETag != `"book-1"` || len(got.ETags) != 3 || got.ETags[2] != `"book-1"` || got.LastModified != lm0 || got.ObservedAt != clock.Millis(1_797_345_262_000) {
 		t.Fatalf("%+v", got)
 	}
 	for i, req := range r.seen {
@@ -487,12 +488,13 @@ func TestAPublicPagedReadSendsTheValidatorOnTheFirstPageOnlyAndReturnsTheETag(t 
 	}
 }
 
-func TestAPublicPagedReadThatGets304StopsAtOnceWithTheNewWindow(t *testing.T) {
+func TestAPublicPagedReadOfOnePageThatGets304ConfirmsWithTheNewWindow(t *testing.T) {
 	r := newRig(t, 0, 1<<20, func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Expires", "Tue, 15 Dec 2026 14:39:22 GMT")
+		w.Header().Set("X-Pages", "1")
 		w.WriteHeader(http.StatusNotModified)
 	})
-	got, err := r.c.GetAllPagesPublic(context.Background(), pathFor, "market-order", `"old"`, 50)
+	got, err := r.c.GetAllPagesPublic(context.Background(), pathFor, "market-order", []string{`"old"`}, 50)
 	if err != nil || !got.NotModified || len(got.Pages) != 0 || got.Expires == 0 || r.count() != 1 {
 		t.Fatalf("%+v %v %d", got, err, r.count())
 	}
@@ -500,7 +502,7 @@ func TestAPublicPagedReadThatGets304StopsAtOnceWithTheNewWindow(t *testing.T) {
 
 func TestAPublicPagedReadRefusesMorePagesThanTheCallerAllows(t *testing.T) {
 	r := pagedServer(t, func(int) string { return lm0 }, func(int) int { return 51 }, never)
-	_, err := r.c.GetAllPagesPublic(context.Background(), pathFor, "market-order", "", 50)
+	_, err := r.c.GetAllPagesPublic(context.Background(), pathFor, "market-order", nil, 50)
 	var e *esi.Error
 	if !errors.As(err, &e) || e.Kind != esi.KindProtocol || r.count() != 1 {
 		t.Fatalf("%v (%d requests)", err, r.count())
@@ -514,7 +516,7 @@ func TestAPublicPagedReadRejectsAChangedSnapshotAndAFailedPage(t *testing.T) {
 		}
 		return lm0
 	}, func(int) int { return 2 }, never)
-	got, err := r.c.GetAllPagesPublic(context.Background(), pathFor, "market-order", "", 50)
+	got, err := r.c.GetAllPagesPublic(context.Background(), pathFor, "market-order", nil, 50)
 	var e *esi.Error
 	if !errors.As(err, &e) || e.Kind != esi.KindInconsistent || len(got.Pages) != 0 {
 		t.Fatalf("%+v %v", got, err)
@@ -525,7 +527,213 @@ func TestAPublicPagedReadRejectsAChangedSnapshotAndAFailedPage(t *testing.T) {
 		}
 		return 0
 	})
-	if _, err := r.c.GetAllPagesPublic(context.Background(), pathFor, "market-order", "", 50); !errors.As(err, &e) || e.Kind != esi.KindServer {
+	if _, err := r.c.GetAllPagesPublic(context.Background(), pathFor, "market-order", nil, 50); !errors.As(err, &e) || e.Kind != esi.KindServer {
 		t.Fatalf("%v", err)
+	}
+}
+
+// ---- conditional reads of every page (ADR 0048 amendment)
+
+// book is a controllable multi-page public market: each page has a version; a request that carries
+// the page's current ETag gets a 304. xpagesOn304 says whether a 304 repeats X-Pages.
+type book struct {
+	pages       int
+	version     map[int]int // page -> version; absent means 1
+	lm          string
+	xpagesOn304 bool
+	status      map[int]int // page -> forced status for a request (503, 429 ...)
+}
+
+func (b *book) etag(p int) string { return fmt.Sprintf(`"p%d-v%d"`, p, max(b.version[p], 1)) }
+
+func (b *book) handler() http.HandlerFunc {
+	return func(w http.ResponseWriter, req *http.Request) {
+		p, _ := strconv.Atoi(req.URL.Query().Get("page"))
+		if st := b.status[p]; st != 0 {
+			w.WriteHeader(st)
+			return
+		}
+		w.Header().Set("Expires", "Tue, 15 Dec 2026 14:39:22 GMT")
+		w.Header().Set("ETag", b.etag(p))
+		if req.Header.Get("If-None-Match") == b.etag(p) {
+			if b.xpagesOn304 {
+				w.Header().Set("X-Pages", strconv.Itoa(b.pages))
+			}
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		w.Header().Set("Last-Modified", b.lm)
+		w.Header().Set("X-Pages", strconv.Itoa(b.pages))
+		_, _ = fmt.Fprintf(w, `[{"page":%d}]`, p)
+	}
+}
+
+func etagsOf(b *book, n int) []string {
+	out := make([]string, n)
+	for p := 1; p <= n; p++ {
+		out[p-1] = b.etag(p)
+	}
+	return out
+}
+
+// requests prints what the server saw as "page/validator" (validator "-" when none).
+func requests(r *rig) []string {
+	var out []string
+	for _, q := range r.seen {
+		v := q.Header.Get("If-None-Match")
+		if v == "" {
+			v = "-"
+		}
+		out = append(out, q.URL.Query().Get("page")+"/"+v)
+	}
+	return out
+}
+
+func TestEveryPageOfAStoredMarketIsConditionalAndAll304IsNotModified(t *testing.T) {
+	b := &book{pages: 3, lm: lm0, xpagesOn304: true}
+	r := newRig(t, 0, 1<<20, b.handler())
+	got, err := r.c.GetAllPagesPublic(context.Background(), pathFor, "market-order", etagsOf(b, 3), 50)
+	if err != nil || !got.NotModified || len(got.Pages) != 0 || got.Expires == 0 || len(got.ETags) != 3 {
+		t.Fatalf("%+v %v", got, err)
+	}
+	want := []string{`1/"p1-v1"`, `2/"p2-v1"`, `3/"p3-v1"`}
+	if fmt.Sprint(requests(r)) != fmt.Sprint(want) {
+		t.Fatalf("requests %v, want %v", requests(r), want)
+	}
+}
+
+func TestAChangeOnALaterPageIsNeverHiddenByAPageOne304(t *testing.T) {
+	b := &book{pages: 3, lm: lm0, xpagesOn304: true, version: map[int]int{}}
+	prev := etagsOf(b, 3)
+	b.version[2] = 2
+	r := newRig(t, 0, 1<<20, b.handler())
+	got, err := r.c.GetAllPagesPublic(context.Background(), pathFor, "market-order", prev, 50)
+	if err != nil || got.NotModified || len(got.Pages) != 3 || len(got.ETags) != 3 || got.ETags[1] != `"p2-v2"` || got.ETags[0] != `"p1-v1"` {
+		t.Fatalf("%+v %v", got, err)
+	}
+	for i, body := range got.Pages {
+		if string(body) != fmt.Sprintf(`[{"page":%d}]`, i+1) {
+			t.Fatalf("page %d body %s", i+1, body)
+		}
+	}
+	// page 1 and 2 conditional; page 1 again unconditionally (its 304 had no body); page 2 is reused;
+	// page 3 is read unconditionally.
+	want := []string{`1/"p1-v1"`, `2/"p2-v1"`, `1/-`, `3/-`}
+	if fmt.Sprint(requests(r)) != fmt.Sprint(want) {
+		t.Fatalf("requests %v, want %v", requests(r), want)
+	}
+}
+
+func TestAPageOne200RereadsTheRestUnconditionally(t *testing.T) {
+	b := &book{pages: 2, lm: lm0, xpagesOn304: true, version: map[int]int{}}
+	prev := etagsOf(b, 2)
+	b.version[1] = 2
+	r := newRig(t, 0, 1<<20, b.handler())
+	got, err := r.c.GetAllPagesPublic(context.Background(), pathFor, "market-order", prev, 50)
+	if err != nil || got.NotModified || len(got.Pages) != 2 || got.ETag != `"p1-v2"` {
+		t.Fatalf("%+v %v", got, err)
+	}
+	if want := []string{`1/"p1-v1"`, `2/-`}; fmt.Sprint(requests(r)) != fmt.Sprint(want) {
+		t.Fatalf("requests %v, want %v", requests(r), want)
+	}
+}
+
+func TestAChangedPageCountIsANewObservationNeverAConfirmation(t *testing.T) {
+	for name, tc := range map[string]struct{ stored, now int }{"grows": {2, 3}, "shrinks": {3, 2}, "to one": {2, 1}, "from one": {1, 2}} {
+		b := &book{pages: tc.now, lm: lm0, xpagesOn304: true}
+		prev := etagsOf(b, tc.stored) // every stored page's ETag still matches: only the count moved
+		r := newRig(t, 0, 1<<20, b.handler())
+		got, err := r.c.GetAllPagesPublic(context.Background(), pathFor, "market-order", prev, 50)
+		if err != nil || got.NotModified || len(got.Pages) != tc.now || len(got.ETags) != tc.now {
+			t.Fatalf("%s: %+v %v", name, got, err)
+		}
+	}
+}
+
+func TestA304WithoutXPagesDoesNotProveTheCountSoTheMarketIsReadInFull(t *testing.T) {
+	b := &book{pages: 2, lm: lm0}
+	r := newRig(t, 0, 1<<20, b.handler())
+	got, err := r.c.GetAllPagesPublic(context.Background(), pathFor, "market-order", etagsOf(b, 2), 50)
+	if err != nil || got.NotModified || len(got.Pages) != 2 || len(got.ETags) != 2 {
+		t.Fatalf("%+v %v", got, err)
+	}
+}
+
+func TestAStoredPageWithoutAnETagCannotBeConfirmed(t *testing.T) {
+	b := &book{pages: 2, lm: lm0, xpagesOn304: true}
+	r := newRig(t, 0, 1<<20, b.handler())
+	got, err := r.c.GetAllPagesPublic(context.Background(), pathFor, "market-order", []string{b.etag(1), ""}, 50)
+	if err != nil || got.NotModified || len(got.Pages) != 2 {
+		t.Fatalf("%+v %v", got, err)
+	}
+}
+
+func TestAFailedOr429PageConfirmsNothing(t *testing.T) {
+	for _, status := range []int{503, 429, 404} {
+		b := &book{pages: 3, lm: lm0, xpagesOn304: true, status: map[int]int{2: status}}
+		r := newRig(t, 0, 1<<20, b.handler())
+		got, err := r.c.GetAllPagesPublic(context.Background(), pathFor, "market-order", etagsOf(b, 3), 50)
+		var e *esi.Error
+		if !errors.As(err, &e) || got.NotModified || len(got.Pages) != 0 {
+			t.Fatalf("status %d: %+v %v", status, got, err)
+		}
+	}
+	// a failure after a page answered 200 is also only an error: nothing is returned.
+	b := &book{pages: 3, lm: lm0, xpagesOn304: true, version: map[int]int{1: 2}, status: map[int]int{3: 503}}
+	prev := []string{`"p1-v1"`, `"p2-v1"`, `"p3-v1"`}
+	r := newRig(t, 0, 1<<20, b.handler())
+	if got, err := r.c.GetAllPagesPublic(context.Background(), pathFor, "market-order", prev, 50); err == nil || got.NotModified || len(got.Pages) != 0 {
+		t.Fatalf("%+v %v", got, err)
+	}
+}
+
+func TestANotModifiedMarketWindowIsTheEarliestOfItsPages(t *testing.T) {
+	r := newRig(t, 0, 1<<20, func(w http.ResponseWriter, req *http.Request) {
+		if req.URL.Query().Get("page") == "1" {
+			w.Header().Set("Expires", "Tue, 15 Dec 2026 14:41:22 GMT")
+		} else {
+			w.Header().Set("Expires", "Tue, 15 Dec 2026 14:39:22 GMT")
+		}
+		w.Header().Set("X-Pages", "2")
+		w.WriteHeader(http.StatusNotModified)
+	})
+	got, err := r.c.GetAllPagesPublic(context.Background(), pathFor, "market-order", []string{`"a"`, `"b"`}, 50)
+	if err != nil || !got.NotModified || got.Expires != clock.Millis(1_797_345_562_000) {
+		t.Fatalf("%+v %v", got, err)
+	}
+}
+
+// Whatever the market does, a result may be NotModified only when every stored page answered 304,
+// the count is proven and equal. Randomised over page counts, changed pages and 304 headers.
+func TestNotModifiedOnlyWhenNoPageChangedAndTheCountIsProvenEqual(t *testing.T) {
+	rng := rand.New(rand.NewSource(48))
+	for i := 0; i < 300; i++ {
+		stored := 1 + rng.Intn(5)
+		now := stored
+		if rng.Intn(3) == 0 {
+			now = 1 + rng.Intn(6)
+		}
+		b := &book{pages: now, lm: lm0, xpagesOn304: rng.Intn(4) != 0, version: map[int]int{}}
+		prev := etagsOf(b, stored)
+		changed := false
+		for p := 1; p <= stored; p++ {
+			if rng.Intn(4) == 0 {
+				b.version[p] = 2
+				changed = true
+			}
+		}
+		r := newRig(t, 0, 1<<20, b.handler())
+		got, err := r.c.GetAllPagesPublic(context.Background(), pathFor, "market-order", prev, 50)
+		if err != nil {
+			t.Fatalf("case %d: %v", i, err)
+		}
+		wantNotModified := !changed && now == stored && b.xpagesOn304
+		if got.NotModified != wantNotModified {
+			t.Fatalf("case %d: stored %d now %d changed %v xpagesOn304 %v: NotModified %v", i, stored, now, changed, b.xpagesOn304, got.NotModified)
+		}
+		if !got.NotModified && (len(got.Pages) != now || len(got.ETags) != now) {
+			t.Fatalf("case %d: a changed market must come back whole: %d pages, %d etags, want %d", i, len(got.Pages), len(got.ETags), now)
+		}
+		r.srv.Close()
 	}
 }

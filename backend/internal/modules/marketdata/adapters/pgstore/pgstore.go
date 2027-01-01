@@ -64,16 +64,18 @@ ON CONFLICT (holder) DO UPDATE SET subscription_id = excluded.subscription_id`)
 		`SELECT holder FROM market_data_demand_holders WHERE starts_with(holder, $1) ORDER BY holder COLLATE "C"`)
 
 	snapshotHeadRow = pg.Static("marketdata.snapshots.head",
-		`SELECT observed_at, etag, expires_at FROM market_data_snapshots WHERE subscription_id = $1`)
+		`SELECT observed_at, etag, expires_at, page_etags FROM market_data_snapshots WHERE subscription_id = $1`)
 	touchSnapshot = pg.Static("marketdata.snapshots.touch",
 		`UPDATE market_data_snapshots SET fetched_at = $1, confirmed_at = GREATEST(COALESCE(confirmed_at, $1), $1),
 expires_at = COALESCE($2, expires_at) WHERE subscription_id = $3`)
 	upsertSnapshot = pg.Static("marketdata.snapshots.upsert",
-		`INSERT INTO market_data_snapshots (subscription_id, observed_at, fetched_at, etag, expires_at, order_count, levels_stored)
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+		`INSERT INTO market_data_snapshots (subscription_id, observed_at, fetched_at, etag, expires_at, order_count, levels_stored, page_etags)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 ON CONFLICT (subscription_id) DO UPDATE SET observed_at = excluded.observed_at, fetched_at = excluded.fetched_at,
-confirmed_at = CASE WHEN excluded.observed_at = market_data_snapshots.observed_at THEN market_data_snapshots.confirmed_at END,
-etag = excluded.etag, expires_at = excluded.expires_at, order_count = excluded.order_count, levels_stored = excluded.levels_stored`)
+confirmed_at = CASE WHEN excluded.observed_at = market_data_snapshots.observed_at
+AND excluded.page_etags IS NOT DISTINCT FROM market_data_snapshots.page_etags THEN market_data_snapshots.confirmed_at END,
+etag = excluded.etag, page_etags = excluded.page_etags, expires_at = excluded.expires_at, order_count = excluded.order_count,
+levels_stored = excluded.levels_stored`)
 	clearLocations = pg.Static("marketdata.snapshots.clear_locations",
 		`DELETE FROM market_data_snapshot_locations WHERE subscription_id = $1`)
 	clearLevels = pg.Static("marketdata.snapshots.clear_levels",
@@ -517,13 +519,14 @@ func headOf(ctx context.Context, q queryRower, sid int64) (*application.Snapshot
 	var observed int64
 	var etag *string
 	var expires *int64
-	switch err := q.QueryRow(ctx, snapshotHeadRow, sid).Scan(&observed, &etag, &expires); {
+	var pageETags []string
+	switch err := q.QueryRow(ctx, snapshotHeadRow, sid).Scan(&observed, &etag, &expires, &pageETags); {
 	case errors.Is(err, pg.ErrNoRows):
 		return nil, nil
 	case err != nil:
 		return nil, err
 	}
-	h := &application.SnapshotHead{ObservedAt: clock.Millis(observed)}
+	h := &application.SnapshotHead{ObservedAt: clock.Millis(observed), PageETags: pageETags}
 	if etag != nil {
 		h.ETag = *etag
 	}
@@ -564,7 +567,7 @@ func (s *Store) StoreSnapshot(ctx context.Context, sid application.SubscriptionI
 			return nil
 		}
 		if _, err := tx.Exec(ctx, upsertSnapshot, int64(sid), int64(snap.ObservedAt), int64(snap.FetchedAt), nilIfEmpty(snap.ETag),
-			millisOrNil(snap.Expires), int64(snap.OrderCount), levelsStored(snap.WithLevels)); err != nil {
+			millisOrNil(snap.Expires), int64(snap.OrderCount), levelsStored(snap.WithLevels), pageETagsOrNil(snap.PageETags)); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, clearLocations, int64(sid)); err != nil {
@@ -591,6 +594,15 @@ func (s *Store) StoreSnapshot(ctx context.Context, sid application.SubscriptionI
 		return nil
 	})
 	return stored, infra("store snapshot", err)
+}
+
+// pageETagsOrNil stores no validators as NULL, so a snapshot written before they were kept and one
+// written without them read alike: nothing to confirm against.
+func pageETagsOrNil(etags []string) any {
+	if len(etags) == 0 {
+		return nil
+	}
+	return etags
 }
 
 func levelsStored(with bool) int64 {

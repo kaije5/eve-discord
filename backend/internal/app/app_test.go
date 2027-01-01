@@ -250,8 +250,12 @@ func appliedMigrations(t *testing.T, e env) int {
 func TestStartMigratesAnEmptyDatabaseByDefault(t *testing.T) {
 	e := setup(t)
 	r, _ := start(t, e, e.config(t))
-	if n := appliedMigrations(t, e); n != 24 {
-		t.Fatalf("%d migrations applied, want the 24 shipped", n)
+	shipped, err := filepath.Glob("../../../migrations/postgres/*.sql")
+	if err != nil || len(shipped) == 0 {
+		t.Fatalf("shipped migrations %v: %v", shipped, err)
+	}
+	if n := appliedMigrations(t, e); n != len(shipped) {
+		t.Fatalf("%d migrations applied, want the %d shipped", n, len(shipped))
 	}
 	// The planning migrations sit below 0050 in the history; look each up by version.
 	conn := pgtest.Connect(t, e.db)

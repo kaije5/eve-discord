@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -671,5 +672,65 @@ func TestAnOlderObservationDoesNotReplaceTheLevels(t *testing.T) {
 	lv, _ := r.store.Levels(context.Background(), forge, 60003760)
 	if lv == nil || lv.ObservedAt != t0+10 || lv.Asks[0].Price.Hundredths() != 1000 {
 		t.Fatalf("levels = %+v", lv)
+	}
+}
+
+// The validators of every page are stored with the snapshot, in page order, and read back whole;
+// a snapshot stored without them reads back with none (it is then read in full, never confirmed).
+func TestPageETagsRoundTripInPageOrderAndAbsentOnesReadAsNone(t *testing.T) {
+	r := setup(t)
+	sid := r.hold("alert:1", forge)
+	ctx := context.Background()
+	put := func(observed clock.Millis, etags []string) {
+		t.Helper()
+		if _, err := r.store.StoreSnapshot(ctx, sid, application.NewSnapshot{ObservedAt: observed, FetchedAt: observed, ETag: "e", PageETags: etags, OrderCount: 1}, rows(1000, 900), nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put(t0, nil)
+	if h, err := r.store.SnapshotHead(ctx, sid); err != nil || h == nil || len(h.PageETags) != 0 {
+		t.Fatalf("head without validators = %+v %v", h, err)
+	}
+	put(t0+1, []string{`"b"`, `"a"`, ""})
+	h, err := r.store.SnapshotHead(ctx, sid)
+	if err != nil || h == nil || strings.Join(h.PageETags, "|") != `"b"|"a"|` || len(h.PageETags) != 3 {
+		t.Fatalf("head = %+v %v", h, err)
+	}
+}
+
+// The confirmation belongs to one observation with one set of page validators: the same observation
+// with another validator on any page (or another page count) is new data and clears it, the same
+// validators keep it. A 304 on page one can never leave a confirmation over a changed later page.
+func TestTheConfirmationSurvivesOnlyTheSameObservationWithTheSamePageETags(t *testing.T) {
+	ctx := context.Background()
+	for name, tc := range map[string]struct {
+		next []string
+		kept bool
+	}{
+		"same validators":    {[]string{"a", "b"}, true},
+		"page 2 changed":     {[]string{"a", "b2"}, false},
+		"page 1 changed":     {[]string{"a2", "b"}, false},
+		"a page was added":   {[]string{"a", "b", "c"}, false},
+		"a page was removed": {[]string{"a"}, false},
+		"validators dropped": {nil, false},
+		"same, other order":  {[]string{"b", "a"}, false},
+	} {
+		r := setup(t)
+		sid := r.hold("alert:1", forge)
+		put := func(etags []string) {
+			t.Helper()
+			if _, err := r.store.StoreSnapshot(ctx, sid, application.NewSnapshot{ObservedAt: t0, FetchedAt: t0 + 1000, ETag: "a", PageETags: etags, OrderCount: 1}, rows(1000, 900), nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+		put([]string{"a", "b"})
+		if err := r.store.TouchSnapshot(ctx, sid, t0+600_000, 0); err != nil {
+			t.Fatal(err)
+		}
+		put(tc.next)
+		snap, _ := r.store.Snapshot(ctx, forge)
+		if got := snap.ConfirmedAt != 0; got != tc.kept {
+			t.Fatalf("%s: ConfirmedAt %d, kept = %v, want %v", name, snap.ConfirmedAt, got, tc.kept)
+		}
 	}
 }

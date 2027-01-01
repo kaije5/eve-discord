@@ -28,7 +28,7 @@ const (
 
 // Client is the part of the shared ESI client this adapter uses.
 type Client interface {
-	GetAllPagesPublic(ctx context.Context, pathFor func(page int) string, group, ifNoneMatch string, maxPages int) (platform.Paged, error)
+	GetAllPagesPublic(ctx context.Context, pathFor func(page int) string, group string, ifNoneMatch []string, maxPages int) (platform.Paged, error)
 	Get(ctx context.Context, pathAndQuery, group, ifNoneMatch string) (platform.Response, error)
 }
 
@@ -109,12 +109,14 @@ func parseOrder(el json.RawMessage) (domain.Order, bool) {
 	return domain.Order{LocationID: *r.LocationID, IsBuy: *r.IsBuyOrder, Price: p, VolumeRemain: *r.VolumeRemain, MinVolume: *r.MinVolume}, true
 }
 
-// Orders implements application.OrdersSource: every order of one item in one region.
-func (s *Source) Orders(ctx context.Context, m market.Market, ifNoneMatch string) (application.OrdersResult, error) {
+// Orders implements application.OrdersSource: every order of one item in one region. pageETags are
+// the stored validators of every page; every stored page is requested conditionally and the result
+// is NotModified only when all of them answered 304 and the page count is unchanged.
+func (s *Source) Orders(ctx context.Context, m market.Market, pageETags []string) (application.OrdersResult, error) {
 	path := func(page int) string {
 		return fmt.Sprintf("/markets/%d/orders?type_id=%d&order_type=all&page=%d", m.Region, m.Type, page)
 	}
-	paged, err := s.c.GetAllPagesPublic(ctx, path, ordersGroup, ifNoneMatch, MaxOrderPages)
+	paged, err := s.c.GetAllPagesPublic(ctx, path, ordersGroup, pageETags, MaxOrderPages)
 	if err != nil {
 		return application.OrdersResult{}, err
 	}
@@ -127,7 +129,7 @@ func (s *Source) Orders(ctx context.Context, m market.Market, ifNoneMatch string
 	if paged.ObservedAt == 0 {
 		return application.OrdersResult{}, protocol("Last-Modified is not a valid date")
 	}
-	res := application.OrdersResult{ObservedAt: paged.ObservedAt, ETag: paged.ETag, Expires: paged.Expires}
+	res := application.OrdersResult{ObservedAt: paged.ObservedAt, ETag: paged.ETag, PageETags: paged.ETags, Expires: paged.Expires}
 	for _, body := range paged.Pages {
 		els, err := elements(body)
 		if err != nil {

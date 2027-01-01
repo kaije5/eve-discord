@@ -74,11 +74,11 @@ func TestOrdersAreReadFromEveryPageWithExactPricesAndTheSnapshotTime(t *testing.
 	r := newRig(t, pages(2, func(p int) string {
 		return "[" + order(p, []string{"3.8", "1234567890.12"}[p-1], "region") + "]"
 	}))
-	got, err := r.src.Orders(context.Background(), forge, `"old"`)
+	got, err := r.src.Orders(context.Background(), forge, []string{`"old"`})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.NotModified || len(got.Orders) != 2 || got.ObservedAt != clock.Millis(1_797_345_262_000) || got.ETag != `"e1"` ||
+	if got.NotModified || len(got.PageETags) != 2 || got.PageETags[1] != `"e1"` || len(got.Orders) != 2 || got.ObservedAt != clock.Millis(1_797_345_262_000) || got.ETag != `"e1"` ||
 		got.Expires != clock.Millis(1_797_345_562_000) || got.SkippedInvalid != 0 {
 		t.Fatalf("%+v", got)
 	}
@@ -108,7 +108,7 @@ func TestOrdersWithUnusablePricesOrRangesAreDroppedAndCounted(t *testing.T) {
 		`"not an object"`,               // wrong element
 	}, ",") + "]"
 	r := newRig(t, pages(1, func(int) string { return body }))
-	got, err := r.src.Orders(context.Background(), forge, "")
+	got, err := r.src.Orders(context.Background(), forge, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +119,7 @@ func TestOrdersWithUnusablePricesOrRangesAreDroppedAndCounted(t *testing.T) {
 
 func TestAnEmptyOrderBookIsACompleteSnapshot(t *testing.T) {
 	r := newRig(t, pages(1, func(int) string { return "[]" }))
-	got, err := r.src.Orders(context.Background(), forge, "")
+	got, err := r.src.Orders(context.Background(), forge, nil)
 	if err != nil || got.NotModified || len(got.Orders) != 0 || got.ObservedAt == 0 {
 		t.Fatalf("%+v %v", got, err)
 	}
@@ -128,9 +128,10 @@ func TestAnEmptyOrderBookIsACompleteSnapshot(t *testing.T) {
 func TestANotModifiedOrderBookCarriesOnlyTheNewWindow(t *testing.T) {
 	r := newRig(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Expires", exp)
+		w.Header().Set("X-Pages", "1")
 		w.WriteHeader(http.StatusNotModified)
 	})
-	got, err := r.src.Orders(context.Background(), forge, `"e1"`)
+	got, err := r.src.Orders(context.Background(), forge, []string{`"e1"`})
 	if err != nil || !got.NotModified || got.Expires != clock.Millis(1_797_345_562_000) || len(r.seen) != 1 {
 		t.Fatalf("%+v %v %d", got, err, len(r.seen))
 	}
@@ -169,7 +170,7 @@ func TestAnIncompleteOrderBookIsAnErrorAndNeverAPartialResult(t *testing.T) {
 		"the rate limit":           {func(w http.ResponseWriter, _ *http.Request) { w.Header().Set("Retry-After", "7"); w.WriteHeader(429) }, fault.RateLimited},
 	} {
 		r := newRig(t, tc.h)
-		got, err := r.src.Orders(context.Background(), forge, "")
+		got, err := r.src.Orders(context.Background(), forge, nil)
 		if err == nil || len(got.Orders) != 0 || fault.CategoryOf(err) != tc.want {
 			t.Fatalf("%s: %+v category %v err %v, want %v", name, got, fault.CategoryOf(err), err, tc.want)
 		}
@@ -208,6 +209,7 @@ func TestHistoryDaysAreReadAsEpochDaysWithExactAveragesAndBadRowsDropped(t *test
 func TestANotModifiedHistoryAndAHistoryFailure(t *testing.T) {
 	r := newRig(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Expires", exp)
+		w.Header().Set("X-Pages", "1")
 		w.WriteHeader(http.StatusNotModified)
 	})
 	got, err := r.src.History(context.Background(), forge, `"h0"`)
@@ -230,7 +232,7 @@ func TestAnOrderBookWithoutAUsableLastModifiedIsAProtocolFaultAndNeverASnapshot(
 			}
 			_, _ = w.Write([]byte("[" + order(1, "3.8", "region") + "]"))
 		})
-		got, err := r.src.Orders(context.Background(), forge, "")
+		got, err := r.src.Orders(context.Background(), forge, nil)
 		if err == nil || fault.CategoryOf(err) != fault.UpstreamProtocol || len(got.Orders) != 0 {
 			t.Errorf("%s: %+v %v (%v)", name, got, err, fault.CategoryOf(err))
 		}
@@ -240,7 +242,7 @@ func TestAnOrderBookWithoutAUsableLastModifiedIsAProtocolFaultAndNeverASnapshot(
 // A 429 carries the wait ESI asked for, so the job system retries no sooner than that.
 func TestTheRateLimitCarriesTheWaitESIAskedFor(t *testing.T) {
 	r := newRig(t, func(w http.ResponseWriter, _ *http.Request) { w.Header().Set("Retry-After", "42"); w.WriteHeader(429) })
-	_, err := r.src.Orders(context.Background(), forge, "")
+	_, err := r.src.Orders(context.Background(), forge, nil)
 	var fe *fault.Error
 	if !errors.As(err, &fe) || fe.Category != fault.RateLimited || fe.RetryAfter != 42*time.Second {
 		t.Fatalf("err = %v (%+v), want a rate limit asking for 42 s", err, fe)

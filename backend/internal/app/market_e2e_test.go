@@ -51,6 +51,10 @@ type fakeESI struct {
 	sell, buy              int64 // best prices, hundredths
 	version                int
 	orderReqs, historyReqs int
+	// pages is the page count of the order book (1 when zero); page2Sell is the price of the one
+	// sell order page 2 holds, and page2Version is bumped when that page alone changes.
+	pages, page2Version int
+	page2Sell           int64
 }
 
 func newFakeESI(t *testing.T, clk *clock.Manual) *fakeESI {
@@ -70,6 +74,14 @@ func (f *fakeESI) setBook(sell, buy int64) {
 	f.version++
 }
 
+// setPage2 changes page 2 alone: its ETag moves, page 1's stays.
+func (f *fakeESI) setPage2(sell int64) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.page2Sell = sell
+	f.page2Version++
+}
+
 func (f *fakeESI) requests() (orders, history int) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -84,14 +96,26 @@ func (f *fakeESI) handle(w http.ResponseWriter, r *http.Request) {
 	h.Set("Content-Type", "application/json")
 	h.Set("Last-Modified", now.Format(http.TimeFormat))
 	h.Set("Expires", now.Add(refresh).Format(http.TimeFormat))
-	h.Set("X-Pages", "1")
+	h.Set("X-Pages", fmt.Sprint(max(f.pages, 1)))
 	switch {
 	case strings.HasPrefix(r.URL.Path, fmt.Sprintf("/markets/%d/orders", forgeRegion)):
 		f.orderReqs++
+		page := 1
+		if p := r.URL.Query().Get("page"); p != "" {
+			fmt.Sscan(p, &page)
+		}
 		etag := fmt.Sprintf(`"v%d"`, f.version)
+		if page == 2 {
+			etag = fmt.Sprintf(`"v%d-page2-%d"`, f.version, f.page2Version)
+		}
 		h.Set("ETag", etag)
 		if r.Header.Get("If-None-Match") == etag {
 			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		if page == 2 {
+			fmt.Fprintf(w, `[{"duration":90,"is_buy_order":false,"issued":"2026-12-29T10:00:00Z","location_id":%d,"min_volume":1,"order_id":9,"price":%s,"range":"region","system_id":30000142,"type_id":%d,"volume_remain":1000,"volume_total":1000}]`,
+				jita, isk(f.page2Sell), tritanium)
 			return
 		}
 		order := func(n int, buy bool, price int64) string {
@@ -625,4 +649,52 @@ func TestAQuietMarketStaysFreshOn304sAndARealChangeStillShowsAtOnce(t *testing.T
 		t.Fatalf("after the change the price is %+v", s.Price)
 	}
 
+}
+
+// A market of two pages: a 304 on page 1 must never hide a change on page 2. Every refresh asks
+// for both pages conditionally; while both answer 304 the price stays fresh, and the moment page 2
+// alone changes the whole market is read again, stored as a new observation with no confirmation,
+// and the price is the new one. (ADR 0048 amendment.)
+func TestAChangeOnPageTwoIsNeverHiddenByAPageOne304(t *testing.T) {
+	w := newMarketWorld(t)
+	w.esi.mu.Lock()
+	w.esi.pages, w.esi.page2Sell = 2, 13_000 // page 2 holds a sell order that is not the best
+	w.esi.mu.Unlock()
+	alice := w.user(t, 111, true)
+	aid := w.alert(t, alice, 5_000_000, alertsdomain.Above) // never crosses
+	w.waitFor(t, "the first collection", func() bool { o, _ := w.esi.requests(); return o >= 2 })
+	w.waitFor(t, "the stored snapshot", func() bool {
+		return w.count(t, `SELECT COUNT(*) FROM market_data_snapshots WHERE cardinality(page_etags) = 2`) == 1
+	})
+	observed := int64(w.clk.Now())
+	summary := func() alertsapp.Summary {
+		t.Helper()
+		s, err := w.r.Alerts().Summary(context.Background(), alice, aid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	want := 2
+	for i := 0; i < 4; i++ { // 24 minutes of 304s on both pages: past the freshness limit
+		w.clk.Advance(refresh + time.Minute)
+		want += 2
+		w.waitFor(t, "a refresh of both pages", func() bool { o, _ := w.esi.requests(); return o >= want })
+		w.waitFor(t, "the confirmation", func() bool {
+			return w.count(t, `SELECT COUNT(*) FROM market_data_snapshots WHERE confirmed_at >= $1`, int64(w.clk.Now())) == 1
+		})
+	}
+	if s := summary(); s.Price.Freshness.Kind != market.Fresh || int64(*s.Price.ObservedAt) != observed || s.Price.Price.Hundredths() != 12_000 {
+		t.Fatalf("after all-304 refreshes the price is %+v", s.Price)
+	}
+
+	// Page 2 alone changes, and now holds the best sell price.
+	w.esi.setPage2(11_800)
+	w.clk.Advance(refresh + time.Minute)
+	w.waitFor(t, "the changed market", func() bool {
+		return w.count(t, `SELECT COUNT(*) FROM market_data_snapshots WHERE observed_at = $1 AND confirmed_at IS NULL`, int64(w.clk.Now())) == 1
+	})
+	if s := summary(); s.Price.Freshness.Kind != market.Fresh || s.Price.Price == nil || s.Price.Price.Hundredths() != 11_800 || int64(*s.Price.ObservedAt) != int64(w.clk.Now()) {
+		t.Fatalf("after the change on page 2 the price is %+v, want the page 2 price as a new observation", s.Price)
+	}
 }

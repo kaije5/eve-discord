@@ -356,7 +356,11 @@ type Paged struct {
 	Expires clock.Millis
 	// ETag is the first page's validator (public reads).
 	ETag string
-	// NotModified: the first page answered 304 to the conditional request; nothing else was read.
+	// ETags are the validators of every page, in page order (public reads); the stored ones when
+	// NotModified.
+	ETags []string
+	// NotModified: every stored page answered 304 to its conditional request and the page count is
+	// unchanged; no body was read. Expires is then the earliest of the pages' windows.
 	NotModified bool
 }
 
@@ -372,40 +376,51 @@ func pagesOf(r Response) int {
 // otherwise it returns an error and no pages, so a caller can never commit a half-read or mixed
 // snapshot.
 func (c *Client) GetAllPages(ctx context.Context, pathFor func(page int) string, group string, token secret.Secret) (Paged, error) {
-	return c.readPages(MaxPages, pathFor, func(path string, _ bool) (Response, error) {
+	return c.readPages(MaxPages, pathFor, nil, func(path, _ string) (Response, error) {
 		return c.GetAuthed(ctx, path, group, token)
 	})
 }
 
 // GetAllPagesPublic is GetAllPages for a public route, at most maxPages pages (a larger X-Pages is
-// a protocol error). ifNoneMatch makes the first page conditional; a 304 ends the read with
-// NotModified and the new cache window. Later pages are never conditional.
-func (c *Client) GetAllPagesPublic(ctx context.Context, pathFor func(page int) string, group, ifNoneMatch string, maxPages int) (Paged, error) {
-	return c.readPages(min(maxPages, MaxPages), pathFor, func(path string, first bool) (Response, error) {
-		if first {
-			return c.Get(ctx, path, group, ifNoneMatch)
-		}
-		return c.Get(ctx, path, group, "")
+// a protocol error). ifNoneMatch is the ETag of every page of the stored read, in page order (nil
+// when there is none): each stored page is requested conditionally. The result is NotModified only
+// when every stored page answered 304 and the page count is proven unchanged (a 304 repeats
+// X-Pages and it equals the stored count). Anything else (a page that answered 200, a changed or
+// unproven page count, a stored page without an ETag) reads the whole market again, every page
+// unconditionally, and returns it as one consistent snapshot; a failure on any page is an error
+// and returns no pages, so a 304 on one page can never hide a change on another.
+func (c *Client) GetAllPagesPublic(ctx context.Context, pathFor func(page int) string, group string, ifNoneMatch []string, maxPages int) (Paged, error) {
+	return c.readPages(min(maxPages, MaxPages), pathFor, ifNoneMatch, func(path, validator string) (Response, error) {
+		return c.Get(ctx, path, group, validator)
 	})
 }
 
-func (c *Client) readPages(maxPages int, pathFor func(int) string, get func(path string, first bool) (Response, error)) (Paged, error) {
-	first, err := get(pathFor(1), true)
+func (c *Client) readPages(maxPages int, pathFor func(int) string, prev []string, get func(path, validator string) (Response, error)) (Paged, error) {
+	seed, confirmed, err := confirmStored(pathFor, prev, get)
 	if err != nil {
 		return Paged{}, err
 	}
-	if first.Status == http.StatusNotModified {
-		return Paged{NotModified: true, Expires: first.Expires, ETag: first.ETag}, nil
+	if confirmed != nil {
+		return *confirmed, nil
+	}
+	first, ok := seed[1]
+	if !ok {
+		if first, err = get(pathFor(1), ""); err != nil {
+			return Paged{}, err
+		}
 	}
 	pages := pagesOf(first)
 	if pages < 1 || pages > maxPages {
 		return Paged{}, fail(KindProtocol, "unexpected number of pages")
 	}
-	out := Paged{Pages: [][]byte{first.Body}, LastModified: first.LastModified, Expires: first.Expires, ETag: first.ETag}
+	out := Paged{Pages: [][]byte{first.Body}, LastModified: first.LastModified, Expires: first.Expires, ETag: first.ETag, ETags: []string{first.ETag}}
 	for p := 2; p <= pages; p++ {
-		next, err := get(pathFor(p), false)
-		if err != nil {
-			return Paged{}, err
+		next, ok := seed[p]
+		if !ok {
+			var err error
+			if next, err = get(pathFor(p), ""); err != nil {
+				return Paged{}, err
+			}
 		}
 		if next.LastModified != first.LastModified {
 			return Paged{}, fail(KindInconsistent, "Last-Modified changed between pages")
@@ -414,9 +429,42 @@ func (c *Client) readPages(maxPages int, pathFor func(int) string, get func(path
 			return Paged{}, fail(KindInconsistent, "X-Pages changed between pages")
 		}
 		out.Pages = append(out.Pages, next.Body)
+		out.ETags = append(out.ETags, next.ETag)
 	}
 	if t, err := http.ParseTime(first.LastModified); err == nil {
 		out.ObservedAt = clock.FromTime(t)
 	}
 	return out, nil
+}
+
+// confirmStored asks for every stored page conditionally. It returns a NotModified result only when
+// all of them answered 304 and the page count is proven equal. Otherwise it returns nil and the
+// 200 answers it already holds (reusable bodies, by page), and the caller reads the rest.
+func confirmStored(pathFor func(int) string, prev []string, get func(path, validator string) (Response, error)) (map[int]Response, *Paged, error) {
+	if len(prev) == 0 {
+		return nil, nil, nil
+	}
+	n := len(prev)
+	var expires clock.Millis
+	for p := 1; p <= n; p++ {
+		if prev[p-1] == "" {
+			return nil, nil, nil // no validator: this page cannot be confirmed
+		}
+		r, err := get(pathFor(p), prev[p-1])
+		if err != nil {
+			return nil, nil, err
+		}
+		if r.Status != http.StatusNotModified {
+			return map[int]Response{p: r}, nil, nil
+		}
+		// A 304 must repeat X-Pages and it must equal the stored count: without it nothing proves
+		// the market did not grow or shrink, and page 1 confirms nothing about page n+1.
+		if !r.HasPages || r.Pages != n {
+			return nil, nil, nil
+		}
+		if r.Expires != 0 && (expires == 0 || r.Expires < expires) {
+			expires = r.Expires
+		}
+	}
+	return nil, &Paged{NotModified: true, Expires: expires, ETag: prev[0], ETags: append([]string(nil), prev...)}, nil
 }

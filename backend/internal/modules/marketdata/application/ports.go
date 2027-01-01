@@ -108,16 +108,24 @@ type Event struct {
 // sent no cache window.
 type SnapshotHead struct {
 	ObservedAt clock.Millis
-	ETag       string
-	Expires    clock.Millis
+	// ETag is the validator of page 1, kept for the monitor and older readers.
+	ETag string
+	// PageETags are the validators of every page of the stored read, in page order; its length is
+	// the page count. Nil for a snapshot stored before they were kept: such a market is read in
+	// full, never confirmed.
+	PageETags []string
+	Expires   clock.Millis
 }
 
 // NewSnapshot is a snapshot to store.
 type NewSnapshot struct {
 	ObservedAt, FetchedAt clock.Millis
 	ETag                  string
-	Expires               clock.Millis
-	OrderCount            int
+	// PageETags are the validators of every page, in page order. A snapshot whose observation or
+	// validators differ from the stored ones is a new observation and clears its confirmation.
+	PageETags  []string
+	Expires    clock.Millis
+	OrderCount int
 	// WithLevels says the price ladders are part of this snapshot (even when none is left). A
 	// snapshot written without them answers "not collected" to a depth read, never an empty book.
 	WithLevels bool

@@ -119,6 +119,11 @@
    "version": 51,
    "description": "market data confirmed at",
    "checksum_sha384": "bfee8adc01726002c2e4510746165f0f9f48168d242d18061443a413ae1bc369c41ced88454a4b120cd652561be0778f"
+  },
+  {
+   "version": 52,
+   "description": "market data page etags",
+   "checksum_sha384": "3ae0c219d5f5410d8d88e200e8857f050d5f57a3a63bc31b61b5cc5769c470a187626a10ea2a038fb6b0ea6ab89fcdc2"
   }
  ]
 }

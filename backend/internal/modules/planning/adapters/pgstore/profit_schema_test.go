@@ -39,7 +39,7 @@ func TestMigration0038AppliesOnADatabaseThatAlreadyHoldsMigration0050(t *testing
 		t.Fatalf("migrations %d and %d do not ship", profitVersion, feeCharacterVersion)
 	}
 	db := pgtest.NewEmpty(t)
-	if rep, err := migrate.Apply(ctx, secret.New(db.URL), without, nil); err != nil || rep.Applied[len(rep.Applied)-1] != 51 {
+	if rep, err := migrate.Apply(ctx, secret.New(db.URL), without, nil); err != nil || rep.Applied[len(rep.Applied)-1] != last(without) {
 		t.Fatalf("history before: %+v %v", rep, err)
 	}
 	conn := pgtest.Connect(t, db)
@@ -158,4 +158,13 @@ VALUES ($1, 'margin', 'listed', 25, ARRAY[60003760]::bigint[], 60003760, 3, 0)`,
 	if err := migrate.Verify(ctx, secret.New(db.URL), all); err != nil {
 		t.Fatalf("history is not whole: %v", err)
 	}
+}
+
+// last is the highest version of a history: what the runner must report as applied last.
+func last(ms []migrate.Migration) int64 {
+	v := int64(0)
+	for _, m := range ms {
+		v = max(v, m.Version)
+	}
+	return v
 }

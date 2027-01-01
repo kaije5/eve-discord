@@ -86,12 +86,12 @@ type fakeOrders struct {
 	res   application.OrdersResult
 	err   error
 	calls int
-	etag  string
+	etags []string
 }
 
-func (f *fakeOrders) Orders(_ context.Context, _ market.Market, ifNoneMatch string) (application.OrdersResult, error) {
+func (f *fakeOrders) Orders(_ context.Context, _ market.Market, ifNoneMatch []string) (application.OrdersResult, error) {
 	f.calls++
-	f.etag = ifNoneMatch
+	f.etags = ifNoneMatch
 	return f.res, f.err
 }
 
@@ -157,13 +157,13 @@ func TestACollectionBeforeTheCacheWindowEndsSendsNoRequest(t *testing.T) {
 
 func TestACollectionSendsTheStoredETagAndATouchOnNotModified(t *testing.T) {
 	store, src := newStore(), &fakeOrders{res: application.OrdersResult{NotModified: true, Expires: t0 + 99}}
-	store.head = &application.SnapshotHead{ObservedAt: t0 - 5000, ETag: "tag-1"}
+	store.head = &application.SnapshotHead{ObservedAt: t0 - 5000, ETag: "tag-1", PageETags: []string{"tag-1", "tag-2"}}
 	out, err := orders(clock.NewManual(t0), store, src, true).Collect(context.Background(), job(), "c")
 	if err != nil || out != application.NotModified {
 		t.Fatalf("outcome %v err %v", out, err)
 	}
-	if src.etag != "tag-1" || len(store.touched) != 1 || store.touched[0] != t0 || len(store.stored) != 0 {
-		t.Fatalf("etag %q touched %v stored %d", src.etag, store.touched, len(store.stored))
+	if fmt.Sprint(src.etags) != "[tag-1 tag-2]" || len(store.touched) != 1 || store.touched[0] != t0 || len(store.stored) != 0 {
+		t.Fatalf("etags %q touched %v stored %d", src.etags, store.touched, len(store.stored))
 	}
 }
 
@@ -553,5 +553,75 @@ func TestAChangedBookAnswersWithADataNotAConfirmation(t *testing.T) {
 	out, err := orders(clock.NewManual(t0), store, &fakeOrders{res: res}, true).Collect(context.Background(), job(), "corr")
 	if err != nil || out != application.Stored || len(store.touched) != 0 || len(store.stored) != 1 || store.stored[0].ObservedAt != t0-500 {
 		t.Fatalf("out %v err %v touched %v stored %+v", out, err, store.touched, store.stored)
+	}
+}
+
+// ---- a 304 confirms only a whole market (ADR 0048 amendment)
+
+// A head written before per-page validators existed has a page-one ETag only. Nothing proves how
+// many pages it had, so the source gets no validators and reads the market in full.
+func TestAHeadWithoutPageETagsIsReadInFullNotConfirmed(t *testing.T) {
+	store := newStore()
+	store.head = &application.SnapshotHead{ObservedAt: t0 - 1000, ETag: "legacy", Expires: t0 - 1}
+	src := &fakeOrders{res: application.OrdersResult{Orders: book(), ObservedAt: t0 - 1000, PageETags: []string{"legacy"}, ETag: "legacy"}}
+	out, err := orders(clock.NewManual(t0), store, src, true).Collect(context.Background(), job(), "c")
+	if err != nil || len(src.etags) != 0 || len(store.touched) != 0 || out != application.Stored || len(store.stored) != 1 {
+		t.Fatalf("out %v err %v sent %v touched %v stored %d", out, err, src.etags, store.touched, len(store.stored))
+	}
+	if fmt.Sprint(store.stored[0].PageETags) != "[legacy]" {
+		t.Fatalf("stored %+v", store.stored[0])
+	}
+}
+
+// A full read that came back as exactly the stored observation (same time, same validator of every
+// page) is the whole market seen unchanged: it confirms like an all-304 answer and writes no snapshot.
+func TestAFullReadOfTheSameObservationConfirmsWithoutAWrite(t *testing.T) {
+	store := newStore()
+	store.head = &application.SnapshotHead{ObservedAt: t0 - 1000, ETag: "a", PageETags: []string{"a", "b"}, Expires: t0 - 1}
+	res := application.OrdersResult{Orders: book(), ObservedAt: t0 - 1000, ETag: "a", PageETags: []string{"a", "b"}, Expires: t0 + 300_000}
+	out, err := orders(clock.NewManual(t0), store, &fakeOrders{res: res}, true).Collect(context.Background(), job(), "c")
+	if err != nil || out != application.NotModified || len(store.touched) != 1 || len(store.stored) != 0 || len(store.events) != 0 {
+		t.Fatalf("out %v err %v touched %v stored %d events %d", out, err, store.touched, len(store.stored), len(store.events))
+	}
+}
+
+// Every way a full answer can differ from the stored book is a new observation that is stored, never
+// a confirmation.
+func TestAFullReadThatDiffersInAnyWayIsStoredNeverConfirmed(t *testing.T) {
+	head := func() *application.SnapshotHead {
+		return &application.SnapshotHead{ObservedAt: t0 - 1000, ETag: "a", PageETags: []string{"a", "b"}, Expires: t0 - 1}
+	}
+	for name, res := range map[string]application.OrdersResult{
+		"page 2 changed":  {ObservedAt: t0 - 1000, PageETags: []string{"a", "b2"}},
+		"page 1 changed":  {ObservedAt: t0 - 1000, PageETags: []string{"a2", "b"}},
+		"page count grew": {ObservedAt: t0 - 1000, PageETags: []string{"a", "b", "c"}},
+		"page count fell": {ObservedAt: t0 - 1000, PageETags: []string{"a"}},
+		"newer time":      {ObservedAt: t0 - 500, PageETags: []string{"a", "b"}},
+		"no validators":   {ObservedAt: t0 - 1000},
+	} {
+		store := newStore()
+		store.head = head()
+		res.Orders = book()
+		out, err := orders(clock.NewManual(t0), store, &fakeOrders{res: res}, true).Collect(context.Background(), job(), "c")
+		if err != nil || out != application.Stored || len(store.touched) != 0 || len(store.stored) != 1 {
+			t.Fatalf("%s: out %v err %v touched %v stored %d", name, out, err, store.touched, len(store.stored))
+		}
+		if fmt.Sprint(store.stored[0].PageETags) != fmt.Sprint(res.PageETags) {
+			t.Fatalf("%s: stored validators %v, want %v", name, store.stored[0].PageETags, res.PageETags)
+		}
+	}
+}
+
+// A failed, rate-limited or partial read is an error before any write: nothing is confirmed.
+func TestARateLimitedOrPartialReadConfirmsNothing(t *testing.T) {
+	for name, err := range map[string]error{
+		"429":     fault.New(fault.RateLimited, "ESI asked to slow down"),
+		"partial": fault.New(fault.UpstreamProtocol, "Last-Modified changed between pages"),
+	} {
+		store := newStore()
+		store.head = &application.SnapshotHead{ObservedAt: t0 - 1000, PageETags: []string{"a", "b"}, Expires: t0 - 1}
+		if _, got := orders(clock.NewManual(t0), store, &fakeOrders{err: err}, true).Collect(context.Background(), job(), "c"); got == nil || len(store.touched) != 0 || len(store.stored) != 0 {
+			t.Fatalf("%s: err %v touched %v stored %d", name, got, store.touched, len(store.stored))
+		}
 	}
 }

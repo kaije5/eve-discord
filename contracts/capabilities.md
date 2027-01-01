@@ -38,7 +38,7 @@ Secrets (redaction tests required): `discord.bot_token`, `eve.client_secret`, `s
 
 ## Persistence
 
-PostgreSQL migrations in `migrations/postgres/` (`0001_baseline.sql` through `0051_market_data_confirmed_at.sql`; the 23 files directly in `migrations/` are the legacy SQLite history), one shared history ([ADR 0033](../docs/adr/0033-postgresql-and-checked-sql.md)). Checked SQL manifest: 523 entries at the baseline. Redis namespace `redis.key_namespace`; must be rebuildable from PostgreSQL.
+PostgreSQL migrations in `migrations/postgres/` (`0001_baseline.sql` through `0052_market_data_page_etags.sql`; the 23 files directly in `migrations/` are the legacy SQLite history), one shared history ([ADR 0033](../docs/adr/0033-postgresql-and-checked-sql.md)). Checked SQL manifest: 523 entries at the baseline. Redis namespace `redis.key_namespace`; must be rebuildable from PostgreSQL.
 
 ## Data lifecycle
 

@@ -21,8 +21,7 @@
    "table": "job_executions",
    "column": "correlation_id",
    "reason": "A trace id: which of two concurrent triggers of one market (the order snapshot and the history baseline) performs the evaluation that sends a message is a race (Go differs from Go between runs), so the grouping of work under one correlation id is not stable. What the work did (rows, quantities, messages) is compared."
-  }
-,
+  },
   {
    "table": "planning_lines",
    "column": "build_goal",
@@ -141,7 +140,14 @@
   {
    "table": "market_data_snapshots",
    "column": "confirmed_at",
-   "reason": "ADR 0048 (migration 0051) added this column after the Rust reference was retired, so no recorded Rust row has it. It is left out of a row only while it is NULL; a value is compared and shows as a difference, so a scenario in which a 304 confirms a snapshot fails until its expectation is reviewed. The rule itself (a 304 sets it forward only, a new observation clears it, freshness counts from the later of observed_at and confirmed_at) is proved by the marketdata pgstore and reader tests and by TestAQuietMarketStaysFreshOn304sAndARealChangeStillShowsAtOnce."
+   "reason": "ADR 0048 (migration 0051) added this column after the Rust reference was retired, so no recorded Rust row has it. It is left out of a row while it is NULL and, reviewed for the ADR 0048 amendment, whatever it holds: the market-alerts scenario's ESI answers 200 with the same Last-Modified and the same validator every time, which Go now reads as the stored book seen unchanged and so confirms (Rust never confirmed anything). The rule itself (a 304 or an identical full re-read sets it forward only, any change of observation or of a page validator clears it, freshness counts from the later of observed_at and confirmed_at) is proved by the marketdata application, pgstore and reader tests and by TestAQuietMarketStaysFreshOn304sAndARealChangeStillShowsAtOnce.",
+   "any_value": true
+  },
+  {
+   "table": "market_data_snapshots",
+   "column": "page_etags",
+   "any_value": true,
+   "reason": "ADR 0048 amendment (migration 0052) added this column after the Rust reference was retired: the ETag of every page of the stored order book, which Rust never kept (it kept page 1's in etag, which is still compared). It is a cache validator, not a business value; it is left out of a row whatever it holds, and its behaviour (stored in page order, read back whole, a change of any page or of the page count clears the confirmation) is proved by the marketdata pgstore and application tests."
   }
  ]
 }

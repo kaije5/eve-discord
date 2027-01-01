@@ -301,6 +301,10 @@ type ColumnRule struct {
 	Table  string `json:"table"`
 	Column string `json:"column"`
 	Reason string `json:"reason"`
+	// AnyValue (added columns only) leaves the column out of a row whatever it holds, not only
+	// while it is NULL. Use it when a reviewed scenario exercises the column and the recorded
+	// Rust result cannot have it; the rule that fills it must then be proved by Go tests.
+	AnyValue bool `json:"any_value"`
 }
 
 // TableRule leaves one table out of the durable state.
@@ -420,14 +424,12 @@ func (r *Rules) Check() error {
 	return nil
 }
 
-// dropsAddedColumn reports whether the column is an added one holding NULL in this row.
+// dropsAddedColumn reports whether the column is an added one that this row leaves out: one holding
+// NULL, or any value when the rule says AnyValue.
 func (r *Rules) dropsAddedColumn(table, column string, value any) bool {
-	if value != nil {
-		return false
-	}
 	for _, c := range r.AddedColumns {
 		if c.Table == table && c.Column == column {
-			return true
+			return value == nil || c.AnyValue
 		}
 	}
 	return false
