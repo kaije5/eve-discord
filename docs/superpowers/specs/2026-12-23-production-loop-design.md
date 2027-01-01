@@ -125,6 +125,8 @@ P08 already provides goals, the needed-now / expected-locally / still-to-buy spl
 
 ### L05 · Stockpile targets (later)
 
+**Designed 2027-01-02.** Design: [L05 stockpile targets design](2027-01-02-l05-stockpile-targets-design.md) (owner decisions D1 to D5 at its top); decision record: [ADR 0049](../../adr/0049-stockpile-targets.md), Proposed. It places targets in a new module `stockpile`, keeps P03's floor as it is, and reads no market data. The text below is the scope as approved.
+
 Extends P03's stock floors into targets per location ("keep 20k fuel blocks at home"). A shortfall proposes one replenishment (build, buy order, PI or mining) without creating a new proposal per sync. Open market orders (`esi-markets.read_character_orders.v1`) and the mining ledger (`esi-industry.read_character_mining.v1`) count as expected supply, never as stock. Nothing is placed in game. This gets its own brainstorm when it is reached.
 
 ### L06 · Combined trips and surplus exports (later)
