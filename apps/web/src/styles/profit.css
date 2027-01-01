@@ -1,0 +1,227 @@
+/* Profit finder (L04). Flat: tone and hairlines only, no shadows. Stale data is drawn dashed and grey, with a word beside it.
+   Figures sit right-aligned in tabular numerals and carry their unit; nothing here is a colour-only signal. */
+.profit__controls {
+  align-items: flex-end;
+}
+.profit__note {
+  display: block;
+  margin: var(--space-1) 0 0;
+  max-width: 34ch;
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+.profit__name {
+  font-weight: 600;
+}
+.profit__group {
+  margin-top: var(--space-6);
+}
+.profit__group h3 {
+  margin-bottom: var(--space-2);
+}
+.profit__panel {
+  margin-top: var(--space-8);
+}
+.profit__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+.profit__list .module-row {
+  max-width: none;
+}
+.profit__item p {
+  max-width: 70ch;
+  margin: 0;
+}
+.profit__item .module-facts {
+  margin-top: var(--space-1);
+}
+.profit__item.is-stale {
+  border-top-style: dashed;
+}
+.profit__dismissed {
+  margin-top: var(--space-6);
+}
+.profit__dismissed summary {
+  min-height: var(--control-height);
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+}
+
+/* The ranked table and the detail tables are dense: cells grow with their notes, figures never wrap. */
+.profit-table td {
+  height: auto;
+  padding-block: var(--space-3);
+  vertical-align: top;
+}
+.profit-table td.num,
+.profit-table th.num {
+  text-align: right;
+  font-feature-settings: var(--figure-features);
+}
+.profit-table td.num .figure {
+  white-space: nowrap;
+}
+.profit-table td.num .profit__note {
+  margin-inline-start: auto;
+  text-align: right;
+}
+.profit-table th[aria-sort="descending"]::after {
+  content: " ↓";
+}
+.profit-table td:first-child {
+  min-width: 14rem;
+}
+.profit-table .profit__actions {
+  flex-direction: column;
+  align-items: stretch;
+}
+.profit-table .button {
+  white-space: nowrap;
+}
+.profit-table td[data-label="Actions"] {
+  min-width: 9rem;
+}
+.profit-table td[data-label="Net sale"] {
+  min-width: 17rem;
+}
+.profit-table td.num .profit__note {
+  max-width: 30ch;
+}
+.profit__wrap {
+  position: relative; /* keeps the screen-reader-only header inside the scroll box */
+  margin-top: var(--space-2);
+}
+
+/* Modal, wide enough for the detail tables. */
+.dialog--wide {
+  max-width: 64rem;
+}
+.profit-detail section {
+  margin-top: var(--space-6);
+}
+.profit-detail h3 {
+  margin: 0 0 var(--space-2);
+}
+.profit-detail p {
+  max-width: 70ch;
+}
+
+/* Settings: one option per row, its bubble beside it. */
+.profit-settings {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+.profit-field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-2);
+}
+.profit-field__main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+  flex: 0 1 28rem;
+  font-size: 0.875rem;
+}
+.profit-field__main input,
+.profit-field__main select {
+  min-height: var(--control-height);
+  padding: 0 var(--space-3);
+  font: inherit;
+  color: var(--color-text);
+  background: var(--color-panel);
+  border: 1px solid var(--color-control-edge);
+  border-radius: var(--radius-control);
+  max-width: 100%;
+}
+.profit-field__main input[aria-invalid="true"] {
+  border-color: var(--color-line-red);
+}
+.profit-field__main .combo input {
+  width: 100%;
+}
+.profit-hubs {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.profit-hubs legend {
+  padding: 0;
+  margin-bottom: var(--space-1);
+}
+
+/* Phones: each row of a table is a stacked block of labelled lines instead of a squeezed table. */
+@media (max-width: 47.99rem) {
+  .profit__wrap {
+    border: 0;
+  }
+  .profit-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .profit-table,
+  .profit-table tbody,
+  .profit-table tr,
+  .profit-table td {
+    display: block;
+    width: 100%;
+  }
+  .profit-table tr {
+    padding: var(--space-3) 0;
+    border-bottom: 1px solid var(--color-hairline);
+  }
+  .profit-table td {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: var(--space-3);
+    padding: var(--space-1) 0;
+    border: 0;
+    text-align: right;
+  }
+  .profit-table td[data-label] {
+    min-width: 0;
+  }
+  .profit-table td:first-child {
+    min-width: 0;
+    display: block;
+    text-align: left;
+  }
+  .profit-table td[data-label]::before {
+    content: attr(data-label);
+    flex: none;
+    color: var(--color-text-muted);
+    font-size: 0.8125rem;
+    text-align: left;
+  }
+  .profit-table td:first-child::before {
+    display: none;
+  }
+  .profit-table td.num .profit__note {
+    flex-basis: 100%;
+    max-width: none;
+  }
+  .profit-table .profit__actions {
+    flex-direction: row;
+    flex-wrap: wrap;
+    width: 100%;
+  }
+  .profit-table .profit__actions .button {
+    flex: 1 1 8rem;
+  }
+  .profit__note {
+    max-width: none;
+  }
+}

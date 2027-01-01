@@ -2119,3 +2119,446 @@ export async function savePlannerSettings(
   const r = await plannerChange("PUT", "/api/v1/planning/settings", csrf, s, isPlannerSettings);
   return r.kind === "ok" ? { kind: "ok", settings: r.value } : r;
 }
+
+// ---- L04: the profit finder (ADR 0047) ----
+// ISK is integer hundredths as text. A figure that is unknown has no amount, never 0; a validator that
+// sees an amount on an unknown figure, or none on a complete one, refuses the whole answer.
+
+export type ProfitReason =
+  | "no_price"
+  | "price_stale"
+  | "ladder_too_short"
+  | "no_hub"
+  | "too_large"
+  | "no_facility_profile"
+  | "no_cost_index"
+  | "no_recipe"
+  | "no_blueprint"
+  | "no_blueprint_runs"
+  | "no_job_time"
+  | "no_fee_rate"
+  | "no_bids"
+  | "batch_not_absorbed"
+  | "over_limit"
+  | "no_volume"
+  | "no_investment"
+  | "stale_skills"
+  | "below_min_margin"
+  | "over_exposure_cap";
+const PROFIT_REASONS: readonly string[] = [
+  "no_price", "price_stale", "ladder_too_short", "no_hub", "too_large", "no_facility_profile", "no_cost_index", "no_recipe", "no_blueprint",
+  "no_blueprint_runs", "no_job_time", "no_fee_rate", "no_bids", "batch_not_absorbed", "over_limit", "no_volume", "no_investment", "stale_skills",
+  "below_min_margin", "over_exposure_cap",
+];
+const isProfitReason = (v: unknown): v is ProfitReason => isStr(v) && PROFIT_REASONS.includes(v);
+
+export type ProfitObjective = "profit_per_hour" | "margin" | "profit_per_m3" | "batch_profit";
+export type ProfitBasis = "instant" | "listed";
+export const PROFIT_OBJECTIVES: readonly ProfitObjective[] = ["profit_per_hour", "margin", "profit_per_m3", "batch_profit"];
+export const PROFIT_BASES: readonly ProfitBasis[] = ["instant", "listed"];
+export type ProfitGroup = "ranked" | "cannot_tell" | "stale" | "partial" | "waiting" | "loses" | "filtered" | "not_evaluated";
+const PROFIT_GROUPS: readonly string[] = ["ranked", "cannot_tell", "stale", "partial", "waiting", "loses", "filtered", "not_evaluated"];
+
+export interface ProfitFigure {
+  state: "unknown" | "partial" | "complete";
+  total: string | null;
+  priced: string | null;
+  unpriced: string;
+  fresh: boolean;
+  reasons: ProfitReason[];
+}
+export interface ProfitSigned {
+  state: "unknown" | "partial" | "complete";
+  amount: string | null;
+  priced: string | null;
+  fresh: boolean;
+  reasons: ProfitReason[];
+}
+export interface ProfitMetric {
+  value: string | null;
+  reason: ProfitReason | null;
+}
+export interface ProfitSale {
+  basis: ProfitBasis;
+  gross: ProfitFigure;
+  fees: ProfitFigure;
+  hauling: ProfitFigure;
+  hauling_counted: boolean;
+  net: ProfitSigned;
+  before_fees: ProfitSigned;
+}
+export interface ProfitRow {
+  product_id: number;
+  group: ProfitGroup;
+  reasons: ProfitReason[];
+  quality: "complete" | "stale" | "partial" | "unknown";
+  outlier: boolean;
+  formula: "not_yet_checked" | "checked";
+  label: string;
+  watched: boolean;
+  owned: boolean;
+  can_build: boolean;
+  blueprint_id: number | null;
+  character_id: string | null;
+  blueprint_stale: boolean;
+  me: number;
+  te: number;
+  runs: string;
+  units: string;
+  absorbed: string;
+  hub_id: string | null;
+  materials: ProfitFigure;
+  install: ProfitFigure;
+  invested: ProfitFigure;
+  parts_with_recipe: number;
+  seconds: string | null;
+  sale: ProfitSale;
+  other_sale: ProfitSale;
+  profit: ProfitSigned;
+  other_profit: ProfitSigned;
+  before_fees: ProfitSigned;
+  figures: { profit_per_hour: ProfitMetric; margin_bp: ProfitMetric; profit_per_m3: ProfitMetric };
+  observed_at_unix_ms: string | null;
+  rank_value: string | null;
+  limit: "products" | "markets" | null;
+}
+export interface ProfitLine {
+  type_id: number;
+  need: string;
+  from_stock: string;
+  stock: ProfitFigure;
+  buy: ProfitFigure;
+  cost: ProfitFigure;
+  has_recipe: boolean;
+}
+export interface ProfitHubSale {
+  hub_id: string;
+  instant: ProfitSale;
+  listed: ProfitSale;
+  instant_profit: ProfitSigned;
+  listed_profit: ProfitSigned;
+}
+export interface ProfitRealized {
+  units: string;
+  gross: string;
+  profit: string;
+  margin_bp: string | null;
+  sold_at_unix_ms: string;
+}
+export interface ProfitLastSeen {
+  invested: string | null;
+  gross: string | null;
+  fees: string | null;
+  profit: string | null;
+  profit_per_hour: string | null;
+  observed_at_unix_ms: string;
+  seen_at_unix_ms: string;
+}
+export interface ProfitRowDetail extends ProfitRow {
+  lines: ProfitLine[];
+  hubs: ProfitHubSale[];
+  realized: ProfitRealized | null;
+  last_seen: ProfitLastSeen | null;
+}
+export interface ProfitList {
+  configured: boolean;
+  formula: "not_yet_checked" | "checked";
+  label: string;
+  objective: ProfitObjective;
+  basis: ProfitBasis;
+  markets: number;
+  markets_limit: number;
+  products_limit: number;
+  ranked: ProfitRow[];
+  unranked: ProfitRow[];
+  dismissed: ProfitRow[];
+}
+export interface ProfitWatchItem {
+  product_id: number;
+  assumed_me: number;
+  assumed_te: number;
+  added_at_unix_ms: string;
+}
+export interface ProfitLists {
+  watchlist: ProfitWatchItem[];
+  hidden: number[];
+}
+export interface ProfitSettings extends ProfitLists {
+  objective: ProfitObjective;
+  basis: ProfitBasis;
+  batch_runs: number;
+  hubs: string[];
+  valuation_hub: string | null;
+  build: { source: string; location_id: string } | null;
+  facility_profile: string | null;
+  min_margin_bp: number | null;
+  exposure_cap: string | null;
+  version: number;
+  facility_profiles: string[];
+}
+
+const isUnsigned = (v: unknown): v is string => isStr(v) && /^[0-9]+$/.test(v);
+const isSigned = (v: unknown): v is string => isStr(v) && /^-?[0-9]+$/.test(v);
+const isUnsignedOrNull = (v: unknown): v is string | null => v === null || isUnsigned(v);
+const isSignedOrNull = (v: unknown): v is string | null => v === null || isSigned(v);
+const isPlaceText = (v: unknown): v is string => isStr(v) && /^[1-9][0-9]{0,18}$/.test(v);
+const isPositiveInt = (v: unknown): v is number => isNum(v) && Number.isInteger(v) && v >= 1;
+const isState = (v: unknown): v is "unknown" | "partial" | "complete" => v === "unknown" || v === "partial" || v === "complete";
+
+function isProfitFigure(v: unknown): v is ProfitFigure {
+  if (!isRecord(v) || !isState(v.state) || !isUnsignedOrNull(v.total) || !isUnsignedOrNull(v.priced)) return false;
+  if (!isUnsigned(v.unpriced) || typeof v.fresh !== "boolean" || !isArr(v.reasons, isProfitReason)) return false;
+  if (v.state === "complete") return v.total !== null;
+  if (v.state === "partial") return v.total === null && v.priced !== null;
+  return v.total === null && v.priced === null;
+}
+function isProfitSigned(v: unknown): v is ProfitSigned {
+  if (!isRecord(v) || !isState(v.state) || !isSignedOrNull(v.amount) || !isSignedOrNull(v.priced)) return false;
+  if (typeof v.fresh !== "boolean" || !isArr(v.reasons, isProfitReason)) return false;
+  if (v.state === "complete") return v.amount !== null;
+  if (v.state === "partial") return v.amount === null && v.priced !== null;
+  return v.amount === null && v.priced === null;
+}
+const isProfitMetric = (v: unknown): v is ProfitMetric =>
+  isRecord(v) && isSignedOrNull(v.value) && (v.reason === null || isProfitReason(v.reason)) && (v.value === null || v.reason === null);
+const isProfitSale = (v: unknown): v is ProfitSale =>
+  isRecord(v) &&
+  (v.basis === "instant" || v.basis === "listed") &&
+  isProfitFigure(v.gross) &&
+  isProfitFigure(v.fees) &&
+  isProfitFigure(v.hauling) &&
+  typeof v.hauling_counted === "boolean" &&
+  isProfitSigned(v.net) &&
+  isProfitSigned(v.before_fees);
+
+function isProfitRow(v: unknown): v is ProfitRow {
+  if (!isRecord(v)) return false;
+  const f = v.figures;
+  return (
+    isPositiveInt(v.product_id) &&
+    isStr(v.group) &&
+    PROFIT_GROUPS.includes(v.group) &&
+    isArr(v.reasons, isProfitReason) &&
+    (v.quality === "complete" || v.quality === "stale" || v.quality === "partial" || v.quality === "unknown") &&
+    typeof v.outlier === "boolean" &&
+    (v.formula === "not_yet_checked" || v.formula === "checked") &&
+    isStr(v.label) &&
+    typeof v.watched === "boolean" &&
+    typeof v.owned === "boolean" &&
+    typeof v.can_build === "boolean" &&
+    (v.blueprint_id === null || isPositiveInt(v.blueprint_id)) &&
+    (v.character_id === null || isPlaceText(v.character_id)) &&
+    typeof v.blueprint_stale === "boolean" &&
+    isNum(v.me) &&
+    isNum(v.te) &&
+    isUnsigned(v.runs) &&
+    isUnsigned(v.units) &&
+    isUnsigned(v.absorbed) &&
+    (v.hub_id === null || isPlaceText(v.hub_id)) &&
+    isProfitFigure(v.materials) &&
+    isProfitFigure(v.install) &&
+    isProfitFigure(v.invested) &&
+    isNum(v.parts_with_recipe) &&
+    isUnsignedOrNull(v.seconds) &&
+    isProfitSale(v.sale) &&
+    isProfitSale(v.other_sale) &&
+    isProfitSigned(v.profit) &&
+    isProfitSigned(v.other_profit) &&
+    isProfitSigned(v.before_fees) &&
+    isRecord(f) &&
+    isProfitMetric(f.profit_per_hour) &&
+    isProfitMetric(f.margin_bp) &&
+    isProfitMetric(f.profit_per_m3) &&
+    isUnsignedOrNull(v.observed_at_unix_ms) &&
+    isSignedOrNull(v.rank_value) &&
+    (v.limit === null || v.limit === "products" || v.limit === "markets") &&
+    // A watchlist row is never offered a build: the blueprint is not the pilot's (D1).
+    (v.owned || !v.can_build)
+  );
+}
+
+function isProfitRowDetail(v: unknown): v is ProfitRowDetail {
+  if (!isProfitRow(v)) return false;
+  const d = v as unknown as Record<string, unknown>;
+  const realized = d.realized;
+  const seen = d.last_seen;
+  return (
+    isArr(d.lines, (l): l is ProfitLine =>
+      isRecord(l) &&
+      isPositiveInt(l.type_id) &&
+      isUnsigned(l.need) &&
+      isUnsigned(l.from_stock) &&
+      isProfitFigure(l.stock) &&
+      isProfitFigure(l.buy) &&
+      isProfitFigure(l.cost) &&
+      typeof l.has_recipe === "boolean",
+    ) &&
+    isArr(d.hubs, (h): h is ProfitHubSale =>
+      isRecord(h) && isPlaceText(h.hub_id) && isProfitSale(h.instant) && isProfitSale(h.listed) && isProfitSigned(h.instant_profit) && isProfitSigned(h.listed_profit),
+    ) &&
+    (realized === null ||
+      (isRecord(realized) && isUnsigned(realized.units) && isUnsigned(realized.gross) && isSigned(realized.profit) && isSignedOrNull(realized.margin_bp) && isUnsigned(realized.sold_at_unix_ms))) &&
+    (seen === null ||
+      (isRecord(seen) &&
+        isSignedOrNull(seen.invested) &&
+        isSignedOrNull(seen.gross) &&
+        isSignedOrNull(seen.fees) &&
+        isSignedOrNull(seen.profit) &&
+        isSignedOrNull(seen.profit_per_hour) &&
+        isUnsigned(seen.observed_at_unix_ms) &&
+        isUnsigned(seen.seen_at_unix_ms)))
+  );
+}
+
+const isObjective = (v: unknown): v is ProfitObjective => isStr(v) && (PROFIT_OBJECTIVES as readonly string[]).includes(v);
+const isBasis = (v: unknown): v is ProfitBasis => v === "instant" || v === "listed";
+
+function isProfitList(v: unknown): v is ProfitList {
+  return (
+    isRecord(v) &&
+    typeof v.configured === "boolean" &&
+    (v.formula === "not_yet_checked" || v.formula === "checked") &&
+    isStr(v.label) &&
+    isObjective(v.objective) &&
+    isBasis(v.basis) &&
+    isNum(v.markets) &&
+    isNum(v.markets_limit) &&
+    isNum(v.products_limit) &&
+    isArr(v.ranked, isProfitRow) &&
+    isArr(v.unranked, isProfitRow) &&
+    isArr(v.dismissed, isProfitRow)
+  );
+}
+
+const isWatchItem = (v: unknown): v is ProfitWatchItem =>
+  isRecord(v) && isPositiveInt(v.product_id) && isNum(v.assumed_me) && isNum(v.assumed_te) && isUnsigned(v.added_at_unix_ms);
+const isProfitLists = (v: unknown): v is ProfitLists => isRecord(v) && isArr(v.watchlist, isWatchItem) && isArr(v.hidden, isPositiveInt);
+
+function isProfitSettings(v: unknown): v is ProfitSettings {
+  if (!isProfitLists(v)) return false;
+  const s = v as unknown as Record<string, unknown>;
+  const b = s.build;
+  return (
+    isObjective(s.objective) &&
+    isBasis(s.basis) &&
+    isNum(s.batch_runs) &&
+    isArr(s.hubs, isPlaceText) &&
+    (s.valuation_hub === null || isPlaceText(s.valuation_hub)) &&
+    (b === null || (isRecord(b) && isStr(b.source) && isPlaceText(b.location_id))) &&
+    isStrOrNull(s.facility_profile) &&
+    (s.min_margin_bp === null || isNum(s.min_margin_bp)) &&
+    (s.exposure_cap === null || isUnsigned(s.exposure_cap)) &&
+    isNum(s.version) &&
+    isArr(s.facility_profiles, isStr)
+  );
+}
+
+export type ProfitListResult =
+  | { kind: "ok"; list: ProfitList }
+  | { kind: "off" }
+  | { kind: "signed-out" }
+  | { kind: "unavailable" };
+
+/** The list, with this view's objective and price basis when the pilot switched them without saving. */
+export async function fetchProfitList(view: { objective?: ProfitObjective; basis?: ProfitBasis } = {}): Promise<ProfitListResult> {
+  const q: string[] = [];
+  if (view.objective) q.push(`objective=${view.objective}`);
+  if (view.basis) q.push(`basis=${view.basis}`);
+  const r = await getJson(`/api/v1/planning/profit${q.length > 0 ? `?${q.join("&")}` : ""}`, isProfitList);
+  return r.kind === "ok" ? { kind: "ok", list: r.value } : r;
+}
+
+export type ProfitSettingsResult =
+  | { kind: "ok"; settings: ProfitSettings }
+  | { kind: "off" }
+  | { kind: "signed-out" }
+  | { kind: "unavailable" };
+
+export async function fetchProfitSettings(): Promise<ProfitSettingsResult> {
+  const r = await getJson("/api/v1/planning/profit/settings", isProfitSettings);
+  return r.kind === "ok" ? { kind: "ok", settings: r.value } : r;
+}
+
+export type ProfitRowResult =
+  | { kind: "ok"; row: ProfitRowDetail }
+  | { kind: "not-found" }
+  | { kind: "signed-out" }
+  | { kind: "unavailable" };
+
+/** One row in full. A 404 means the product is no longer evaluated (for example its blueprint was hidden). */
+export async function fetchProfitRow(product: number): Promise<ProfitRowResult> {
+  const r = await getJson(`/api/v1/planning/profit/${product}`, isProfitRowDetail);
+  if (r.kind === "ok") return { kind: "ok", row: r.value };
+  return r.kind === "off" ? { kind: "not-found" } : r;
+}
+
+export type ProfitChange<T> =
+  | { kind: "ok"; value: T }
+  | { kind: "expired" }
+  | { kind: "not-found" }
+  | { kind: "conflict" }
+  | { kind: "limit" }
+  | { kind: "invalid"; message: string }
+  | { kind: "failed" };
+
+async function profitChange<T>(
+  method: "POST" | "PUT" | "DELETE",
+  path: string,
+  csrf: string,
+  body: unknown,
+  validate: (b: unknown) => b is T,
+): Promise<ProfitChange<T>> {
+  try {
+    const headers: Record<string, string> = { "X-CSRF-Token": csrf, Accept: "application/json" };
+    if (body !== undefined) headers["Content-Type"] = "application/json";
+    const response = await fetch(path, {
+      method,
+      credentials: "same-origin",
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    if (response.status === 401) return { kind: "expired" };
+    if (response.status === 404) return { kind: "not-found" };
+    const parsed: unknown = await response.json().catch(() => null);
+    if (response.status === 200) return validate(parsed) ? { kind: "ok", value: parsed } : { kind: "failed" };
+    if (response.status === 409 && isRecord(parsed)) {
+      if (parsed.error === "profit_limit") return { kind: "limit" };
+      if (parsed.error === "conflict") return { kind: "conflict" };
+    }
+    if (response.status === 400 && isRecord(parsed) && parsed.error === "invalid_watch" && isStr(parsed.message)) return { kind: "invalid", message: parsed.message };
+    if (response.status === 400 && isRecord(parsed) && parsed.error === "rejected" && isStr(parsed.message)) return { kind: "invalid", message: parsed.message };
+    return { kind: "failed" };
+  } catch {
+    return { kind: "failed" };
+  }
+}
+
+const PROFIT = "/api/v1/planning/profit";
+const isEmptyObject = (v: unknown): v is Record<string, never> => isRecord(v);
+
+export interface ProfitSettingsBody {
+  objective: ProfitObjective;
+  basis: ProfitBasis;
+  batch_runs: number;
+  hubs: string[];
+  valuation_hub: string | null;
+  build: { source: string; location_id: string } | null;
+  facility_profile: string | null;
+  min_margin_bp: number | null;
+  /** Hundredths of ISK as text. */
+  exposure_cap: string | null;
+  /** The version the page saw; a stale one is a conflict. */
+  version: number;
+}
+
+export const saveProfitSettings = (body: ProfitSettingsBody, csrf: string) => profitChange("PUT", `${PROFIT}/settings`, csrf, body, isProfitSettings);
+export const watchItem = (product: number, assumedMe: number, assumedTe: number, csrf: string) =>
+  profitChange("POST", `${PROFIT}/watch`, csrf, { product_id: product, assumed_me: assumedMe, assumed_te: assumedTe }, isProfitLists);
+export const unwatchItem = (product: number, csrf: string) => profitChange("DELETE", `${PROFIT}/watch/${product}`, csrf, undefined, isProfitLists);
+export const hideBlueprint = (blueprint: number, csrf: string) => profitChange("POST", `${PROFIT}/hidden`, csrf, { blueprint_id: blueprint }, isProfitLists);
+export const unhideBlueprint = (blueprint: number, csrf: string) => profitChange("DELETE", `${PROFIT}/hidden/${blueprint}`, csrf, undefined, isProfitLists);
+export const dismissRow = (product: number, csrf: string) => profitChange("POST", `${PROFIT}/dismissed`, csrf, { product_id: product }, isEmptyObject);
+export const restoreRow = (product: number, csrf: string) => profitChange("DELETE", `${PROFIT}/dismissed/${product}`, csrf, undefined, isEmptyObject);
+/** Records what the pilot saw for a row. The server keeps at most one a product an hour. */
+export const markSeen = (product: number, csrf: string) =>
+  profitChange("POST", `${PROFIT}/${product}/seen`, csrf, undefined, (b): b is { recorded: boolean } => isRecord(b) && typeof b.recorded === "boolean");

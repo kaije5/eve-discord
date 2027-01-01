@@ -17,7 +17,8 @@ import { GrantsPanel } from "./Grants";
 import { ColoniesPage as ColoniesView } from "./Colonies";
 import { IndustryPage as IndustryView } from "./Industry";
 import { PlanningPage as PlanningView } from "./Planning";
-import { BuildPlannerPage as BuildPlannerView } from "./BuildPlanner";
+import { BuildPlannerPage as BuildPlannerView, parseBuildPrefill } from "./BuildPlanner";
+import { ProfitPage as ProfitView } from "./Profit";
 import { PlannerSettingsSection } from "./PlannerSettings";
 import { TodayPage as TodayView } from "./Today";
 import { ObligationsPanel } from "./Obligations";
@@ -55,7 +56,7 @@ function useWorkspace(): WorkspaceContextValue {
   return ctx;
 }
 
-const KNOWN_ROUTES = new Set(["/", "/industry", "/colonies", "/planning", "/planning/build", "/settings", "/logistics/stock", "/logistics/obligations", "/logistics/trips", "/finance"]);
+const KNOWN_ROUTES = new Set(["/", "/industry", "/colonies", "/planning", "/planning/build", "/planning/profit", "/settings", "/logistics/stock", "/logistics/obligations", "/logistics/trips", "/finance"]);
 
 function normalizeAppPath(pathname: string): string {
   const stripped = pathname.startsWith("/app") ? pathname.slice(4) || "/" : pathname || "/";
@@ -359,7 +360,13 @@ function PlanningRoute() {
 
 function BuildPlannerRoute() {
   const { me, headingRef, onExpired } = useWorkspace();
-  return <BuildPlannerView me={me} onExpired={onExpired} headingRef={headingRef} />;
+  const search = useRouterState({ select: (st) => st.location.searchStr });
+  return <BuildPlannerView me={me} onExpired={onExpired} headingRef={headingRef} prefill={parseBuildPrefill(search)} />;
+}
+
+function ProfitRoute() {
+  const { me, headingRef, onExpired } = useWorkspace();
+  return <ProfitView me={me} onExpired={onExpired} headingRef={headingRef} />;
 }
 
 function StockPage() {
@@ -397,6 +404,7 @@ const industryRoute = createRoute({ getParentRoute: () => rootRoute, path: "/ind
 const coloniesRoute = createRoute({ getParentRoute: () => rootRoute, path: "/colonies", component: ColoniesRoute });
 const planningRoute = createRoute({ getParentRoute: () => rootRoute, path: "/planning", component: PlanningRoute });
 const buildPlannerRoute = createRoute({ getParentRoute: () => rootRoute, path: "/planning/build", component: BuildPlannerRoute });
+const profitRoute = createRoute({ getParentRoute: () => rootRoute, path: "/planning/profit", component: ProfitRoute });
 
 const settingsRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -428,7 +436,7 @@ const financeRoute = createRoute({
   component: FinancePage,
 });
 
-const routeTree = rootRoute.addChildren([indexRoute, industryRoute, coloniesRoute, planningRoute, buildPlannerRoute, settingsRoute, stockRoute, obligationsRoute, tripsRoute, financeRoute]);
+const routeTree = rootRoute.addChildren([indexRoute, industryRoute, coloniesRoute, planningRoute, buildPlannerRoute, profitRoute, settingsRoute, stockRoute, obligationsRoute, tripsRoute, financeRoute]);
 
 export function App({ path, queryClient }: { path?: string; queryClient?: QueryClient }) {
   const [client] = useState(() => queryClient ?? createAppQueryClient());

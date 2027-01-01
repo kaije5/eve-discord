@@ -52,7 +52,7 @@ function PlanningInner({ me, onExpired, headingRef }: PageProps) {
             Planning
           </h1>
           <p className="muted">
-            Goals, the materials each line still needs, and anything that went wrong. To plan a product from its parts, <a href="/app/planning/build" aria-label="Open the build planner">open the build planner</a>.
+            Goals, the materials each line still needs, and anything that went wrong. To plan a product from its parts, <a href="/app/planning/build" aria-label="Open the build planner">open the build planner</a>. To see which of your blueprints pay best, <a href="/app/planning/profit" aria-label="Open the profit finder">open the profit finder</a>.
           </p>
           {problem && (
             <Notice role="alert" tone="problem">
