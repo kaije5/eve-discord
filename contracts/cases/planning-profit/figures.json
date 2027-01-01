@@ -1,0 +1,62 @@
+{
+ "capability": "planning.profit.figures",
+ "version": 1,
+ "notes": "Derived figures of one batch (L04 design 4.4 and 4.7, ADR 0047), all integer and all through 128-bit intermediates. profit per hour = P * 3600 / T, margin in basis points = P * 10000 / C, profit per m3 = P * 1000000 / V (V in millionths of a m3), each rounded down (toward negative infinity, so a loss is never understated). T unknown or 0 gives no_job_time, C = 0 gives no_investment, V unknown or 0 gives no_volume, a result that does not fit gives too_large. Units are limited to 2147483647; an overflow is too_large, never a wrap. The figures are invented.",
+ "metrics": [
+  {"name": "round numbers", "profit": 1000000, "invested": 4000000, "job_seconds": 7200, "volume_micro": 2500000, "expected": {"per_hour": {"known": true, "value": 500000}, "margin_bp": {"known": true, "value": 2500}, "per_m3": {"known": true, "value": 400000}}},
+  {"name": "positive results round down", "profit": 1000, "invested": 3000, "job_seconds": 7, "volume_micro": 3, "expected": {"per_hour": {"known": true, "value": 514285}, "margin_bp": {"known": true, "value": 3333}, "per_m3": {"known": true, "value": 333333333}}},
+  {"name": "negative results round toward negative infinity", "profit": -1000, "invested": 3000, "job_seconds": 7, "volume_micro": 3, "expected": {"per_hour": {"known": true, "value": -514286}, "margin_bp": {"known": true, "value": -3334}, "per_m3": {"known": true, "value": -333333334}}},
+  {"name": "an exact negative stays exact", "profit": -700, "invested": 7000, "job_seconds": 3600, "volume_micro": 1000000, "expected": {"per_hour": {"known": true, "value": -700}, "margin_bp": {"known": true, "value": -1000}, "per_m3": {"known": true, "value": -700}}},
+  {"name": "zero cost has no margin", "profit": 500, "invested": 0, "job_seconds": 3600, "volume_micro": 1000000, "expected": {"per_hour": {"known": true, "value": 500}, "margin_bp": {"known": false, "reason": "no_investment"}, "per_m3": {"known": true, "value": 500}}},
+  {"name": "no job time", "profit": 500, "invested": 1000, "job_seconds": null, "volume_micro": 1000000, "expected": {"per_hour": {"known": false, "reason": "no_job_time"}, "margin_bp": {"known": true, "value": 5000}, "per_m3": {"known": true, "value": 500}}},
+  {"name": "a job time of zero is no job time", "profit": 500, "invested": 1000, "job_seconds": 0, "volume_micro": 1000000, "expected": {"per_hour": {"known": false, "reason": "no_job_time"}, "margin_bp": {"known": true, "value": 5000}, "per_m3": {"known": true, "value": 500}}},
+  {"name": "no volume", "profit": 500, "invested": 1000, "job_seconds": 3600, "volume_micro": null, "expected": {"per_hour": {"known": true, "value": 500}, "margin_bp": {"known": true, "value": 5000}, "per_m3": {"known": false, "reason": "no_volume"}}},
+  {"name": "a volume of zero is no volume", "profit": 500, "invested": 1000, "job_seconds": 3600, "volume_micro": 0, "expected": {"per_hour": {"known": true, "value": 500}, "margin_bp": {"known": true, "value": 5000}, "per_m3": {"known": false, "reason": "no_volume"}}},
+  {"name": "a product that does not fit is too large, never wrapped", "profit": 9223372036854775807, "invested": 1, "job_seconds": 1, "volume_micro": 1, "expected": {"per_hour": {"known": false, "reason": "too_large"}, "margin_bp": {"known": false, "reason": "too_large"}, "per_m3": {"known": false, "reason": "too_large"}}},
+  {"name": "a wide intermediate with a result that fits", "profit": 9223372036854775807, "invested": 9223372036854775807, "job_seconds": 3600, "volume_micro": 1000000, "expected": {"per_hour": {"known": true, "value": 9223372036854775807}, "margin_bp": {"known": true, "value": 10000}, "per_m3": {"known": true, "value": 9223372036854775807}}}
+ ],
+ "available_runs": [
+  {"name": "some committed", "runs_left": 10, "committed": 3, "expected": 7},
+  {"name": "all committed", "runs_left": 5, "committed": 5, "expected": 0},
+  {"name": "over committed never goes below zero", "runs_left": 3, "committed": 10, "expected": 0}
+ ],
+ "batch_runs": [
+  {"name": "no limit", "requested": 10, "available": null, "expected": 10, "error": ""},
+  {"name": "limited by the runs left", "requested": 10, "available": 4, "expected": 4, "error": ""},
+  {"name": "exactly the runs left", "requested": 10, "available": 10, "expected": 10, "error": ""},
+  {"name": "one run", "requested": 1, "available": 5, "expected": 1, "error": ""},
+  {"name": "the largest batch", "requested": 1000, "available": null, "expected": 1000, "error": ""},
+  {"name": "no runs left", "requested": 10, "available": 0, "expected": 0, "error": "no_blueprint_runs"},
+  {"name": "zero requested", "requested": 0, "available": null, "expected": 0, "error": "out_of_range"},
+  {"name": "one over the largest batch", "requested": 1001, "available": null, "expected": 0, "error": "out_of_range"}
+ ],
+ "batch_units": [
+  {"name": "small", "runs": 10, "per_run": 3, "expected": 30, "error": false},
+  {"name": "at the bound", "runs": 1000, "per_run": 2147483, "expected": 2147483000, "error": false},
+  {"name": "over the bound", "runs": 1000, "per_run": 2147484, "expected": 0, "error": true},
+  {"name": "exactly the bound", "runs": 1, "per_run": 2147483647, "expected": 2147483647, "error": false},
+  {"name": "a product over 64 bits", "runs": 4611686018427387904, "per_run": 4, "expected": 0, "error": true},
+  {"name": "zero per run is refused", "runs": 10, "per_run": 0, "expected": 0, "error": true}
+ ],
+ "total_volume": [
+  {"name": "small", "units": 8, "unit_micro": 500000, "expected": 4000000, "error": false},
+  {"name": "zero units", "units": 0, "unit_micro": 500000, "expected": 0, "error": false},
+  {"name": "over 64 bits", "units": 2147483647, "unit_micro": 1099511627776, "expected": 0, "error": true}
+ ],
+ "realized_margin": [
+  {"name": "plain", "gross": 10000, "profit": 1234, "expected": 1234, "known": true},
+  {"name": "rounds down", "gross": 3, "profit": 1, "expected": 3333, "known": true},
+  {"name": "a loss rounds toward negative infinity", "gross": 3, "profit": -1, "expected": -3334, "known": true},
+  {"name": "no gross has no margin", "gross": 0, "profit": 100, "expected": 0, "known": false}
+ ],
+ "outlier": [
+  {"name": "equal", "average": 100, "baseline": 100, "expected": false},
+  {"name": "exactly 50 percent above is not an outlier", "average": 150, "baseline": 100, "expected": false},
+  {"name": "just over 50 percent above", "average": 151, "baseline": 100, "expected": true},
+  {"name": "exactly 50 percent below is not an outlier", "average": 50, "baseline": 100, "expected": false},
+  {"name": "just over 50 percent below", "average": 49, "baseline": 100, "expected": true},
+  {"name": "no baseline cannot flag", "average": 100, "baseline": 0, "expected": false},
+  {"name": "extreme values do not wrap", "average": 9223372036854775807, "baseline": 1, "expected": true},
+  {"name": "extreme baseline", "average": 1, "baseline": 9223372036854775807, "expected": true}
+ ]
+}
