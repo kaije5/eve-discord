@@ -563,3 +563,31 @@ func TestAdoptionWindowIsADayOnEitherSideInclusive(t *testing.T) {
 		})
 	}
 }
+
+func TestLastResolvedThroughTheRealStoreIsPerWorkspaceAndSkipsUnknownProfit(t *testing.T) {
+	c := newConsole(t, false)
+	c.lot(t, 100, ptr("5"))
+	c.sale(t, 60, "8", ptr("24")) // 480 gross - 24 fees - 300 basis = 156 ISK: realized
+	c.sale(t, 10, "9", nil)       // newer in insertion order but fees unconfirmed: no result
+	ws := workspace(t, wsA)
+
+	got, err := c.svc.LastResolved(context.Background(), ws, []uint32{trit, 35})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, ok := got[trit]
+	if !ok || len(got) != 1 {
+		t.Fatalf("only %d has a resolved sale: %+v", trit, got)
+	}
+	if s.Quantity != 60 || s.Gross != 48_000 || s.Profit != 15_600 {
+		t.Errorf("got %+v, want 60 units, gross 48000, profit 15600 hundredths", s)
+	}
+
+	other, err := c.svc.LastResolved(context.Background(), workspace(t, wsB), []uint32{trit})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(other) != 0 {
+		t.Fatalf("another workspace sees nothing, got %+v", other)
+	}
+}
