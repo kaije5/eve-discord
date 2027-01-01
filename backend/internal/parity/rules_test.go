@@ -30,3 +30,19 @@ func TestRulesRefuseBusinessColumns(t *testing.T) {
 		t.Error("a response key rule on a due time was accepted")
 	}
 }
+
+// An added column is left out of a row while NULL; only a rule that says AnyValue leaves out a value.
+func TestAddedColumnsDropNullAlwaysAndValuesOnlyWhenTheRuleSaysSo(t *testing.T) {
+	r := &Rules{AddedColumns: []ColumnRule{{Table: "t", Column: "plain", Reason: "x"}, {Table: "t", Column: "any", Reason: "x", AnyValue: true}}}
+	for _, tc := range []struct {
+		column string
+		value  any
+		want   bool
+	}{
+		{"plain", nil, true}, {"plain", int64(1), false}, {"any", nil, true}, {"any", int64(1), true}, {"other", nil, false},
+	} {
+		if got := r.dropsAddedColumn("t", tc.column, tc.value); got != tc.want {
+			t.Errorf("%s=%v dropped = %v, want %v", tc.column, tc.value, got, tc.want)
+		}
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"slices"
 
 	"github.com/kaije5/eve-discord/backend/internal/kernel/clock"
 	"github.com/kaije5/eve-discord/backend/internal/kernel/job"
@@ -12,21 +13,27 @@ import (
 	"github.com/kaije5/eve-discord/backend/internal/modules/marketdata/domain"
 )
 
-// OrdersResult is what a source returns for one market: either a complete order book or a 304.
+// OrdersResult is what a source returns for one market: either a complete order book or a
+// confirmation. NotModified means every stored page answered 304 and the page count is unchanged;
+// it is never set for a market of which any page was not confirmed.
 type OrdersResult struct {
 	NotModified bool
 	Orders      []domain.Order
 	ObservedAt  clock.Millis
-	ETag        string
+	// ETag is the validator of page 1; PageETags are those of every page, in page order.
+	ETag      string
+	PageETags []string
 	// Expires is zero when the source sent no cache window.
 	Expires        clock.Millis
 	SkippedInvalid int
 }
 
 // OrdersSource is where orders come from: ESI in production, a controlled server in tests. A
-// result is complete (every page, one Last-Modified) or an error.
+// result is complete (every page, one Last-Modified), a confirmation of the whole stored market, or
+// an error. pageETags are the stored validators of every page (nil when none are stored): the
+// source asks for each page conditionally and reads the whole market again when any page changed.
 type OrdersSource interface {
-	Orders(ctx context.Context, m market.Market, ifNoneMatch string) (OrdersResult, error)
+	Orders(ctx context.Context, m market.Market, pageETags []string) (OrdersResult, error)
 }
 
 // CollectOutcome says what one run did.
@@ -94,16 +101,18 @@ func (c *OrdersCollector) Collect(ctx context.Context, j FetchJob, correlation s
 	if head != nil && head.Expires != 0 && c.clk.Now() < head.Expires {
 		return Skipped, nil
 	}
-	etag := ""
+	var pageETags []string
 	if head != nil {
-		etag = head.ETag
+		pageETags = head.PageETags
 	}
-	res, err := c.source.Orders(ctx, m, etag)
+	res, err := c.source.Orders(ctx, m, pageETags)
 	if err != nil {
 		return 0, err
 	}
 	now := c.clk.Now()
-	if res.NotModified {
+	// A whole market confirmed by 304s, or read in full and found identical to the stored one (the
+	// same observation and the same validator of every page), confirms the stored observation.
+	if res.NotModified || sameBook(head, res) {
 		if err := c.store.TouchSnapshot(ctx, id, now, res.Expires); err != nil {
 			return 0, err
 		}
@@ -120,7 +129,7 @@ func (c *OrdersCollector) Collect(ctx context.Context, j FetchJob, correlation s
 		}
 		ev = c.event(market.SnapshotUpdatedType, market.EventQueue, fmt.Sprintf("snapshot:%d:%d", id, res.ObservedAt), correlation, now, payload)
 	}
-	ok, err := c.store.StoreSnapshot(ctx, id, NewSnapshot{ObservedAt: res.ObservedAt, FetchedAt: now, ETag: res.ETag,
+	ok, err := c.store.StoreSnapshot(ctx, id, NewSnapshot{ObservedAt: res.ObservedAt, FetchedAt: now, ETag: res.ETag, PageETags: res.PageETags,
 		Expires: res.Expires, OrderCount: len(res.Orders), WithLevels: true, Ladders: domain.Ladders(res.Orders)}, domain.Aggregate(res.Orders), ev)
 	if err != nil {
 		return 0, err
@@ -129,6 +138,12 @@ func (c *OrdersCollector) Collect(ctx context.Context, j FetchJob, correlation s
 		return Older, nil
 	}
 	return Stored, nil
+}
+
+// sameBook reports whether a full read is exactly the stored observation: the same time and the
+// same validators for the same number of pages. Without stored validators nothing is the same.
+func sameBook(head *SnapshotHead, res OrdersResult) bool {
+	return head != nil && len(head.PageETags) > 0 && res.ObservedAt == head.ObservedAt && slices.Equal(res.PageETags, head.PageETags)
 }
 
 func (c *OrdersCollector) event(typ, queue, key, correlation string, now clock.Millis, payload json.RawMessage) *Event {
