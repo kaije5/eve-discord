@@ -171,6 +171,30 @@ func (p *Profit) SaveSettings(ctx context.Context, a actor.Actor, s ProfitSettin
 
 // ---- the pilot's own lists
 
+// ProfitLists are the pilot's own lists: the watchlist in the order items were added and the hidden
+// blueprint types in ascending order. A hidden blueprint is in no row, so the page learns of it here.
+type ProfitLists struct {
+	Watch  []ProfitWatchItem
+	Hidden []id.Type
+}
+
+// Lists reads the pilot's watchlist and hidden blueprints. It writes nothing.
+func (p *Profit) Lists(ctx context.Context, a actor.Actor) (ProfitLists, error) {
+	ws, err := workspaceOf(a)
+	if err != nil {
+		return ProfitLists{}, err
+	}
+	watch, err := p.d.Store.ProfitWatch(ctx, ws)
+	if err != nil {
+		return ProfitLists{}, err
+	}
+	hidden, err := p.d.Store.ProfitHidden(ctx, ws)
+	if err != nil {
+		return ProfitLists{}, err
+	}
+	return ProfitLists{Watch: watch, Hidden: hidden}, nil
+}
+
 // Watch adds a product to the watchlist with its assumed ME and TE, or changes them. The product
 // must have a manufacturing recipe in the imported data; a blueprint the pilot does not own is priced
 // with the assumed efficiencies and can never open a goal (D1).

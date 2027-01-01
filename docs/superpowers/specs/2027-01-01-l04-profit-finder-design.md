@@ -280,7 +280,7 @@ Every table references `accounts_workspaces ON DELETE CASCADE`, every query filt
 | `GET /api/v1/planning/profit/{product}` | one row in full, with inputs and changes since last seen |
 | `POST /api/v1/planning/profit/watch` and `DELETE /api/v1/planning/profit/watch/{product}` | add or remove a watchlist item with its assumed ME and TE |
 | `POST /api/v1/planning/profit/hidden` and `DELETE /api/v1/planning/profit/hidden/{blueprint}` | hide or unhide a blueprint |
-| `POST /api/v1/planning/profit/{product}/dismiss` and `DELETE /api/v1/planning/profit/{product}/dismiss` | dismiss or restore a row |
+| `POST /api/v1/planning/profit/dismissed` and `DELETE /api/v1/planning/profit/dismissed/{product}` | dismiss or restore a row (T8 moved these from `/{product}/dismiss`: that `DELETE` is ambiguous with `DELETE /profit/watch/{product}`, and the router refuses it) |
 | `POST /api/v1/planning/profit/{product}/seen` | record what the pilot saw |
 | `GET` and `PUT /api/v1/planning/profit/settings` | read and replace settings, with the lists the pilot can choose from (profiles, hubs) |
 

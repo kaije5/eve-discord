@@ -67,6 +67,17 @@ GET,/api/v1/planning/names,planning,inventoried
 GET,/api/v1/planning/names/search,planning,inventoried
 GET,/api/v1/planning/settings,planning,inventoried
 PUT,/api/v1/planning/settings,planning,inventoried
+GET,/api/v1/planning/profit,planning,inventoried
+GET,/api/v1/planning/profit/settings,planning,inventoried
+PUT,/api/v1/planning/profit/settings,planning,inventoried
+POST,/api/v1/planning/profit/watch,planning,inventoried
+DELETE,/api/v1/planning/profit/watch/{product},planning,inventoried
+POST,/api/v1/planning/profit/hidden,planning,inventoried
+DELETE,/api/v1/planning/profit/hidden/{blueprint},planning,inventoried
+POST,/api/v1/planning/profit/dismissed,planning,inventoried
+DELETE,/api/v1/planning/profit/dismissed/{product},planning,inventoried
+GET,/api/v1/planning/profit/{product},planning,inventoried
+POST,/api/v1/planning/profit/{product}/seen,planning,inventoried
 GET,/api/v1/monitoring/overview,monitoring,inventoried
 GET,/api/v1/monitoring/markets,monitoring,inventoried
 GET,/api/v1/monitoring/alerts,monitoring,inventoried

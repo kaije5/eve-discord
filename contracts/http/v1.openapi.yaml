@@ -859,6 +859,164 @@ paths:
         '401': {$ref: '#/components/responses/Unauthenticated'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/planning/profit:
+    get:
+      operationId: get_api_v1_planning_profit
+      summary: The profit finder list, ranked rows first and then the groups that are not ranked
+      tags: [planning]
+      x-contract: inventoried
+      parameters:
+        - {name: objective, in: query, required: false, schema: {enum: [profit_per_hour, margin, profit_per_m3, batch_profit]}}
+        - {name: basis, in: query, required: false, schema: {enum: [instant, listed]}}
+      security: [session: []]
+      responses:
+        '200': {$ref: '#/components/responses/PlanningProfitList'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/planning/profit/settings:
+    get:
+      operationId: get_api_v1_planning_profit_settings
+      summary: Settings, watchlist and hidden blueprints of the profit finder
+      tags: [planning]
+      x-contract: inventoried
+      security: [session: []]
+      responses:
+        '200': {$ref: '#/components/responses/PlanningProfitSettings'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+    put:
+      operationId: put_api_v1_planning_profit_settings
+      summary: Replace the settings of the profit finder
+      tags: [planning]
+      x-contract: inventoried
+      security: [session: [], csrf: []]
+      responses:
+        '200': {$ref: '#/components/responses/PlanningProfitSettings'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/planning/profit/watch:
+    post:
+      operationId: post_api_v1_planning_profit_watch
+      summary: Watch an item with an assumed ME and TE
+      tags: [planning]
+      x-contract: inventoried
+      security: [session: [], csrf: []]
+      responses:
+        '200': {$ref: '#/components/responses/PlanningProfitLists'}
+        '400': {$ref: '#/components/responses/PlanningProfitBadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/PlanningProfitLimit'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/planning/profit/watch/{product}:
+    delete:
+      operationId: delete_api_v1_planning_profit_watch_product
+      summary: Stop watching an item
+      tags: [planning]
+      x-contract: inventoried
+      parameters:
+        - {name: product, in: path, required: true, schema: {type: string, pattern: '^[1-9][0-9]{0,9}$'}}
+      security: [session: [], csrf: []]
+      responses:
+        '200': {$ref: '#/components/responses/PlanningProfitLists'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/planning/profit/hidden:
+    post:
+      operationId: post_api_v1_planning_profit_hidden
+      summary: Hide a blueprint from the list
+      tags: [planning]
+      x-contract: inventoried
+      security: [session: [], csrf: []]
+      responses:
+        '200': {$ref: '#/components/responses/PlanningProfitLists'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/PlanningProfitLimit'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/planning/profit/hidden/{blueprint}:
+    delete:
+      operationId: delete_api_v1_planning_profit_hidden_blueprint
+      summary: Show a hidden blueprint again
+      tags: [planning]
+      x-contract: inventoried
+      parameters:
+        - {name: blueprint, in: path, required: true, schema: {type: string, pattern: '^[1-9][0-9]{0,9}$'}}
+      security: [session: [], csrf: []]
+      responses:
+        '200': {$ref: '#/components/responses/PlanningProfitLists'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/planning/profit/dismissed:
+    post:
+      operationId: post_api_v1_planning_profit_dismissed
+      summary: Dismiss a row until its evidence changes
+      tags: [planning]
+      x-contract: inventoried
+      security: [session: [], csrf: []]
+      responses:
+        '200': {$ref: '#/components/responses/Empty'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/PlanningProfitLimit'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/planning/profit/dismissed/{product}:
+    delete:
+      operationId: delete_api_v1_planning_profit_dismissed_product
+      summary: Restore a dismissed row
+      tags: [planning]
+      x-contract: inventoried
+      parameters:
+        - {name: product, in: path, required: true, schema: {type: string, pattern: '^[1-9][0-9]{0,9}$'}}
+      security: [session: [], csrf: []]
+      responses:
+        '200': {$ref: '#/components/responses/Empty'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/planning/profit/{product}:
+    get:
+      operationId: get_api_v1_planning_profit_product
+      summary: One row of the profit finder in full
+      tags: [planning]
+      x-contract: inventoried
+      parameters:
+        - {name: product, in: path, required: true, schema: {type: string, pattern: '^[1-9][0-9]{0,9}$'}}
+      security: [session: []]
+      responses:
+        '200': {$ref: '#/components/responses/PlanningProfitRow'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/planning/profit/{product}/seen:
+    post:
+      operationId: post_api_v1_planning_profit_product_seen
+      summary: Record what the pilot saw for a row
+      tags: [planning]
+      x-contract: inventoried
+      parameters:
+        - {name: product, in: path, required: true, schema: {type: string, pattern: '^[1-9][0-9]{0,9}$'}}
+      security: [session: [], csrf: []]
+      responses:
+        '200': {$ref: '#/components/responses/PlanningProfitSeen'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {$ref: '#/components/responses/Unavailable'}
   /api/v1/planning/names:
     get:
       operationId: get_api_v1_planning_names
@@ -1029,6 +1187,27 @@ components:
     PlanningConflict:
       description: The tree or trip changed, a part's plan is under way, suggestions are off, or dispatch is paused
       content: {application/json: {schema: {$ref: '#/components/schemas/PlanningConflictError'}}}
+    PlanningProfitList:
+      description: The evaluated list, computed again on every read; nothing in it is stored. Every row carries the formula label.
+      content: {application/json: {schema: {$ref: '#/components/schemas/PlanningProfitList'}}}
+    PlanningProfitRow:
+      description: One row with every input, the hubs on both price bases, the last realized sale and what the pilot last saw
+      content: {application/json: {schema: {$ref: '#/components/schemas/PlanningProfitRowDetail'}}}
+    PlanningProfitSettings:
+      description: The finder settings with the watchlist, the hidden blueprints and the facility profiles that can be chosen
+      content: {application/json: {schema: {$ref: '#/components/schemas/PlanningProfitSettings'}}}
+    PlanningProfitLists:
+      description: The watchlist and the hidden blueprints after the change
+      content: {application/json: {schema: {$ref: '#/components/schemas/PlanningProfitLists'}}}
+    PlanningProfitSeen:
+      description: Whether the mark wrote a row (at most once an hour for a product)
+      content: {application/json: {schema: {$ref: '#/components/schemas/PlanningProfitSeen'}}}
+    PlanningProfitBadRequest:
+      description: The request is malformed, or a watch is refused with its own code and a fixed sentence
+      content: {application/json: {schema: {oneOf: [{$ref: '#/components/schemas/ErrorBadRequest'}, {$ref: '#/components/schemas/ErrorRejected'}, {$ref: '#/components/schemas/PlanningProfitInvalidWatch'}]}}}
+    PlanningProfitLimit:
+      description: A list of the finder is full
+      content: {application/json: {schema: {$ref: '#/components/schemas/PlanningProfitLimitError'}}}
     MonitoringError:
       description: Monitoring error
       content: {application/json: {schema: {$ref: '#/components/schemas/MonitoringError'}}}
@@ -1332,6 +1511,239 @@ components:
         facility_profiles:
           type: array
           items: {type: string, minLength: 1, maxLength: 80}
+    PlanningProfitInvalidWatch:
+      type: object
+      required: [error, message]
+      additionalProperties: false
+      properties:
+        error: {const: invalid_watch}
+        message: {type: string, minLength: 1}
+    PlanningProfitLimitError:
+      type: object
+      required: [error]
+      additionalProperties: false
+      properties:
+        error: {const: profit_limit}
+    PlanningProfitReason:
+      enum: [no_price, price_stale, ladder_too_short, no_hub, too_large, no_facility_profile, no_cost_index, no_recipe, no_blueprint, no_blueprint_runs,
+             no_job_time, no_fee_rate, no_bids, batch_not_absorbed, over_limit, no_volume, no_investment, stale_skills, below_min_margin, over_exposure_cap]
+    PlanningProfitFigure:
+      description: A cost in hundredths of ISK, as PlanningFigure, with the reasons the finder adds. An unknown one has no amount, never 0.
+      type: object
+      additionalProperties: false
+      required: [state, total, priced, unpriced, fresh, reasons]
+      properties:
+        state: {enum: [unknown, partial, complete]}
+        total: {type: [string, 'null'], pattern: '^[0-9]+$'}
+        priced: {type: [string, 'null'], pattern: '^[0-9]+$'}
+        unpriced: {type: string, pattern: '^[0-9]+$'}
+        fresh: {type: boolean}
+        reasons: {type: array, items: {$ref: '#/components/schemas/PlanningProfitReason'}}
+    PlanningProfitSigned:
+      description: A result in hundredths of ISK that may be a loss (a minus sign). Only a complete one has an amount; a partial one has what was priced.
+      type: object
+      additionalProperties: false
+      required: [state, amount, priced, fresh, reasons]
+      properties:
+        state: {enum: [unknown, partial, complete]}
+        amount: {type: [string, 'null'], pattern: '^-?[0-9]+$'}
+        priced: {type: [string, 'null'], pattern: '^-?[0-9]+$'}
+        fresh: {type: boolean}
+        reasons: {type: array, items: {$ref: '#/components/schemas/PlanningProfitReason'}}
+    PlanningProfitMetric:
+      description: A derived figure, rounded down. Unknown is null with the reason when there is one, never 0.
+      type: object
+      additionalProperties: false
+      required: [value, reason]
+      properties:
+        value: {type: [string, 'null'], pattern: '^-?[0-9]+$'}
+        reason: {oneOf: [{$ref: '#/components/schemas/PlanningProfitReason'}, {type: 'null'}]}
+    PlanningProfitSale:
+      type: object
+      additionalProperties: false
+      required: [basis, gross, fees, hauling, hauling_counted, net, before_fees]
+      properties:
+        basis: {enum: [instant, listed]}
+        gross: {$ref: '#/components/schemas/PlanningProfitFigure'}
+        fees: {$ref: '#/components/schemas/PlanningProfitFigure'}
+        hauling: {$ref: '#/components/schemas/PlanningProfitFigure'}
+        hauling_counted: {type: boolean}
+        net: {$ref: '#/components/schemas/PlanningProfitSigned'}
+        before_fees: {$ref: '#/components/schemas/PlanningProfitSigned'}
+    PlanningProfitRow:
+      description: A row of the list, with no material lines, hub table or history. The label is the text "formula not yet checked in game" until the owner's comparison with the game is recorded, and empty after it.
+      allOf: [{$ref: '#/components/schemas/PlanningProfitRowFields'}]
+      unevaluatedProperties: false
+    PlanningProfitRowFields:
+      type: object
+      required: [product_id, group, reasons, quality, outlier, formula, label, watched, owned, can_build, blueprint_id, character_id, blueprint_stale, me, te, runs, units,
+                 absorbed, hub_id, materials, install, invested, parts_with_recipe, seconds, sale, other_sale, profit, other_profit, before_fees, figures,
+                 observed_at_unix_ms, rank_value, limit]
+      properties:
+        product_id: {type: integer, minimum: 1}
+        group: {enum: [ranked, cannot_tell, stale, partial, waiting, loses, filtered, not_evaluated]}
+        reasons: {type: array, items: {$ref: '#/components/schemas/PlanningProfitReason'}}
+        quality: {enum: [complete, stale, partial, unknown]}
+        outlier: {type: boolean}
+        formula: {enum: [not_yet_checked, checked]}
+        label: {type: string}
+        watched: {type: boolean}
+        owned: {type: boolean}
+        can_build: {type: boolean}
+        blueprint_id: {type: [integer, 'null'], minimum: 1}
+        character_id: {type: [string, 'null'], pattern: '^[1-9][0-9]{0,19}$'}
+        blueprint_stale: {type: boolean}
+        me: {type: integer, minimum: 0, maximum: 10}
+        te: {type: integer, minimum: 0, maximum: 20}
+        runs: {type: string, pattern: '^[0-9]+$'}
+        units: {type: string, pattern: '^[0-9]+$'}
+        absorbed: {type: string, pattern: '^[0-9]+$'}
+        hub_id: {oneOf: [{$ref: '#/components/schemas/PlaceId'}, {type: 'null'}]}
+        materials: {$ref: '#/components/schemas/PlanningProfitFigure'}
+        install: {$ref: '#/components/schemas/PlanningProfitFigure'}
+        invested: {$ref: '#/components/schemas/PlanningProfitFigure'}
+        parts_with_recipe: {type: integer, minimum: 0}
+        seconds: {type: [string, 'null'], pattern: '^[0-9]+$'}
+        sale: {$ref: '#/components/schemas/PlanningProfitSale'}
+        other_sale: {$ref: '#/components/schemas/PlanningProfitSale'}
+        profit: {$ref: '#/components/schemas/PlanningProfitSigned'}
+        other_profit: {$ref: '#/components/schemas/PlanningProfitSigned'}
+        before_fees: {$ref: '#/components/schemas/PlanningProfitSigned'}
+        figures:
+          type: object
+          additionalProperties: false
+          required: [profit_per_hour, margin_bp, profit_per_m3]
+          properties:
+            profit_per_hour: {$ref: '#/components/schemas/PlanningProfitMetric'}
+            margin_bp: {$ref: '#/components/schemas/PlanningProfitMetric'}
+            profit_per_m3: {$ref: '#/components/schemas/PlanningProfitMetric'}
+        observed_at_unix_ms: {type: [string, 'null'], pattern: '^[0-9]+$'}
+        rank_value: {type: [string, 'null'], pattern: '^-?[0-9]+$', description: The objective's figure of a ranked row}
+        limit: {oneOf: [{enum: [products, markets]}, {type: 'null'}]}
+    PlanningProfitRowDetail:
+      unevaluatedProperties: false
+      allOf:
+        - $ref: '#/components/schemas/PlanningProfitRowFields'
+        - type: object
+          required: [lines, hubs, realized, last_seen]
+          properties:
+            lines:
+              type: array
+              items:
+                type: object
+                additionalProperties: false
+                required: [type_id, need, from_stock, stock, buy, cost, has_recipe]
+                properties:
+                  type_id: {type: integer, minimum: 1}
+                  need: {type: string, pattern: '^[0-9]+$'}
+                  from_stock: {type: string, pattern: '^[0-9]+$'}
+                  stock: {$ref: '#/components/schemas/PlanningProfitFigure'}
+                  buy: {$ref: '#/components/schemas/PlanningProfitFigure'}
+                  cost: {$ref: '#/components/schemas/PlanningProfitFigure'}
+                  has_recipe: {type: boolean}
+            hubs:
+              type: array
+              items:
+                type: object
+                additionalProperties: false
+                required: [hub_id, instant, listed, instant_profit, listed_profit]
+                properties:
+                  hub_id: {$ref: '#/components/schemas/PlaceId'}
+                  instant: {$ref: '#/components/schemas/PlanningProfitSale'}
+                  listed: {$ref: '#/components/schemas/PlanningProfitSale'}
+                  instant_profit: {$ref: '#/components/schemas/PlanningProfitSigned'}
+                  listed_profit: {$ref: '#/components/schemas/PlanningProfitSigned'}
+            realized:
+              oneOf:
+                - type: 'null'
+                - type: object
+                  additionalProperties: false
+                  required: [units, gross, profit, margin_bp, sold_at_unix_ms]
+                  properties:
+                    units: {type: string, pattern: '^[0-9]+$'}
+                    gross: {type: string, pattern: '^[0-9]+$'}
+                    profit: {type: string, pattern: '^-?[0-9]+$'}
+                    margin_bp: {type: [string, 'null'], pattern: '^-?[0-9]+$'}
+                    sold_at_unix_ms: {type: string, pattern: '^[0-9]+$'}
+            last_seen:
+              oneOf:
+                - type: 'null'
+                - type: object
+                  additionalProperties: false
+                  required: [invested, gross, fees, profit, profit_per_hour, observed_at_unix_ms, seen_at_unix_ms]
+                  properties:
+                    invested: {type: [string, 'null'], pattern: '^-?[0-9]+$'}
+                    gross: {type: [string, 'null'], pattern: '^-?[0-9]+$'}
+                    fees: {type: [string, 'null'], pattern: '^-?[0-9]+$'}
+                    profit: {type: [string, 'null'], pattern: '^-?[0-9]+$'}
+                    profit_per_hour: {type: [string, 'null'], pattern: '^-?[0-9]+$'}
+                    observed_at_unix_ms: {type: string, pattern: '^[0-9]+$'}
+                    seen_at_unix_ms: {type: string, pattern: '^[0-9]+$'}
+    PlanningProfitList:
+      type: object
+      additionalProperties: false
+      required: [configured, formula, label, objective, basis, markets, markets_limit, products_limit, ranked, unranked, dismissed]
+      properties:
+        configured: {type: boolean, description: False until a hub is chosen; nothing is evaluated before}
+        formula: {enum: [not_yet_checked, checked]}
+        label: {type: string}
+        objective: {enum: [profit_per_hour, margin, profit_per_m3, batch_profit]}
+        basis: {enum: [instant, listed]}
+        markets: {type: integer, minimum: 0}
+        markets_limit: {type: integer, minimum: 1}
+        products_limit: {type: integer, minimum: 1}
+        ranked: {type: array, items: {$ref: '#/components/schemas/PlanningProfitRow'}}
+        unranked: {type: array, items: {$ref: '#/components/schemas/PlanningProfitRow'}}
+        dismissed: {type: array, items: {$ref: '#/components/schemas/PlanningProfitRow'}}
+    PlanningProfitWatchItem:
+      type: object
+      additionalProperties: false
+      required: [product_id, assumed_me, assumed_te, added_at_unix_ms]
+      properties:
+        product_id: {type: integer, minimum: 1}
+        assumed_me: {type: integer, minimum: 0, maximum: 10}
+        assumed_te: {type: integer, minimum: 0, maximum: 20}
+        added_at_unix_ms: {type: string, pattern: '^[0-9]+$'}
+    PlanningProfitLists:
+      type: object
+      additionalProperties: false
+      required: [watchlist, hidden]
+      properties:
+        watchlist: {type: array, maxItems: 50, items: {$ref: '#/components/schemas/PlanningProfitWatchItem'}}
+        hidden: {type: array, maxItems: 500, items: {type: integer, minimum: 1}}
+    PlanningProfitSettings:
+      description: A workspace with no saved settings reads the defaults at version 0 with no hub.
+      type: object
+      additionalProperties: false
+      required: [objective, basis, batch_runs, hubs, valuation_hub, build, facility_profile, min_margin_bp, exposure_cap, version, facility_profiles, watchlist, hidden]
+      properties:
+        objective: {enum: [profit_per_hour, margin, profit_per_m3, batch_profit]}
+        basis: {enum: [instant, listed]}
+        batch_runs: {type: integer, minimum: 1, maximum: 1000}
+        hubs: {type: array, maxItems: 3, items: {$ref: '#/components/schemas/PlaceId'}}
+        valuation_hub: {oneOf: [{$ref: '#/components/schemas/PlaceId'}, {type: 'null'}]}
+        build:
+          oneOf:
+            - type: 'null'
+            - type: object
+              additionalProperties: false
+              required: [source, location_id]
+              properties:
+                source: {type: string, pattern: '^(manual|character:[0-9]+)$'}
+                location_id: {$ref: '#/components/schemas/PlaceId'}
+        facility_profile: {type: [string, 'null'], minLength: 1, maxLength: 80}
+        min_margin_bp: {type: [integer, 'null'], minimum: 0, maximum: 1000000}
+        exposure_cap: {type: [string, 'null'], pattern: '^[1-9][0-9]*$', description: Hundredths of ISK}
+        version: {type: integer, minimum: 0}
+        facility_profiles: {type: array, items: {type: string, minLength: 1, maxLength: 80}}
+        watchlist: {type: array, maxItems: 50, items: {$ref: '#/components/schemas/PlanningProfitWatchItem'}}
+        hidden: {type: array, maxItems: 500, items: {type: integer, minimum: 1}}
+    PlanningProfitSeen:
+      type: object
+      additionalProperties: false
+      required: [recorded]
+      properties:
+        recorded: {type: boolean}
     TodayItem:
       type: object
       additionalProperties: false

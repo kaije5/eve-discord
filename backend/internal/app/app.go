@@ -70,7 +70,7 @@ type Running struct {
 	// planning is the wired goal service, nil with the module off; only tests reach it.
 	planning *planapp.Service
 	// trees is the wired build tree use cases, nil with planning off; only tests reach it until the
-	// routes (T8) do.
+	// routes do.
 	trees *planapp.Trees
 	// profit is the wired profit finder, nil with planning off; only tests reach it until the routes
 	// (T8) do.

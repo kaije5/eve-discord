@@ -53,6 +53,7 @@ type Handler struct {
 	auth   webauth.Authenticator
 	svc    Console
 	trees  TreeConsole
+	profit ProfitConsole
 	lookup Names
 }
 
@@ -69,6 +70,9 @@ func (h *Handler) Mounts() []httpserver.Mount {
 	}
 	if h.trees != nil {
 		mounts = append(mounts, h.treeMounts()...)
+	}
+	if h.profit != nil {
+		mounts = append(mounts, h.profitMounts()...)
 	}
 	if h.lookup != nil {
 		mounts = append(mounts, h.nameMounts()...)
@@ -102,6 +106,8 @@ func failure(w http.ResponseWriter, err error) {
 		fail(w, http.StatusNotFound, "not_found")
 	case errors.Is(err, application.ErrConflict):
 		fail(w, http.StatusConflict, "conflict")
+	case errors.Is(err, application.ErrProfitLimit):
+		fail(w, http.StatusConflict, "profit_limit")
 	case errors.As(err, &exceeded):
 		fail(w, http.StatusConflict, "exceeds")
 	case errors.Is(err, application.ErrSuggestionsOff):

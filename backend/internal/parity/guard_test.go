@@ -15,7 +15,7 @@ import (
 	"github.com/kaije5/eve-discord/backend/internal/platform/pgtest"
 )
 
-// goOnlyRoutes are routes added after the Rust reference was retired (L03, ADR 0046). No recorded
+// goOnlyRoutes are routes added after the Rust reference was retired (L03 and L04, ADR 0046 and 0047). No recorded
 // Rust result exists for them and none can be made, so they have no parity scenario. Each names the
 // Go test that proves it over the real application; the guard checks that the test exists and that
 // the route has no scenario (a scenario would need a recorded result, and this list would be stale).
@@ -42,6 +42,23 @@ var goOnlyRoutes = func() map[string]string {
 	const names = "internal/app/planning_trees_e2e_test.go: TestTheNameRoutesNeedASessionAnswerNullForUnknownIdsAndMatchTheOpenAPIFile"
 	m["GET /api/v1/planning/names"] = names
 	m["GET /api/v1/planning/names/search"] = names
+	// L04 T8: the profit finder routes (ADR 0047).
+	const finder = "internal/app/planning_profit_routes_e2e_test.go: TestTheProfitFinderRoutesNeedASessionAndTheTokenNeverShowAnotherWorkspaceAndMatchTheOpenAPIFile"
+	for _, r := range []string{
+		"GET /api/v1/planning/profit",
+		"GET /api/v1/planning/profit/settings",
+		"PUT /api/v1/planning/profit/settings",
+		"POST /api/v1/planning/profit/watch",
+		"DELETE /api/v1/planning/profit/watch/{product}",
+		"POST /api/v1/planning/profit/hidden",
+		"DELETE /api/v1/planning/profit/hidden/{blueprint}",
+		"POST /api/v1/planning/profit/dismissed",
+		"DELETE /api/v1/planning/profit/dismissed/{product}",
+		"GET /api/v1/planning/profit/{product}",
+		"POST /api/v1/planning/profit/{product}/seen",
+	} {
+		m[r] = finder
+	}
 	return m
 }()
 
