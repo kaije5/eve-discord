@@ -31,7 +31,7 @@ Web-first private workspace signed in with EVE SSO, with Discord as an optional 
 
 - Shipped (P01): EVE SSO sign-in, personal workspace, character list, Discord connection status, alert count, sign-out.
 - Planned: the P02–P10 modules. Plans, not shipped features.
-- Stack: React + TypeScript built by Vite, pnpm, served as static assets by the Rust/Axum app under `/app`. Build-only Node; no Node production service (ADR 0027, ADR 0028).
+- Stack: React + TypeScript built by Vite, pnpm, served as static assets by the Go backend under `/app`. Build-only Node; no Node production service (ADR 0027, ADR 0028).
 - ISK is exact (integer hundredths). Stale or missing data is shown as such, never as zero.
 - Authorization lives in services; the UI never relies on hiding things for security.
 

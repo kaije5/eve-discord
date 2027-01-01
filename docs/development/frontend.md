@@ -5,7 +5,7 @@ Authoritative source for how the web app in `apps/web` is built: structure, stat
 ## Stack and boundaries
 
 - React 19 + TypeScript (strict), built by Vite into `apps/web/dist`. pnpm, version pinned in `package.json` (`packageManager`), lockfile committed, `pnpm install --frozen-lockfile` everywhere.
-- Build-only Node. The Rust app (`apps/companion/src/web_assets.rs`) serves the built files under `/app/`; there is no Node server, no SSR and no second runtime.
+- Build-only Node. The Go backend (`backend/internal/platform/webassets`) serves the built files under `/app/`; there is no Node server, no SSR and no second runtime.
 - The app talks only to its own origin: `/api/v1/*` and `/auth/*`. No third-party scripts, fonts, analytics or CDNs.
 - New runtime dependencies need a reason recorded in the change (what it replaces, bundle cost, licence). Prefer the platform and React over a library. No UI kit or CSS framework: components follow DESIGN.md.
 - Approved TanStack runtime modules (all MIT-licensed, pinned in `apps/web/package.json`):
@@ -112,7 +112,7 @@ Plain, actionable, no internals: say what happened, whether anything changed, an
 Test-driven, as in `AGENTS.md`. Commands are in [testing](testing.md).
 
 - **Unit (Vitest + Testing Library, jsdom):** every view state, every `api.ts` result kind including malformed responses, formatting of ISK and volumes, stale-response handling. Query by role and accessible name, not by class.
-- **Browser (Playwright, built app, desktop 1280 and mobile 375):** sign-in and sign-out flows, keyboard reachability and order (skip link, navigation sheet, Escape), focus ring, no horizontal scroll, focus after navigation, font and favicon loading. The API is answered by the test; the server side is covered by Rust tests.
+- **Browser (Playwright, built app, desktop 1280 and mobile 375):** sign-in and sign-out flows, keyboard reachability and order (skip link, navigation sheet, Escape), focus ring, no horizontal scroll, focus after navigation, font and favicon loading. The API is answered by the test; the server side is covered by Go tests.
 - **Accessibility (`e2e/a11y.spec.ts`):** `@axe-core/playwright` (dev only, pinned; MPL-2.0, replaces manual contrast checks for the automatable rules) scans every view state with the WCAG 2.0/2.1/2.2 A and AA rule tags at both widths, including the open navigation sheet. A new view adds a scan for each of its states. Axe does not replace a screen-reader pass; record what was and was not checked by hand in the change.
 - Live tests against EVE SSO or Discord are opt-in and never run in CI.
 

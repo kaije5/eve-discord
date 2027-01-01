@@ -1,65 +1,31 @@
 # Dependency graph
 
-> **Go migration ([ADR 0040](../adr/0040-go-backend-migration.md)).** This document describes the Rust backend (L02 reference). The Go replacement in `backend/` follows the same boundaries with checked package imports; its rules are added in G01. Both backends share the PostgreSQL schema.
+Authoritative source for the package dependency rules of the Go backend ([ADR 0003](../adr/0003-workspace-boundaries.md), [ADR 0040](../adr/0040-go-backend-migration.md)). The Rust crate graph this page used to show was retired in G08 ([ADR 0045](../adr/0045-retire-the-rust-backend.md)); it is in Git history (tag `rust-l02-final`).
 
-Authoritative source for crate dependency rules and the current graph.
+Status: current. `go run ./cmd/importcheck .` in `backend/` checks every rule below on the real import graph, test imports included, and CI fails on a violation (`internal/archcheck`).
 
-Status: updated for Phase 5 ([ADR 0018](../adr/0018-phase-3-adapters-and-ports.md), [ADR 0022](../adr/0022-shared-discord-data-and-cross-module-ports.md)). Rules: modules depend on `kernel` and platform crates, never on each other; `kernel` depends on no platform crate; `redis` only in `platform-jobs`; `sqlx` only in `platform-storage` and a module's `sqlite` adapter folder; `poise` and `serenity` only in `platform-discord` and a module's `discord` adapter folder; `reqwest` only in `platform-eve` (and through serenity in `platform-discord`). A module's domain and application code import none of them.
-
+## Layers
 ```mermaid
 graph TD
-    companion[apps/companion] --> kernel
-    companion --> platform-storage
-    companion --> platform-jobs
-    companion --> observability
-    platform-jobs --> kernel
-    platform-jobs --> platform-storage
-    platform-storage --> kernel
-    companion --> platform-eve
-    companion --> platform-discord
-    companion --> accounts[modules/accounts]
-    accounts --> kernel
-    accounts --> platform-storage
-    accounts --> platform-eve
-    accounts --> platform-discord
-    companion --> market-data[modules/market-data]
-    market-data --> kernel
-    market-data --> platform-storage
-    market-data --> platform-eve
-    companion --> grants[modules/grants]
-    grants --> kernel
-    grants --> platform-storage
-    grants --> platform-eve
-    grants --> platform-jobs
-    companion --> inventory[modules/inventory]
-    inventory --> kernel
-    inventory --> platform-storage
-    inventory --> platform-eve
-    companion --> contracts[modules/contracts]
-    contracts --> kernel
-    contracts --> platform-storage
-    contracts --> platform-eve
-    companion --> finance[modules/finance]
-    finance --> kernel
-    finance --> platform-storage
-    finance --> platform-eve
-
-    companion --> planning[modules/planning]
-    planning --> kernel
-    planning --> platform-storage
-
-    companion --> logistics[modules/logistics]
-    logistics --> kernel
-    logistics --> platform-storage
-    logistics --> platform-discord
-    companion --> industry[modules/industry]
-    industry --> kernel
-    industry --> platform-storage
-    companion --> market-alerts[modules/market-alerts]
-    market-alerts --> kernel
-    market-alerts --> platform-storage
-    market-alerts --> platform-discord
-    platform-eve --> kernel
-    platform-discord --> kernel
+    cmd[cmd/*] --> app[internal/app]
+    app --> adapters
+    app --> application
+    adapters[modules/*/adapters] --> application[modules/*/application]
+    adapters --> platform[internal/platform]
+    application --> domain[modules/*/domain]
+    application --> kernel[internal/kernel]
+    domain --> kernel
+    adapters --> kernel
+    platform --> kernel
 ```
-Modules (`modules/*`) depend on `kernel` and the platform crates only. The Phase 3 crates are planned; they appear in the graph before they exist.
+- `internal/kernel` imports only `kernel` packages (tests may use `rapid`).
+- `domain` imports `kernel` and its own module's `domain`.
+- `application` imports `kernel` and its own module's `domain` and `application`.
+- `adapters` import `kernel`, `internal/platform`, third-party libraries (pgx, go-redis, Discord) and their own module. The platform packages are where pgx, go-redis and the HTTP and Discord clients are wrapped.
+- `internal/platform` imports `kernel` and other platform packages.
+- A module never imports another module, directly or through a helper package. Modules cooperate through `kernel` ports and events, wired in `internal/app`.
+- Only `cmd` imports `internal/app`. `internal/testkit` is for tests only. Only adapters, platform and the composition root may mint actors (`internal/kernel/authority`).
+- A package under `internal/modules/<name>` that is not `domain`, `application` or `adapters` is a violation.
+
+## Modules
+`accounts`, `colonies`, `contracts`, `finance`, `grants`, `industry`, `inventory`, `logistics`, `marketalerts`, `marketdata`, `planning`, `today` (`backend/internal/modules/`). Their cross-module needs (for example account deletion, shared market data, attention items) go through ports declared in `internal/kernel/*` and implemented or adapted in `internal/app`.

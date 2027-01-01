@@ -1,6 +1,6 @@
 # Project status
 
-Last updated 2026-12-31. **Production runs the Go backend** (`go-v0.1.0-rc.4` since 2026-12-31 11:35 UTC, Go since 00:15 CET; see [G08 completed by owner decision](#g08-completed-by-owner-decision-2026-12-31)); the last Rust deployment recorded below is `v0.1.0-rc.3` on PostgreSQL, see [PostgreSQL cutover](#postgresql-cutover-2026-12-20). Update this file whenever a phase task finishes or a blocker appears. Record only checks that ran as passing.
+Last updated 2027-01-01. **Production runs the Go backend** (`go-v0.1.0-rc.5` since 2027-01-01, Go since 2026-12-31 00:15 CET; see [G08 completed by owner decision](#g08-completed-by-owner-decision-2026-12-31)); the last Rust deployment recorded below is `v0.1.0-rc.3` on PostgreSQL, see [PostgreSQL cutover](#postgresql-cutover-2026-12-20). Update this file whenever a phase task finishes or a blocker appears. Record only checks that ran as passing.
 
 Private release testing uses the [tag workflow](operations/release.md#private-candidates-and-container-publication). Candidate publication does not complete the live release checks.
 
@@ -8,7 +8,13 @@ Private release testing uses the [tag workflow](operations/release.md#private-ca
 
 **On 2026-12-31 the owner (`kaije5`) decided to mark G08 completed and to continue with L03. This is the owner's decision. It is not evidence that the gate criteria held:** the observation window had not elapsed, the live checks had not been seen and 819 Rust tests had no disposition. Those items are open follow-ups below. Record, evidence and the gate as it stood: [G08 retirement gate](development/g08-retirement.md#completion-decision-2026-12-31). **L03 (build planner, [L03 in the production loop design](superpowers/specs/2026-12-23-production-loop-design.md#l03--build-planner-extends-p08)) is built on the Go baseline: see [L03 build planner](#l03-build-planner--built-awaiting-owner-review-2026-12-31).**
 
-### Release record
+### Update 2027-01-01
+
+- **Production now runs `go-v0.1.0-rc.5`**, image `ghcr.io/kaije5/eve-discord-go@sha256:d2051aeebab775de81a366f45dd9bf0c469c382b8a05de4643d90a0be89edf3a`, deployed 2027-01-01 (operator's report). Migrations 32-37 and 46 were applied; the history is 21 of 21 (operator's report, not re-read here). A rollback to `rc.4` is not a pure swap any more: migrations were applied at the deploy.
+- **Observation window:** the clock time `2027-01-01 00:15 CET` has passed, but F1 is not closed as evidence (see below).
+- **Incident:** `rc.4` was found down for about 12 hours before the deploy. A container monitor process on the host had died; the cause is unknown. Recorded as F11. No live check of the running `rc.5` was made while writing this update.
+
+### Release record (state of 2026-12-31, `rc.4`)
 
 - **Production:** Go release candidate `go-v0.1.0-rc.4`, commit `e75efe6` (#78: Go 1.26.12, go-redis 9.7.3, pgx 5.9.2, x/text 0.41.0, `govulncheck` enforced in CI), image `ghcr.io/kaije5/eve-discord-go@sha256:8bc8e6cb783d8453103bc85a29bd417761e68d68546e128ffa20147d70211e1b`, cutover binary sha256 `c7a5d027f767287c5177f1b680c3958aead63a4263fec012d3280e98bcff1216` (hash of the downloaded CI artifact). All eight jobs of tag run `52947250512` passed. The running container's digest was re-read on the host and matches.
 - **Deployed 2026-12-31 11:35 UTC** by swapping the container only; no migration changed between `rc.3` and `rc.4`; a verified database backup came first; `/healthz` and `/readyz` returned 200 and the first jobs finished ok (operator's report at deploy time). Go has served production since 2026-12-31 00:15 CET (G07, `rc.3`).
@@ -20,16 +26,17 @@ Private release testing uses the [tag workflow](operations/release.md#private-ca
 
 Details, states and owners: [gate document](development/g08-retirement.md#follow-ups-that-stay-open-after-the-completion-decision). Do not read the completion record as closing any of them.
 
-- **F1 Observation window not elapsed.** Earliest end `2027-01-01 00:15 CET`; the container changed to `rc.4` at 12:35 CET.
+- **F1 Observation window: clock time passed, not closed.** `2027-01-01 00:15 CET` has passed, but `rc.4` was down about 12 hours before the `rc.5` deploy (F11) and the recurring workflows are not re-checked on `rc.5` here.
 - **F2 Live checks not seen:** a market crossing, a private test DM, a blocked recipient, the first grant sync after re-authorisation.
 - **F3 `verify-go-recovery.sh` not repeated** at the end of the window or on post-`rc.4` data.
 - **F4 Coverage: 819 of 1,874 rows are still `unported`; `bash scripts/go-coverage.sh retire` still exits 1.** With Rust deleted these behaviors are covered by no Rust test and, until dispositioned, by no known Go test or golden scenario. The CSV is unchanged.
-- **F5 Tag `rust-l02-final` is not pushed** (owner step; target `cd205a9`).
+- **F5 Tag `rust-l02-final` is not pushed** (owner step; target `cd205a9`; re-checked on the remote 2027-01-01, several documents already name it).
 - **F6 Rollback-artifact retention window not set** (owner; proposal: 7 days after F1 and F2 hold). Nothing may be deleted before then.
-- **F7 `go-required` is not confirmed as the required branch check** (the API reports `main` as not protected).
+- **F7 `go-required` is not confirmed as the required branch check** (the API reports `main` as not protected; re-checked 2027-01-01).
 - **F8 No real host reboot has tested `eve-companion-boot.service`** (the unit is enabled).
 - **F9 The ghcr read token on the host should be revoked by the owner.**
 - **F10 pgx 5.14.x advisories** not reachable and not in the Go database for 5.9.2; raising pgx is the owner's call.
+- **F11 Dead container monitor process (new 2027-01-01).** `rc.4` was down about 12 hours until the `rc.5` deploy; the monitor process had died, cause unknown. Find the cause, confirm the service restarts it and add an external liveness alert. Operator.
 - **Earlier limits stay:** web `e2e`, `go-smoke.sh` and live Discord and ESI calls were not run as part of the removal check; the real sealed-grant restore needs the key and is the owner's step; restore time on a larger database is unmeasured.
 
 ## L02 feature freeze and Go migration · 2026-12-28
