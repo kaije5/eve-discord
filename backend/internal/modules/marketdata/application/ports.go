@@ -135,7 +135,9 @@ type OrderStore interface {
 	SubscriptionReader
 	// SnapshotHead is nil when the market was never collected.
 	SnapshotHead(ctx context.Context, id SubscriptionID) (*SnapshotHead, error)
-	// TouchSnapshot records a 304: only the fetch time and the cache window move.
+	// TouchSnapshot records a 304: ESI confirmed the stored book unchanged at fetchedAt. The fetch
+	// time, the confirmation time (never moved back) and the cache window move; the observation,
+	// the ETag and the prices stay as they are.
 	TouchSnapshot(ctx context.Context, id SubscriptionID, fetchedAt, expires clock.Millis) error
 	// StoreSnapshot replaces the snapshot and its location rows and writes ev (when not nil) in
 	// one transaction after locking the subscription. It stores nothing and reports false when
@@ -191,7 +193,9 @@ type StoredHistory struct {
 // StoredLevels are the price ladders of one location in a market's latest snapshot. Asks run
 // cheapest first, bids highest first.
 type StoredLevels struct {
-	ObservedAt                   clock.Millis
+	ObservedAt clock.Millis
+	// ConfirmedAt is the last 304 that confirmed this observation; zero when none did.
+	ConfirmedAt                  clock.Millis
 	Asks, Bids                   []domain.Level
 	AsksTruncated, BidsTruncated bool
 }
@@ -215,7 +219,10 @@ type LevelKey struct {
 // StoredSnapshot is the latest complete order snapshot of a market.
 type StoredSnapshot struct {
 	ObservedAt, FetchedAt clock.Millis
-	Locations             []domain.LocationBest
+	// ConfirmedAt is the last 304 that confirmed this observation; zero when none did. A price's
+	// age is counted from the later of ObservedAt and ConfirmedAt (domain.FreshnessBasis).
+	ConfirmedAt clock.Millis
+	Locations   []domain.LocationBest
 }
 
 // IDs makes the identifiers of the events a collection writes (lowercase version 4 UUIDs).

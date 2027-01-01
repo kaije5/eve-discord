@@ -33,10 +33,11 @@ func (r *Reader) Price(ctx context.Context, m market.Market, scope market.Scope,
 		return market.Observation{Freshness: market.Freshness{Kind: market.Unavailable}}, nil
 	}
 	observed := snap.ObservedAt
+	basis := domain.FreshnessBasis(observed, snap.ConfirmedAt)
 	return market.Observation{
 		Price:      domain.PriceInScope(snap.Locations, scope, side),
 		ObservedAt: &observed,
-		Freshness:  domain.FreshnessOf(&observed, r.clk.Now(), r.freshness),
+		Freshness:  domain.FreshnessOf(&basis, r.clk.Now(), r.freshness),
 	}, nil
 }
 

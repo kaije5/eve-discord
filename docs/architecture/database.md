@@ -60,7 +60,7 @@ Migration `0005`: collection state, all keyed by `market_data_subscriptions.id`.
 | Table | Purpose |
 |---|---|
 | `market_data_subscriptions` | One row per `region_id + type_id`; `demand` is the number of holders in `market_data_demand_holders` (migration 0006), recomputed with every holder change. Collection runs while demand is above zero. |
-| `market_data_snapshots` | The latest complete order snapshot: `observed_at` (ESI `Last-Modified`), `fetched_at`, `etag`, `expires_at`, `order_count`. |
+| `market_data_snapshots` | The latest complete order snapshot: `observed_at` (ESI `Last-Modified`), `fetched_at`, `confirmed_at` (migration 0051: the last `304` that confirmed this observation, `NULL` until one does; a new observation clears it), `etag`, `expires_at`, `order_count`. |
 | `market_data_snapshot_locations` | Best sell and best buy (integer hundredths) and volumes per `location_id` for that snapshot. Region and NPC-station prices are derived from these rows. |
 | `market_data_history` | Daily rows: `day` (days since epoch, UTC), `average`, `volume`, `order_count`. |
 | `market_data_history_state` | `etag`, `expires_at`, `fetched_at` of the last history fetch. |

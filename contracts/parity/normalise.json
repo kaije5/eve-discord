@@ -136,5 +136,12 @@
    "pattern": "^[a-z][a-z0-9.:-]*@([0-9]+)$",
    "reason": "The key of a scheduled run (<schedule key>@<instant it was due>) ends with an instant the scheduler spreads by up to a tenth of the interval at random, so it differs between runs of the same backend. A run due at the scenario's first instant keeps its exact value; the schedule, the job type, the payload and the count of runs are compared."
   }
+ ],
+ "added_columns": [
+  {
+   "table": "market_data_snapshots",
+   "column": "confirmed_at",
+   "reason": "ADR 0048 (migration 0051) added this column after the Rust reference was retired, so no recorded Rust row has it. It is left out of a row only while it is NULL; a value is compared and shows as a difference, so a scenario in which a 304 confirms a snapshot fails until its expectation is reviewed. The rule itself (a 304 sets it forward only, a new observation clears it, freshness counts from the later of observed_at and confirmed_at) is proved by the marketdata pgstore and reader tests and by TestAQuietMarketStaysFreshOn304sAndARealChangeStillShowsAtOnce."
+  }
  ]
 }

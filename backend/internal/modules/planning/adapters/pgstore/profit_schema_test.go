@@ -36,7 +36,7 @@ func TestMigration0038AppliesOnADatabaseThatAlreadyHoldsMigration0050(t *testing
 		t.Fatalf("migration %d does not ship", profitVersion)
 	}
 	db := pgtest.NewEmpty(t)
-	if rep, err := migrate.Apply(ctx, secret.New(db.URL), without, nil); err != nil || rep.Applied[len(rep.Applied)-1] != 50 {
+	if rep, err := migrate.Apply(ctx, secret.New(db.URL), without, nil); err != nil || rep.Applied[len(rep.Applied)-1] != 51 {
 		t.Fatalf("history before: %+v %v", rep, err)
 	}
 	conn := pgtest.Connect(t, db)
