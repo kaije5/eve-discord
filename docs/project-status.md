@@ -334,6 +334,16 @@ Validated main `9d845a7` with Rust and Cargo 1.99.1. Earlier phase notes describ
 - **GitHub CI passed** on [main c46e23c](https://github.com/kaije5/eve-discord/actions/runs/50192334872) with the same workflow. The web job ran frozen pnpm install, typecheck, 24 Vitest tests, build and 14 Chromium tests. The test job used the health-checked `redis:7.4` service on loopback port 6379. All nine validation jobs passed. Tag publication was skipped.
 - **Local checks passed** with `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets --all-features -- -D warnings`, `REDIS_URL=redis://127.0.0.1:40163 cargo test --workspace --all-features` (875 passed, 7 ignored, disposable Redis 7.4.12), `cargo build --workspace --release --locked` and `bash scripts/check-docs.sh`.
 
+## L04 profit finder · designed, awaiting owner decisions (2027-01-01)
+
+[Design](superpowers/specs/2027-01-01-l04-profit-finder-design.md) · [ADR 0047](adr/0047-profit-finder.md) (Proposed)
+
+What exists: a design and a decision record, and nothing else. No production code, migration, route or page was changed. The design ranks the owned blueprints and a watchlist by profit per hour of job time (default), margin, profit per m³ or batch profit, for one batch of runs evaluated alone; every figure is exact integer hundredths, an unknown, partial or stale part keeps a row out of the ranking and names the part, and every row carries "formula not yet checked in game" while the formula is unchecked. It lives in the `planning` module on top of the L03 cost rules, with a plan of ten test-first tasks (T1 to T6 can run in parallel).
+
+**Waiting for the owner (D1 to D4 of the design):** D1 a watchlist item uses an assumed, "not owned" blueprint and never opens a goal; D2 the ranking uses the instant sale into buy orders; D3 materials are stock or a hub purchase, with no component expansion; D4 a cap of 600 region-item markets and 100 products per workspace. Each is recommended as written; T2, T6, T7 and T9 wait for the answers.
+
+**Not verified:** the design was written from the code on `main` at `13bdb16` and the documents it names. Nothing was run except `bash scripts/check-docs.sh`. The market and timing figures in it (about 250 markets for 100 products at one hub, a p95 under one second) are estimates that T4 and T7 replace with measurements. The in-game check of the install cost, job time and fee formulas is still open, so every row of the finder will carry the unchecked label when it is built.
+
 ## L03 build planner · built, awaiting owner review (2026-12-31)
 
 [Design](superpowers/specs/2026-12-31-l03-build-planner-design.md) · [ADR 0046](adr/0046-build-tree-on-the-planning-module.md) (amendments T6 to T10) · [Testing](development/testing.md#l03-build-planner-acceptance-run-t10) · [Web API](integrations/web-api.md) · [Frontend](development/frontend.md#build-planner-l03-t9)
