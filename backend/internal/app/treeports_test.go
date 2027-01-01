@@ -12,7 +12,6 @@ import (
 	"github.com/kaije5/eve-discord/backend/internal/kernel/money"
 	indapp "github.com/kaije5/eve-discord/backend/internal/modules/industry/application"
 	invapp "github.com/kaije5/eve-discord/backend/internal/modules/inventory/application"
-	marketpg "github.com/kaije5/eve-discord/backend/internal/modules/marketdata/adapters/pgstore"
 	planapp "github.com/kaije5/eve-discord/backend/internal/modules/planning/application"
 	"github.com/kaije5/eve-discord/backend/internal/modules/planning/domain"
 	"github.com/kaije5/eve-discord/backend/internal/testkit/actors"
@@ -137,32 +136,25 @@ func TestAnInstallReadThatFailsFailsTheCall(t *testing.T) {
 	}
 }
 
-type stationSearch struct {
-	hits  []marketpg.Hit
+type stationNames struct {
+	known map[uint64]string
 	err   error
-	asked string
-	limit int
 }
 
-func (s *stationSearch) SearchStations(_ context.Context, text string, limit int) ([]marketpg.Hit, error) {
-	s.asked, s.limit = text, limit
-	return s.hits, s.err
+func (s stationNames) StationName(_ context.Context, id uint64) (string, bool, error) {
+	n, ok := s.known[id]
+	return n, ok, s.err
 }
 
-func TestTheCatalogSearchReachesPlanningAsStationHits(t *testing.T) {
-	src := &stationSearch{hits: []marketpg.Hit{{ID: 60003760, Name: "Jita IV - Moon 4 - Caldari Navy Assembly Plant"}}}
-	got, err := treeCatalog{src}.FindStations(context.Background(), "Jita IV - Moon 4")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(got) != 1 || got[0].ID != 60003760 || got[0].Name != "Jita IV - Moon 4 - Caldari Navy Assembly Plant" {
-		t.Fatalf("%+v", got)
-	}
-	if src.asked != "Jita IV - Moon 4" || src.limit < 5 {
-		t.Fatalf("asked %q limit %d: more than one station could start with the name", src.asked, src.limit)
+func TestTheCatalogLookupReachesPlanningAsAKnownOrUnknownStation(t *testing.T) {
+	src := stationNames{known: map[uint64]string{60003760: "Jita - Caldari Navy Assembly Plant"}}
+	for id, want := range map[uint64]bool{60003760: true, 60003757: false} {
+		if got, err := (treeCatalog{src}).HasStation(context.Background(), id); err != nil || got != want {
+			t.Fatalf("%d: %v %v", id, got, err)
+		}
 	}
 	down := errors.New("down")
-	if _, err := (treeCatalog{&stationSearch{err: down}}).FindStations(context.Background(), "x"); !errors.Is(err, down) {
+	if _, err := (treeCatalog{stationNames{err: down}}).HasStation(context.Background(), 1); !errors.Is(err, down) {
 		t.Fatalf("%v", err)
 	}
 }
