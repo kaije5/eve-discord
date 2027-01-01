@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kaije5/eve-discord/backend/internal/platform/migrate"
 	"github.com/kaije5/eve-discord/backend/internal/platform/pgtest"
 	"github.com/kaije5/eve-discord/backend/internal/platform/redistest"
 )
@@ -149,11 +150,25 @@ func TestMigrateAppliesTheHistoryOnceAndReportsIt(t *testing.T) {
 	if code := run(context.Background(), []string{"migrate"}, environ, &out, &errb); code != 0 {
 		t.Fatalf("exit %d: %s%s", code, out.String(), errb.String())
 	}
-	if !strings.Contains(out.String(), "migrate: applied 21 of 21") {
+	// The shipped history, by version: a migration added or removed changes this list on purpose.
+	ms, err := migrate.LoadDir("../../../migrations/postgres")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var versions []int64
+	for _, m := range ms {
+		versions = append(versions, m.Version)
+	}
+	wantVersions := []int64{1, 2, 3, 10, 20, 30, 31, 32, 33, 34, 35, 36, 37, 38, 40, 41, 42, 43, 44, 45, 46, 50}
+	if fmt.Sprint(versions) != fmt.Sprint(wantVersions) {
+		t.Fatalf("shipped versions %v, want %v", versions, wantVersions)
+	}
+	n := len(wantVersions)
+	if !strings.Contains(out.String(), fmt.Sprintf("migrate: applied %d of %d", n, n)) {
 		t.Fatalf("stdout %q", out.String())
 	}
 	out.Reset()
-	if code := run(context.Background(), []string{"migrate"}, environ, &out, &errb); code != 0 || !strings.Contains(out.String(), "migrate: applied 0 of 21") {
+	if code := run(context.Background(), []string{"migrate"}, environ, &out, &errb); code != 0 || !strings.Contains(out.String(), fmt.Sprintf("migrate: applied 0 of %d", n)) {
 		t.Fatalf("second run: exit %d stdout %q stderr %q", code, out.String(), errb.String())
 	}
 }
