@@ -111,6 +111,8 @@ P08 already provides goals, the needed-now / expected-locally / still-to-buy spl
 
 ### L04 · Profit finder (absorbs P10)
 
+**Designed 2027-01-01, not built.** Design: [L04 profit finder design](2027-01-01-l04-profit-finder-design.md) (owner decisions D1 to D4 at its top); decision record: [ADR 0047](../../adr/0047-profit-finder.md), Proposed. The design settles the points listed at the end of this section: the watchlist holds at most 50 items inside a cap of 100 evaluated products and 600 region-item markets; prices are read on every request and never stored; combined trips and surplus exports stay in L06. It places the finder in `modules/planning`, not `modules/recommendations`, and the ADR says why. The text below is the scope as approved.
+
 - **What it checks:** every blueprint the pilot owns (from L01) plus a watchlist they add to by hand.
 - **Cost per run:** materials at the cheapest configured hub, or from own stock valued at what it would sell for (owned inputs are not free; P07's spec already asks for this), plus install cost, sales tax and broker fee. Unknown parts are marked; a row with an unknown cost is never ranked as profitable.
 - **Sale price:** both "sell instantly to buy orders" and "list a sell order", per hub.
