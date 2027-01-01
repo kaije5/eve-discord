@@ -5130,13 +5130,14 @@
    ]
   },
   "marketdata.snapshots.header": {
-   "sql_sha256": "4dd210d82d68960fffb36ed7ce7c76e1a077eb32f946632d0de660af5b699c2c",
+   "sql_sha256": "a4c2e5a55091d26f8a0e71b04ceebb3da0d17c2176b21d8b1e7976d3aa01837d",
    "params": [
     "int8"
    ],
    "columns": [
     "observed_at:int8",
-    "fetched_at:int8"
+    "fetched_at:int8",
+    "coalesce:int8"
    ]
   },
   "marketdata.snapshots.insert_level": {
@@ -5176,23 +5177,25 @@
    ]
   },
   "marketdata.snapshots.levels_head": {
-   "sql_sha256": "7019633586dab74cec059c1699a954bd77e1ad70fbcf0c5f2a8ee52f8fd7460b",
+   "sql_sha256": "adff211252ca1a02f3bcfab1ea9a96ae755b03774e871854679c827f03aed043",
    "params": [
     "int8"
    ],
    "columns": [
     "observed_at:int8",
+    "coalesce:int8",
     "levels_stored:int8"
    ]
   },
   "marketdata.snapshots.levels_heads": {
-   "sql_sha256": "a20508e4fa2c3e86e82a67dddfc51f7fed4f57f93f25703b03e25ca9d227c08c",
+   "sql_sha256": "a6aebbc011df671fe8db0fd92dc1abbeed4d261935513ad2e812ea5fa21d7bc1",
    "params": [
     "_int8"
    ],
    "columns": [
     "subscription_id:int8",
-    "observed_at:int8"
+    "observed_at:int8",
+    "coalesce:int8"
    ]
   },
   "marketdata.snapshots.levels_many": {
@@ -5257,7 +5260,7 @@
    "columns": []
   },
   "marketdata.snapshots.touch": {
-   "sql_sha256": "0fdff439d6a0edc75dc87e85954ec16fecfd4dac7ec06f91ab37472fa8d1f127",
+   "sql_sha256": "5495df06d4349f60a1725c361c1088bc989efc2160f00abb098b293f53ce5f3e",
    "params": [
     "int8",
     "int8",
@@ -5266,7 +5269,7 @@
    "columns": []
   },
   "marketdata.snapshots.upsert": {
-   "sql_sha256": "1f33bc01d62075f95748bb5d11d1cb3061387d7c3b8b24a9b6f8f4c377afb2cb",
+   "sql_sha256": "00783f3092502d944a2a95dedf90b613c2add4b1c389d11c115c60de9aabad8f",
    "params": [
     "int8",
     "int8",

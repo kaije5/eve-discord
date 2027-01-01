@@ -91,7 +91,8 @@ func (r *DepthReader) quote(levels *StoredLevels, now clock.Millis) market.Depth
 		return market.NoPrices(market.NotCollected)
 	}
 	observed := levels.ObservedAt
-	q := market.DepthQuote{State: market.Quoted, ObservedAt: &observed, Freshness: domain.FreshnessOf(&observed, now, r.freshness),
+	basis := domain.FreshnessBasis(observed, levels.ConfirmedAt)
+	q := market.DepthQuote{State: market.Quoted, ObservedAt: &observed, Freshness: domain.FreshnessOf(&basis, now, r.freshness),
 		AsksTruncated: levels.AsksTruncated, BidsTruncated: levels.BidsTruncated}
 	for _, l := range levels.Asks {
 		q.Asks = append(q.Asks, market.DepthLevel{Price: l.Price, Volume: l.Volume})

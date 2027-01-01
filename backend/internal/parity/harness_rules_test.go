@@ -18,6 +18,10 @@ import (
 type Rules struct {
 	ResponseKeys []KeyRule    `json:"response_keys"`
 	Columns      []ColumnRule `json:"columns"`
+	// AddedColumns are columns a migration added after the Rust reference was retired, so no
+	// recorded row has them. A column is left out of a row only while it is NULL; any value is
+	// compared, so a scenario that starts to exercise it fails until its expectation is reviewed.
+	AddedColumns []ColumnRule `json:"added_columns"`
 	Tables       []TableRule  `json:"tables"`
 	Jitter       []JitterRule `json:"jitter"`
 	RowFilters   []RowFilter  `json:"row_filters"`
@@ -353,6 +357,11 @@ func (r *Rules) Check() error {
 			return fmt.Errorf("column rule %s.%s needs a reason and may not name a business value", c.Table, c.Column)
 		}
 	}
+	for _, c := range r.AddedColumns {
+		if c.Reason == "" {
+			return fmt.Errorf("added column rule %s.%s needs a reason", c.Table, c.Column)
+		}
+	}
 	for _, j := range r.Jitter {
 		if j.Reason == "" || j.Table != "scheduled_jobs" {
 			return fmt.Errorf("jitter rule %s.%s needs a reason and is allowed on scheduler tables only", j.Table, j.Column)
@@ -409,6 +418,19 @@ func (r *Rules) Check() error {
 		}
 	}
 	return nil
+}
+
+// dropsAddedColumn reports whether the column is an added one holding NULL in this row.
+func (r *Rules) dropsAddedColumn(table, column string, value any) bool {
+	if value != nil {
+		return false
+	}
+	for _, c := range r.AddedColumns {
+		if c.Table == table && c.Column == column {
+			return true
+		}
+	}
+	return false
 }
 
 func (r *Rules) dropsColumn(table, column string) bool {

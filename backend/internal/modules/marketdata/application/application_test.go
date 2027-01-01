@@ -481,3 +481,77 @@ func TestDemandRefusesBadKeysAndHoldsOutsideTheReplacedPrefix(t *testing.T) {
 }
 
 func second[T any](_ T, err error) error { return err }
+
+// A 304 is ESI's own confirmation that the book is unchanged. The price keeps the observation time
+// of the data (alerts and "what changed" rest on it); only its age is counted from the
+// confirmation.
+func TestAConfirmedPriceStaysFreshButKeepsItsObservationTime(t *testing.T) {
+	p := price(1000)
+	confirmed := t0 + clock.Millis((20 * time.Minute).Milliseconds())
+	read := &fakeRead{snap: &application.StoredSnapshot{ObservedAt: t0, ConfirmedAt: confirmed, FetchedAt: confirmed,
+		Locations: []domain.LocationBest{{LocationID: 60003760, BestSell: &p, SellVolume: 1}}}}
+	clk := clock.NewManual(t0)
+	r := application.NewReader(read, clk, 15*time.Minute)
+	for _, c := range []struct {
+		name string
+		now  time.Duration
+		want market.FreshnessKind
+		age  time.Duration
+	}{
+		{"30 minutes after the data, 10 after the confirmation", 30 * time.Minute, market.Fresh, 0},
+		{"exactly the limit after the confirmation", 35 * time.Minute, market.Fresh, 0},
+		{"one millisecond past it", 35*time.Minute + time.Millisecond, market.Stale, 15*time.Minute + time.Millisecond},
+	} {
+		clk.Set(t0 + clock.Millis(c.now.Milliseconds()))
+		obs, err := r.Price(context.Background(), forge, market.Region(), market.Sell)
+		if err != nil || obs.Freshness.Kind != c.want || obs.Freshness.Age != c.age || obs.ObservedAt == nil || *obs.ObservedAt != t0 {
+			t.Fatalf("%s: obs = %+v %v", c.name, obs, err)
+		}
+	}
+}
+
+func TestAConfirmedLadderIsFreshFromTheConfirmation(t *testing.T) {
+	confirmed := t0 + clock.Millis((20 * time.Minute).Milliseconds())
+	clk := clock.NewManual(t0 + clock.Millis((30 * time.Minute).Milliseconds()))
+	store := &fakeDepth{levels: &application.StoredLevels{ObservedAt: t0, ConfirmedAt: confirmed}}
+	r := application.NewDepthReader(store, fakeStations{10000002}, clk, 15*time.Minute)
+	q, err := r.Depth(context.Background(), 60003760, 34)
+	if err != nil || q.State != market.Quoted || q.Freshness.Kind != market.Fresh || q.ObservedAt == nil || *q.ObservedAt != t0 {
+		t.Fatalf("quote = %+v %v", q, err)
+	}
+	clk.Set(t0 + clock.Millis((36 * time.Minute).Milliseconds()))
+	if q, _ = r.Depth(context.Background(), 60003760, 34); q.Freshness.Kind != market.Stale {
+		t.Fatalf("a ladder 16 minutes after its confirmation is %v, want stale", q.Freshness.Kind)
+	}
+}
+
+// A 304 writes one touch at the time of the reply and nothing else: no snapshot, no event.
+func TestANotModifiedReplyConfirmsAtTheReplyTimeAndStoresNothing(t *testing.T) {
+	store := newStore()
+	store.head = &application.SnapshotHead{ObservedAt: t0 - 1000, ETag: "e1", Expires: t0 - 1}
+	clk := clock.NewManual(t0)
+	out, err := orders(clk, store, &fakeOrders{res: application.OrdersResult{NotModified: true, Expires: t0 + 300_000}}, true).Collect(context.Background(), job(), "corr")
+	if err != nil || out != application.NotModified || len(store.touched) != 1 || store.touched[0] != t0 || len(store.stored) != 0 || len(store.events) != 0 {
+		t.Fatalf("out %v err %v touched %v stored %d events %d", out, err, store.touched, len(store.stored), len(store.events))
+	}
+}
+
+// An ESI failure is never a confirmation, and a full answer stores its own observation and no touch.
+func TestAFailedFetchConfirmsNothing(t *testing.T) {
+	store := newStore()
+	store.head = &application.SnapshotHead{ObservedAt: t0 - 1000, ETag: "e1", Expires: t0 - 1}
+	src := &fakeOrders{err: fault.New(fault.TransientInfra, "upstream 503")}
+	if _, err := orders(clock.NewManual(t0), store, src, true).Collect(context.Background(), job(), "corr"); err == nil || len(store.touched) != 0 {
+		t.Fatalf("err %v touched %v", err, store.touched)
+	}
+}
+
+func TestAChangedBookAnswersWithADataNotAConfirmation(t *testing.T) {
+	store := newStore()
+	store.head = &application.SnapshotHead{ObservedAt: t0 - 1000, ETag: "e1", Expires: t0 - 1}
+	res := application.OrdersResult{ObservedAt: t0 - 500, ETag: "e2", Expires: t0 + 300_000}
+	out, err := orders(clock.NewManual(t0), store, &fakeOrders{res: res}, true).Collect(context.Background(), job(), "corr")
+	if err != nil || out != application.Stored || len(store.touched) != 0 || len(store.stored) != 1 || store.stored[0].ObservedAt != t0-500 {
+		t.Fatalf("out %v err %v touched %v stored %+v", out, err, store.touched, store.stored)
+	}
+}
