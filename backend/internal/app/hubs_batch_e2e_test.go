@@ -267,3 +267,18 @@ func TestHoldingSixHundredMarketsIsOneReplaceAndItsCostIsRecorded(t *testing.T) 
 	}
 	t.Logf("D4 measurement: release of 100 markets in %s", time.Since(start).Round(time.Millisecond))
 }
+
+func TestRegionNamesTheRegionOfAnNPCStationAndNothingForAStructure(t *testing.T) {
+	w := newT4TwoRegionWorld(t)
+	ctx := context.Background()
+	hubs := w.r.Hubs()
+	for station, want := range map[uint64]id.Region{jita: forgeRegion, jitaMoon5: forgeRegion, t4Amarr: t4Domain} {
+		got, found, err := hubs.Region(ctx, station)
+		if err != nil || !found || got != want {
+			t.Errorf("station %d: region %d found %v err %v, want %d", station, got, found, err, want)
+		}
+	}
+	if _, found, err := hubs.Region(ctx, structureX); err != nil || found {
+		t.Errorf("a structure has no region: found %v err %v", found, err)
+	}
+}

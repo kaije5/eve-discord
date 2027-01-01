@@ -837,6 +837,7 @@ go:planning.profit_settings.get,new,planning,new,planning.profit_settings.get,"L
 go:planning.profit_settings.insert,new,planning,new,planning.profit_settings.insert,"L04 T6 (profit finder storage): creates the workspace's first settings row at version 1; no Rust counterpart."
 go:planning.profit_settings.update,new,planning,new,planning.profit_settings.update,"L04 T6 (profit finder storage): replaces the settings when the version is the one the caller read; no Rust counterpart."
 go:planning.profit_settings.version,new,planning,new,planning.profit_settings.version,"L04 T6 (profit finder storage): reads the stored settings version under the workspace lock; no Rust counterpart."
+go:planning.profit_settings.workspaces,new,planning,new,planning.profit_settings.workspaces,"L04 T7 (profit finder use cases): lists the workspaces that saved a hub list, for the repair of market holds at start; no Rust counterpart."
 go:planning.profit_watch.count,new,planning,new,planning.profit_watch.count,"L04 T6 (profit finder storage): counts the watchlist and whether a product is on it, under the workspace lock; no Rust counterpart."
 go:planning.profit_watch.delete,new,planning,new,planning.profit_watch.delete,"L04 T6 (profit finder storage): removes a watchlist item; no Rust counterpart."
 go:planning.profit_watch.list,new,planning,new,planning.profit_watch.list,"L04 T6 (profit finder storage): lists the watchlist in the order items were added; no Rust counterpart."

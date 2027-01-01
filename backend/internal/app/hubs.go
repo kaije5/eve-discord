@@ -247,3 +247,14 @@ func checkTreeKey(tree string) error {
 	}
 	return nil
 }
+
+// Region names the region of a hub that is an NPC station of the static data. found is false for a
+// structure or an unknown id: it has no region to collect. The profit finder counts its markets by
+// region, so hubs of one region count once.
+func (h *HubMarkets) Region(ctx context.Context, station uint64) (id.Region, bool, error) {
+	_, region, found, err := h.stations.Station(ctx, station)
+	if err != nil {
+		return 0, false, err
+	}
+	return region, found, nil
+}

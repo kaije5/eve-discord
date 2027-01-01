@@ -18,6 +18,9 @@ type Eraser struct {
 	holds interface {
 		ReleaseTree(ctx context.Context, tree string) error
 	}
+	profit interface {
+		Release(ctx context.Context, holder string) error
+	}
 }
 
 // NewEraser returns the eraser.
@@ -29,6 +32,14 @@ func (e *Eraser) ReleaseTreeHolds(trees TreeStore, holds interface {
 	ReleaseTree(ctx context.Context, tree string) error
 }) {
 	e.trees, e.holds = trees, holds
+}
+
+// ReleaseProfitHolds makes the eraser release the profit finder's market holder of the workspace
+// before its rows go, for the same reason. Called at wiring.
+func (e *Eraser) ReleaseProfitHolds(holds interface {
+	Release(ctx context.Context, holder string) error
+}) {
+	e.profit = holds
 }
 
 // Module names this module in account deletion reports.
@@ -46,6 +57,11 @@ func (e *Eraser) EraseWorkspace(ctx context.Context, ws id.Workspace) (uint64, e
 			if err := e.holds.ReleaseTree(ctx, row.ID); err != nil {
 				return 0, Unavailable(err)
 			}
+		}
+	}
+	if e.profit != nil {
+		if err := e.profit.Release(ctx, profitHolder(ws)); err != nil {
+			return 0, Unavailable(err)
 		}
 	}
 	return e.store.EraseWorkspace(ctx, ws)

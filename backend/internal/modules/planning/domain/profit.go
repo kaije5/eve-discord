@@ -26,6 +26,9 @@ const (
 	ReasonNoVolume Reason = "no_volume"
 	// ReasonNoInvestment: nothing is invested, so a margin is not defined.
 	ReasonNoInvestment Reason = "no_investment"
+	// ReasonStaleSkills: the fee rates come from skills synced longer ago than their limit. The
+	// fee stays exact but the result is not fresh, so the row is never ranked on it.
+	ReasonStaleSkills Reason = "stale_skills"
 )
 
 // BasisPoints is the denominator of a rate in basis points.
@@ -194,6 +197,9 @@ type SaleInput struct {
 	Units       uint64
 	SalesTaxBP  money.Opt[uint64]
 	BrokerFeeBP money.Opt[uint64]
+	// RatesStale says the rates come from skills older than their limit: the fees are still exact
+	// but not fresh.
+	RatesStale bool
 	// Hauling carries the product out to the hub; it is counted only with a rate and a volume.
 	Hauling Hauling
 }
@@ -269,10 +275,14 @@ func fees(gross Figure, in SaleInput) Figure {
 	if err != nil {
 		return UnknownFigure(ReasonTooLarge)
 	}
-	if gross.state == Partial {
-		return PartialFigure(f, 0, gross.fresh, gross.reasons...)
+	fresh, rs := gross.fresh, gross.reasons
+	if in.RatesStale {
+		fresh, rs = false, append(append([]Reason(nil), rs...), ReasonStaleSkills)
 	}
-	return CompleteFigure(f, gross.fresh, gross.reasons...)
+	if gross.state == Partial {
+		return PartialFigure(f, 0, fresh, rs...)
+	}
+	return CompleteFigure(f, fresh, rs...)
 }
 
 // signedResult is plus - minus over the parts: the state is the weakest of the parts, it is fresh

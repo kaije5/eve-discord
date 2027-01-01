@@ -488,3 +488,26 @@ func TestRemovingTheWorkspaceRowRemovesTheProfitRowsToo(t *testing.T) {
 		}
 	}
 }
+
+func TestProfitWorkspacesListsOnlyWorkspacesThatSavedAHubList(t *testing.T) {
+	r := setup(t)
+	a, b := wsOf(t, wsA), wsOf(t, wsB)
+	got, err := r.store.ProfitWorkspaces(ctx)
+	if err != nil || len(got) != 0 {
+		t.Fatalf("no settings stored: %v %v", got, err)
+	}
+	// A saved choice without a hub holds no market, so the workspace is not listed.
+	noHub := application.DefaultProfitSettings()
+	if _, err := r.store.PutProfitSettings(ctx, a, noHub, 0, clock.Millis(1)); err != nil {
+		t.Fatal(err)
+	}
+	withHub := application.DefaultProfitSettings()
+	withHub.Hubs, withHub.ValuationHub = []uint64{60003760}, 60003760
+	if _, err := r.store.PutProfitSettings(ctx, b, withHub, 0, clock.Millis(1)); err != nil {
+		t.Fatal(err)
+	}
+	got, err = r.store.ProfitWorkspaces(ctx)
+	if err != nil || len(got) != 1 || got[0] != b {
+		t.Fatalf("only the workspace with a hub: %v %v", got, err)
+	}
+}

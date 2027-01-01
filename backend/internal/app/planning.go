@@ -83,16 +83,20 @@ type planning struct {
 	service *planapp.Service
 	// trees is the build tree use cases; nil with the module off. The tree routes reach it.
 	trees *planapp.Trees
-	// restore holds again the markets of every active tree; run it at every start.
+	// profit is the profit finder's use cases; nil with the module off. The finder's routes (T8) reach it.
+	profit *planapp.Profit
+	// restore holds again the markets of every active tree and of every workspace's profit finder; run
+	// it at every start.
 	restore func(context.Context) error
 }
 
 // wirePlanning completes the module once colonies, inventory, industry and logistics exist. With
 // the module off it mounts nothing.
-func wirePlanning(parts *planningParts, cfg *config.Config, ident *identity, inv *inventoryModule, col *colonies, ind *industry, trips *logistics, mk *market, indParts *industryParts, clk clock.Clock) (*planning, error) {
+func wirePlanning(parts *planningParts, cfg *config.Config, ident *identity, inv *inventoryModule, col *colonies, ind *industry, trips *logistics, mk *market, indParts *industryParts, fin *financeParts, clk clock.Clock) (*planning, error) {
 	out := &planning{}
 	// Account deletion must release a tree's market holds even with the module off.
 	parts.eraser.ReleaseTreeHolds(parts.store, treeHubs{mk.hubs})
+	parts.eraser.ReleaseProfitHolds(profitMarkets{mk.hubs})
 	if !cfg.Planning.Enabled {
 		return out, nil
 	}
@@ -123,12 +127,30 @@ func wirePlanning(parts *planningParts, cfg *config.Config, ident *identity, inv
 		return nil, err
 	}
 	out.trees = trees
+	pdeps := planapp.ProfitDeps{Store: parts.store, Recipes: profitRecipes{indapp.NewCandidates(indParts.store, clk), deps.Recipes},
+		Materials: deps.Materials, Markets: profitMarkets{mk.hubs}, Selling: profitSelling{indapp.NewSelling(indParts.store, clk)},
+		Installs: deps.Installs, Stock: deps.Stock, Volumes: deps.Volumes, Profiles: deps.Profiles, Catalog: deps.Catalog,
+		Formula: cfg.Industry.FormulaCheckedVersion, Clock: clk}
+	// Finance switched off: no realized sale is shown, and the rows say nothing about one.
+	if cfg.Finance.Enabled {
+		pdeps.Realized = financeRealized{fin.svc}
+	}
+	profit, err := planapp.NewProfit(pdeps)
+	if err != nil {
+		return nil, err
+	}
+	out.profit = profit
 	out.restore = func(ctx context.Context) error {
 		n, err := trees.RestoreHolds(ctx)
 		if err != nil {
 			// A tree whose markets cannot be held now is held again by its next change or the next
 			// start; it must not stop the application from starting.
 			slog.Warn("planning could not restore the market holds of every tree", "restored", n, "error", err)
+		}
+		// The same for the profit finder: the next change, or the next list read, holds again.
+		np, err := profit.RestoreHolds(ctx)
+		if err != nil {
+			slog.Warn("planning could not restore the market holds of every profit finder", "restored", np, "error", err)
 		}
 		return nil
 	}
