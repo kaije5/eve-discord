@@ -84,6 +84,7 @@ function SettingsForm({
   const [source, setSource] = useState(s.build?.source ?? "manual");
   const [build, setBuild] = useState(s.build ? (stationName(s.build.location_id) ?? s.build.location_id) : "");
   const [buildPick, setBuildPick] = useState<Picked | null>(s.build ? { id: s.build.location_id, name: stationName(s.build.location_id) } : null);
+  const [feeChar, setFeeChar] = useState(s.fee_character_id ?? "");
   const [profile, setProfile] = useState(s.facility_profile ?? "");
   const [margin, setMargin] = useState(s.min_margin_bp === null ? "" : bpToPercentText(s.min_margin_bp));
   const [cap, setCap] = useState(s.exposure_cap === null ? "" : formatIsk(s.exposure_cap));
@@ -135,6 +136,7 @@ function SettingsForm({
         facility_profile: profile === "" ? null : profile,
         min_margin_bp: minMargin,
         exposure_cap: exposure,
+        fee_character_id: feeChar === "" ? null : feeChar,
         version: s.version,
       },
       me.csrf_token,
@@ -263,6 +265,21 @@ function SettingsForm({
           idWord="location id"
           noMatch="No station by that name. For a structure, type its id."
         />
+      </Field>
+
+      <Field
+        label="skills for items you do not own"
+        tip="A watched item has no blueprint owner, so it borrows one character's skills for its sales tax, broker fee and job time. That is what lets it be priced after fees and ranked. Without a choice the finder uses your build character, then the lowest character id that owns a blueprint and has fresh skills. If the character you choose has no skills or stale ones, the item stays unranked and says so. Items you own always use their owner's skills."
+      >
+        <label htmlFor={`${uid}-feechar`}>Character whose skills price items you do not own</label>
+        <select id={`${uid}-feechar`} value={feeChar} onChange={(e) => setFeeChar(e.target.value)}>
+          <option value="">Default: your build character, then a blueprint owner</option>
+          {me.characters.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
+          ))}
+        </select>
       </Field>
 
       <Field

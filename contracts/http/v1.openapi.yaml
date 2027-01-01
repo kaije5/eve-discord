@@ -1576,7 +1576,7 @@ components:
       unevaluatedProperties: false
     PlanningProfitRowFields:
       type: object
-      required: [product_id, group, reasons, quality, outlier, formula, label, watched, owned, can_build, blueprint_id, character_id, blueprint_stale, me, te, runs, units,
+      required: [product_id, group, reasons, quality, outlier, formula, label, watched, owned, can_build, blueprint_id, character_id, borrowed_from_character_id, blueprint_stale, me, te, runs, units,
                  absorbed, hub_id, materials, install, invested, parts_with_recipe, seconds, sale, other_sale, profit, other_profit, before_fees, figures,
                  observed_at_unix_ms, rank_value, limit]
       properties:
@@ -1592,6 +1592,10 @@ components:
         can_build: {type: boolean}
         blueprint_id: {type: [integer, 'null'], minimum: 1}
         character_id: {type: [string, 'null'], pattern: '^[1-9][0-9]{0,19}$'}
+        borrowed_from_character_id:
+          description: The character whose skills gave the fee rates and job time of a row the pilot does not own. Null for an owned row, or when no character could be named.
+          type: [string, 'null']
+          pattern: '^[1-9][0-9]{0,19}$'
         blueprint_stale: {type: boolean}
         me: {type: integer, minimum: 0, maximum: 10}
         te: {type: integer, minimum: 0, maximum: 20}
@@ -1715,7 +1719,7 @@ components:
       description: A workspace with no saved settings reads the defaults at version 0 with no hub.
       type: object
       additionalProperties: false
-      required: [objective, basis, batch_runs, hubs, valuation_hub, build, facility_profile, min_margin_bp, exposure_cap, version, facility_profiles, watchlist, hidden]
+      required: [objective, basis, batch_runs, hubs, valuation_hub, build, facility_profile, min_margin_bp, exposure_cap, fee_character_id, version, facility_profiles, watchlist, hidden]
       properties:
         objective: {enum: [profit_per_hour, margin, profit_per_m3, batch_profit]}
         basis: {enum: [instant, listed]}
@@ -1734,6 +1738,10 @@ components:
         facility_profile: {type: [string, 'null'], minLength: 1, maxLength: 80}
         min_margin_bp: {type: [integer, 'null'], minimum: 0, maximum: 1000000}
         exposure_cap: {type: [string, 'null'], pattern: '^[1-9][0-9]*$', description: Hundredths of ISK}
+        fee_character_id:
+          description: The character whose skills price a watchlist row the pilot does not own. Null means none was chosen and the finder uses its default.
+          type: [string, 'null']
+          pattern: '^[1-9][0-9]{0,19}$'
         version: {type: integer, minimum: 0}
         facility_profiles: {type: array, items: {type: string, minLength: 1, maxLength: 80}}
         watchlist: {type: array, maxItems: 50, items: {$ref: '#/components/schemas/PlanningProfitWatchItem'}}

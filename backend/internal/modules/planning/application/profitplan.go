@@ -1,6 +1,7 @@
 package application
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -45,6 +46,9 @@ type profitPlan struct {
 	types []id.Type
 	// markets is the distinct (region, type) pairs they need at the settings' hubs.
 	markets int
+	// owners are the characters that own a manufacturing blueprint, ascending. They do not depend on
+	// the limits, so a list and a detail read name the same default character.
+	owners []id.Character
 }
 
 // better says whether blueprint a beats b for one product: the best ME, then the best TE, then the
@@ -82,7 +86,11 @@ func (p *Profit) plan(ctx context.Context, ws id.Workspace, set ProfitSettings) 
 		return profitPlan{}, treeFailure(err)
 	}
 	byProduct := map[id.Type]candidate{}
+	var owners []id.Character
 	for _, c := range got {
+		if c.Character != (id.Character{}) && !slices.Contains(owners, c.Character) {
+			owners = append(owners, c.Character)
+		}
 		if slices.Contains(hidden, c.Recipe.Blueprint) || c.Recipe.Owned == nil {
 			continue
 		}
@@ -151,7 +159,8 @@ func (p *Profit) plan(ctx context.Context, ws id.Workspace, set ProfitSettings) 
 	for _, r := range regions {
 		regionSet[r] = struct{}{}
 	}
-	var out profitPlan
+	slices.SortFunc(owners, func(a, b id.Character) int { return cmp.Compare(a.Get(), b.Get()) })
+	out := profitPlan{owners: owners}
 	typeSet := map[id.Type]struct{}{}
 	limit := ""
 	for _, c := range ordered {

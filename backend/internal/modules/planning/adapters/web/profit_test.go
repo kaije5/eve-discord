@@ -164,7 +164,8 @@ func profitRows(t *testing.T) (ranked, unknown application.ProfitRow) {
 	unknown = application.ProfitRow{
 		Product: 1300, Group: domain.GroupCannotTell, Reasons: []domain.Reason{domain.ReasonNoFacilityProfile}, Quality: domain.QualityUnknown,
 		Formula: industry.NotYetChecked, Label: industry.FormulaUncheckedLabel, Watched: true, ME: 0, TE: 0, Runs: 10, Units: 10,
-		Materials: domain.UnknownFigure(domain.ReasonNoPrice), Install: domain.UnknownFigure(domain.ReasonNoFacilityProfile),
+		BorrowedFrom: id.NewCharacter(90000003),
+		Materials:    domain.UnknownFigure(domain.ReasonNoPrice), Install: domain.UnknownFigure(domain.ReasonNoFacilityProfile),
 		Invested: domain.UnknownFigure(domain.ReasonNoPrice), Profit: domain.UnknownSigned(domain.ReasonNoPrice),
 		OtherProfit: domain.UnknownSigned(domain.ReasonNoPrice), BeforeFees: domain.UnknownSigned(domain.ReasonNoPrice),
 		Figures: domain.Figures{},
@@ -267,7 +268,7 @@ func TestTheListShowsEveryRowWithItsFormulaLabelAndExactMoneyAsText(t *testing.T
 	inv := u["invested"].(map[string]any)
 	if u["group"] != "cannot_tell" || !reflect.DeepEqual(u["reasons"], []any{"no_facility_profile"}) || inv["state"] != "unknown" || inv["total"] != nil ||
 		u["profit"].(map[string]any)["amount"] != nil || u["rank_value"] != nil || u["seconds"] != nil || u["hub_id"] != nil || u["blueprint_id"] != nil ||
-		u["character_id"] != nil || u["watched"] != true {
+		u["character_id"] != nil || u["watched"] != true || u["borrowed_from_character_id"] != "90000003" || r["borrowed_from_character_id"] != nil {
 		t.Fatalf("unknown row: %v", u)
 	}
 	for _, m := range []string{"profit_per_hour", "margin_bp", "profit_per_m3"} {
@@ -364,13 +365,13 @@ func TestTheSettingsShowEveryChoiceTheListListsAndTheFacilityProfiles(t *testing
 	c := &profitFake{profiles: []string{"Main", "Alt"},
 		settings: application.ProfitSettings{Objective: application.ObjectiveProfitPerM3, Basis: application.BasisListed, BatchRuns: 25,
 			Hubs: []uint64{60003760, 60008494}, ValuationHub: 60003760, HasBuild: true, BuildSource: inventory.CharacterSource(id.NewCharacter(7)), BuildLocation: 60000004,
-			FacilityProfile: "Main", MinMarginBP: &margin, ExposureCap: &cap, Version: 3},
+			FacilityProfile: "Main", MinMarginBP: &margin, ExposureCap: &cap, Version: 3, FeeCharacter: id.NewCharacter(90_000_002)},
 		lists: application.ProfitLists{Watch: []application.ProfitWatchItem{{Product: 1300, AssumedME: 5, AssumedTE: 10, AddedAt: 1_800_000_000_000}}, Hidden: []id.Type{2002, 2003}}}
 	w := sendProfit(t, c, http.MethodGet, base+"/settings", id.Random{}.Hex(), "")
 	body := decode(t, w)
 	want := map[string]any{"objective": "profit_per_m3", "basis": "listed", "batch_runs": float64(25), "hubs": []any{"60003760", "60008494"},
 		"valuation_hub": "60003760", "build": map[string]any{"source": "character:7", "location_id": "60000004"}, "facility_profile": "Main",
-		"min_margin_bp": float64(500), "exposure_cap": "5000000000", "version": float64(3), "facility_profiles": []any{"Main", "Alt"},
+		"min_margin_bp": float64(500), "exposure_cap": "5000000000", "fee_character_id": "90000002", "version": float64(3), "facility_profiles": []any{"Main", "Alt"},
 		"hidden":    []any{float64(2002), float64(2003)},
 		"watchlist": []any{map[string]any{"product_id": float64(1300), "assumed_me": float64(5), "assumed_te": float64(10), "added_at_unix_ms": "1800000000000"}}}
 	for k, v := range want {
@@ -384,14 +385,14 @@ func TestTheSettingsShowEveryChoiceTheListListsAndTheFacilityProfiles(t *testing
 	// Nothing chosen: null, and the lists are empty arrays.
 	c = &profitFake{settings: application.DefaultProfitSettings()}
 	body = decode(t, sendProfit(t, c, http.MethodGet, base+"/settings", id.Random{}.Hex(), ""))
-	if body["valuation_hub"] != nil || body["build"] != nil || body["facility_profile"] != nil || body["min_margin_bp"] != nil || body["exposure_cap"] != nil ||
+	if body["valuation_hub"] != nil || body["build"] != nil || body["facility_profile"] != nil || body["min_margin_bp"] != nil || body["exposure_cap"] != nil || body["fee_character_id"] != nil ||
 		body["version"] != float64(0) || len(body["hubs"].([]any)) != 0 || len(body["watchlist"].([]any)) != 0 || len(body["hidden"].([]any)) != 0 || len(body["facility_profiles"].([]any)) != 0 {
 		t.Fatalf("%v", body)
 	}
 }
 
 const settingsPut = `{"objective":"margin","basis":"listed","batch_runs":30,"hubs":["60003760"],"valuation_hub":"60003760",` +
-	`"build":{"source":"manual","location_id":"60000004"},"facility_profile":"Main","min_margin_bp":250,"exposure_cap":"100000","version":2}`
+	`"build":{"source":"manual","location_id":"60000004"},"facility_profile":"Main","min_margin_bp":250,"exposure_cap":"100000","fee_character_id":"90000003","version":2}`
 
 func TestSavingTheSettingsPassesTheVersionAndAnswersTheSavedOnes(t *testing.T) {
 	c := &profitFake{profiles: []string{"Main"}}
@@ -400,7 +401,7 @@ func TestSavingTheSettingsPassesTheVersionAndAnswersTheSavedOnes(t *testing.T) {
 	s := c.saved
 	if w.Code != 200 || c.version != 2 || s.Objective != application.ObjectiveMargin || s.Basis != application.BasisListed || s.BatchRuns != 30 ||
 		!reflect.DeepEqual(s.Hubs, []uint64{60003760}) || s.ValuationHub != 60003760 || !s.HasBuild || s.BuildSource != inventory.ManualSource() || s.BuildLocation != 60000004 ||
-		s.FacilityProfile != "Main" || s.MinMarginBP == nil || *s.MinMarginBP != 250 || s.ExposureCap == nil || s.ExposureCap.Hundredths() != 100000 {
+		s.FacilityProfile != "Main" || s.MinMarginBP == nil || *s.MinMarginBP != 250 || s.ExposureCap == nil || s.ExposureCap.Hundredths() != 100000 || s.FeeCharacter != id.NewCharacter(90_000_003) {
 		t.Fatalf("%d %s saved %+v", w.Code, w.Body, s)
 	}
 	if body["version"] != float64(3) || body["objective"] != "margin" {
@@ -409,8 +410,8 @@ func TestSavingTheSettingsPassesTheVersionAndAnswersTheSavedOnes(t *testing.T) {
 	// Null and absent both mean "not set".
 	c = &profitFake{}
 	w = sendProfit(t, c, http.MethodPut, base+"/settings", id.Random{}.Hex(),
-		`{"objective":"profit_per_hour","basis":"instant","batch_runs":10,"hubs":[],"valuation_hub":null,"build":null,"facility_profile":null,"min_margin_bp":null,"exposure_cap":null,"version":0}`)
-	if w.Code != 200 || c.saved.HasBuild || c.saved.MinMarginBP != nil || c.saved.ExposureCap != nil || c.saved.ValuationHub != 0 || c.saved.FacilityProfile != "" || c.version != 0 {
+		`{"objective":"profit_per_hour","basis":"instant","batch_runs":10,"hubs":[],"valuation_hub":null,"build":null,"facility_profile":null,"min_margin_bp":null,"exposure_cap":null,"fee_character_id":null,"version":0}`)
+	if w.Code != 200 || c.saved.HasBuild || c.saved.MinMarginBP != nil || c.saved.ExposureCap != nil || c.saved.ValuationHub != 0 || c.saved.FacilityProfile != "" || c.saved.FeeCharacter != (id.Character{}) || c.version != 0 {
 		t.Fatalf("%d %s %+v", w.Code, w.Body, c.saved)
 	}
 }
@@ -436,30 +437,33 @@ func TestASettingsBodyThatIsNotExactlyRightIsRefusedBeforeTheUseCase(t *testing.
 		return "{" + strings.Join(parts, ",") + "}"
 	}
 	cases := map[string]string{
-		"no objective":          build(nil, "objective"),
-		"no basis":              build(nil, "basis"),
-		"no batch runs":         build(nil, "batch_runs"),
-		"no hubs":               build(nil, "hubs"),
-		"no version":            build(nil, "version"),
-		"objective as number":   build(map[string]string{"objective": `1`}, ""),
-		"batch runs as text":    build(map[string]string{"batch_runs": `"10"`}, ""),
-		"batch runs negative":   build(map[string]string{"batch_runs": `-1`}, ""),
-		"batch runs fraction":   build(map[string]string{"batch_runs": `1.5`}, ""),
-		"hub as number":         build(map[string]string{"hubs": `[60003760]`}, ""),
-		"hub with a sign":       build(map[string]string{"hubs": `["-1"]`}, ""),
-		"more than three hubs":  build(map[string]string{"hubs": `["1","2","3","4"]`}, ""),
-		"valuation as number":   build(map[string]string{"valuation_hub": `1`}, ""),
-		"version as text":       build(map[string]string{"version": `"1"`}, ""),
-		"an unknown member":     build(map[string]string{"extra": `1`}, ""),
-		"a bad source":          build(map[string]string{"build": `{"source":"corp:1","location_id":"1"}`}, ""),
-		"a build with no place": build(map[string]string{"build": `{"source":"manual"}`}, ""),
-		"a build extra member":  build(map[string]string{"build": `{"source":"manual","location_id":"1","x":1}`}, ""),
-		"a cap as number":       build(map[string]string{"exposure_cap": `100`}, ""),
-		"a cap above int64":     build(map[string]string{"exposure_cap": `"99999999999999999999"`}, ""),
-		"a margin as text":      build(map[string]string{"min_margin_bp": `"5"`}, ""),
-		"a negative margin":     build(map[string]string{"min_margin_bp": `-5`}, ""),
-		"empty":                 ``,
-		"not json":              `nope`,
+		"no objective":                build(nil, "objective"),
+		"no basis":                    build(nil, "basis"),
+		"no batch runs":               build(nil, "batch_runs"),
+		"no hubs":                     build(nil, "hubs"),
+		"no version":                  build(nil, "version"),
+		"objective as number":         build(map[string]string{"objective": `1`}, ""),
+		"batch runs as text":          build(map[string]string{"batch_runs": `"10"`}, ""),
+		"batch runs negative":         build(map[string]string{"batch_runs": `-1`}, ""),
+		"batch runs fraction":         build(map[string]string{"batch_runs": `1.5`}, ""),
+		"hub as number":               build(map[string]string{"hubs": `[60003760]`}, ""),
+		"hub with a sign":             build(map[string]string{"hubs": `["-1"]`}, ""),
+		"more than three hubs":        build(map[string]string{"hubs": `["1","2","3","4"]`}, ""),
+		"valuation as number":         build(map[string]string{"valuation_hub": `1`}, ""),
+		"version as text":             build(map[string]string{"version": `"1"`}, ""),
+		"an unknown member":           build(map[string]string{"extra": `1`}, ""),
+		"a bad source":                build(map[string]string{"build": `{"source":"corp:1","location_id":"1"}`}, ""),
+		"a build with no place":       build(map[string]string{"build": `{"source":"manual"}`}, ""),
+		"a build extra member":        build(map[string]string{"build": `{"source":"manual","location_id":"1","x":1}`}, ""),
+		"a cap as number":             build(map[string]string{"exposure_cap": `100`}, ""),
+		"a cap above int64":           build(map[string]string{"exposure_cap": `"99999999999999999999"`}, ""),
+		"a fee character as a number": build(map[string]string{"fee_character_id": `90000003`}, ""),
+		"a fee character of zero":     build(map[string]string{"fee_character_id": `"0"`}, ""),
+		"a fee character with a sign": build(map[string]string{"fee_character_id": `"-5"`}, ""),
+		"a margin as text":            build(map[string]string{"min_margin_bp": `"5"`}, ""),
+		"a negative margin":           build(map[string]string{"min_margin_bp": `-5`}, ""),
+		"empty":                       ``,
+		"not json":                    `nope`,
 	}
 	for name, body := range cases {
 		c := &profitFake{}

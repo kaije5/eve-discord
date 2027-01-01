@@ -68,6 +68,9 @@ type ProfitRow struct {
 	CanBuild  bool
 	Blueprint id.Type
 	Character id.Character
+	// BorrowedFrom is the character whose skills gave the fee rates and job time of a row the pilot
+	// does not own; zero for an owned row and when no character could be named.
+	BorrowedFrom id.Character
 	// BlueprintStale says the owner's blueprint list is older than its limit.
 	BlueprintStale bool
 	ME, TE         uint8
@@ -192,7 +195,7 @@ func (p *Profit) List(ctx context.Context, a actor.Actor, view ProfitView) (Prof
 		return ProfitList{}, err
 	}
 	p.ensureHold(ctx, ws, set, pl)
-	rows, err := p.evaluate(ctx, a, ws, set, pl.chosen)
+	rows, err := p.evaluate(ctx, a, ws, set, pl.chosen, pl.owners)
 	if err != nil {
 		return ProfitList{}, err
 	}
@@ -306,7 +309,7 @@ func (p *Profit) one(ctx context.Context, a actor.Actor, ws id.Workspace, produc
 	if at < 0 {
 		return ProfitRow{}, ErrNotFound
 	}
-	rows, err := p.evaluate(ctx, a, ws, set, []candidate{pl.chosen[at]})
+	rows, err := p.evaluate(ctx, a, ws, set, []candidate{pl.chosen[at]}, pl.owners)
 	if err != nil {
 		return ProfitRow{}, err
 	}
@@ -353,11 +356,16 @@ type evaluator struct {
 	volOK map[id.Type]bool
 	base  map[HubPair]HubBaseline
 	parts map[id.Type]bool
+	// owners are the blueprint owners, ascending; borrow is the character a row the pilot does not
+	// own takes its skills from, resolved once (borrowed says it was).
+	owners   []id.Character
+	borrow   id.Character
+	borrowed bool
 }
 
-func (p *Profit) evaluate(ctx context.Context, a actor.Actor, ws id.Workspace, set ProfitSettings, chosen []candidate) ([]ProfitRow, error) {
+func (p *Profit) evaluate(ctx context.Context, a actor.Actor, ws id.Workspace, set ProfitSettings, chosen []candidate, owners []id.Character) ([]ProfitRow, error) {
 	e := &evaluator{p: p, ctx: ctx, a: a, ws: ws, set: set, rates: map[id.Character]FeeRates{}, vol: map[id.Type]uint64{},
-		volOK: map[id.Type]bool{}, free: map[id.Type]uint64{}, parts: map[id.Type]bool{}}
+		volOK: map[id.Type]bool{}, free: map[id.Type]uint64{}, parts: map[id.Type]bool{}, owners: owners}
 	var active []candidate
 	typeSet := map[id.Type]struct{}{}
 	matSet := map[id.Type]struct{}{}
@@ -494,19 +502,78 @@ func (e *evaluator) readRealized(rows []ProfitRow) error {
 	return nil
 }
 
-func (e *evaluator) feeRates(c candidate) (FeeRates, error) {
-	if e.p.d.Selling == nil || c.character == (id.Character{}) {
+// ratesOf reads one character's fee rates once per evaluation.
+func (e *evaluator) ratesOf(ch id.Character) (FeeRates, error) {
+	if e.p.d.Selling == nil || ch == (id.Character{}) {
 		return FeeRates{Reason: FeeNoSkills}, nil
 	}
-	if r, ok := e.rates[c.character]; ok {
+	if r, ok := e.rates[ch]; ok {
 		return r, nil
 	}
-	r, err := e.p.d.Selling.Rates(e.ctx, e.ws, c.character)
+	r, err := e.p.d.Selling.Rates(e.ctx, e.ws, ch)
 	if err != nil {
 		return FeeRates{}, treeFailure(err)
 	}
-	e.rates[c.character] = r
+	e.rates[ch] = r
 	return r, nil
+}
+
+// skillsOf is the character whose skills price a candidate: the blueprint's owner, or for one the
+// pilot does not own the borrowed character.
+func (e *evaluator) skillsOf(c candidate) (id.Character, error) {
+	if c.owned {
+		return c.character, nil
+	}
+	return e.borrowedCharacter()
+}
+
+// borrowedCharacter resolves who lends skills to rows the pilot does not own (ADR 0047, amendment
+// T11). A character the pilot chose is used as it is: without skills the row stays unknown and is
+// never moved to another character. Otherwise the first of the build character and then the
+// owners, lowest id first, whose rates are known and fresh; when none is, the first one tried, so
+// its reason is the one shown, and with nobody to try the row has no character.
+func (e *evaluator) borrowedCharacter() (id.Character, error) {
+	if e.borrowed {
+		return e.borrow, nil
+	}
+	e.borrowed = true
+	if e.set.FeeCharacter != (id.Character{}) {
+		e.borrow = e.set.FeeCharacter
+		return e.borrow, nil
+	}
+	var order []id.Character
+	if e.set.HasBuild {
+		if ch, ok := e.set.BuildSource.Character(); ok && ch != (id.Character{}) {
+			order = append(order, ch)
+		}
+	}
+	for _, o := range e.owners {
+		if !slices.Contains(order, o) {
+			order = append(order, o)
+		}
+	}
+	for _, ch := range order {
+		r, err := e.ratesOf(ch)
+		if err != nil {
+			return id.Character{}, err
+		}
+		if r.Known && !r.Stale {
+			e.borrow = ch
+			return ch, nil
+		}
+	}
+	if len(order) > 0 {
+		e.borrow = order[0]
+	}
+	return e.borrow, nil
+}
+
+func (e *evaluator) feeRates(c candidate) (FeeRates, error) {
+	ch, err := e.skillsOf(c)
+	if err != nil {
+		return FeeRates{}, err
+	}
+	return e.ratesOf(ch)
 }
 
 func (e *evaluator) unitVolume(t id.Type) (uint64, bool, error) {
@@ -529,8 +596,12 @@ func (e *evaluator) install(c candidate) (domain.Figure, money.Opt[uint64], erro
 	if e.p.d.Installs == nil {
 		return domain.UnknownFigure(domain.ReasonNoFacilityProfile), none, nil
 	}
+	skills, err := e.skillsOf(c)
+	if err != nil {
+		return domain.Figure{}, none, err
+	}
 	q, err := e.p.d.Installs.Install(e.ctx, e.a, InstallJob{Blueprint: c.recipe.Blueprint, Product: c.product, Runs: c.runs,
-		ME: c.recipe.Owned.ME, TE: c.recipe.Owned.TE, Profile: e.set.FacilityProfile, Character: c.character})
+		ME: c.recipe.Owned.ME, TE: c.recipe.Owned.TE, Profile: e.set.FacilityProfile, Character: skills})
 	if err != nil {
 		return domain.Figure{}, none, treeFailure(err)
 	}
@@ -669,6 +740,11 @@ func bestHub(hubs []ProfitHubSale, listed bool) int {
 
 func (e *evaluator) row(c candidate) (ProfitRow, error) {
 	status, label := e.p.formulaOf()
+	if !c.owned && c.blocked == "" {
+		if _, err := e.borrowedCharacter(); err != nil {
+			return ProfitRow{}, err
+		}
+	}
 	r := ProfitRow{Product: c.product, Formula: status, Label: label, Watched: c.watched, Owned: c.owned, CanBuild: c.owned,
 		Blueprint: c.recipe.Blueprint, Character: c.character, BlueprintStale: c.stale, ME: c.recipe.Owned.ME, TE: c.recipe.Owned.TE,
 		Runs: c.runs, Units: c.units, Seconds: money.Unknown[uint64](), Fingerprint: e.fingerprint(c)}
@@ -694,6 +770,7 @@ func (e *evaluator) row(c candidate) (ProfitRow, error) {
 		return ProfitRow{}, err
 	}
 	r.Install, r.Seconds = install, secs
+	r.BorrowedFrom = e.borrowedFor(c)
 	r.Invested = domain.BuildCost([]domain.Figure{mats}, install)
 
 	rates, err := e.feeRates(c)
@@ -765,11 +842,23 @@ func (e *evaluator) row(c candidate) (ProfitRow, error) {
 	return r, nil
 }
 
+// borrowedFor is the character a row borrows skills from: none for an owned row, and for an unowned
+// one the resolved character, or the chosen one when the row is not priced.
+func (e *evaluator) borrowedFor(c candidate) id.Character {
+	switch {
+	case c.owned:
+		return id.Character{}
+	case e.borrowed:
+		return e.borrow
+	}
+	return e.set.FeeCharacter
+}
+
 // fingerprint is the structure behind a row: the blueprint, the settings that change the result and
 // the recipe itself. Prices are not in it.
 func (e *evaluator) fingerprint(c candidate) string {
 	in := domain.FingerprintInput{Blueprint: c.recipe.Blueprint, ME: c.recipe.Owned.ME, TE: c.recipe.Owned.TE,
-		RunsLeft: c.runsLeft, HasRunsLeft: !c.unlimited, Owner: c.character.Get(), Owned: c.owned,
+		RunsLeft: c.runsLeft, HasRunsLeft: !c.unlimited, Owner: c.character.Get(), Owned: c.owned, Borrowed: e.borrowedFor(c).Get(),
 		RecipeVersion: recipeVersion(c.recipe), FacilityProfile: e.set.FacilityProfile, Basis: saleBasis(e.set.Basis),
 		BatchRuns: e.set.BatchRuns, Hubs: e.set.Hubs}
 	if e.set.HasBuild {

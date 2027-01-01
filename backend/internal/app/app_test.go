@@ -250,12 +250,12 @@ func appliedMigrations(t *testing.T, e env) int {
 func TestStartMigratesAnEmptyDatabaseByDefault(t *testing.T) {
 	e := setup(t)
 	r, _ := start(t, e, e.config(t))
-	if n := appliedMigrations(t, e); n != 23 {
-		t.Fatalf("%d migrations applied, want the 23 shipped", n)
+	if n := appliedMigrations(t, e); n != 24 {
+		t.Fatalf("%d migrations applied, want the 24 shipped", n)
 	}
 	// The planning migrations sit below 0050 in the history; look each up by version.
 	conn := pgtest.Connect(t, e.db)
-	for _, v := range []int{32, 33, 34, 35, 36, 37, 38} {
+	for _, v := range []int{32, 33, 34, 35, 36, 37, 38, 39} {
 		var ok bool
 		if err := conn.QueryRow(context.Background(), `SELECT success FROM _sqlx_migrations WHERE version = $1`, v).Scan(&ok); err != nil || !ok {
 			t.Fatalf("migration %d is not recorded as applied (%v, %v)", v, ok, err)

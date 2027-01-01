@@ -159,7 +159,7 @@ func TestMigrateAppliesTheHistoryOnceAndReportsIt(t *testing.T) {
 	for _, m := range ms {
 		versions = append(versions, m.Version)
 	}
-	wantVersions := []int64{1, 2, 3, 10, 20, 30, 31, 32, 33, 34, 35, 36, 37, 38, 40, 41, 42, 43, 44, 45, 46, 50, 51}
+	wantVersions := []int64{1, 2, 3, 10, 20, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 50, 51}
 	if fmt.Sprint(versions) != fmt.Sprint(wantVersions) {
 		t.Fatalf("shipped versions %v, want %v", versions, wantVersions)
 	}

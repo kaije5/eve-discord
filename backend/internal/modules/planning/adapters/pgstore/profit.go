@@ -89,9 +89,10 @@ func (s *Store) ProfitSettings(ctx context.Context, ws id.Workspace) (applicatio
 			valuation, character, place *int64
 			kind, profile               *string
 			margin, exposure            *int64
+			fee                         *int64
 		)
 		err := tx.QueryRow(ctx, getProfitSettings, ws.String()).Scan(&objective, &basis, &runs, &hubs, &valuation, &kind,
-			&character, &place, &profile, &margin, &exposure, &version)
+			&character, &place, &profile, &margin, &exposure, &version, &fee)
 		if errors.Is(err, pg.ErrNoRows) {
 			return nil
 		}
@@ -146,6 +147,11 @@ func (s *Store) ProfitSettings(ctx context.Context, ws id.Workspace) (applicatio
 				return err
 			}
 			out.ExposureCap = &p
+		}
+		if fee != nil {
+			if out.FeeCharacter, err = id.CharacterFromDB(*fee); err != nil {
+				return err
+			}
 		}
 		return nil
 	})
@@ -203,6 +209,14 @@ func (s *Store) PutProfitSettings(ctx context.Context, ws id.Workspace, set appl
 		v := set.ExposureCap.Hundredths()
 		exposure = &v
 	}
+	var feeCharacter *int64
+	if set.FeeCharacter != (id.Character{}) {
+		v, err := set.FeeCharacter.ToDB()
+		if err != nil {
+			return 0, answer(err)
+		}
+		feeCharacter = &v
+	}
 	var saved uint64
 	err = s.profitUpdate(ctx, func(ctx context.Context, tx *pg.Tx) error {
 		if err := lockWs(ctx, tx, ws); err != nil {
@@ -219,7 +233,7 @@ func (s *Store) PutProfitSettings(ctx context.Context, ws id.Workspace, set appl
 			return application.ErrConflict
 		}
 		args := []any{ws.String(), string(set.Objective), string(set.Basis), int64(set.BatchRuns), hubs, valuation, kind, character,
-			place, profile, margin, exposure, int64(now)}
+			place, profile, margin, exposure, int64(now), feeCharacter}
 		if stored == 0 {
 			if _, err := tx.Exec(ctx, insertProfitSettings, args...); err != nil {
 				return err

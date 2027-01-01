@@ -33,6 +33,11 @@ describe("the profit list", () => {
     if (r.kind === "ok") expect(r.list.ranked.map((x) => x.product_id)).toEqual([5000, 5300]);
   });
 
+  it("refuses a row whose borrowed character is not a place id", async () => {
+    stub(reply(200, list({ ranked: [watchRow({ borrowed_from_character_id: "abc" })], unranked: [] })));
+    expect((await fetchProfitList()).kind).toBe("unavailable");
+  });
+
   it("sends the objective and basis of this view as query parameters only when given", async () => {
     const f = stub(reply(200, list()));
     await fetchProfitList({ objective: "margin" });
@@ -134,6 +139,13 @@ describe("the settings", () => {
     expect((await fetchProfitSettings()).kind).toBe("unavailable");
   });
 
+  it("refuses settings or rows with a bad borrowed or fee character", async () => {
+    stub(reply(200, { ...profitSettings(), fee_character_id: "0abc" }));
+    expect((await fetchProfitSettings()).kind).toBe("unavailable");
+    stub(reply(200, { ...profitSettings(), fee_character_id: 5 }));
+    expect((await fetchProfitSettings()).kind).toBe("unavailable");
+  });
+
   it("sends the whole settings with the version and the token, and returns the saved ones", async () => {
     const body: ProfitSettingsBody = {
       objective: "margin",
@@ -145,6 +157,7 @@ describe("the settings", () => {
       facility_profile: null,
       min_margin_bp: 525,
       exposure_cap: "123456789",
+      fee_character_id: "90000002",
       version: 3,
     };
     const f = stub(reply(200, profitSettings({ version: 4 })));

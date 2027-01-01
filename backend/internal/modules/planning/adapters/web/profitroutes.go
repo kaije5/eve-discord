@@ -165,6 +165,7 @@ type profitRowJSON struct {
 	CanBuild        bool        `json:"can_build"`
 	BlueprintID     *uint32     `json:"blueprint_id"`
 	CharacterID     *string     `json:"character_id"`
+	BorrowedFrom    *string     `json:"borrowed_from_character_id"`
 	BlueprintStale  bool        `json:"blueprint_stale"`
 	ME              uint8       `json:"me"`
 	TE              uint8       `json:"te"`
@@ -205,6 +206,10 @@ func profitRow(r application.ProfitRow) profitRowJSON {
 	if c := r.Character.Get(); c != 0 {
 		s := num(c)
 		out.CharacterID = &s
+	}
+	if c := r.BorrowedFrom.Get(); c != 0 {
+		s := num(c)
+		out.BorrowedFrom = &s
 	}
 	if s, ok := r.Seconds.Get(); ok {
 		t := num(s)
@@ -451,6 +456,7 @@ type profitSettingsJSON struct {
 	FacilityProfile  *string     `json:"facility_profile"`
 	MinMarginBP      *uint64     `json:"min_margin_bp"`
 	ExposureCap      *string     `json:"exposure_cap"`
+	FeeCharacterID   *string     `json:"fee_character_id"`
 	Version          uint64      `json:"version"`
 	FacilityProfiles []string    `json:"facility_profiles"`
 	Watchlist        []watchJSON `json:"watchlist"`
@@ -475,6 +481,10 @@ func profitSettingsOut(s application.ProfitSettings, profiles []string, lists ap
 	if s.ExposureCap != nil {
 		c := strconv.FormatInt(s.ExposureCap.Hundredths(), 10)
 		out.ExposureCap = &c
+	}
+	if c := s.FeeCharacter.Get(); c != 0 {
+		t := num(c)
+		out.FeeCharacterID = &t
 	}
 	out.FacilityProfiles = append(out.FacilityProfiles, profiles...)
 	return out
@@ -518,6 +528,7 @@ type profitSettingsBody struct {
 	FacilityProfile *string    `json:"facility_profile"`
 	MinMarginBP     *uint64    `json:"min_margin_bp"`
 	ExposureCap     *string    `json:"exposure_cap"`
+	FeeCharacterID  *string    `json:"fee_character_id"`
 	Version         *uint64    `json:"version"`
 }
 
@@ -580,6 +591,14 @@ func readSettings(w http.ResponseWriter, r *http.Request) (application.ProfitSet
 			return s, 0, false
 		}
 		s.ExposureCap = &c
+	}
+	if b.FeeCharacterID != nil {
+		n, ok := parseText(*b.FeeCharacterID)
+		if !ok || n == 0 || n > 1<<63-1 {
+			badRequest(w)
+			return s, 0, false
+		}
+		s.FeeCharacter = id.NewCharacter(n)
 	}
 	return s, *b.Version, true
 }

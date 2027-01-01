@@ -14,6 +14,9 @@ import (
 // profitVersion is the L04 migration, found by version: planning owns 0030 to 0039.
 const profitVersion = 38
 
+// feeCharacterVersion adds the fee character column to the settings (amendment T11).
+const feeCharacterVersion = 39
+
 var profitTables = []string{"planning_profit_settings", "planning_profit_watch", "planning_profit_hidden",
 	"planning_profit_dismissals", "planning_profit_seen"}
 
@@ -28,12 +31,12 @@ func TestMigration0038AppliesOnADatabaseThatAlreadyHoldsMigration0050(t *testing
 	}
 	var without []migrate.Migration
 	for _, m := range all {
-		if m.Version != profitVersion {
+		if m.Version != profitVersion && m.Version != feeCharacterVersion {
 			without = append(without, m)
 		}
 	}
-	if len(without) != len(all)-1 {
-		t.Fatalf("migration %d does not ship", profitVersion)
+	if len(without) != len(all)-2 {
+		t.Fatalf("migrations %d and %d do not ship", profitVersion, feeCharacterVersion)
 	}
 	db := pgtest.NewEmpty(t)
 	if rep, err := migrate.Apply(ctx, secret.New(db.URL), without, nil); err != nil || rep.Applied[len(rep.Applied)-1] != 51 {
@@ -47,8 +50,8 @@ func TestMigration0038AppliesOnADatabaseThatAlreadyHoldsMigration0050(t *testing
 		}
 	}
 	rep, err := migrate.Apply(ctx, secret.New(db.URL), all, nil)
-	if err != nil || !reflect.DeepEqual(rep.Applied, []int64{profitVersion}) {
-		t.Fatalf("applied %+v, want only %d: %v", rep, profitVersion, err)
+	if err != nil || !reflect.DeepEqual(rep.Applied, []int64{profitVersion, feeCharacterVersion}) {
+		t.Fatalf("applied %+v, want %d then %d: %v", rep, profitVersion, feeCharacterVersion, err)
 	}
 	for _, table := range profitTables {
 		var present bool
@@ -107,5 +110,52 @@ build_source_kind, build_source_character_id, build_location_id, facility_profil
 	r.exec(`INSERT INTO planning_profit_watch (workspace_id, product_type_id, assumed_me, assumed_te, added_at) VALUES ($1, 1, 10, 20, 0)`, wsA)
 	if _, err := r.conn.Exec(context.Background(), `INSERT INTO planning_profit_watch (workspace_id, product_type_id, assumed_me, assumed_te, added_at) VALUES ($1, 1, 0, 0, 0)`, wsA); err == nil {
 		t.Fatal("the database accepted a second watch row for one product")
+	}
+}
+
+// Migration 0039 adds one nullable column to a table that 0038 made and that production may already
+// hold rows of: it must apply alone on a history that ends at 0051, and keep the rows it finds.
+func TestMigration0039AddsTheFeeCharacterToSettingsThatAlreadyExist(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	all, err := migrate.LoadVerified(shippedMigrations)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var without []migrate.Migration
+	for _, m := range all {
+		if m.Version != feeCharacterVersion {
+			without = append(without, m)
+		}
+	}
+	if len(without) != len(all)-1 {
+		t.Fatalf("migration %d does not ship", feeCharacterVersion)
+	}
+	db := pgtest.NewEmpty(t)
+	if _, err := migrate.Apply(ctx, secret.New(db.URL), without, nil); err != nil {
+		t.Fatal(err)
+	}
+	conn := pgtest.Connect(t, db)
+	if _, err := conn.Exec(ctx, `INSERT INTO accounts_workspaces (workspace_id, kind, created_at) VALUES ($1, 'personal', 0)`, wsA); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Exec(ctx, `INSERT INTO planning_profit_settings (workspace_id, objective, price_basis, batch_runs, hub_station_ids, valuation_hub, version, updated_at)
+VALUES ($1, 'margin', 'listed', 25, ARRAY[60003760]::bigint[], 60003760, 3, 0)`, wsA); err != nil {
+		t.Fatal(err)
+	}
+	rep, err := migrate.Apply(ctx, secret.New(db.URL), all, nil)
+	if err != nil || !reflect.DeepEqual(rep.Applied, []int64{feeCharacterVersion}) {
+		t.Fatalf("applied %+v, want only %d: %v", rep, feeCharacterVersion, err)
+	}
+	var fee *int64
+	var runs int64
+	if err := conn.QueryRow(ctx, `SELECT fee_character_id, batch_runs FROM planning_profit_settings WHERE workspace_id = $1`, wsA).Scan(&fee, &runs); err != nil || fee != nil || runs != 25 {
+		t.Fatalf("the saved row after 0039: fee %v runs %d (%v)", fee, runs, err)
+	}
+	if _, err := conn.Exec(ctx, `UPDATE planning_profit_settings SET fee_character_id = 0 WHERE workspace_id = $1`, wsA); err == nil {
+		t.Fatal("the database accepted character 0")
+	}
+	if err := migrate.Verify(ctx, secret.New(db.URL), all); err != nil {
+		t.Fatalf("history is not whole: %v", err)
 	}
 }

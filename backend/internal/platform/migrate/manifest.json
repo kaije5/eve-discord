@@ -71,6 +71,11 @@
    "checksum_sha384": "4bc28d28fb301fa62471a894e4ad490954abfacb8c9b12194e73ef07d44c9e548020b4fe1886ee71fe11d5896938af89"
   },
   {
+   "version": 39,
+   "description": "planning profit fee character",
+   "checksum_sha384": "a1f927d56447e587fe3ebe606a1bd59294f0d37705f13e9c2ef4d96f247a24aff2fc8dc2285b9e07c91069ca7cc9bd11"
+  },
+  {
    "version": 40,
    "description": "industry reference",
    "checksum_sha384": "d0008b6ca6c0fb3939cddec851dc74490c7100df31699ce5d86f9d427d0520e6f7f110fd2949172e9cd44066dbaadea5"

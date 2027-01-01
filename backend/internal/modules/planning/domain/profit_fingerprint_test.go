@@ -29,6 +29,7 @@ func TestFingerprintChangesWithEveryInput(t *testing.T) {
 		"runs left known": func(f *domain.FingerprintInput) { f.HasRunsLeft = false },
 		"owner":           func(f *domain.FingerprintInput) { f.Owner++ },
 		"owned":           func(f *domain.FingerprintInput) { f.Owned = false },
+		"borrowed":        func(f *domain.FingerprintInput) { f.Borrowed = 9 },
 		"recipe version":  func(f *domain.FingerprintInput) { f.RecipeVersion = "sde-2" },
 		"facility":        func(f *domain.FingerprintInput) { f.FacilityProfile = "other" },
 		"basis":           func(f *domain.FingerprintInput) { f.Basis = domain.SaleListed },
