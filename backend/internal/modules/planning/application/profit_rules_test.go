@@ -169,6 +169,36 @@ func TestAWatchedItemComesFirstInTheOrderAndAnOwnedOneKeepsItsBlueprint(t *testi
 	}
 }
 
+// A row that was not evaluated is still a row on the wire: its two sales name their bases (the
+// setting's first, the other second), so the contract's enum holds for every row (found by L04 T10).
+func TestARowOverALimitNamesBothSaleBasesWhateverTheSettingIs(t *testing.T) {
+	for _, basis := range []application.PriceBasis{application.BasisInstant, application.BasisListed} {
+		w := manyProducts(t, 101)
+		s, _ := w.profit.Settings(bg, w.a)
+		s.Basis = basis
+		if _, err := w.profit.SaveSettings(bg, w.a, s, s.Version); err != nil {
+			t.Fatal(err)
+		}
+		l, err := w.profit.List(bg, w.a, application.ProfitView{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := rowOf(t, l, 10_100)
+		other := domain.SaleListed
+		main := domain.SaleInstant
+		if basis == application.BasisListed {
+			main, other = domain.SaleListed, domain.SaleInstant
+		}
+		if r.Group != domain.GroupNotEvaluated || r.Sale.Basis != main || r.Other.Basis != other {
+			t.Fatalf("basis %v: %v sale %q other %q", basis, r.Group, r.Sale.Basis, r.Other.Basis)
+		}
+		one, err := w.profit.Row(bg, w.a, 10_100)
+		if err != nil || one.Sale.Basis != main || one.Other.Basis != other {
+			t.Fatalf("the detail of the same row: %+v %v", one.Sale.Basis, err)
+		}
+	}
+}
+
 func TestAWatchedItemWithNoManufacturingRecipeIsRefused(t *testing.T) {
 	w := whatPaysBest(t)
 	if err := w.profit.Watch(bg, w.a, application.ProfitWatchItem{Product: 9_999}); !isInvalid(err) {

@@ -67,6 +67,6 @@ Allow draft → allocated → partially picked up → in transit → partially d
 
 ## P10 · Recommendations
 
-*Absorbed into L04 (explain, accept as a draft, dismiss until the evidence changes, suppress stale advice; for builds) and L06 (combined trips and surplus exports). L04 is designed, not built: [design](2027-01-01-l04-profit-finder-design.md), [ADR 0047](../../adr/0047-profit-finder.md).*
+*Absorbed into L04 (explain, accept as a draft, dismiss until the evidence changes, suppress stale advice; for builds) and L06 (combined trips and surplus exports). L04 is built on the backend and proved end to end (T10), its page (T9) is a separate task: [design](2027-01-01-l04-profit-finder-design.md), [ADR 0047](../../adr/0047-profit-finder.md).*
 
 Rank optional combined trips, local production and surplus exports by stated objective, capacity, value exposure, due dates and data quality. Show inputs, alternatives, constraints and why a recommendation changed. Suppress stale or infeasible advice. Accepting a suggestion creates a reviewable draft, never an EVE action. Dismissal survives refresh until relevant evidence changes. No public notifications, unattended trading or automatic sharing.

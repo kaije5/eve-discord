@@ -142,13 +142,13 @@ type buildWorld struct {
 // hubs of the fixture (Jita in The Forge, Amarr in Domain), the Hulk recipes and the cost data of a
 // facility. Blueprints and the facility profile belong to a workspace; see own. With manual false
 // the world runs on the wall clock (account deletion is confirmed in Discord, which signs with it).
-func newBuildWorld(t *testing.T, manual bool) *buildWorld {
+func newBuildWorld(t *testing.T, manual bool, overrides ...string) *buildWorld {
 	t.Helper()
 	var pw *planWorld
 	if manual {
-		pw = newPlanWorld(t)
+		pw = newPlanWorld(t, overrides...)
 	} else {
-		pw = newWallClockPlanWorld(t)
+		pw = newWallClockPlanWorld(t, overrides...)
 	}
 	var clk clock.Clock = clock.System{}
 	if pw.clk != nil {

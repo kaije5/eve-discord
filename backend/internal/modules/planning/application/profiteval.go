@@ -203,7 +203,7 @@ func (p *Profit) List(ctx context.Context, a actor.Actor, view ProfitView) (Prof
 	}
 	over := make([]ProfitRow, 0, len(pl.over))
 	for _, o := range pl.over {
-		over = append(over, p.overRow(o))
+		over = append(over, p.overRow(o, set.Basis))
 	}
 	sort.Slice(over, func(i, j int) bool { return over[i].Product < over[j].Product })
 	dismissed, err := p.d.Store.ProfitDismissals(ctx, ws)
@@ -244,9 +244,15 @@ func splitDismissed(rows []ProfitRow, ds []ProfitDismissal) (kept, gone []Profit
 	return kept, gone
 }
 
-func (p *Profit) overRow(o overRow) ProfitRow {
+func (p *Profit) overRow(o overRow, basis PriceBasis) ProfitRow {
 	f, label := p.formulaOf()
-	return ProfitRow{Product: o.cand.product, Group: domain.GroupNotEvaluated, Reasons: []domain.Reason{domain.ReasonOverLimit},
+	// No price was read for the row, but it is a row on the wire: both of its sales name their basis
+	// (the setting's first), as every evaluated row does.
+	sale, other := domain.Sale{Basis: domain.SaleInstant}, domain.Sale{Basis: domain.SaleListed}
+	if basis == BasisListed {
+		sale, other = other, sale
+	}
+	return ProfitRow{Product: o.cand.product, Group: domain.GroupNotEvaluated, Reasons: []domain.Reason{domain.ReasonOverLimit}, Sale: sale, Other: other,
 		Limit: o.limit, Quality: domain.QualityUnknown, Formula: f, Label: label, Watched: o.cand.watched, Owned: o.cand.owned,
 		Blueprint: o.cand.recipe.Blueprint, Character: o.cand.character, Profit: domain.UnknownSigned(domain.ReasonOverLimit)}
 }
@@ -293,7 +299,7 @@ func (p *Profit) one(ctx context.Context, a actor.Actor, ws id.Workspace, produc
 	}
 	for _, o := range pl.over {
 		if o.cand.product == product {
-			return p.overRow(o), nil
+			return p.overRow(o, set.Basis), nil
 		}
 	}
 	at := slices.IndexFunc(pl.chosen, func(c candidate) bool { return c.product == product })
