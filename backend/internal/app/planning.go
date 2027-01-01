@@ -36,6 +36,7 @@ var (
 	_ planapp.Lister         = (*planapp.Service)(nil)
 	_ planweb.Console        = (*planapp.Service)(nil)
 	_ planweb.TreeConsole    = (*planapp.Trees)(nil)
+	_ planweb.ProfitConsole  = (*planapp.Profit)(nil)
 )
 
 // planningParts is what planning gives accounts, which is built first: its eraser. It exists
@@ -83,7 +84,7 @@ type planning struct {
 	service *planapp.Service
 	// trees is the build tree use cases; nil with the module off. The tree routes reach it.
 	trees *planapp.Trees
-	// profit is the profit finder's use cases; nil with the module off. The finder's routes (T8) reach it.
+	// profit is the profit finder's use cases; nil with the module off. The finder's routes reach it.
 	profit *planapp.Profit
 	// restore holds again the markets of every active tree and of every workspace's profit finder; run
 	// it at every start.
@@ -156,7 +157,7 @@ func wirePlanning(parts *planningParts, cfg *config.Config, ident *identity, inv
 	}
 	out.today = planapp.NewAttention(svc)
 	if ident.auth != nil {
-		out.mounts = append(out.mounts, planweb.New(ident.auth, svc, trees).WithNames(planningNames{mk.catalog}).Mounts()...)
+		out.mounts = append(out.mounts, planweb.New(ident.auth, svc, trees).WithProfit(profit).WithNames(planningNames{mk.catalog}).Mounts()...)
 	}
 	return out, nil
 }
