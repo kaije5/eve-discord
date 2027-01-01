@@ -2,6 +2,7 @@ package esi_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -233,5 +234,15 @@ func TestAnOrderBookWithoutAUsableLastModifiedIsAProtocolFaultAndNeverASnapshot(
 		if err == nil || fault.CategoryOf(err) != fault.UpstreamProtocol || len(got.Orders) != 0 {
 			t.Errorf("%s: %+v %v (%v)", name, got, err, fault.CategoryOf(err))
 		}
+	}
+}
+
+// A 429 carries the wait ESI asked for, so the job system retries no sooner than that.
+func TestTheRateLimitCarriesTheWaitESIAskedFor(t *testing.T) {
+	r := newRig(t, func(w http.ResponseWriter, _ *http.Request) { w.Header().Set("Retry-After", "42"); w.WriteHeader(429) })
+	_, err := r.src.Orders(context.Background(), forge, "")
+	var fe *fault.Error
+	if !errors.As(err, &fe) || fe.Category != fault.RateLimited || fe.RetryAfter != 42*time.Second {
+		t.Fatalf("err = %v (%+v), want a rate limit asking for 42 s", err, fe)
 	}
 }
