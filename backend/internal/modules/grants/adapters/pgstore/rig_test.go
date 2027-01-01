@@ -82,6 +82,8 @@ type leaser struct {
 	mu    sync.Mutex
 	held  map[string]bool
 	taken []string
+	// onAcquire runs after a lease was taken, outside the leaser's lock (another process may act).
+	onAcquire func()
 }
 
 type lease struct {
@@ -97,6 +99,12 @@ func (l *leaser) Acquire(_ context.Context, name string, _ time.Duration) (appli
 	}
 	l.held[name] = true
 	l.taken = append(l.taken, name)
+	if l.onAcquire != nil {
+		hook := l.onAcquire
+		l.mu.Unlock()
+		hook()
+		l.mu.Lock()
+	}
 	return lease{l, name}, true, nil
 }
 
@@ -121,6 +129,9 @@ type hookSSO struct {
 	trimScopes bool
 	refreshes  int
 	otherOwner string
+	revokeErr  error
+	otherChar  uint64
+	seen       []string // refresh tokens EVE was asked about, in order
 }
 
 func (h *hookSSO) Exchange(ctx context.Context, code string, v secret.Secret) (application.Tokens, error) {
@@ -131,14 +142,26 @@ func (h *hookSSO) Exchange(ctx context.Context, code string, v secret.Secret) (a
 	return t, err
 }
 
+// Revoke fails when a test asks for it; otherwise it reaches the fake server.
+func (h *hookSSO) Revoke(ctx context.Context, r secret.Secret) error {
+	if h.revokeErr != nil {
+		return h.revokeErr
+	}
+	return h.SSO.Revoke(ctx, r)
+}
+
 func (h *hookSSO) Refresh(ctx context.Context, r secret.Secret) (application.Tokens, error) {
 	h.mu.Lock()
 	h.refreshes++
+	h.seen = append(h.seen, r.Reveal())
 	hook := h.onRefresh
 	h.mu.Unlock()
 	t, err := h.SSO.Refresh(ctx, r)
 	if err == nil && h.otherOwner != "" {
 		t.OwnerHash = h.otherOwner
+	}
+	if err == nil && h.otherChar != 0 {
+		t.Character = char(h.otherChar)
 	}
 	if hook != nil {
 		hook()

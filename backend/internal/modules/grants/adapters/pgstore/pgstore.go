@@ -415,6 +415,33 @@ func (s *Store) MarkNeedsReauth(ctx context.Context, g id.Grant, expectedGen int
 	return marked, wrap("mark needs reauth", err)
 }
 
+// RemoveAt implements application.Store.
+func (s *Store) RemoveAt(ctx context.Context, g domain.Grant) (*application.Credential, error) {
+	var out *application.Credential
+	err := s.db.InTx(ctx, pg.TxOptions{}, func(ctx context.Context, tx *pg.Tx) error {
+		out = nil
+		if err := tx.LockAll(ctx, workspaceKey(g.Workspace)); err != nil {
+			return err
+		}
+		r, err := scanRow(tx.QueryRow(ctx, grantByID, g.ID.String()))
+		if err != nil {
+			if errors.Is(err, pg.ErrNoRows) {
+				return nil
+			}
+			return err
+		}
+		if r.grant.Generation != g.Generation {
+			return nil // a reconnect replaced the grant this finding was about
+		}
+		if err := removeRows(ctx, tx, []row{r}); err != nil {
+			return err
+		}
+		out = &application.Credential{Grant: r.grant, Sealed: r.seal}
+		return nil
+	})
+	return out, wrap("remove grant", err)
+}
+
 // removeRows deletes the rows and records the purge each owes, inside tx.
 func removeRows(ctx context.Context, tx *pg.Tx, rs []row) error {
 	for _, r := range rs {

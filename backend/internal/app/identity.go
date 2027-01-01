@@ -140,6 +140,12 @@ func wireIdentity(db *pg.Pool, rds *redisx.Client, cfg *config.Config, opts Opti
 	maint := grantsapp.NewMaintenance(grantsapp.MaintenanceDeps{Store: grantStore, Vault: ring, Purgers: purgers, Clock: clk})
 	out.jobs = append(out.jobs, grantsjobs.RotateRegistration(maint))
 	out.ensure = func(ctx context.Context) error {
+		if cfg.Grants.Enabled {
+			// A stored credential whose key this process lacks is a configuration mistake: say so now.
+			if err := maint.VerifyKeys(ctx); err != nil {
+				return err
+			}
+		}
 		// With grants off the reference has no such schedule; here one is kept while there is a
 		// credential or an owed purge, and not created for an empty installation.
 		if !cfg.Grants.Enabled {

@@ -229,6 +229,11 @@ func (s *Service) FinishConsent(ctx context.Context, session id.Workspace, state
 	}
 	tok, err := s.d.SSO.Exchange(ctx, code, secret.New(p.Verifier))
 	if err != nil {
+		if fault.CategoryOf(err) == fault.Authentication {
+			// EVE refused the code or the token it returned: the user starts again, nothing is retried.
+			slog.Warn("EVE refused an authorization code")
+			return domain.Rejected(domain.MsgDeclined)
+		}
 		return unavailable("exchange", err)
 	}
 	ch := id.NewCharacter(p.Character)
@@ -466,8 +471,10 @@ func (s *Service) refresh(ctx context.Context, c Credential) (secret.Secret, int
 		return secret.Secret{}, 0, unavailable("refresh", err)
 	}
 	if tok.Character != g.Character || tok.OwnerHash != g.OwnerHash {
-		// The credential now belongs to another character or account.
-		s.markReauth(ctx, g)
+		// The credential now belongs to another character or account (ADR 0029): the grant goes, what
+		// its sources stored is purged, and neither the old nor the token EVE just issued stays valid.
+		s.revokeQuietly(ctx, tok.Refresh)
+		s.removeTransferred(ctx, g)
 		return secret.Secret{}, 0, errRejected
 	}
 	sealed, err := s.d.Vault.Seal(tok.Refresh, bind)
@@ -502,6 +509,19 @@ func (s *Service) markReauth(ctx context.Context, g domain.Grant) {
 		slog.Warn("could not mark a grant as needing consent again")
 	}
 	s.forget(g.ID)
+}
+
+// removeTransferred deletes a grant whose character changed hands. A grant a reconnect replaced while
+// EVE was answering is left alone.
+func (s *Service) removeTransferred(ctx context.Context, g domain.Grant) {
+	cred, err := s.d.Store.RemoveAt(ctx, g)
+	if err != nil {
+		slog.Warn("could not remove a grant whose character changed hands")
+		return
+	}
+	if cred != nil {
+		s.afterDelete(ctx, []Credential{*cred})
+	}
 }
 
 // Lookup is the grant row behind a job payload's id. The job adapter mints the actor from the
