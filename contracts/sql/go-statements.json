@@ -6035,6 +6035,13 @@
     "version:int8"
    ]
   },
+  "planning.profit_settings.workspaces": {
+   "sql_sha256": "aa4d32cd90b0902722cfccb91eda2eaa5ca0db66a5b4aba46b7f70c4acb660c4",
+   "params": [],
+   "columns": [
+    "workspace_id:text"
+   ]
+  },
   "planning.profit_watch.count": {
    "sql_sha256": "2c9a10fdcc99a9a2c574d3a75582b0c4d0778bb94100e89d2430a8c00d8c9c84",
    "params": [

@@ -50,6 +50,9 @@ func (r *Running) Planning() *planapp.Service { return r.planning }
 // PlanningTrees is the wired build tree use cases, for tests; nil with planning off.
 func (r *Running) PlanningTrees() *planapp.Trees { return r.trees }
 
+// PlanningProfit is the wired profit finder, for tests; nil with planning off.
+func (r *Running) PlanningProfit() *planapp.Profit { return r.profit }
+
 // Today is the wired Today console, for end-to-end tests.
 func (r *Running) Today() *todayapp.Service { return r.today }
 

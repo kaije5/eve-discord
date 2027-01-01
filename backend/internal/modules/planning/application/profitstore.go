@@ -135,6 +135,10 @@ type ProfitStore interface {
 	// is stored) and returns the new version. A stale version is ErrConflict.
 	PutProfitSettings(ctx context.Context, ws id.Workspace, s ProfitSettings, version uint64, now clock.Millis) (uint64, error)
 
+	// ProfitWorkspaces lists the workspaces that saved a hub list, in a fixed order: the ones whose
+	// market holds the repair at start must restore.
+	ProfitWorkspaces(ctx context.Context) ([]id.Workspace, error)
+
 	// ProfitWatch lists the watchlist in the order items were added.
 	ProfitWatch(ctx context.Context, ws id.Workspace) ([]ProfitWatchItem, error)
 	// PutProfitWatch adds an item or changes the assumed ME and TE of one already listed.

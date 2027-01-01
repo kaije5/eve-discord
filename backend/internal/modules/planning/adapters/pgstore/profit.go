@@ -51,6 +51,32 @@ func optAmount(col *int64) (money.Opt[money.Amount], error) {
 
 // ---- settings
 
+// ProfitWorkspaces lists the workspaces whose settings name at least one hub, in workspace order.
+func (s *Store) ProfitWorkspaces(ctx context.Context) ([]id.Workspace, error) {
+	var out []id.Workspace
+	err := s.profitRead(ctx, func(ctx context.Context, tx *pg.Tx) error {
+		out = nil
+		rows, err := tx.Query(ctx, profitWorkspaces)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var raw string
+			if err := rows.Scan(&raw); err != nil {
+				return err
+			}
+			ws, err := id.ParseWorkspace(raw)
+			if err != nil {
+				return err
+			}
+			out = append(out, ws)
+		}
+		return rows.Err()
+	})
+	return out, err
+}
+
 // ProfitSettings reads the settings, or the defaults at version 0 when none are stored.
 func (s *Store) ProfitSettings(ctx context.Context, ws id.Workspace) (application.ProfitSettings, error) {
 	out := application.DefaultProfitSettings()

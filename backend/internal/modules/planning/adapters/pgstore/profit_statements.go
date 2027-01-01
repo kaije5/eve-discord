@@ -20,6 +20,9 @@ build_source_kind = $7, build_source_character_id = $8, build_location_id = $9, 
 exposure_cap_hundredths = $12, version = version + 1, updated_at = $13
 WHERE workspace_id = $1 AND version = $14`)
 
+	profitWorkspaces = pg.Static("planning.profit_settings.workspaces",
+		`SELECT workspace_id FROM planning_profit_settings WHERE cardinality(hub_station_ids) > 0 ORDER BY workspace_id`)
+
 	listProfitWatch = pg.Static("planning.profit_watch.list",
 		`SELECT product_type_id, assumed_me, assumed_te, added_at FROM planning_profit_watch
 WHERE workspace_id = $1 ORDER BY added_at, product_type_id`)
