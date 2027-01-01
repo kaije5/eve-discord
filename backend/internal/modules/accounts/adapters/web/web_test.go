@@ -37,6 +37,7 @@ type rig struct {
 	sessions *fakes.Sessions
 	clk      *clock.Manual
 	grants   *fakeGrants
+	alerts   *fakes.Alerts
 }
 
 type fakeGrants struct {
@@ -55,7 +56,14 @@ func (g *fakeGrants) Finish(_ context.Context, session, state, code string) (str
 	return "Not allowed here.", g.err
 }
 
-func newRig(t *testing.T, mods web.Modules) rig {
+func newRig(t *testing.T, mods web.Modules) rig { return newRigAt(t, mods, "/auth/callback") }
+
+func newRigAt(t *testing.T, mods web.Modules, callbackPath string) rig {
+	return newRigWith(t, mods, func(s *web.Settings) { s.CallbackPath = callbackPath })
+}
+
+// newRigWith builds the rig and lets a test change the handler settings first.
+func newRigWith(t *testing.T, mods web.Modules, mutate func(*web.Settings)) rig {
 	t.Helper()
 	db := pgtest.Migrated(t)
 	pool, err := pg.Open(context.Background(), pg.Config{URL: secret.New(db.URL), MaxConns: 8, AcquireTimeout: 5 * time.Second,
@@ -65,12 +73,16 @@ func newRig(t *testing.T, mods web.Modules) rig {
 	}
 	t.Cleanup(pool.Close)
 	r := rig{identity: fakes.NewIdentity(domain.IdentityClaim{Character: id.NewCharacter(5), Name: "Test Pilot", OwnerHash: "owner-5"}),
-		sessions: fakes.NewSessions(), clk: clock.NewManual(1_800_000_000_000), grants: &fakeGrants{}}
+		sessions: fakes.NewSessions(), clk: clock.NewManual(1_800_000_000_000), grants: &fakeGrants{}, alerts: &fakes.Alerts{}}
 	r.identity.URLBase = "https://login.example.test/authorize"
 	r.svc = application.New(application.Deps{Store: pgstore.New(pool, id.Random{}), OneTime: fakes.NewOneTime(), Sessions: r.sessions,
-		Counter: fakes.NewCounter(), Identity: r.identity, Secrets: &fakes.Secrets{}, Sink: &fakes.Sink{}, Alerts: &fakes.Alerts{}, Clock: r.clk},
+		Counter: fakes.NewCounter(), Identity: r.identity, Secrets: &fakes.Secrets{}, Sink: &fakes.Sink{}, Alerts: r.alerts, Clock: r.clk},
 		application.Config{StateTTL: 10 * time.Minute, SessionTTL: 12 * time.Hour, CommandsPerMinute: 30, SignInPerMinute: 20})
-	hd := web.New(r.svc, web.Settings{PublicOrigin: origin, Secure: true, CallbackPath: "/auth/callback", Modules: mods}, r.grants)
+	settings := web.Settings{PublicOrigin: origin, Secure: true, CallbackPath: "/auth/callback", Modules: mods}
+	if mutate != nil {
+		mutate(&settings)
+	}
+	hd := web.New(r.svc, settings, r.grants)
 	mounts := append(hd.Mounts(), httpserver.APIFallback())
 	h, err := httpserver.Build(httpserver.Ops{}, mounts...)
 	if err != nil {

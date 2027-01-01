@@ -140,6 +140,12 @@ func wireIdentity(db *pg.Pool, rds *redisx.Client, cfg *config.Config, opts Opti
 	maint := grantsapp.NewMaintenance(grantsapp.MaintenanceDeps{Store: grantStore, Vault: ring, Purgers: purgers, Clock: clk})
 	out.jobs = append(out.jobs, grantsjobs.RotateRegistration(maint))
 	out.ensure = func(ctx context.Context) error {
+		if cfg.Grants.Enabled {
+			// A stored credential whose key this process lacks is a configuration mistake: say so now.
+			if err := maint.VerifyKeys(ctx); err != nil {
+				return err
+			}
+		}
 		// With grants off the reference has no such schedule; here one is kept while there is a
 		// credential or an owed purge, and not created for an empty installation.
 		if !cfg.Grants.Enabled {
@@ -241,7 +247,7 @@ func wireIdentity(db *pg.Pool, rds *redisx.Client, cfg *config.Config, opts Opti
 		nonce := func() (string, error) { return id.Random{}.Hex(), nil }
 		router := accdiscord.New(acc, state, nonce, confirmTTL).WithExtension(out.trips).WithExtension(out.alerts)
 		if cfg.Web.Enabled {
-			router.WithDashboard(strings.TrimSuffix(cfg.App.PublicBaseURL.String(), "/") + "/app/")
+			router.WithDashboard(dashboardLink(cfg.App.PublicBaseURL))
 		}
 		out.mounts = append(out.mounts, httpserver.Mount{Pattern: DiscordPath, Handler: discord.NewInteractionHandler(key, router, clk)})
 		appID, guild := fmt.Sprint(cfg.Discord.ApplicationID), ""
@@ -327,4 +333,11 @@ func inventorySyncPlan(enabled bool) grantspg.SyncPlan {
 		return nil
 	}
 	return grantspg.SyncPlan{invapp.AssetsFeature: {{Source: invapp.SourceName, Interval: invapp.SyncInterval}}}
+}
+
+// dashboardLink is the address /eve-dashboard shows: the origin of the public address and /app/. The
+// routes live at the root of the origin, so a path, query, fragment or user information in the
+// configured address must not reach the link.
+func dashboardLink(public *url.URL) string {
+	return (&url.URL{Scheme: public.Scheme, Host: public.Host, Path: "/app/"}).String()
 }

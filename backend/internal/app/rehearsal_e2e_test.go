@@ -218,6 +218,16 @@ type switched struct {
 // startGo starts the Go application on the cut-over copy, as G07 step 5 does, with the start gate on.
 func (r *rehearsal) startGo(t *testing.T, esiURL string, kv ...string) *switched {
 	t.Helper()
+	s, err := r.tryStartGo(t, esiURL, kv...)
+	if err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	return s
+}
+
+// tryStartGo starts Go like startGo and returns the start error instead of failing the test.
+func (r *rehearsal) tryStartGo(t *testing.T, esiURL string, kv ...string) (*switched, error) {
+	t.Helper()
 	dist := filepath.Join(t.TempDir(), "dist")
 	if err := os.MkdirAll(dist, 0o755); err != nil {
 		t.Fatal(err)
@@ -235,11 +245,11 @@ func (r *rehearsal) startGo(t *testing.T, esiURL string, kv ...string) *switched
 	run, err := app.StartWith(ctx, cfg, r.e.logger(), app.Options{Clock: r.clk, SSOBaseURL: sso.URL, DiscordBaseURL: dc.srv.URL, ESIBaseURL: esiURL})
 	if err != nil {
 		cancel()
-		t.Fatalf("start: %v", err)
+		return nil, err
 	}
 	s := &switched{r: r, cfg: cfg, clk: r.clk, stp: cancel, invWorld: invWorld{world: world{r: run, sso: sso, dc: dc, log: r.e.log}}}
 	t.Cleanup(s.stop)
-	return s
+	return s, nil
 }
 
 func (s *switched) stop() {
@@ -448,10 +458,14 @@ func TestRehearsalGrantKeys(t *testing.T) {
 		t.Fatalf("the new grant: %s", sealed)
 	}
 	s.stop()
-	s2 := r.startGo(t, esiURL, "SECURITY__ENCRYPTION_KEY", "QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVowMTIzNDU=")
-	was := s2.samples(t)
-	s2.clk.Advance(2 * time.Hour)
-	s2.waitFor(t, "the loops to run once with the other key", func() bool { return s2.samples(t) > was })
+	// A process that does not hold the key of a sealed credential refuses to start, names only the
+	// key id, and leaves the row alone.
+	if s2, err := r.tryStartGo(t, esiURL, "SECURITY__ENCRYPTION_KEY", "QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVowMTIzNDU="); err == nil {
+		s2.stop()
+		t.Fatal("a process without the key of a stored credential started")
+	} else if !strings.Contains(err.Error(), "not configured") || strings.Contains(err.Error(), "QUJDREVG") {
+		t.Fatalf("start error: %v", err)
+	}
 	if got := r.text(t, row); got != sealed {
 		t.Fatalf("a missing key changed the grant row: %s, was %s", got, sealed)
 	}

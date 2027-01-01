@@ -154,6 +154,7 @@ const (
 	MsgCancelled        = "The permission request was cancelled. Nothing was saved."
 	MsgUnknownFeature   = "That permission is not available."
 	MsgOwnerUnconfirmed = "This character must be confirmed once with /eve-login in Discord before it can grant permissions."
+	MsgDeclined         = "EVE did not accept this request. Start again from the app."
 	MsgCharacterGone    = "That character is no longer linked to this workspace. Nothing was saved."
 )
 

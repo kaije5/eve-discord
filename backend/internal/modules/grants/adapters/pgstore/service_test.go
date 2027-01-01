@@ -352,9 +352,9 @@ func TestARefreshAnswerForAnotherAccountNeverActivatesTheGrant(t *testing.T) {
 	if _, _, err := r.svc.AccessToken(ctx, as(ws), char(100)); !errors.Is(err, domain.ErrNeedsReauth) {
 		t.Fatalf("%v", err)
 	}
-	gs, _ := r.svc.List(ctx, as(ws))
-	if gs[0].Status != domain.NeedsReauth {
-		t.Fatal("grant still active")
+	// ADR 0029: the grant is deleted and its data purged (see owner_change_test.go).
+	if gs, _ := r.svc.List(ctx, as(ws)); len(gs) != 0 {
+		t.Fatalf("grant still listed: %+v", gs)
 	}
 }
 

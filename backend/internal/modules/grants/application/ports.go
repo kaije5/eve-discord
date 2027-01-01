@@ -89,6 +89,10 @@ type Store interface {
 	SaveRefresh(ctx context.Context, g id.Grant, expectedGen int64, s Sealed, now clock.Millis) (bool, error)
 	// MarkNeedsReauth does so only while the grant is still at expectedGen.
 	MarkNeedsReauth(ctx context.Context, g id.Grant, expectedGen int64, now clock.Millis) (bool, error)
+	// RemoveAt deletes a grant that EVE reported as belonging to another account or character, and
+	// records the feature purge it owes, but only while the grant is still at the generation that was
+	// read. The credential comes back for revocation; nil when the grant was replaced or removed meanwhile.
+	RemoveAt(ctx context.Context, g domain.Grant) (*Credential, error)
 	// Disconnect deletes the grant of one character and records the feature purge it owes, in one
 	// transaction. The credential comes back so it can be revoked upstream; nil when none existed.
 	Disconnect(ctx context.Context, ws id.Workspace, ch id.Character) (*Credential, error)

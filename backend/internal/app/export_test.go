@@ -65,3 +65,8 @@ func WithoutFeature(name string) (restore func()) {
 		}
 	}
 }
+
+// ActiveAlerts is the count accounts asks for on the dashboard: the active alerts of the workspace.
+func (r *Running) ActiveAlerts(ctx context.Context, ws id.Workspace) (uint32, error) {
+	return r.link.ActiveAlerts(ctx, ws)
+}

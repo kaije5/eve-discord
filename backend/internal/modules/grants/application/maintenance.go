@@ -135,6 +135,38 @@ func (m *Maintenance) RotateKeys(ctx context.Context) (RotationReport, error) {
 	return rep, nil
 }
 
+// UnknownKeyError says a stored credential was sealed with a key this process does not have. It
+// carries the key's id only: the id is not secret, the credential and the grant never appear.
+type UnknownKeyError struct{ KeyID string }
+
+func (e *UnknownKeyError) Error() string {
+	return "grants: a stored credential was sealed with key " + e.KeyID + ", which is not configured (set the previous encryption key)"
+}
+
+// VerifyKeys fails when any stored credential was sealed with a key that is neither the current nor
+// the previous one, which is a configuration mistake best found at start rather than one request at
+// a time. A credential the Rust backend sealed is passed over: the player connects again.
+func (m *Maintenance) VerifyKeys(ctx context.Context) error {
+	current := m.d.Vault.CurrentKeyID()
+	var cursor RotationCursor
+	for {
+		page, err := m.d.Store.CredentialsWithOtherKey(ctx, current, cursor, m.d.Batch)
+		if err != nil {
+			return unavailable("credentials with another key", err)
+		}
+		if len(page) == 0 {
+			return nil
+		}
+		for _, c := range page {
+			cursor = RotationCursor{CreatedAt: c.Grant.CreatedAt, Grant: c.Grant.ID.String()}
+			b := Binding{Grant: c.Grant.ID, Workspace: c.Grant.Workspace, Character: c.Grant.Character}
+			if _, err := m.d.Vault.Open(c.Sealed, b); errors.Is(err, ErrUnknownKey) {
+				return &UnknownKeyError{KeyID: c.Sealed.KeyID}
+			}
+		}
+	}
+}
+
 type rotation int
 
 const (
