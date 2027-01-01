@@ -344,7 +344,7 @@ What exists: a design and a decision record, and, apart from T1 above, task T2 (
 
 **Waiting for the owner (D1 to D4 of the design):** D1 a watchlist item uses an assumed, "not owned" blueprint and never opens a goal; D2 the ranking uses the instant sale into buy orders; D3 materials are stock or a hub purchase, with no component expansion; D4 a cap of 600 region-item markets and 100 products per workspace. Each is recommended as written; T2, T6, T7 and T9 wait for the answers.
 
-**Not verified:** the design was written from the code on `main` at `13bdb16` and the documents it names. Nothing was run except `bash scripts/check-docs.sh`. The market and timing figures in it (about 250 markets for 100 products at one hub, a p95 under one second) are estimates that T4 and T7 replace with measurements. The in-game check of the install cost, job time and fee formulas is still open, so every row of the finder will carry the unchecked label when it is built.
+**Not verified:** the design was written from the code on `main` at `13bdb16` and the documents it names. Nothing was run except `bash scripts/check-docs.sh`. T4 replaced the market figures with measurements on the real recipe table and a live ESI sample (about 300 markets for 100 products at one hub, about 900 for three regions, 2 tokens per market per poll; [figures](superpowers/specs/2027-01-01-l04-profit-finder-design.md#t4-measured-figures)); the list time (a p95 under one second) is still a target that T7 replaces with a measurement. The in-game check of the install cost, job time and fee formulas is still open, so every row of the finder will carry the unchecked label when it is built.
 
 ## L03 build planner · built, awaiting owner review (2026-12-31)
 

@@ -33,7 +33,7 @@ podman run -d --name eve-test-redis -p 127.0.0.1:56379:6379 redis:7
 export TEST_POSTGRES_URL=postgres://postgres:test@127.0.0.1:55432/postgres TEST_REDIS_URL=redis://127.0.0.1:56379
 cd backend && go test -race -count=1 ./...
 ```
-Many tests run at once and each opens its own pools, hence `max_connections=300`. The CI `go-required` job starts the same kind of servers and runs `scripts/check-postgres-schema.sh` on an empty database. `scripts/test-integration.sh`, the Rust-era runner, no longer exists.
+Many tests run at once and each opens its own pools, hence `max_connections=300`. Do not take timings from a rootless podman container with a published port (`-p`): its port proxy stalled every query result above roughly 8 KB by about 200 ms (a 250-row read took 205 ms, 0.4 ms on the host network). For timing, run the containers with `--network host` and a different `-c port=`. The CI `go-required` job starts the same kind of servers and runs `scripts/check-postgres-schema.sh` on an empty database. `scripts/test-integration.sh`, the Rust-era runner, no longer exists.
 
 ## Checked SQL
 The Go checks are in [SQL checks (Go)](#sql-checks-go). The Rust-era `cargo test -p platform-storage --test checked_sql` and its `pg_stat_statements` check are history; background is in the [ADR 0033 amendment](../adr/0033-postgresql-and-checked-sql.md#amendment-how-the-sql-is-checked-assignment-6).

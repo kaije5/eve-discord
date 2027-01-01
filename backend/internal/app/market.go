@@ -183,7 +183,7 @@ func wireMarket(db *pg.Pool, cfg *config.Config, opts Options, ident *identity, 
 	ident.link.eraser = alertsapp.NewEraser(alertStore, demand, clk)
 
 	depth := marketapp.NewDepthReader(dataStore, dataStore, clk, cfg.Market.FreshnessLimit)
-	m := &market{esi: client, catalog: dataStore, demand: demand, depth: depth, hubs: NewHubMarkets(demand, depth, dataStore), reconcile: func(ctx context.Context) error {
+	m := &market{esi: client, catalog: dataStore, demand: demand, depth: depth, hubs: NewHubMarkets(demand, depth, reader, dataStore), reconcile: func(ctx context.Context) error {
 		if _, err := sync.Reconcile(ctx); err != nil {
 			return fmt.Errorf("market alerts: %w", err)
 		}

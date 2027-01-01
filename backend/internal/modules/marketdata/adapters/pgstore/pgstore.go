@@ -89,6 +89,21 @@ VALUES ($1, $2, $3, $4, $5, $6)`)
 		`SELECT asks_truncated, bids_truncated FROM market_data_snapshot_locations WHERE subscription_id = $1 AND location_id = $2`)
 	readLevels = pg.Static("marketdata.snapshots.levels",
 		`SELECT side, price, volume FROM market_data_snapshot_levels WHERE subscription_id = $1 AND location_id = $2 ORDER BY side COLLATE "C", rank`)
+	subscriptionsOf = pg.Static("marketdata.subscriptions.ids_of_markets",
+		`SELECT s.id, s.region_id, s.type_id
+FROM unnest($1::bigint[], $2::bigint[]) AS k(region_id, type_id)
+JOIN market_data_subscriptions s ON s.region_id = k.region_id AND s.type_id = k.type_id`)
+	levelsHeads = pg.Static("marketdata.snapshots.levels_heads",
+		`SELECT subscription_id, observed_at FROM market_data_snapshots WHERE subscription_id = ANY($1) AND levels_stored = 1`)
+	locationFlagsMany = pg.Static("marketdata.snapshots.location_flags_many",
+		`SELECT f.subscription_id, f.location_id, f.asks_truncated, f.bids_truncated
+FROM unnest($1::bigint[], $2::bigint[]) AS k(subscription_id, location_id)
+JOIN market_data_snapshot_locations f ON f.subscription_id = k.subscription_id AND f.location_id = k.location_id`)
+	readLevelsMany = pg.Static("marketdata.snapshots.levels_many",
+		`SELECT l.subscription_id, l.location_id, l.side, l.price, l.volume
+FROM unnest($1::bigint[], $2::bigint[]) AS k(subscription_id, location_id)
+JOIN market_data_snapshot_levels l ON l.subscription_id = k.subscription_id AND l.location_id = k.location_id
+ORDER BY l.subscription_id, l.location_id, l.side COLLATE "C", l.rank`)
 	snapshotHeader = pg.Static("marketdata.snapshots.header",
 		`SELECT observed_at, fetched_at FROM market_data_snapshots WHERE subscription_id = $1`)
 	snapshotLocations = pg.Static("marketdata.snapshots.locations",
@@ -110,6 +125,10 @@ ON CONFLICT (subscription_id, day) DO UPDATE SET average = excluded.average, vol
 	insertBaseline = pg.Static("marketdata.baselines.insert",
 		`INSERT INTO market_data_baselines (subscription_id, window_days, average, days_used, total_volume, computed_at)
 VALUES ($1, $2, $3, $4, $5, $6)`)
+	daysFromMany = pg.Static("marketdata.history.days_from_many",
+		`SELECT subscription_id, day, average, volume, order_count FROM market_data_history WHERE subscription_id = ANY($1) AND day >= $2 ORDER BY subscription_id, day`)
+	baselineRevisions = pg.Static("marketdata.baselines.revisions",
+		`SELECT subscription_id, computed_at FROM market_data_baselines WHERE subscription_id = ANY($1) AND window_days = $2`)
 	baselineRevision = pg.Static("marketdata.baselines.revision",
 		`SELECT computed_at FROM market_data_baselines WHERE subscription_id = $1 AND window_days = $2`)
 )
@@ -829,6 +848,219 @@ func (s *Store) Levels(ctx context.Context, m market.Market, location uint64) (*
 		return nil
 	})
 	return out, infra("levels", err)
+}
+
+// LevelsMany implements application.DepthStore: Levels for many keys in one consistent read of four
+// statements, however many keys there are. A key without stored levels is absent from the result.
+func (s *Store) LevelsMany(ctx context.Context, keys []application.LevelKey) (map[application.LevelKey]*application.StoredLevels, error) {
+	out := map[application.LevelKey]*application.StoredLevels{}
+	if len(keys) == 0 {
+		return out, nil
+	}
+	err := s.readTx(ctx, func(ctx context.Context, tx *pg.Tx) error {
+		clear(out)
+		regions, types := distinctMarkets(keys)
+		sids, err := subscriptionsByMarket(ctx, tx, regions, types)
+		if err != nil {
+			return err
+		}
+		if len(sids) == 0 {
+			return nil
+		}
+		ids := make([]int64, 0, len(sids))
+		for _, sid := range sids {
+			ids = append(ids, sid)
+		}
+		heads := map[int64]clock.Millis{}
+		rows, err := tx.Query(ctx, levelsHeads, ids)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var sid, observed int64
+			if err := rows.Scan(&sid, &observed); err != nil {
+				rows.Close()
+				return err
+			}
+			heads[sid] = clock.Millis(observed)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		type slot struct {
+			sid, loc int64
+		}
+		wanted := map[slot]application.LevelKey{}
+		var sidCol, locCol []int64
+		for _, k := range keys {
+			sid, ok := sids[k.Market]
+			if _, has := heads[sid]; !ok || !has {
+				continue
+			}
+			sl := slot{sid, clampInt64(k.Location)}
+			if _, dup := wanted[sl]; dup {
+				continue
+			}
+			wanted[sl] = k
+			sidCol, locCol = append(sidCol, sl.sid), append(locCol, sl.loc)
+		}
+		if len(wanted) == 0 {
+			return nil
+		}
+		// A location with a stored snapshot but no ladder is an empty book, not a missing market.
+		for sl, k := range wanted {
+			out[k] = &application.StoredLevels{ObservedAt: heads[sl.sid]}
+		}
+		flags, err := tx.Query(ctx, locationFlagsMany, sidCol, locCol)
+		if err != nil {
+			return err
+		}
+		for flags.Next() {
+			var sid, loc, asksCut, bidsCut int64
+			if err := flags.Scan(&sid, &loc, &asksCut, &bidsCut); err != nil {
+				flags.Close()
+				return err
+			}
+			lv := out[wanted[slot{sid, loc}]]
+			lv.AsksTruncated, lv.BidsTruncated = asksCut == 1, bidsCut == 1
+		}
+		flags.Close()
+		if err := flags.Err(); err != nil {
+			return err
+		}
+		levels, err := tx.Query(ctx, readLevelsMany, sidCol, locCol)
+		if err != nil {
+			return err
+		}
+		defer levels.Close()
+		for levels.Next() {
+			var sid, loc, price, volume int64
+			var side string
+			if err := levels.Scan(&sid, &loc, &side, &price, &volume); err != nil {
+				return err
+			}
+			p, err := money.NewPrice(price)
+			if err != nil {
+				return corrupt("price")
+			}
+			level := domain.Level{Price: p, Volume: uint64(max(volume, 0))}
+			lv := out[wanted[slot{sid, loc}]]
+			if side == "ask" {
+				lv.Asks = append(lv.Asks, level)
+			} else {
+				lv.Bids = append(lv.Bids, level)
+			}
+		}
+		return levels.Err()
+	})
+	if err != nil {
+		return nil, infra("levels", err)
+	}
+	return out, nil
+}
+
+// distinctMarkets splits the markets of keys into two parallel columns without repeats.
+func distinctMarkets(keys []application.LevelKey) (regions, types []int64) {
+	seen := map[market.Market]struct{}{}
+	for _, k := range keys {
+		if _, dup := seen[k.Market]; dup {
+			continue
+		}
+		seen[k.Market] = struct{}{}
+		regions, types = append(regions, int64(k.Market.Region)), append(types, int64(k.Market.Type))
+	}
+	return regions, types
+}
+
+// subscriptionsByMarket finds the subscription of every market that has one.
+func subscriptionsByMarket(ctx context.Context, tx *pg.Tx, regions, types []int64) (map[market.Market]int64, error) {
+	rows, err := tx.Query(ctx, subscriptionsOf, regions, types)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[market.Market]int64{}
+	for rows.Next() {
+		var sid, region, typ int64
+		if err := rows.Scan(&sid, &region, &typ); err != nil {
+			return nil, err
+		}
+		out[market.Market{Region: id.Region(region), Type: id.Type(typ)}] = sid
+	}
+	return out, rows.Err()
+}
+
+// HistoryMany implements application.ReadStore: History for many markets in one consistent read.
+func (s *Store) HistoryMany(ctx context.Context, ms []market.Market, first domain.UnixDay, window uint32) (map[market.Market]application.StoredHistory, error) {
+	out := map[market.Market]application.StoredHistory{}
+	if len(ms) == 0 {
+		return out, nil
+	}
+	keys := make([]application.LevelKey, 0, len(ms))
+	for _, m := range ms {
+		keys = append(keys, application.LevelKey{Market: m})
+	}
+	err := s.readTx(ctx, func(ctx context.Context, tx *pg.Tx) error {
+		clear(out)
+		regions, types := distinctMarkets(keys)
+		sids, err := subscriptionsByMarket(ctx, tx, regions, types)
+		if err != nil {
+			return err
+		}
+		if len(sids) == 0 {
+			return nil
+		}
+		ids := make([]int64, 0, len(sids))
+		marketOf := make(map[int64]market.Market, len(sids))
+		for m, sid := range sids {
+			ids = append(ids, sid)
+			marketOf[sid] = m
+			out[m] = application.StoredHistory{}
+		}
+		days, err := tx.Query(ctx, daysFromMany, ids, int64(first))
+		if err != nil {
+			return err
+		}
+		for days.Next() {
+			var sid, day, avg, vol, orders int64
+			if err := days.Scan(&sid, &day, &avg, &vol, &orders); err != nil {
+				days.Close()
+				return err
+			}
+			p, err := money.NewPrice(avg)
+			if err != nil || vol < 0 || day < -1<<31 || day > 1<<31-1 {
+				continue // a damaged day is not evidence: it is left out, never guessed
+			}
+			h := out[marketOf[sid]]
+			h.Days = append(h.Days, domain.HistoryDay{Day: domain.UnixDay(day), Average: p, Volume: uint64(vol),
+				OrderCount: uint32(max(min(orders, 1<<32-1), 0))})
+			out[marketOf[sid]] = h
+		}
+		days.Close()
+		if err := days.Err(); err != nil {
+			return err
+		}
+		revs, err := tx.Query(ctx, baselineRevisions, ids, int64(window))
+		if err != nil {
+			return err
+		}
+		defer revs.Close()
+		for revs.Next() {
+			var sid, rev int64
+			if err := revs.Scan(&sid, &rev); err != nil {
+				return err
+			}
+			h := out[marketOf[sid]]
+			h.Revision = clock.Millis(rev)
+			out[marketOf[sid]] = h
+		}
+		return revs.Err()
+	})
+	if err != nil {
+		return nil, infra("history", err)
+	}
+	return out, nil
 }
 
 // History implements application.ReadStore.

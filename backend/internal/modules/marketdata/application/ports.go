@@ -177,6 +177,15 @@ type ReadStore interface {
 	// History is the stored days from first on and the revision of the stored baseline of the
 	// window (zero when none), read together.
 	History(ctx context.Context, m market.Market, first domain.UnixDay, window uint32) (days []domain.HistoryDay, revision clock.Millis, err error)
+	// HistoryMany answers History for every market in one consistent read. A market with no
+	// subscription is absent from the result.
+	HistoryMany(ctx context.Context, ms []market.Market, first domain.UnixDay, window uint32) (map[market.Market]StoredHistory, error)
+}
+
+// StoredHistory is the stored days of one market and the revision of its stored baseline.
+type StoredHistory struct {
+	Days     []domain.HistoryDay
+	Revision clock.Millis
 }
 
 // StoredLevels are the price ladders of one location in a market's latest snapshot. Asks run
@@ -192,6 +201,15 @@ type DepthStore interface {
 	// Levels is nil when the market has no snapshot with stored levels (never collected, or
 	// written before ladders were kept). A location without a ladder is an empty book.
 	Levels(ctx context.Context, m market.Market, location uint64) (*StoredLevels, error)
+	// LevelsMany answers Levels for every key in one consistent read. A key with no stored levels
+	// is absent from the result, as Levels answers nil for it.
+	LevelsMany(ctx context.Context, keys []LevelKey) (map[LevelKey]*StoredLevels, error)
+}
+
+// LevelKey names the ladders of one item at one location of its region.
+type LevelKey struct {
+	Market   market.Market
+	Location uint64
 }
 
 // StoredSnapshot is the latest complete order snapshot of a market.

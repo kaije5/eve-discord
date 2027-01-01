@@ -4718,6 +4718,17 @@
     "computed_at:int8"
    ]
   },
+  "marketdata.baselines.revisions": {
+   "sql_sha256": "0873382760aa1538a0fbf5f028de1d4d174ad7634419eae76b51b8ed6391f5bf",
+   "params": [
+    "_int8",
+    "int8"
+   ],
+   "columns": [
+    "subscription_id:int8",
+    "computed_at:int8"
+   ]
+  },
   "marketdata.catalog.item_name": {
    "sql_sha256": "44373ffb27b354323728298624913f7fb97f02a2948ebea3ecf8a5af71c9b26a",
    "params": [
@@ -4948,6 +4959,20 @@
     "order_count:int8"
    ]
   },
+  "marketdata.history.days_from_many": {
+   "sql_sha256": "1875b57fe76881874dc8786ecb65fae9291b8d2a6b388c16e3b92ab6e103502c",
+   "params": [
+    "_int8",
+    "int8"
+   ],
+   "columns": [
+    "subscription_id:int8",
+    "day:int8",
+    "average:int8",
+    "volume:int8",
+    "order_count:int8"
+   ]
+  },
   "marketdata.history.put_state": {
    "sql_sha256": "75e4ec3fc37dd4d51e153b894b0d8f17a9f600e708647307a475df0f210477ce",
    "params": [
@@ -5160,6 +5185,30 @@
     "levels_stored:int8"
    ]
   },
+  "marketdata.snapshots.levels_heads": {
+   "sql_sha256": "a20508e4fa2c3e86e82a67dddfc51f7fed4f57f93f25703b03e25ca9d227c08c",
+   "params": [
+    "_int8"
+   ],
+   "columns": [
+    "subscription_id:int8",
+    "observed_at:int8"
+   ]
+  },
+  "marketdata.snapshots.levels_many": {
+   "sql_sha256": "05e95a6002a4604101ad8327878ef324e5b1f26c1d2d6e498d2c383c22cdad7b",
+   "params": [
+    "_int8",
+    "_int8"
+   ],
+   "columns": [
+    "subscription_id:int8",
+    "location_id:int8",
+    "side:text",
+    "price:int8",
+    "volume:int8"
+   ]
+  },
   "marketdata.snapshots.location_flags": {
    "sql_sha256": "9d6d435cb63960424d3d8512a396b66f08a2fef4806b44f360324a1c8f38773a",
    "params": [
@@ -5167,6 +5216,19 @@
     "int8"
    ],
    "columns": [
+    "asks_truncated:int8",
+    "bids_truncated:int8"
+   ]
+  },
+  "marketdata.snapshots.location_flags_many": {
+   "sql_sha256": "45e8d5eb4e646c18ebaa92672d4f9af1930db88ae26d6b9c429c9384eed75cc5",
+   "params": [
+    "_int8",
+    "_int8"
+   ],
+   "columns": [
+    "subscription_id:int8",
+    "location_id:int8",
     "asks_truncated:int8",
     "bids_truncated:int8"
    ]
@@ -5254,6 +5316,18 @@
    ],
    "columns": [
     "id:int8"
+   ]
+  },
+  "marketdata.subscriptions.ids_of_markets": {
+   "sql_sha256": "bf55d862501781beb4f6f103666c7d3f7270cb9809aaf81085e24b39b229ce4d",
+   "params": [
+    "_int8",
+    "_int8"
+   ],
+   "columns": [
+    "id:int8",
+    "region_id:int8",
+    "type_id:int8"
    ]
   },
   "marketdata.subscriptions.lock": {
