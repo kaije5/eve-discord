@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import type { Me } from "./api";
+import { list as profitList, profitSettings } from "./fixtures/profit";
 
 const me: Me = {
   workspace: { id: "0123456789abcdef0123456789abcdef", created_at_unix_ms: "1765000000000" },
@@ -553,6 +554,36 @@ describe("Today and settings routes", () => {
     const nav = screen.getByRole("navigation", { name: /^main$/i });
     await userEvent.click(within(nav).getByRole("button", { name: "Production" }));
     expect(within(nav).getByRole("link", { name: /build planner/i })).toHaveAttribute("href", "/app/planning/build");
+  });
+
+  it("opens the profit finder from its route, links it under Production and links it from Planning", async () => {
+    script({
+      "/api/v1/me": [{ status: 200, body: me }],
+      "/api/v1/dashboard": [quiet],
+      "/api/v1/planning/profit": [{ status: 200, body: profitList({ ranked: [], unranked: [], dismissed: [] }) }],
+      "/api/v1/planning/profit/settings": [{ status: 200, body: profitSettings({ watchlist: [], hidden: [] }) }],
+    });
+    render(<App path="/app/planning/profit" />);
+    expect(await screen.findByRole("heading", { level: 1, name: "Profit finder" })).toBeInTheDocument();
+    expect(await screen.findByText(/No blueprints have been read yet/)).toBeInTheDocument();
+    const nav = screen.getByRole("navigation", { name: /^main$/i });
+    await userEvent.click(within(nav).getByRole("button", { name: "Production" }));
+    expect(within(nav).getByRole("link", { name: /profit finder/i })).toHaveAttribute("href", "/app/planning/profit");
+  });
+
+  it("fills in the build planner form from the profit finder's link and creates nothing", async () => {
+    const f = script({
+      "/api/v1/me": [{ status: 200, body: me }],
+      "/api/v1/dashboard": [quiet],
+      "/api/v1/planning/trees": [{ status: 200, body: { trees: [] } }],
+      "/api/v1/planning/names?types=5000": [{ status: 200, body: { types: { "5000": "Synthetic Hull" }, stations: {}, regions: {} } }],
+    });
+    render(<App path="/app/planning/build?product=5000&units=100" />);
+    expect(await screen.findByRole("heading", { level: 1, name: "Build planner" })).toBeInTheDocument();
+    expect(await screen.findByText(/Filled in from the profit finder/)).toBeInTheDocument();
+    expect(await screen.findByRole("combobox", { name: "Item" })).toHaveValue("Synthetic Hull");
+    expect(screen.getByLabelText("Units")).toHaveValue("100");
+    expect(f.mock.calls.filter(([, init]) => (init?.method ?? "GET") !== "GET")).toHaveLength(0);
   });
 
   it("adds the Build planner category to settings, and drops it when planning is off", async () => {

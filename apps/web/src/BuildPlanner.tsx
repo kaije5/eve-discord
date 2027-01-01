@@ -1,7 +1,8 @@
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import { createContext, useContext, useEffect, useMemo, useState, type FormEvent, type Ref } from "react";
+import { useEffect, useMemo, useState, type FormEvent, type Ref } from "react";
 import { Button, Dialog, InfoTip, NameSearch, Notice, ResultGate, StatusChip, type Picked } from "./components";
 import { EnsureQueryClient } from "./queryClient";
+import { bookOf, IdNote, ItemName, itemText, NamesContext, PlaceName, placeText, useNames } from "./names";
 import { formatIsk, formatVolume, jobTime, parseMs, quantity, span } from "./format";
 import {
   acceptBuy,
@@ -17,7 +18,6 @@ import {
   setPick,
   type BuildNode,
   type BuildTree,
-  type CatalogNames,
   type FigureReason,
   type Me,
   type OpenTrip,
@@ -37,11 +37,29 @@ import {
 const MAX_QUANTITY = 2_147_483_647;
 const MAX_TYPE_ID = 4_294_967_295;
 
+/** A product and units handed over by the profit finder's "Build this"; the form is filled in, nothing is created. */
+export interface BuildPrefill {
+  product: number;
+  units: number;
+}
+
+/** Reads `?product=…&units=…` strictly: both must be whole numbers in range, else nothing is prefilled. */
+export function parseBuildPrefill(search: string): BuildPrefill | null {
+  const q = new URLSearchParams(search);
+  const product = q.get("product");
+  const units = q.get("units");
+  if (product === null || units === null || !/^[1-9]\d{0,9}$/.test(product) || !/^[1-9]\d{0,9}$/.test(units)) return null;
+  const p = Number(product);
+  const u = Number(units);
+  return p <= MAX_TYPE_ID && u <= MAX_QUANTITY ? { product: p, units: u } : null;
+}
+
 interface PageProps {
   me: Me;
   onExpired: () => void;
   headingRef: Ref<HTMLHeadingElement>;
   now?: () => number;
+  prefill?: BuildPrefill | null;
 }
 
 export function BuildPlannerPage(props: PageProps) {
@@ -54,55 +72,9 @@ export function BuildPlannerPage(props: PageProps) {
 
 // ---- words ------------------------------------------------------------------------------------
 
-/**
- * Names for ids, from the catalog. An id with no name (unknown, a structure, or the names could not
- * be read) shows as its id in words, never as nothing; a known name carries its id as secondary text.
- */
-interface NameBook {
-  type: (id: number) => string | null;
-  station: (id: string) => string | null;
-}
-const NO_NAMES: NameBook = { type: () => null, station: () => null };
-const NamesContext = createContext<NameBook>(NO_NAMES);
-const useNames = () => useContext(NamesContext);
-
-function bookOf(names: CatalogNames | null): NameBook {
-  return names ? { type: (id) => names.types[String(id)] ?? null, station: (id) => names.stations[id] ?? null } : NO_NAMES;
-}
-
-/** The plain words for an item, for labels and sentences. */
-const itemText = (b: NameBook, id: number) => b.type(id) ?? `Item ${id}`;
-/** The plain words for a place: its name, else "<word> <id>" (word is "hub" or "location"). */
-const placeText = (b: NameBook, id: string, word: string) => b.station(id) ?? `${word} ${id}`;
-
-const IdNote = ({ id }: { id: string | number }) => <span className="id-note">(ID {id})</span>;
-
-/** An item for the eye: name with its id beside it, or "Item <id>" when the name is unknown. */
-function ItemName({ id, note = true }: { id: number; note?: boolean }) {
-  const name = useNames().type(id);
-  if (name === null) return <>Item {id}</>;
-  return note ? (
-    <>
-      {name} <IdNote id={id} />
-    </>
-  ) : (
-    <>{name}</>
-  );
-}
-
-function PlaceName({ id, word }: { id: string; word: string }) {
-  const name = useNames().station(id);
-  if (name === null) return <>{word} {id}</>;
-  return (
-    <>
-      {name} <IdNote id={id} />
-    </>
-  );
-}
-
 /** Every id the page is about to show, for one read of their names. */
-function idsOf(trees: TreeSummary[], shown: BuildTree[]): { types: number[]; stations: string[] } {
-  const types = new Set<number>(trees.map((t) => t.root_type_id));
+function idsOf(trees: TreeSummary[], shown: BuildTree[], extra: number[] = []): { types: number[]; stations: string[] } {
+  const types = new Set<number>([...trees.map((t) => t.root_type_id), ...extra]);
   const stations = new Set<string>();
   for (const t of shown) {
     types.add(t.root_type_id);
@@ -613,18 +585,29 @@ function NewTreeForm({
   me,
   busy,
   error,
+  prefill,
   onPreview,
   onCreate,
 }: {
   me: Me;
+  prefill: BuildPrefill | null;
   busy: boolean;
   error: string | null;
   onPreview: (spec: TreeSpecBody) => void;
   onCreate: (spec: TreeSpecBody) => void;
 }) {
-  const [root, setRoot] = useState("");
+  const book = useNames();
+  const [root, setRoot] = useState(prefill ? String(prefill.product) : "");
   const [rootPick, setRootPick] = useState<Picked | null>(null);
-  const [units, setUnits] = useState("1");
+  const [units, setUnits] = useState(prefill ? String(prefill.units) : "1");
+  // A product handed over by name-less id shows its catalog name as soon as the names arrive, unless the pilot typed over it.
+  const prefillName = prefill ? book.type(prefill.product) : null;
+  useEffect(() => {
+    if (prefill && prefillName !== null && root === String(prefill.product) && rootPick === null) {
+      setRoot(prefillName);
+      setRootPick({ id: String(prefill.product), name: prefillName });
+    }
+  }, [prefill, prefillName, root, rootPick]);
   const [source, setSource] = useState("manual");
   const [location, setLocation] = useState("");
   const [locationPick, setLocationPick] = useState<Picked | null>(null);
@@ -738,7 +721,7 @@ function TreeBody({ tree, me, now, actions }: { tree: BuildTree; me: Me; now: nu
   );
 }
 
-function PlannerInner({ me, onExpired, headingRef, now = Date.now }: PageProps) {
+function PlannerInner({ me, onExpired, headingRef, now = Date.now, prefill = null }: PageProps) {
   const queryClient = useQueryClient();
   const ws = me.workspace.id;
   const listKey = ["planner", "trees", ws];
@@ -778,7 +761,7 @@ function PlannerInner({ me, onExpired, headingRef, now = Date.now }: PageProps) 
   // tree have answered, so the first read is one request, and it keeps the last names while the
   // next tree loads. Names are decoration: a failed read leaves the ids, with no message.
   const settled = list.isSuccess && (trees.length === 0 || (selected !== null && !treeQuery.isPending));
-  const wanted = idsOf(trees, [tree, preview].filter((t): t is BuildTree => t !== null));
+  const wanted = idsOf(trees, [tree, preview].filter((t): t is BuildTree => t !== null), prefill ? [prefill.product] : []);
   const namesQuery = useQuery<NamesResult>({
     queryKey: ["planner", "names", ws, wanted.types.join(","), wanted.stations.join(",")],
     queryFn: () => fetchNames(wanted),
@@ -994,7 +977,12 @@ function PlannerInner({ me, onExpired, headingRef, now = Date.now }: PageProps) 
             <h2>
               Plan a new build <InfoTip label="planning a new build">Enter the product, how many you want and where you build. The planner reads your recipes and blueprints, your free stock and the hub prices.</InfoTip>
             </h2>
-            <NewTreeForm me={me} busy={busy} error={formError} onPreview={(s) => void submitNew(s, false)} onCreate={(s) => void submitNew(s, true)} />
+            {prefill && (
+              <Notice role="status" tone="neutral">
+                Filled in from the profit finder: {quantity(String(prefill.units))} × <ItemName id={prefill.product} note={false} />. Choose a build location, then preview. Nothing is created until you press Create tree.
+              </Notice>
+            )}
+            <NewTreeForm me={me} busy={busy} error={formError} prefill={prefill} onPreview={(s) => void submitNew(s, false)} onCreate={(s) => void submitNew(s, true)} />
             {preview && (
               <section aria-label="Preview" className="build-planner__tree">
                 <Notice role="status" tone="neutral">

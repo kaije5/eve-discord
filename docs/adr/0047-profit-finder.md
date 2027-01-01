@@ -108,3 +108,11 @@ Added 2027-01-01 with `planning/adapters/web/profitroutes.go`. The routes are do
 - **The change against the last view is the page's.** The route sends the stored last-seen figures and the current ones; the words "sale +4.1 %" are T9's.
 - **Errors.** `not_found` for a product that is not a row of the workspace (the same answer for another workspace's product), `conflict` for a stale settings version, `profit_limit` (409) for a full list, `invalid_watch` (400, with the use case's fixed message) for a watch refusal, `rejected` (400) for any other fixed sentence, `unavailable` for everything else. No answer carries a cause.
 - **Reasons are an enumerated set in the OpenAPI file.** A reason the domain adds later fails the route test until the file lists it, so a client never meets one it was not told about.
+
+## Amendment T9: web page
+
+- **Listed profit per hour is derived in the page.** The wire carries the listed profit and the job time but not the listed hourly figure, and D2 wants it beside the instant one. The page computes `profit × 3,600 / seconds` in `BigInt`, floored, the same rule as the server's figure. It is display only: no ranking uses it. If the rule changes, the wire should carry the figure and the page stop deriving it.
+- **The seen mark is sent from the row detail**, once after it rendered, because "what changed since you last looked" is shown there. A list read writes nothing.
+- **"Build this" hands over a product and units in the address** (`/app/planning/build?product=&units=`). The build page validates both strictly, fills the form and creates nothing; the build location is still the pilot's choice.
+- **Editing a watched item's assumed ME and TE** is the same `POST /profit/watch` again (the store upserts), so no new route was needed.
+

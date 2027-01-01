@@ -48,6 +48,13 @@ export const NAV_MENUS: NavMenuGroup[] = [
         to: "/planning/build",
         lineColor: "yellow",
       },
+      {
+        id: "profit-finder",
+        label: "Profit finder",
+        description: "What pays best for your time and ISK",
+        to: "/planning/profit",
+        lineColor: "green",
+      },
     ],
   },
   {
