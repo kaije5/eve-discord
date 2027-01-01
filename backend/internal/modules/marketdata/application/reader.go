@@ -57,3 +57,36 @@ func (r *Reader) Baseline(ctx context.Context, m market.Market, windowDays uint3
 	b.ComputedAt = revision
 	return &b, nil
 }
+
+// Baselines answers Baseline for every market in one store read. A market with no baseline is
+// absent from the answer, never present with a zero average. A repeated market is asked once.
+func (r *Reader) Baselines(ctx context.Context, ms []market.Market, windowDays uint32) (map[market.Market]market.Baseline, error) {
+	out := map[market.Market]market.Baseline{}
+	seen := make(map[market.Market]struct{}, len(ms))
+	distinct := make([]market.Market, 0, len(ms))
+	for _, m := range ms {
+		if _, dup := seen[m]; !dup {
+			seen[m] = struct{}{}
+			distinct = append(distinct, m)
+		}
+	}
+	if len(distinct) == 0 {
+		return out, nil
+	}
+	today := domain.DayContaining(r.clk.Now())
+	stored, err := r.store.HistoryMany(ctx, distinct, domain.UnixDay(int64(today)-int64(windowDays)), windowDays)
+	if err != nil {
+		return nil, err
+	}
+	for m, h := range stored {
+		b, ok, err := domain.ComputeBaseline(h.Days, today, windowDays)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			b.ComputedAt = h.Revision
+			out[m] = b
+		}
+	}
+	return out, nil
+}

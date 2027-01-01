@@ -2,6 +2,7 @@ package application_test
 
 import (
 	"context"
+	"reflect"
 	"testing"
 	"time"
 
@@ -24,6 +25,16 @@ func (f fakeStations) Station(_ context.Context, s uint64) (string, id.Region, b
 type fakeDepth struct {
 	levels *application.StoredLevels
 	asked  market.Market
+	// many answers LevelsMany; manyCalls counts the round trips.
+	many      map[application.LevelKey]*application.StoredLevels
+	manyCalls int
+	manyAsked []application.LevelKey
+}
+
+func (f *fakeDepth) LevelsMany(_ context.Context, keys []application.LevelKey) (map[application.LevelKey]*application.StoredLevels, error) {
+	f.manyCalls++
+	f.manyAsked = keys
+	return f.many, nil
 }
 
 func (f *fakeDepth) Levels(_ context.Context, m market.Market, _ uint64) (*application.StoredLevels, error) {
@@ -88,5 +99,62 @@ func TestALocationWithoutOrdersIsQuotedEmptyNotZero(t *testing.T) {
 	q, err := r.Depth(context.Background(), 60003760, 34)
 	if err != nil || q.State != market.Quoted || len(q.Asks) != 0 || len(q.Bids) != 0 || q.AsksTruncated || q.BidsTruncated {
 		t.Fatalf("quote = %+v %v", q, err)
+	}
+}
+
+type countingStations struct {
+	fakeStations
+	asked map[uint64]int
+}
+
+func (c *countingStations) Station(ctx context.Context, s uint64) (string, id.Region, bool, error) {
+	c.asked[s]++
+	return c.fakeStations.Station(ctx, s)
+}
+
+func TestDepthsAnswersEachPairAsDepthDoesInOneStoreRead(t *testing.T) {
+	clk := clock.NewManual(t0)
+	forge := market.Market{Region: 10000002, Type: 34}
+	quoted := &application.StoredLevels{ObservedAt: t0 - 1000, Asks: []domain.Level{{Price: price(500), Volume: 4}}, Bids: []domain.Level{{Price: price(400), Volume: 9}}, BidsTruncated: true}
+	store := &fakeDepth{many: map[application.LevelKey]*application.StoredLevels{
+		{Market: forge, Location: 60003760}: quoted, // quoted
+		// (35, 60003760) is absent: not collected
+	}}
+	stations := &countingStations{fakeStations: fakeStations{10000002}, asked: map[uint64]int{}}
+	r := application.NewDepthReader(store, stations, clk, time.Hour)
+	keys := []application.DepthKey{
+		{Location: 60003760, Type: 34}, {Location: 60003760, Type: 35}, {Location: 1_000_000_000_001, Type: 34},
+		{Location: 60003760, Type: 34}, // a duplicate is asked once
+	}
+	got, err := r.Depths(context.Background(), keys)
+	if err != nil || len(got) != 3 {
+		t.Fatalf("Depths = %+v %v", got, err)
+	}
+	if store.manyCalls != 1 || len(store.manyAsked) != 2 {
+		t.Fatalf("store reads = %d for %d keys: want one read of the two collectable pairs", store.manyCalls, len(store.manyAsked))
+	}
+	if stations.asked[60003760] != 1 || stations.asked[1_000_000_000_001] != 1 {
+		t.Fatalf("stations asked %v: each location once", stations.asked)
+	}
+	for _, k := range keys {
+		want, err := application.NewDepthReader(&fakeDepth{levels: store.many[application.LevelKey{Market: market.Market{Region: 10000002, Type: k.Type}, Location: k.Location}]}, fakeStations{10000002}, clk, time.Hour).Depth(context.Background(), k.Location, k.Type)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(got[k], want) {
+			t.Fatalf("pair %+v: batch %+v, single %+v", k, got[k], want)
+		}
+	}
+	if got[keys[2]].State != market.UnknownLocation || got[keys[1]].State != market.NotCollected || got[keys[0]].State != market.Quoted {
+		t.Fatalf("states = %v %v %v", got[keys[0]].State, got[keys[1]].State, got[keys[2]].State)
+	}
+}
+
+func TestDepthsOfNothingReadsNothing(t *testing.T) {
+	store := &fakeDepth{}
+	r := application.NewDepthReader(store, fakeStations{10000002}, clock.NewManual(t0), time.Hour)
+	got, err := r.Depths(context.Background(), nil)
+	if err != nil || len(got) != 0 || store.manyCalls != 0 {
+		t.Fatalf("Depths(nil) = %+v %v, %d reads", got, err, store.manyCalls)
 	}
 }

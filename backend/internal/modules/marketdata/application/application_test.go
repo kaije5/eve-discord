@@ -325,6 +325,17 @@ type fakeRead struct {
 	days     []domain.HistoryDay
 	revision clock.Millis
 	first    domain.UnixDay
+	// many answers HistoryMany; manyCalls counts the round trips.
+	many      map[market.Market]application.StoredHistory
+	manyCalls int
+	manyFirst domain.UnixDay
+	manyAsked []market.Market
+}
+
+func (f *fakeRead) HistoryMany(_ context.Context, ms []market.Market, first domain.UnixDay, _ uint32) (map[market.Market]application.StoredHistory, error) {
+	f.manyCalls++
+	f.manyFirst, f.manyAsked = first, ms
+	return f.many, nil
 }
 
 func (f *fakeRead) Snapshot(context.Context, market.Market) (*application.StoredSnapshot, error) {
@@ -374,6 +385,47 @@ func TestTheBaselineIsRecomputedForTheCurrentDayAndCarriesTheStoredRevision(t *t
 	read.days = nil
 	if b, err := r.Baseline(context.Background(), forge, 30); b != nil || err != nil {
 		t.Fatalf("baseline without days = %+v %v, want none (never zero)", b, err)
+	}
+}
+
+func TestBaselinesAnswerEachMarketAsBaselineDoesInOneStoreRead(t *testing.T) {
+	today := domain.DayContaining(t0)
+	tritanium, pyerite, isogen := market.Market{Region: 10000002, Type: 34}, market.Market{Region: 10000002, Type: 35}, market.Market{Region: 10000043, Type: 34}
+	read := &fakeRead{many: map[market.Market]application.StoredHistory{
+		tritanium: {Days: days(today, 30, 1000), Revision: t0 - 5},
+		pyerite:   {Days: nil, Revision: 0}, // a subscription with no days
+		// isogen has no subscription: absent
+	}}
+	r := application.NewReader(read, clock.NewManual(t0), time.Hour)
+	got, err := r.Baselines(context.Background(), []market.Market{tritanium, pyerite, isogen, tritanium}, 30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if read.manyCalls != 1 || len(read.manyAsked) != 3 || read.manyFirst != today-30 {
+		t.Fatalf("reads = %d of %v from day %d: want one read of three distinct markets from %d", read.manyCalls, read.manyAsked, read.manyFirst, today-30)
+	}
+	b, has := got[tritanium]
+	if !has || b.Average.Hundredths() != 1000 || b.DaysUsed != 30 || b.ComputedAt != t0-5 {
+		t.Fatalf("baseline = %+v", b)
+	}
+	single := &fakeRead{days: days(today, 30, 1000), revision: t0 - 5}
+	want, _ := application.NewReader(single, clock.NewManual(t0), time.Hour).Baseline(context.Background(), tritanium, 30)
+	if want == nil || b != *want {
+		t.Fatalf("batch %+v, single %+v", b, want)
+	}
+	if _, has := got[pyerite]; has {
+		t.Fatalf("a market with no days has a baseline %+v: want none, never zero", got[pyerite])
+	}
+	if _, has := got[isogen]; has {
+		t.Fatalf("a market with no history has a baseline %+v", got[isogen])
+	}
+}
+
+func TestBaselinesOfNothingReadNothing(t *testing.T) {
+	read := &fakeRead{}
+	got, err := application.NewReader(read, clock.NewManual(t0), time.Hour).Baselines(context.Background(), nil, 30)
+	if err != nil || len(got) != 0 || read.manyCalls != 0 {
+		t.Fatalf("Baselines(nil) = %+v %v, %d reads", got, err, read.manyCalls)
 	}
 }
 
