@@ -241,7 +241,7 @@ func wireIdentity(db *pg.Pool, rds *redisx.Client, cfg *config.Config, opts Opti
 		nonce := func() (string, error) { return id.Random{}.Hex(), nil }
 		router := accdiscord.New(acc, state, nonce, confirmTTL).WithExtension(out.trips).WithExtension(out.alerts)
 		if cfg.Web.Enabled {
-			router.WithDashboard(strings.TrimSuffix(cfg.App.PublicBaseURL.String(), "/") + "/app/")
+			router.WithDashboard(dashboardLink(cfg.App.PublicBaseURL))
 		}
 		out.mounts = append(out.mounts, httpserver.Mount{Pattern: DiscordPath, Handler: discord.NewInteractionHandler(key, router, clk)})
 		appID, guild := fmt.Sprint(cfg.Discord.ApplicationID), ""
@@ -327,4 +327,11 @@ func inventorySyncPlan(enabled bool) grantspg.SyncPlan {
 		return nil
 	}
 	return grantspg.SyncPlan{invapp.AssetsFeature: {{Source: invapp.SourceName, Interval: invapp.SyncInterval}}}
+}
+
+// dashboardLink is the address /eve-dashboard shows: the origin of the public address and /app/. The
+// routes live at the root of the origin, so a path, query, fragment or user information in the
+// configured address must not reach the link.
+func dashboardLink(public *url.URL) string {
+	return (&url.URL{Scheme: public.Scheme, Host: public.Host, Path: "/app/"}).String()
 }
