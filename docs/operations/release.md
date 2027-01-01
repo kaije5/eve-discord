@@ -88,6 +88,8 @@ Prepared and executed 2026-12-28: tagged `v0.1.0-rc.6`, image digest `sha256:5fe
 
 ## Go cutover window (rehearsed on synthetic data)
 
+> **One-time procedure, now history** ([ADR 0045](../adr/0045-retire-the-rust-backend.md)). Steps that stop Rust or fall back to the Rust image cannot be followed any more.
+
 > **Status: REHEARSED TWICE ON SYNTHETIC DATA (2026-12-30), NOT ON REAL DATA, NOT AUTHORISED.** It authorises no switch, no tag and no deployment. G07 needs the owner's release decision and the protected rehearsal on a restored copy of real data, which has not happened. The commands, observed outputs and times are in [backup and restore](backup-restore.md#cutover-to-the-go-backend-rehearsed-on-synthetic-data); the reasons are in [ADR 0044](../adr/0044-cutover-ledger-and-retirement.md); the rehearsal is `bash scripts/rehearse-cutover.sh` ([testing](../development/testing.md#cutover-rehearsal-g066)).
 
 **Preconditions (all recorded, none assumed).** G06.1 to G06.4 signed off ([G06 exit report](../development/g06-exit-report.md): they are not yet). The candidate image digest and the `cutover` binary were built from the same commit and that commit passed the Go and Rust gates. A protected rehearsal copy was restored and the dry run and the apply were timed on it (**not yet done**). The owner chose the downtime window and the fresh Redis namespace. A restore of a Go-era backup without Rust was shown (done on synthetic data, see below).

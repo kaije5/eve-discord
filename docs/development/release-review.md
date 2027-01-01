@@ -1,5 +1,7 @@
 # MVP release review (Phase 8)
 
+> **Historical record of the Rust MVP (2026-12-16).** The `cargo`, `cargo audit` and crate-graph methods below were run on the Rust build, which was retired in G08 ([ADR 0045](../adr/0045-retire-the-rust-backend.md)). They are not current procedures; the current gates are in [release](../operations/release.md) and [testing](testing.md).
+
 Authoritative record of the Phase 8 reviews required by [master prompt](../product/master-prompt.md) §28. Reviewed on 2026-12-16 on branch `feat/phase-8-final-review`, starting from `ac7bbe2` (PR #8 merged). The reviews read code and ran tools. They do not replace the live checks listed in [project status](../project-status.md), which are still blocked on credentials.
 
 Severity: **Important** means a person using or operating the release would be harmed or misled, and it is fixed in this phase with a test. **Minor** is recorded and not blocking.

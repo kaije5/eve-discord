@@ -33,7 +33,9 @@ Status: market routes implemented in Phase 4 and need no character scope. Authen
 The catalog comes from CCP's static data export (`sde.evetech.net`), not from ESI. Details are in `docs/architecture/market-data.md`.
 
 ## Verification
+> Test paths below that name `crates/` or `apps/companion/tests` are Rust-era and exist only at the tag `rust-l02-final`; the Go tests live under `backend/internal/`.
+
 - Assets: mocked ESI in `crates/platform-eve/src/esi/assets.rs` tests (paging, consistency, skipped rows, 401 and 403) and `apps/companion/tests/stock_e2e.rs`. **Not run:** a real asset sync against ESI; the exact path (no trailing slash) and the `Last-Modified` handling on authenticated pages are unverified live.
 - Contracts: mocked ESI in `crates/platform-eve/src/esi/contracts.rs` tests (paging, consistency, ISK and volume parsing, skipped rows, 404 on items), `modules/contracts/src/source.rs` tests and `apps/companion/tests/contracts_e2e.rs`. **Not run:** a real contracts sync against ESI. Unverified live: that `price` and `reward` follow the issuer's side as documented, the status of a contract that expired unaccepted, what the items route answers for a private exchange, and the `raw_quantity` values of blueprint copies.
 - Automated: mocked ESI (wiremock) in `platform-eve` unit tests and the end-to-end test `modules/market-data/tests/market_e2e.rs`.
-- Live, opt-in: `LIVE_ESI=1 cargo test -p platform-eve --test live_esi -- --ignored` (public requests, no credentials). Results are recorded in `docs/project-status.md`.
+- Live, opt-in: the Rust-era `LIVE_ESI=1 cargo test` command is history (the code is at the tag `rust-l02-final`). The Go live tests are opt-in (`EVE_COMPANION_LIVE=1`, `backend/internal/app/live_test.go`), never run in CI and never with production credentials; see [testing](../development/testing.md). Results are recorded in `docs/project-status.md`.

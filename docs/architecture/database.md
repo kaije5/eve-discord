@@ -1,5 +1,7 @@
 # Database architecture
 
+> **Rust-era implementation details.** Since G08 ([ADR 0045](../adr/0045-retire-the-rust-backend.md)) the backend is Go. Names such as `platform-storage`, `Database`, `sqlx` and `StorageError` below describe the retired Rust code (tag `rust-l02-final`); the Go equivalents are `backend/internal/platform/pg`, `migrate` and `pgtest`, and every SQL statement is declared through `pg.Static` or `pg.NewFamily` ([testing](../development/testing.md#sql-checks-go)). The conventions (UTC timestamps, integer-hundredths ISK, module table prefixes, `SKIP LOCKED` leases, short transactions, the one migration history) still hold. SQLite is gone.
+
 Authoritative source for the schema conventions, migrations and repositories. The runtime store is PostgreSQL ([ADR 0033](../adr/0033-postgresql-and-checked-sql.md)); the SQLite sections below describe the legacy schema that the PostgreSQL baseline reproduces. Type mapping is in [PostgreSQL schema](postgres-schema.md).
 
 Status: Phase 2 implemented for the platform tables; Phase 3 adds the accounts tables; Phase 4 adds the `market_data_*` tables; Phase 5 adds the demand holders and the `market_alerts_*` tables; P01 adds workspaces (migration 0011).

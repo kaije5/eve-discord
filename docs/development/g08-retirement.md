@@ -1,6 +1,6 @@
 # G08 retirement gate and change set
 
-Status 2026-12-31: **G08 is recorded as completed by the owner's decision, not because the gate held.** The Rust backend is removed from `main` (#77, `8373ae3`) and production runs Go release candidate `go-v0.1.0-rc.4`. Several gate criteria below were open when the owner decided; they were not met, and this document does not turn them into passes. They are carried as the [follow-up list](#follow-ups-that-stay-open-after-the-completion-decision). The plan is [G08](../superpowers/plans/2026-12-28-go-migration.md#g08--retire-rust-and-reopen-the-production-loop). The sections after the decision record keep the gate as it stood before the decision.
+Status 2027-01-01: **G08 is recorded as completed by the owner's decision, not because the gate held.** The Rust backend is removed from `main` (#77, `8373ae3`). Production runs Go release candidate `go-v0.1.0-rc.5` since 2027-01-01 (see [Update 2027-01-01](#update-2027-01-01-observation-window-passed-rc5-deployed)). Several gate criteria below were open when the owner decided; they were not met, and this document does not turn them into passes. They are carried as the [follow-up list](#follow-ups-that-stay-open-after-the-completion-decision). The plan is [G08](../superpowers/plans/2026-12-28-go-migration.md#g08--retire-rust-and-reopen-the-production-loop). The sections after the decision record keep the gate as it stood before the decision, and the release table below is the state of 2026-12-31 (`rc.4`).
 
 ## Completion decision (2026-12-31)
 
@@ -24,22 +24,40 @@ Each value below was re-read on 2026-12-31 from Git, GitHub or the host, except 
 
 The `rc.3` to `rc.4` swap closed criterion 7 (vulnerability scan) in production: the image that runs now was built on the fixed toolchain and dependencies.
 
+## Update 2027-01-01: observation window passed, rc.5 deployed
+
+Values below come from the operator's report of the deployment, except where marked as checked. Nothing here is a live check that was run while writing this update.
+
+| Item | Value |
+|---|---|
+| Observation window | The clock time `2027-01-01 00:15 CET` has passed. The window is **not** closed as evidence: `rc.4` was found down for about 12 hours before the deploy below, so there is no uninterrupted day on one release, and the live checks of F2 are still unseen |
+| Production release | Go release candidate `go-v0.1.0-rc.5`, tag on commit `bc455c2` (checked on the remote 2027-01-01) |
+| Image | `ghcr.io/kaije5/eve-discord-go@sha256:d2051aeebab775de81a366f45dd9bf0c469c382b8a05de4643d90a0be89edf3a` |
+| Deployed | 2027-01-01 (operator's report) |
+| Migrations | 32-37 and 46 applied at the deploy; migration history 21 of 21 applied (operator's report; not re-read here) |
+| Rollback target | `rc.4` (image digest in the table above). Migrations were applied at the deploy, so a swap back is not known to be safe: check that the older build accepts the newer history, or restore the pre-deploy backup, with the owner's approval |
+
+**Incident: `rc.4` down about 12 hours.** Before the `rc.5` deploy the `rc.4` container was found down for about 12 hours. The cause was a dead container monitor process on the host; why it died is **unknown**. Nothing in this repository shows data loss or a duplicate send, and none was checked for here. It is recorded as follow-up F11. It also weakens F1, because the window on `rc.4` was interrupted.
+
+**What is still open.** F2, F3, F4, F5, F6, F7, F8, F9, F10 are unchanged (F5 and F7 were re-checked on 2027-01-01: no `rust-l02-final` tag exists on the remote, and `main` is still not protected). F1 is partly resolved by the clock only. F11 is new.
+
 ## Follow-ups that stay open after the completion decision
 
 These are not done. Each one needs the named person to act or to decide. Tick an item here only with a recorded check, and keep a mirror of this list in [project status](../project-status.md#g08-completed-by-owner-decision-2026-12-31).
 
 | # | Open item | State on 2026-12-31 | Owner of the step |
 |---|---|---|---|
-| F1 | **Observation window.** One full day of Go in production and each critical recurring workflow successful (gate 1) | **Not elapsed.** Go has served since 2026-12-31 00:15 CET; the window ends `2027-01-01 00:15 CET` at the earliest. The container was replaced at 12:35 CET by `rc.4`, so the day on `rc.4` ends later. Waived by the decision | Operator |
+| F1 | **Observation window.** One full day of Go in production and each critical recurring workflow successful (gate 1) | **Clock time passed, not closed.** Go has served since 2026-12-31 00:15 CET and `2027-01-01 00:15 CET` has passed. But `rc.4` was down about 12 hours before the `rc.5` deploy on 2027-01-01 (see F11), and the recurring workflows have not been re-checked on `rc.5` here. Waived by the decision | Operator |
 | F2 | **Live checks** not yet seen: a market collection with a new crossing, a private test DM, blocked-recipient behaviour, the first grant sync after a user re-authorises | **Not seen.** They need real use; every grant is `needs_reauth` by design | Owner and operator |
 | F3 | **Recovery check repeated at the end of the window** (`scripts/verify-go-recovery.sh`, gate 2) | **Not repeated.** It passed once at 00:30 CET on `rc.3` data. It has not run on a dump taken after the `rc.4` swap or at the end of the window | Operator |
 | F4 | **Rust test dispositions** (gate 5) | **819 of 1,874 rows in `contracts/coverage.csv` are still `unported`** (1,053 `passed`, 2 `removed`). `bash scripts/go-coverage.sh retire` still exits 1 and lists them. The CSV is unchanged on purpose: marking the rows would fake a pass. See below for what this means now that Rust is gone | Reviewer, with the owner |
-| F5 | **Tag `rust-l02-final`** on `cd205a9` | **Not pushed.** `git ls-remote --tags origin` shows no such tag. Until it exists, the Rust tree is reachable only through the history of `main` (commit `cd205a9`), which is enough to rebuild it but is not a named reference | Owner |
+| F5 | **Tag `rust-l02-final`** on `cd205a9` | **Not pushed** (re-checked 2027-01-01). `git ls-remote --tags origin` shows no such tag, although several documents already name it. Until it exists, the Rust tree is reachable only through the history of `main` (commit `cd205a9`), which is enough to rebuild it but is not a named reference | Owner |
 | F6 | **Rollback-artifact retention window** (gate 4) | **Not set.** Proposal: keep every artifact in the [rollback list](#rollback-artifacts-to-keep-read-only-for-g08) until 7 days after F1 and F2 hold. No G08 change deletes them | Owner |
 | F7 | **`go-required` as the required branch check** (gate 6) | **Not confirmed.** The branch-protection API answers "Branch not protected" for `main`, so no check is required today. The check itself is green (run `52947250512` and the `main` pushes) | Owner |
 | F8 | **Reboot test of `eve-companion-boot.service`** | **Not tested.** The unit is enabled (`systemctl --user is-enabled` answers `enabled`); a real host reboot has not shown that the stack comes back by itself | Owner and operator |
 | F9 | **Revoke the ghcr read token on the host** | **Not revoked.** It was used to pull the image. The owner revokes it (or replaces it with a narrower one) in GitHub settings | Owner |
 | F10 | **Newer pgx advisories** (5.14.0 and 5.14.1) | Not in the Go vulnerability database for 5.9.2 and not reachable from the application; raising pgx is left to the owner (see the upgrade section) | Owner |
+| F11 | **Dead container monitor process.** `rc.4` was down about 12 hours before the `rc.5` deploy of 2027-01-01 because the container monitor process on the host had died; cause unknown | **Open, not investigated.** Find why the monitor died, check that the service restarts it, and add an external liveness alert so a stopped container is noticed in minutes, not hours (relates to F8) | Operator |
 
 ### What F4 means now that Rust is gone
 

@@ -100,7 +100,7 @@ Rules:
 
 ## Go backend ([ADR 0040](../adr/0040-go-backend-migration.md))
 
-The Go replacement in `backend/` reads the same `EVE_COMPANION__*` keys with the same defaults and cross-checks, so one environment file starts either backend. It adds two keys, which the Rust application rejects as unknown:
+The Go replacement in `backend/` reads the same `EVE_COMPANION__*` keys with the same defaults and cross-checks, so the environment file of the retired Rust backend works unchanged. It adds two keys that the Rust application rejected as unknown:
 
 | Key | Values | Default | Required | Meaning |
 |---|---|---|---|---|

@@ -8,7 +8,7 @@ EVE Companion is a personal Discord application that links a player's EVE Online
 Before changing architecture, read the relevant specification sections, the design document and the ADRs in `docs/adr/`. Do not reopen a decision without a new ADR that explains the alternatives and trade-offs.
 
 ## Architectural boundaries
-- Modular monolith. One Go backend in `backend/` ([ADR 0040](docs/adr/0040-go-backend-migration.md)); the Rust implementation was retired in G08 ([ADR 0045](docs/adr/0045-retire-the-rust-backend.md)) and lives only in Git history (tag `rust-l02-final`). Features were frozen at L02 until G08; L03 opens next.
+- Modular monolith. One Go backend in `backend/` ([ADR 0040](docs/adr/0040-go-backend-migration.md)); the Rust implementation was retired in G08 ([ADR 0045](docs/adr/0045-retire-the-rust-backend.md)) and lives only in Git history (tag `rust-l02-final`, not yet pushed: until then commit `cd205a9`, follow-up F5 in [G08](docs/development/g08-retirement.md)). The L02 feature freeze ended with G08; L03 work is in progress (`docs/project-status.md`).
 - Modules (`backend/internal/modules/*`) depend on `kernel` and the platform packages, never on each other. They talk to other modules only through `kernel` ports and events. `go run ./cmd/importcheck .` enforces it.
 - Domain and application layers know nothing about Discord, Redis or PostgreSQL types. Adapters implement ports.
 - PostgreSQL is the source of truth. Redis holds cache, queues, leases and temporary state, and must be rebuildable from PostgreSQL (`scripts/verify-go-recovery.sh` proves it on a copy).
