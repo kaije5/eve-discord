@@ -17,6 +17,9 @@ type InstallJob struct {
 	ME, TE             uint8
 	// Profile names the facility profile to build in; empty means the workspace's only profile.
 	Profile string
+	// Character is whose skills set the job time (L04). The zero value names none: the quote then
+	// has no Seconds, as in the build tree.
+	Character id.Character
 }
 
 // InstallQuote is the install cost and time of a job. Cost is absent, with Reasons, when industry
