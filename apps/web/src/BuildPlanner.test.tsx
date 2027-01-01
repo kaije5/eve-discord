@@ -1,7 +1,7 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { BuildPlannerPage } from "./BuildPlanner";
+import { BuildPlannerPage, parseBuildPrefill } from "./BuildPlanner";
 import type { Me, OpenTrip } from "./api";
 import { HUB_A, HUB_B, NOW, node, offer, openTrips, summary, tree, TREE_ID, unknown } from "./fixtures/planner";
 
@@ -695,5 +695,45 @@ describe("the item and build location boxes", () => {
     await userEvent.click(screen.getByRole("button", { name: "Preview" }));
     await waitFor(() => expect(writeCalls(w)).toHaveLength(1));
     expect(writeCalls(w)[0]).toMatchObject({ body: { root_type_id: 5000, location_id: HUB_A } });
+  });
+});
+
+describe("the product and units handed over by the profit finder", () => {
+  it("reads whole numbers in range and nothing else", () => {
+    expect(parseBuildPrefill("?product=5000&units=100")).toEqual({ product: 5000, units: 100 });
+    expect(parseBuildPrefill("product=5000&units=2147483647")).toEqual({ product: 5000, units: 2147483647 });
+    expect(parseBuildPrefill("?product=5000")).toBeNull();
+    expect(parseBuildPrefill("?units=5")).toBeNull();
+    expect(parseBuildPrefill("?product=0&units=5")).toBeNull();
+    expect(parseBuildPrefill("?product=5000&units=0")).toBeNull();
+    expect(parseBuildPrefill("?product=5000&units=2147483648")).toBeNull();
+    expect(parseBuildPrefill("?product=4294967296&units=5")).toBeNull();
+    expect(parseBuildPrefill("?product=50.5&units=5")).toBeNull();
+    expect(parseBuildPrefill("?product=abc&units=5")).toBeNull();
+    expect(parseBuildPrefill("?product=-5&units=5")).toBeNull();
+    expect(parseBuildPrefill("")).toBeNull();
+  });
+
+  it("fills the form with the product and units, shows the catalog name and creates nothing", async () => {
+    const w = world({ list: { status: 200, body: { trees: [] } }, names: { status: 200, body: { types: { "5000": "Synthetic Hull" }, stations: {}, regions: {} } } });
+    show({ prefill: { product: 5000, units: 100 } });
+    expect(await screen.findByText(/Filled in from the profit finder/)).toBeInTheDocument();
+    expect(await screen.findByRole("combobox", { name: "Item" })).toHaveValue("Synthetic Hull");
+    expect(screen.getByLabelText("Units")).toHaveValue("100");
+    expect(writeCalls(w)).toHaveLength(0);
+  });
+
+  it("keeps the plain id in the box when the name is unknown", async () => {
+    world({ list: { status: 200, body: { trees: [] } }, names: { status: 503 } });
+    show({ prefill: { product: 5000, units: 7 } });
+    expect(await screen.findByRole("combobox", { name: "Item" })).toHaveValue("5000");
+    expect(screen.getByLabelText("Units")).toHaveValue("7");
+  });
+
+  it("shows no notice and an empty form without a prefill", async () => {
+    world({ list: { status: 200, body: { trees: [] } } });
+    show();
+    expect(await screen.findByRole("combobox", { name: "Item" })).toHaveValue("");
+    expect(screen.queryByText(/Filled in from the profit finder/)).toBeNull();
   });
 });

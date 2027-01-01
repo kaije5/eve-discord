@@ -62,6 +62,21 @@ P09 adds `Finance.tsx` beside `Trips.tsx` and mounts it at `/finance` from the t
 - Tests: `BuildPlanner.test.tsx` (names, fallbacks, the boxes by keyboard and mouse), `api.planner.test.ts` (names and search, batching over 100 ids), `e2e/planner.spec.ts` (axe with the list open, keyboard pick, unreadable names).
 - Not covered: screen-reader pass by hand (axe only); choosing a build location from stock; a structure's name (the catalog holds NPC stations only); the in-game orbit name of a station (see the [name amendment of ADR 0046](../adr/0046-build-tree-on-the-planning-module.md#amendment-names-instead-of-ids-t9b-2026-12-31)).
 
+## Profit finder (L04 T9)
+
+`Profit.tsx` (with `ProfitDetail.tsx`, `ProfitSettings.tsx`, `profitParts.tsx`, `profitWords.ts` and `styles/profit.css`) is the page at `/planning/profit` (Production menu, and a link from Planning). It reads `GET /api/v1/planning/profit` (list, with this view's `objective` and `basis` as query parameters), `…/profit/settings` (settings, watchlist, hidden blueprints) and `…/profit/{product}` (detail, read when it is opened). Writes send the token; settings send the version the page saw and a `409` reloads them. `api.ts` refuses a figure that contradicts its state, a group or reason it does not know, and a watched row that can build.
+
+- **Exact figures.** ISK is integer hundredths as text, shown with `BigInt` and the unit (`ISK`, `ISK/h`, `ISK/m³`, `%` from basis points). The only figure the page derives is the listed price's profit per hour (`profit × 3,600 / seconds`, floored with `BigInt`, so a loss is never understated), because the wire carries the listed profit but not its hourly figure. The page never ranks: the server's order is shown, and the column of the chosen objective carries `aria-sort="descending"`.
+- **Unknown is a word.** Unknown, partial and stale figures are written as such with their reasons (`REASON_WORDS`), never as `0` or a blank cell. A stale row is grey with a dashed rule and "Stale: prices seen 1 h 30 min ago, past the freshness limit". A partial row says "The market takes 6 of 10 units". A cannot-tell row names each unknown part and may show "Profit before fees", labelled and not ranked.
+- **Formula label.** The banner is shown while `formula` is `not_yet_checked`, and each row shows the row's own `label` text (data, not a page string).
+- **Watchlist (owner decision D1 b).** A watched row says "Not owned", "Blueprint not owned, cost of getting one not included" and its assumed ME and TE (editable: the same POST again), and never offers "Build this". "Build this" appears only on owned rows and links to `/app/planning/build?product=…&units=…`; the build page reads the two values strictly (`parseBuildPrefill`), fills the form, shows the item's name and creates nothing until the pilot presses Create tree.
+- **Settings drawer** (`Dialog`, wide): every option has its bubble (ranking, sale price, batch runs, trade hubs, valuation hub, build location, facility profile, minimum margin, cap on ISK invested). Percent and ISK are parsed to basis points and hundredths as text in the browser, with at most two decimals.
+- **Seen mark.** Opening the detail sends `POST …/seen` once, after it rendered; a list read writes nothing.
+- **Names.** One read of the names of every product, hub and blueprint shown (the same `NamesContext` as the build planner, now in `names.tsx`); the first read is awaited so rows do not flash ids, and a failed read leaves `Item N` with no message.
+- **States.** Loading, module off, unavailable, signed out, not configured (no hub), no blueprints read yet, nothing ranked, and a refresh that fails while rows are on screen (they stay, with a notice). Below 48rem the tables become stacked labelled lines.
+- Tests: `Profit.test.tsx`, `profitWords.test.ts`, `api.profit.test.ts`, `BuildPlanner.test.tsx` (prefill), `App.test.tsx` (route, menu, prefill), `fixtures/profit.ts` (synthetic), `e2e/profit.spec.ts` (axe at 1280 and 375, keyboard dialog, token and body sent, prefill).
+- Not covered: a screen-reader pass by hand (axe only); the page against the real backend (T10).
+
 ## Settings rule: categories and information bubbles
 
 Settings are grouped by category, and every option and every action inside them carries an information bubble. This is a rule for every present and future setting, not a one-off.

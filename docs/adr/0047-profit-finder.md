@@ -118,3 +118,10 @@ Added 2027-01-01 with `internal/app/l04_profit_finder_e2e_test.go` (testing: [L0
 - **An empty market is a quoted market.** A collected market with no orders reads as "no price" (can't tell yet), not as "waiting for first prices"; only a market never collected is waiting.
 - **A dismissal made before the row had its prices ends by design** as soon as the row ranks (the stored figure was not positive); the run dismisses rows that were priced.
 
+## Amendment T9: web page
+
+- **Listed profit per hour is derived in the page.** The wire carries the listed profit and the job time but not the listed hourly figure, and D2 wants it beside the instant one. The page computes `profit × 3,600 / seconds` in `BigInt`, floored, the same rule as the server's figure. It is display only: no ranking uses it. If the rule changes, the wire should carry the figure and the page stop deriving it.
+- **The seen mark is sent from the row detail**, once after it rendered, because "what changed since you last looked" is shown there. A list read writes nothing.
+- **"Build this" hands over a product and units in the address** (`/app/planning/build?product=&units=`). The build page validates both strictly, fills the form and creates nothing; the build location is still the pilot's choice.
+- **Editing a watched item's assumed ME and TE** is the same `POST /profit/watch` again (the store upserts), so no new route was needed.
+
