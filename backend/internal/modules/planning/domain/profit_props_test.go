@@ -107,9 +107,9 @@ func TestASaleIsExactOrTooLargeNeverWrapped(t *testing.T) {
 	})
 }
 
-// Profit is monotone in the sale price: a better ladder never lowers the net (rates are at most
-// 100 %, so a fee never grows faster than the gross).
-func TestNetIsMonotoneInTheSalePrice(t *testing.T) {
+// Instant sale pays one fee, rounded up once, so net is monotone in the price: a better ladder
+// never lowers it (a rate is at most 100 %, so a fee never grows faster than the gross).
+func TestInstantNetIsMonotoneInTheSalePrice(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		bids := drawBids(t)
 		delta := rapid.Int64Range(0, 1000).Draw(t, "delta")
@@ -117,8 +117,7 @@ func TestNetIsMonotoneInTheSalePrice(t *testing.T) {
 		for i, l := range bids {
 			better[i] = market.DepthLevel{Price: price(t, l.Price.Hundredths()+delta), Volume: l.Volume}
 		}
-		units := rapid.Uint64Range(1, 1000).Draw(t, "units")
-		in := domain.SaleInput{Basis: domain.SaleInstant, Units: units,
+		in := domain.SaleInput{Basis: domain.SaleInstant, Units: rapid.Uint64Range(1, 1000).Draw(t, "units"),
 			SalesTaxBP: money.Known(rapid.Uint64Range(0, 10_000).Draw(t, "tax"))}
 		in.Quote = freshQuote(bids, nil)
 		lo := domain.Sell(in).Net
@@ -129,22 +128,50 @@ func TestNetIsMonotoneInTheSalePrice(t *testing.T) {
 		if !ok1 || !ok2 || b.Hundredths() < a.Hundredths() {
 			t.Fatalf("net fell from %s to %s when the price rose by %d", a, b, delta)
 		}
+	})
+}
 
-		// The listed basis follows the lowest ask the same way.
+func listedNet(t failer, ask int64, units uint64, taxBP, brokerBP uint64) int64 {
+	t.Helper()
+	s := domain.Sell(domain.SaleInput{Basis: domain.SaleListed, Units: units, SalesTaxBP: money.Known(taxBP), BrokerFeeBP: money.Known(brokerBP),
+		Quote: freshQuote(nil, []market.DepthLevel{{Price: price(t, ask), Volume: 1}})})
+	n, ok := s.Net.Amount()
+	if !ok {
+		t.Fatalf("listed net is not complete: %v", s.Net.State())
+	}
+	return n.Hundredths()
+}
+
+// The listed basis pays two fees, sales tax and broker fee, each rounded up on its own (each is a
+// separate charge and neither may be understated). Two ceilings mean a higher ask can cost one
+// hundredth more in rounding than it earns, so net is NOT exactly monotone: the bound is that a
+// higher ask never lowers the net by more than 1 hundredth, when the two rates together are at
+// most 100 %. With one of the two rates at zero it is exactly monotone.
+func TestListedNetNeverFallsByMoreThanOneHundredth(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
 		ask := rapid.Int64Range(1, 1_000_000).Draw(t, "ask")
-		in.Basis = domain.SaleListed
-		in.BrokerFeeBP = money.Known(rapid.Uint64Range(0, 5_000).Draw(t, "broker"))
-		in.SalesTaxBP = money.Known(rapid.Uint64Range(0, 5_000).Draw(t, "tax2"))
-		in.Quote = freshQuote(nil, []market.DepthLevel{{Price: price(t, ask), Volume: 1}})
-		lo = domain.Sell(in).Net
-		in.Quote = freshQuote(nil, []market.DepthLevel{{Price: price(t, ask+delta), Volume: 1}})
-		hi = domain.Sell(in).Net
-		a, ok1 = lo.Priced()
-		b, ok2 = hi.Priced()
-		if !ok1 || !ok2 || b.Hundredths() < a.Hundredths() {
-			t.Fatalf("listed net fell from %s to %s when the ask rose by %d", a, b, delta)
+		delta := rapid.Int64Range(0, 1000).Draw(t, "delta")
+		units := rapid.Uint64Range(1, 1000).Draw(t, "units")
+		tax := rapid.Uint64Range(0, 10_000).Draw(t, "tax")
+		broker := rapid.Uint64Range(0, 10_000-tax).Draw(t, "broker")
+		lo, hi := listedNet(t, ask, units, tax, broker), listedNet(t, ask+delta, units, tax, broker)
+		floor := lo - 1
+		if tax == 0 || broker == 0 {
+			floor = lo
+		}
+		if hi < floor {
+			t.Fatalf("listed net fell from %d to %d when the ask rose by %d (tax %d bp, broker %d bp, %d units)", lo, hi, delta, tax, broker, units)
 		}
 	})
+}
+
+// The counterexample rapid found (seed 11203071722578576073): at 1203 bp tax and 787 bp broker fee
+// a one unit ask of 1424.52 nets 1141.04 and 1424.53 nets 1141.03. Each fee rounds up on its own,
+// so the drop of one hundredth is the documented bound, not a defect.
+func TestListedNetCanFallOneHundredthAtTheRoundingEdge(t *testing.T) {
+	if lo, hi := listedNet(t, 142_452, 1, 1203, 787), listedNet(t, 142_453, 1, 1203, 787); lo != 114_104 || hi != 114_103 {
+		t.Fatalf("got %d then %d, want 114104 then 114103", lo, hi)
+	}
 }
 
 // The derived figures equal the big-integer floor of the exact ratio, or are too_large.
