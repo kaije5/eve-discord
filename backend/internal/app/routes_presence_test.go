@@ -1,6 +1,10 @@
 package app_test
 
 import (
+	"context"
+	"strings"
+
+	"github.com/kaije5/eve-discord/backend/internal/app"
 	"os"
 	"path/filepath"
 	"testing"
@@ -36,6 +40,41 @@ func TestFeatureRoutesExistOnlyWhenTheirModuleIsOn(t *testing.T) {
 	for _, path := range []string{"/api/v1/grants", "/api/v1/stock"} {
 		if code, body := get(t, on, path); code != 401 || body != `{"error":"unauthenticated"}` {
 			t.Errorf("%s with its module on: %d %q", path, code, body)
+		}
+	}
+}
+
+// An EVE redirect path on an operational endpoint would shadow it or crash the route table. Start-up
+// refuses it and names the path. Only the web interface mounts the callback, so without it the
+// redirect path is never served and nothing can collide.
+func TestTheEveCallbackCannotSitOnAnOperationalRoute(t *testing.T) {
+	for _, web := range []bool{true} {
+		for _, path := range []string{"/metrics", "/healthz", "/readyz"} {
+			e := setup(t)
+			kv := []string{"EVE__REDIRECT_URI", "http://localhost:8080" + path}
+			if web {
+				kv = append(webConfigKV(t), kv...)
+			}
+			cfg := e.config(t, kv...)
+			func() {
+				defer func() {
+					if p := recover(); p != nil {
+						t.Errorf("web=%v %s: start panicked: %v", web, path, p)
+					}
+				}()
+				ctx, cancel := context.WithCancel(context.Background())
+				defer cancel()
+				r, err := app.Start(ctx, cfg, e.logger())
+				if err == nil {
+					cancel()
+					_ = r.Wait()
+					t.Errorf("web=%v %s: start accepted the callback on an operational route", web, path)
+					return
+				}
+				if !strings.Contains(err.Error(), path) {
+					t.Errorf("web=%v %s: error does not name the path: %v", web, path, err)
+				}
+			}()
 		}
 	}
 }
