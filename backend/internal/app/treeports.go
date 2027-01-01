@@ -110,8 +110,9 @@ type installEstimator interface {
 }
 
 // treeInstalls gives the tree industry's install cost of a job under the facility profile the
-// workspace chose for its trees (or, with no choice, its only profile), without a plan. Job time is not given: it needs a character's skills, and the tree has
-// no character, so the build figure shows no time rather than a guessed one.
+// workspace chose for its trees (or, with no choice, its only profile), without a plan. Job time
+// needs a character's skills: the tree names none, so its figure shows no time rather than a guessed
+// one, and the profit finder names the blueprint owner.
 type treeInstalls struct{ e installEstimator }
 
 var errNoWorkspace = errors.New("planning: an install cost needs the actor's workspace")
@@ -120,11 +121,17 @@ func (t treeInstalls) Install(ctx context.Context, a actor.Actor, j planapp.Inst
 	if a.IsZero() {
 		return planapp.InstallQuote{}, errNoWorkspace
 	}
-	est, err := t.e.Estimate(ctx, a.Workspace(), indapp.InstallRequest{Blueprint: j.Blueprint, Runs: j.Runs, Profile: j.Profile})
+	est, err := t.e.Estimate(ctx, a.Workspace(), indapp.InstallRequest{
+		Blueprint: j.Blueprint, Runs: j.Runs, Profile: j.Profile, Character: j.Character, TE: j.TE})
 	if err != nil {
 		return planapp.InstallQuote{}, err
 	}
 	q := planapp.InstallQuote{Stale: est.Stale}
+	// Job time needs a character's skills. An unknown time stays absent; its reason is not a cost
+	// reason, and the caller (the build tree names none, the profit finder does) decides its words.
+	if est.Seconds.IsKnown() {
+		q.Seconds = money.Known(est.Seconds.Value)
+	}
 	if !est.Cost.IsKnown() {
 		for _, r := range est.Cost.Reasons {
 			q.Reasons = append(q.Reasons, installReason(r.Kind))

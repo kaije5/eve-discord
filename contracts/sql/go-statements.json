@@ -2138,6 +2138,28 @@
     "base_quantity:int8"
    ]
   },
+  "industry.candidates.owned": {
+   "sql_sha256": "42773340862f38d08d4f8f2e87baf648b4a5092e450940c9f3a00552e20a22ca",
+   "params": [
+    "text",
+    "int8"
+   ],
+   "columns": [
+    "character_id:int8",
+    "item_id:int8",
+    "type_id:int8",
+    "quantity:int8",
+    "runs:int8",
+    "me_level:int2",
+    "te_level:int2",
+    "product_type_id:int8",
+    "product_per_run:int8",
+    "time_seconds:int8",
+    "coalesce:int8",
+    "observed_at:int8",
+    "synced_at:int8"
+   ]
+  },
   "industry.claims.claim": {
    "sql_sha256": "4fcc88c93afecb9551551264070f93ac5b4d5404e4a0f88b5758e2f475854d9d",
    "params": [

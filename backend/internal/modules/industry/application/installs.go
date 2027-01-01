@@ -96,14 +96,21 @@ type InstallRequest struct {
 	Runs      uint64
 	// Profile names the facility profile the job runs in. Empty means the workspace's only profile.
 	Profile string
+	// Character is whose skills set the job time; the zero value names none. TE is the blueprint's
+	// time efficiency (0 to 20). Neither changes the install cost.
+	Character id.Character
+	TE        uint8
 }
 
 // InstallEstimate is the install cost of a job, or every reason it is unknown. Stale says the
 // shared cost data (indices and adjusted prices) is older than its limit or was never loaded; the
-// cost is still given, so the pilot can see it, but it must not support a comparison.
+// cost is still given, so the pilot can see it, but it must not support a comparison. Seconds is the
+// job time for the request's character, or every reason it is unknown: no character, no facility
+// profile, skills never synced or stale, or too large. It is never zero for a missing input.
 type InstallEstimate struct {
-	Cost  industry.Known[money.Price]
-	Stale bool
+	Cost    industry.Known[money.Price]
+	Seconds industry.Known[uint64]
+	Stale   bool
 }
 
 // Installs answers the install cost of a job without a plan (the build planner, L03). It reads the
@@ -166,5 +173,60 @@ func (i *Installs) Estimate(ctx context.Context, ws id.Workspace, req InstallReq
 		return InstallEstimate{}, readFailure(err)
 	}
 	stale := !have || int64(i.clock.Now())-int64(state.LoadedAt) > costStale.Milliseconds()
-	return InstallEstimate{Cost: cost, Stale: stale}, nil
+	seconds, err := i.jobSeconds(ctx, ws, req, recipe, profile)
+	if err != nil {
+		return InstallEstimate{}, readFailure(err)
+	}
+	return InstallEstimate{Cost: cost, Seconds: seconds, Stale: stale}, nil
+}
+
+// jobSeconds is the job time of the request's runs for its character at the chosen facility. Every
+// input that is missing is named, so the pilot sees all of what to fix at once.
+func (i *Installs) jobSeconds(ctx context.Context, ws id.Workspace, req InstallRequest, recipe StoredRecipe, profile *industry.FacilityProfile) (industry.Known[uint64], error) {
+	if req.Character.Get() == 0 {
+		return industry.Lack[uint64](industry.Unknown{Kind: industry.NoCharacter}), nil
+	}
+	var reasons []industry.Unknown
+	if profile == nil {
+		reasons = append(reasons, industry.Unknown{Kind: industry.NoFacilityProfile})
+	}
+	state, haveState, err := i.store.ObservationState(ctx, ws, req.Character, ObsSkills)
+	if err != nil {
+		return industry.Known[uint64]{}, err
+	}
+	var observed, synced *clock.Millis
+	if haveState {
+		observed, synced = state.ObservedAt, &state.SyncedAt
+	}
+	switch {
+	case !haveState:
+		reasons = append(reasons, industry.Unknown{Kind: industry.NoSkills})
+	case freshness(industry.SourceSkills, i.clock.Now(), observed, synced, skillsStale).Stale:
+		reasons = append(reasons, industry.Unknown{Kind: industry.StaleSkills})
+	}
+	if len(reasons) > 0 {
+		return industry.Lack[uint64](reasons...), nil
+	}
+	skills, have, err := i.store.SkillsOf(ctx, ws, req.Character)
+	if err != nil {
+		return industry.Known[uint64]{}, err
+	}
+	if !have {
+		return industry.Lack[uint64](industry.Unknown{Kind: industry.NoSkills}), nil
+	}
+	return runSeconds(recipe.TimeSeconds, req.Runs, req.TE, profile.TimeModifiersBP, skills), nil
+}
+
+// runSeconds is the time of runs of a recipe with the given TE, facility time reductions and
+// skills, by industry's one job-time rule. The recipe time is for one run; the job takes every run.
+// A figure that does not fit, or a value outside the rule's range, is unknown as too_large.
+func runSeconds(perRun, runs uint64, te uint8, facilityBP []uint32, skills []SkillObs) industry.Known[uint64] {
+	if perRun != 0 && runs > ^uint64(0)/perRun {
+		return industry.Lack[uint64](industry.Unknown{Kind: industry.TooLarge})
+	}
+	secs, err := domain.JobSeconds(perRun*runs, te, facilityBP, level(skills, IndustrySkill), level(skills, AdvancedIndustrySkill))
+	if err != nil {
+		return industry.Lack[uint64](industry.Unknown{Kind: industry.TooLarge})
+	}
+	return industry.Have(secs)
 }

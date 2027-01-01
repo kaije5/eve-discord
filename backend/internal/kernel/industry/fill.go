@@ -54,6 +54,11 @@ const (
 	NoJobs
 	// TooLarge: the value is too large to compute.
 	TooLarge
+	// StaleSkills: the character's skills were synced longer ago than their limit, so a level may
+	// have changed.
+	StaleSkills
+	// NoCharacter: the figure needs a character's skills and none was named.
+	NoCharacter
 )
 
 // String is the wire token.
@@ -71,6 +76,10 @@ func (k UnknownKind) String() string {
 		return "no_jobs"
 	case TooLarge:
 		return "too_large"
+	case StaleSkills:
+		return "stale_skills"
+	case NoCharacter:
+		return "no_character"
 	}
 	return "invalid"
 }
