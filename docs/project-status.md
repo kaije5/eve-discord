@@ -29,7 +29,7 @@ Details, states and owners: [gate document](development/g08-retirement.md#follow
 - **F1 Observation window: clock time passed, not closed.** `2027-01-01 00:15 CET` has passed, but `rc.4` was down about 12 hours before the `rc.5` deploy (F11) and the recurring workflows are not re-checked on `rc.5` here.
 - **F2 Live checks not seen:** a market crossing, a private test DM, a blocked recipient, the first grant sync after re-authorisation.
 - **F3 `verify-go-recovery.sh` not repeated** at the end of the window or on post-`rc.4` data.
-- **F4 Coverage: 819 of 1,874 rows are still `unported`; `bash scripts/go-coverage.sh retire` still exits 1.** With Rust deleted these behaviors are covered by no Rust test and, until dispositioned, by no known Go test or golden scenario. The CSV is unchanged.
+- **F4 Coverage: 8 of 1,874 rows are still `unported`; `bash scripts/go-coverage.sh retire` still exits 1.** The other 811 were dispositioned on 2027-01-01 (see `docs/development/g08-retirement.md`). The 8 left name metrics the Go backend does not emit (`esi_requests_total`, `esi_rate_limited_total`, `market_data_age_seconds`, `db_lock_waiting_sessions`, `db_deadlocks_total` and the `grants_*` counters) although the operations documents describe them.
 - **F5 Tag `rust-l02-final` is not pushed** (owner step; target `cd205a9`; re-checked on the remote 2027-01-01, several documents already name it).
 - **F6 Rollback-artifact retention window not set** (owner; proposal: 7 days after F1 and F2 hold). Nothing may be deleted before then.
 - **F7 `go-required` is not confirmed as the required branch check** (the API reports `main` as not protected; re-checked 2027-01-01).

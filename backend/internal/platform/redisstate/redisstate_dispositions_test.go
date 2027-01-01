@@ -65,14 +65,16 @@ func TestEphemeralAndCounterKeysLiveInTheNamespace(t *testing.T) {
 	_, _ = s.Put(ctx, "k", "v", time.Minute)
 	_, _ = s.Increment(ctx, "c", time.Minute)
 	_, _ = s.CreateSession(ctx, "d", "ws", "p", time.Minute)
-	keys, _ := ns.Client.Keys(ctx, "*").Result()
-	for _, k := range keys {
-		if len(k) < len(ns.Prefix) || k[:len(ns.Prefix)] != ns.Prefix {
-			t.Errorf("key %q is outside the namespace %q", k, ns.Prefix)
-		}
-	}
+	// The server may be shared with other test packages, so look for this namespace's keys and for
+	// the bare names the store must never write, not at every key.
+	keys, _ := ns.Client.Keys(ctx, ns.Prefix+"*").Result()
 	if len(keys) < 4 {
 		t.Fatalf("keys %v", keys)
+	}
+	for _, bare := range []string{"k", "c", "d", "session:d"} {
+		if n, _ := ns.Client.Exists(ctx, bare).Result(); n != 0 {
+			t.Errorf("the key %q was written outside the namespace %q", bare, ns.Prefix)
+		}
 	}
 }
 
